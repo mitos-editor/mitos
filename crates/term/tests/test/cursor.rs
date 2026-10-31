@@ -356,9 +356,11 @@ async fn popup_occlusion_respects_the_prompt_layer_order() {
         let (sender, area) = tokio::sync::oneshot::channel();
         app.job_sender()
             .send(move |compositor, cx| {
+                // Seven lines plus both borders fill the nine rows below the
+                // cursor. A taller popup would open above it, missing the prompt.
                 let mut popup = Popup::new(
                     "cursor-cover",
-                    Text::new("popup covering the search prompt\n".repeat(50)),
+                    Text::new("popup covering the search prompt\n".repeat(7)),
                 );
                 let _ = sender.send(popup.area(compositor.size(), cx.editor));
                 compositor.push(Box::new(popup));
