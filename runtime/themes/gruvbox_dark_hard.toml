@@ -1,0 +1,15 @@
+# Author: Sven-Hendrik Haase <svenstaro@gmail.com>
+# Author: Jakub Bartodziej <kubabartodziej@gmail.com>
+# License: MIT (see licenses/gruvbox.license)
+
+# Uses the gruvbox dark palette with hard contrast: <github.com/morhetz/gruvbox>
+
+inherits = "gruvbox"
+
+"ui.cursor.match"   = { bg = "bg2" }
+"ui.cursor.primary" = { modifiers = [ "reversed" ] }
+
+"diagnostic.error" = { underline = { color = "red0", style = "curl" } }
+
+[palette]
+bg0 = "#1d2021" # main background

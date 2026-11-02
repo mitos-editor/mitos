@@ -1,0 +1,9 @@
+# Author: Twinkle <saintwinkle@gmail.com>
+# License: MIT (see licenses/gruvbox.license)
+
+# Uses the gruvbox light palette with hard contrast: <github.com/morhetz/gruvbox>
+
+inherits = "gruvbox_light"
+
+[palette]
+bg0 = "#f9f5d7" # main background
