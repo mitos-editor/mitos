@@ -1,6 +1,10 @@
 //! Half-page scrolling shared by picker previews.
 
-use tui::{buffer::Buffer, text::Text, widgets::Widget};
+use tui::{
+    buffer::Buffer,
+    text::Text,
+    widgets::{Paragraph, Widget},
+};
 use view::graphics::Rect;
 
 #[derive(Default)]
@@ -18,12 +22,23 @@ impl PreviewScroll {
         surface: &mut Buffer,
         theme: &theme::Theme,
     ) {
+        self.render_paragraph(crate::ui::text::paragraph(text), area, surface, theme);
+    }
+
+    /// Return the paragraph so previews can reuse expensive highlighted text across frames.
+    pub fn render_paragraph<'a>(
+        &mut self,
+        text: Paragraph<'a>,
+        area: Rect,
+        surface: &mut Buffer,
+        theme: &theme::Theme,
+    ) -> Paragraph<'a> {
         let text_area = text_area(area);
-        let text = crate::ui::text::paragraph(text);
         self.update(area.height, text.line_count(text_area.width));
-        text.scroll((self.offset.min(u16::MAX as usize) as u16, 0))
-            .render(text_area, surface);
+        let text = text.scroll((self.offset.min(u16::MAX as usize) as u16, 0));
+        (&text).render(text_area, surface);
         self.render(area, surface, theme);
+        text
     }
 
     pub fn update(&mut self, height: u16, content_height: usize) {
