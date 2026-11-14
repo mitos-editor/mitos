@@ -11,6 +11,7 @@ The title in the top border identifies the picker.
 | `Space e` / `Space E` | File explorer at the workspace / current file's directory |
 | `Space /` | Project search |
 | `Space s` / `Space S` | File / workspace symbols |
+| `g T` | LSP type hierarchy |
 | `Space d` / `Space D` | File / workspace diagnostics |
 | `Space g s` | [Changed Git files](./version-control.md#changed-files) |
 | `Space '` | Reopen the last picker |
@@ -94,6 +95,34 @@ writes that have already started.
 
 Results and previews refresh after replacement so subsequent actions use current
 match positions. These bindings can be changed under `[keys.picker]`.
+
+## Call and type hierarchy
+
+Run `incoming_calls` or `outgoing_calls` from the command palette (`Space ?`)
+to browse callers or callees of the symbol under the cursor. Each command
+loads the first level when the picker opens. Use `Alt-d` to switch directions
+and return to the previous selection and expanded branches.
+
+A call result previews the source where it is called and highlights the sites
+provided by the server. For multiple sites, use `Alt-p` and `Alt-n` to choose
+one. `Enter` jumps to the site shown in the preview. Use `Alt-g` to open the
+declaration of the selected symbol.
+
+Press `g T` (`type_hierarchy`) to browse supertypes and subtypes together.
+Their first level loads when the picker opens. Selecting a type previews its
+declaration, and `Enter` opens it. The language server must support the
+requested hierarchy.
+
+Use `Tab` and `Shift-Tab` to move through results and `Alt-e` to expand or
+collapse a branch. Children load on expansion and stay cached while the
+picker is open. Recursive paths remain visible and stop expanding. The usual
+preview, split, and quicklist keys work here too.
+
+Type to filter loaded symbols while keeping their ancestors visible. Filtering
+also searches cached children of collapsed branches. After editing a source
+buffer or restarting its server, reopen the hierarchy to refresh it.
+
+Remap these shortcuts under `[keys.hierarchy-picker]`.
 
 ## File explorer
 

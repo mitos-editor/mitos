@@ -63,7 +63,7 @@ use view::{
 };
 
 use self::handlers::{DynamicQuery, DynamicQueryChange, DynamicQueryHandler, QueryKind};
-use self::preview::{render_preview_content, FilePreview, FileScroll};
+use self::preview::{render_preview_content, FilePreview, FileScroll, PreviewHighlights};
 use self::replacement::{split_picker_input_area, CaseSensitiveToggle, Replacement};
 use super::spinner;
 
@@ -79,13 +79,9 @@ pub(crate) use updates::UpdateContext;
 pub(crate) use updates::{PickerSource, SourceInput};
 
 type FileCallback<T> = Box<dyn for<'a> Fn(&'a Editor, &'a T) -> Option<FileLocation<'a>>>;
+type PreviewHighlightsCallback<T> = Box<dyn Fn(&T) -> &[view::features::navigation::Location]>;
 type QuicklistCallback<T> = Box<dyn Fn(&Editor, &T) -> Option<QuicklistEntry>>;
 type QuicklistBatchCallback<T> = Box<dyn Fn(&mut Context, Vec<&T>, event::TaskHandle)>;
-type SelectedPreview<'picker, 'editor> = (
-    Preview<'picker, 'editor>,
-    Option<(usize, usize)>,
-    &'picker mut FileScroll,
-);
 
 /// A native preview surface independent of file loading and repository providers.
 /// Implementations own their background work and cancel it when hidden or dropped.
@@ -324,6 +320,7 @@ pub struct Picker<T: 'static + Send + Sync, D: 'static> {
     preview: FilePreview,
     preview_scroll: FileScroll,
     preview_search: Option<preview::SearchPreview>,
+    preview_highlights: Option<PreviewHighlightsCallback<T>>,
     custom_preview: Option<Box<dyn PickerPreview<T>>>,
     /// Given an item in the picker, return the file path and line number to display.
     file_fn: Option<FileCallback<T>>,
@@ -468,6 +465,7 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
             preview: FilePreview::default(),
             preview_scroll: FileScroll::default(),
             preview_search: None,
+            preview_highlights: None,
             custom_preview: None,
             file_fn: None,
             quicklist_fn: None,
@@ -505,7 +503,7 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
     }
 
     /// Let a hierarchical source retain context rows that do not themselves match.
-    pub(super) fn with_query_options(
+    pub(crate) fn with_query_options(
         mut self,
         callback: impl Fn(&Editor, &str, &D, Option<&T>) -> anyhow::Result<(Vec<T>, D, usize)> + 'static,
     ) -> Self {
@@ -599,6 +597,15 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
         self
     }
 
+    /// Highlight additional source ranges in the file preview.
+    pub(crate) fn with_preview_highlights(
+        mut self,
+        ranges: impl Fn(&T) -> &[view::features::navigation::Location] + 'static,
+    ) -> Self {
+        self.preview_highlights = Some(Box::new(ranges));
+        self
+    }
+
     /// Defines how the contents of the picker are transformed into quicklist entries.
     pub fn with_quicklist(
         mut self,
@@ -681,7 +688,6 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
     }
 
     /// Shortcuts shown together, wrapping between hints when space is limited.
-    #[cfg(feature = "git")]
     pub(crate) fn with_help(mut self, help: fn(&ComponentKeymaps) -> Vec<String>) -> Self {
         self.help = Some(help);
         self
@@ -772,6 +778,17 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
                 editor_data,
             } => {
                 self.refresh_options(options, Arc::new(editor_data));
+                PickerClose::KeepOpen(None)
+            }
+            PickerCallbackResult::RefreshAt {
+                options,
+                editor_data,
+                cursor,
+            } => {
+                self.refresh_options(options, Arc::new(editor_data));
+                let pending = self.results.pending_options.as_mut().unwrap();
+                pending.preserve_selection = false;
+                pending.cursor = Some(cursor as u32);
                 PickerClose::KeepOpen(None)
             }
         }
@@ -1045,15 +1062,6 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
         self.preview_scroll.select(&location);
         self.preview
             .prepare::<T, D>(editor, location.0, jobs, image_picker, image_size);
-    }
-
-    fn get_preview<'picker, 'editor>(
-        &'picker mut self,
-        editor: &'editor Editor,
-    ) -> Option<SelectedPreview<'picker, 'editor>> {
-        let location = self.preview_scroll.location()?;
-        let (preview, range) = self.preview.cached(editor, location)?;
-        Some((preview, range, &mut self.preview_scroll))
     }
 
     fn frame(
@@ -1408,12 +1416,28 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
             .preview_search
             .as_mut()
             .and_then(|search| search.query(pattern, smart_case));
-        if let Some((preview, range, scroll)) = self.get_preview(cx.editor) {
+        let item = self
+            .results
+            .matcher
+            .snapshot()
+            .get_matched_item(self.results.cursor)
+            .map(|item| item.data);
+        let locations = self
+            .preview_highlights
+            .as_ref()
+            .zip(item)
+            .map_or(&[][..], |(highlights, item)| highlights(item));
+        if let Some(location) = self.preview_scroll.location()
+            && let Some((preview, range)) = self.preview.cached(cx.editor, location)
+        {
             render_preview_content(
                 preview,
                 range,
-                search.as_deref(),
-                scroll,
+                PreviewHighlights {
+                    search: search.as_deref(),
+                    locations,
+                },
+                &mut self.preview_scroll,
                 inner,
                 surface,
                 cx,
@@ -1999,6 +2023,12 @@ pub(crate) enum PickerCallbackResult<T, D> {
     Refresh {
         options: Vec<T>,
         editor_data: D,
+    },
+    /// Preserve the query and select a row from the replacement view.
+    RefreshAt {
+        options: Vec<T>,
+        editor_data: D,
+        cursor: usize,
     },
 }
 

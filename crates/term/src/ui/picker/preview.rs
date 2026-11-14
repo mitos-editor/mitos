@@ -596,10 +596,16 @@ fn open_text_document<'a>(editor: &'a Editor, path: &Path) -> Option<&'a Documen
         .filter(|doc| !doc.is_binary())
 }
 
+#[derive(Default)]
+pub(super) struct PreviewHighlights<'a> {
+    pub search: Option<&'a search::Search>,
+    pub locations: &'a [view::features::navigation::Location],
+}
+
 pub(super) fn render_preview_content(
     preview: Preview<'_, '_>,
     range: Option<(usize, usize)>,
-    search: Option<&search::Search>,
+    highlights: PreviewHighlights<'_>,
     state: &mut FileScroll,
     inner: Rect,
     surface: &mut Surface,
@@ -755,20 +761,52 @@ pub(super) fn render_preview_content(
 
     highlights::diagnostic_highlights(doc.into(), &cx.editor.theme, &mut overlay_highlights);
 
-    if let Some(search) = search
-        && let Some(highlight) = cx
-            .editor
-            .theme
-            .find_highlight_exact("ui.cursor.match")
-            .or_else(|| cx.editor.theme.find_highlight_exact("ui.selection"))
+    if let Some(highlight) = cx
+        .editor
+        .theme
+        .find_highlight_exact("ui.cursor.match")
+        .or_else(|| cx.editor.theme.find_highlight_exact("ui.selection"))
     {
-        let ranges = layout
-            .visible_byte_ranges()
-            .into_iter()
-            .flat_map(|visible| search.match_ranges(layout.text, visible))
+        if let Some(search) = highlights.search {
+            let ranges = layout
+                .visible_byte_ranges()
+                .into_iter()
+                .flat_map(|visible| search.match_ranges(layout.text, visible))
+                .collect();
+            overlay_highlights
+                .push(editor_core::highlight::OverlayHighlights::Homogeneous { highlight, ranges });
+        }
+
+        let text = doc.text();
+        let mut ranges: Vec<_> = highlights
+            .locations
+            .iter()
+            .filter_map(|location| {
+                let range = lsp_client::util::lsp_range_to_range(
+                    text,
+                    location.range,
+                    location.offset_encoding,
+                )?;
+                (range.from() < range.to()).then_some(range.from()..range.to())
+            })
             .collect();
-        overlay_highlights
-            .push(editor_core::highlight::OverlayHighlights::Homogeneous { highlight, ranges });
+        ranges.sort_unstable_by_key(|range| range.start);
+        let mut merged: Vec<std::ops::Range<usize>> = Vec::new();
+        for range in ranges {
+            if let Some(previous) = merged.last_mut()
+                && range.start <= previous.end
+            {
+                previous.end = previous.end.max(range.end);
+            } else {
+                merged.push(range);
+            }
+        }
+        if !merged.is_empty() {
+            overlay_highlights.push(editor_core::highlight::OverlayHighlights::Homogeneous {
+                highlight,
+                ranges: merged,
+            });
+        }
     }
 
     let mut decorations = DecorationManager::default();
@@ -779,7 +817,7 @@ pub(super) fn render_preview_content(
         ));
     }
 
-    if let Some((start, end)) = range {
+    if let Some((start, end)) = range.filter(|_| highlights.locations.is_empty()) {
         let style = cx
             .editor
             .theme

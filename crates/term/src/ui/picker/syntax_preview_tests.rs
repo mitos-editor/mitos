@@ -394,7 +394,10 @@ async fn search_preview_highlights_visible_matches_and_refreshes_query_and_case(
         render_preview_content(
             Preview::Cached(&entry.preview),
             Some((0, 0)),
-            query.as_deref(),
+            PreviewHighlights {
+                search: query.as_deref(),
+                ..Default::default()
+            },
             &mut scroll,
             area,
             &mut surface,
@@ -413,6 +416,35 @@ async fn search_preview_highlights_visible_matches_and_refreshes_query_and_case(
             assert_eq!(surface[(0, 0)].bg, Color::Rgb(0, 0, 255));
         }
     }
+    let locations = [(2, 5), (6, 9)].map(|(start, end)| view::features::navigation::Location {
+        uri: editor_core::Uri::from(path.as_ref()),
+        range: lsp_client::lsp::Range::new(
+            lsp_client::lsp::Position::new(0, start),
+            lsp_client::lsp::Position::new(0, end),
+        ),
+        offset_encoding: lsp_client::OffsetEncoding::Utf16,
+    });
+    let mut surface = Surface::empty(area);
+    render_preview_content(
+        Preview::Cached(&entry.preview),
+        Some((0, 0)),
+        PreviewHighlights {
+            search: None,
+            locations: &locations,
+        },
+        &mut FileScroll::default(),
+        area,
+        &mut surface,
+        &cx.draw_context(),
+    );
+    let highlighted: String = surface
+        .content
+        .iter()
+        .filter(|cell| cell.fg == Color::Rgb(255, 0, 0))
+        .map(|cell| cell.symbol())
+        .collect();
+    assert_eq!(highlighted, "catcat");
+    assert_ne!(surface[(0, 0)].bg, Color::Rgb(0, 0, 255));
     Ok(())
 }
 
@@ -444,7 +476,7 @@ async fn preview_rendering_tolerates_locations_beyond_a_shortened_file() -> anyh
     render_preview_content(
         Preview::Cached(&entry.preview),
         Some((100, 150)),
-        None,
+        PreviewHighlights::default(),
         &mut FileScroll::default(),
         area,
         &mut Surface::empty(area),

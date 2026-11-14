@@ -294,6 +294,7 @@ mod tests {
                 status: &mut self.status,
                 incomplete: &mut self.incomplete,
                 selected: None,
+                rows_pending: false,
                 task: &mut self.task,
                 resumed: false,
                 toggle_loading: toggle,

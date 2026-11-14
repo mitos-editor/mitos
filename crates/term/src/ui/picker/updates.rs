@@ -26,6 +26,8 @@ pub(crate) struct UpdateContext<'a, T> {
     /// Loaded rows cover only part of the source; their count is not its total.
     pub incomplete: &'a mut bool,
     pub selected: Option<&'a T>,
+    /// A replacement is matching before its selection can be published.
+    pub rows_pending: bool,
     pub task: &'a mut event::TaskController,
     /// A cached picker was restored and may have discarded an unpublished refresh.
     pub resumed: bool,
@@ -322,6 +324,7 @@ impl<T: Send + Sync + 'static, D: Send + Sync + 'static> Picker<T, D> {
                 status: &mut updates.status,
                 incomplete: &mut updates.incomplete,
                 selected: self.selection(),
+                rows_pending: self.results.is_refreshing(),
                 task: &mut updates.task,
                 resumed,
                 toggle_loading: std::mem::take(&mut updates.toggle_loading),
