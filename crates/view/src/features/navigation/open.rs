@@ -35,6 +35,17 @@ impl Editor {
             }
             _ => (self.open(path, action)?, false),
         };
+        self.position_document_location(document, selection, encoding, in_place);
+        Ok(document)
+    }
+
+    pub(crate) fn position_document_location(
+        &mut self,
+        document: DocumentId,
+        selection: Option<lsp::Range>,
+        encoding: OffsetEncoding,
+        keep_scroll: bool,
+    ) {
         // Prefer the focused destination, otherwise an existing split. A hidden
         // buffer has no displayed selection to position.
         let target = self
@@ -50,7 +61,7 @@ impl Editor {
                 let selection = Selection::single(range.head, range.anchor);
                 if let Some(view) = target {
                     doc.set_selection(view, selection);
-                    if in_place {
+                    if keep_scroll {
                         // Keep the user's scroll position. Only scroll if the cursor would leave the view.
                         self.ensure_cursor_in_view(view);
                     } else {
@@ -63,6 +74,5 @@ impl Editor {
                 log::warn!("LSP document position out of bounds: {range:?}");
             }
         }
-        Ok(document)
     }
 }
