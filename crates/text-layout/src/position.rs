@@ -31,10 +31,16 @@ pub fn visual_offset_from_block(
 ) -> (DisplayPosition, usize) {
     let pos = annotations.conceal_at(pos).map_or(pos, |c| c.range.start);
     let mut last_pos = DisplayPosition::default();
-    let formatter = DocumentFormatter::new_at_prev_checkpoint(text, text_fmt, annotations, anchor);
+    let mut formatter =
+        DocumentFormatter::new_at_prev_checkpoint(text, text_fmt, annotations, anchor);
     let block_start = formatter.next_char_pos();
 
-    for grapheme in formatter {
+    loop {
+        // the plain text before `pos` (a long line), without looking at each grapheme
+        formatter.skip_plain_text(pos, usize::MAX);
+        let Some(grapheme) = formatter.next() else {
+            break;
+        };
         last_pos = grapheme.visual_pos;
         if grapheme.char_idx + grapheme.source.doc_chars() > pos
             || (matches!(grapheme.source, GraphemeSource::Conceal { .. })
@@ -78,7 +84,8 @@ pub fn visual_offset_from_anchor(
     let anchor = annotations
         .conceal_at(anchor)
         .map_or(anchor, |c| c.range.start);
-    let formatter = DocumentFormatter::new_at_prev_checkpoint(text, text_fmt, annotations, anchor);
+    let mut formatter =
+        DocumentFormatter::new_at_prev_checkpoint(text, text_fmt, annotations, anchor);
     let mut anchor_line = None;
     let mut found_pos = None;
     let mut last_pos = DisplayPosition::default();
@@ -88,7 +95,20 @@ pub fn visual_offset_from_anchor(
         return Err(VisualOffsetError::PosBeforeAnchorRow);
     }
 
-    for grapheme in formatter {
+    loop {
+        // the plain text before the anchor, then before `pos` (a long line), without looking at
+        // each grapheme
+        let skip_to = if anchor_line.is_none() && found_pos.is_none() {
+            anchor.min(pos)
+        } else if found_pos.is_none() {
+            pos
+        } else {
+            anchor
+        };
+        formatter.skip_plain_text(skip_to, usize::MAX);
+        let Some(grapheme) = formatter.next() else {
+            break;
+        };
         last_pos = grapheme.visual_pos;
 
         if grapheme.char_idx + grapheme.source.doc_chars() > pos
@@ -263,7 +283,27 @@ fn hit_at_visual_block_offset(
     let mut label_anchor = None;
     let mut found_non_virtual_on_row = false;
     let mut last_row = 0;
-    for grapheme in &mut formatter {
+    loop {
+        // the plain text of rows before `row` and before `column` on it (a long line), without
+        // looking at each grapheme: as if its graphemes (real ones) had been looked at
+        let visual_pos = formatter.next_visual_pos();
+        let col_limit = match visual_pos.row.cmp(&row) {
+            Ordering::Less => usize::MAX,
+            Ordering::Equal => column,
+            Ordering::Greater => 0,
+        };
+        if formatter.skip_plain_text(usize::MAX, col_limit) > 0 {
+            last_char_idx = formatter.next_char_pos() - 1;
+            last_offset = 0;
+            if visual_pos.row == row {
+                found_non_virtual_on_row = true;
+            } else {
+                last_row = visual_pos.row;
+            }
+        }
+        let Some(grapheme) = formatter.next() else {
+            break;
+        };
         let offset = if matches!(grapheme.source, GraphemeSource::Conceal { .. }) {
             let (anchor, first_row) =
                 label_anchor.get_or_insert((grapheme.char_idx, grapheme.visual_pos.row));

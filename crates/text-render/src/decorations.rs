@@ -114,6 +114,12 @@ impl<'a> DecorationManager<'a> {
         self.update_next_anchor();
     }
 
+    /// The first char a decoration is waiting for (`usize::MAX`: none): what is before it can be
+    /// skipped without telling them.
+    pub(crate) fn next_anchor(&self) -> usize {
+        self.next_anchor
+    }
+
     pub(crate) fn decorate_grapheme(
         &mut self,
         renderer: &mut TextRenderer,

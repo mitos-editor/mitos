@@ -92,9 +92,24 @@ pub fn coords_at_pos(text: RopeSlice, pos: usize) -> Position {
 
     let line_start = text.line_to_char_idx(line);
     let pos = ensure_grapheme_boundary_prev(text, pos);
-    let col = text.slice_chars(line_start..pos).graphemes().count();
+    let col = grapheme_count(text.slice_chars(line_start..pos));
 
     Position::new(line, col)
+}
+
+/// The number of graphemes of `text`: of chars, when it is printable ASCII and tabs (a long
+/// line counted without segmenting it).
+fn grapheme_count(text: RopeSlice) -> usize {
+    let plain = text.chunks().all(|chunk| {
+        chunk
+            .bytes()
+            .all(|byte| (0x20..=0x7E).contains(&byte) || byte == b'\t')
+    });
+    if plain {
+        text.len_chars()
+    } else {
+        text.graphemes().count()
+    }
 }
 
 /// Convert a character index to a document line and cell column.

@@ -501,6 +501,38 @@ impl Debug for AnnotationCursor<'_> {
 }
 
 impl<'a> AnnotationCursor<'a> {
+    /// The first char at or after the current position where something is anchored: an inline
+    /// annotation, an overlay, a conceal (fold), a line annotation's anchor (`usize::MAX`: none).
+    /// The plain text before it can be moved past without looking at each grapheme.
+    pub(crate) fn next_anchor(&self, conceals: &[Conceal], char_pos: usize) -> usize {
+        fn next<'a, A, M>(layers: &[LayerCursor<'a, A, M>], get: impl Fn(&A) -> usize) -> usize {
+            layers
+                .iter()
+                .filter_map(|cursor| {
+                    let annotation = cursor.layer.annotations.get(cursor.current_index)?;
+                    Some(get(annotation))
+                })
+                .min()
+                .unwrap_or(usize::MAX)
+        }
+        let line_anchors = self
+            .line_annotations
+            .iter()
+            .map(|(next_anchor, _)| *next_anchor)
+            .min()
+            .unwrap_or(usize::MAX);
+        let conceal = {
+            let index = conceals.partition_point(|c| c.range.end <= char_pos);
+            conceals
+                .get(index)
+                .map_or(usize::MAX, |conceal| conceal.range.start)
+        };
+        next(&self.inline_annotations, |annot| annot.char_idx)
+            .min(next(&self.overlays, |annot| annot.char_idx))
+            .min(conceal)
+            .min(line_anchors)
+    }
+
     /// Hidden inline/overlay entries are skipped without resetting line sessions.
     pub(crate) fn skip_concealed(&mut self, end: usize) {
         reset_pos(&mut self.inline_annotations, end, |annotation| {
