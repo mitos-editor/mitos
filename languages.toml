@@ -63,6 +63,7 @@ ghostty-ls = { command = "ghostty-ls" } # https://github.com/MKindberg/ghostty-l
 gitlab-ci-ls = { command = "gitlab-ci-ls" }
 gleam = { command = "gleam", args = ["lsp"] }
 gn-language-server = { command = "gn-language-server" }
+goose = { command = "goose", args = ["lsp"] }
 groovy-language-server = { command = "groovy-language-server" }
 glsl_analyzer = { command = "glsl_analyzer" }
 glsld = { command = "glsld", args = ["--stdio"] }
@@ -2776,7 +2777,6 @@ indent = { tab-width = 4, unit = "    " }
 injection-regex = "sql"
 language-servers = [{ alternatives = ["postgres-language-server", "sqls"] }]
 
-
 [[grammar]]
 name = "sql"
 # from gh-pages branch, as the main branch does not provide the `src` directory
@@ -3727,7 +3727,6 @@ shebangs = ["octave-cli", "matlab"]
 indent = { tab-width = 2, unit = "  " }
 language-servers = ["matlab-language-server"]
 
-
 [[grammar]]
 name = "matlab"
 source = { git = "https://github.com/acristoffers/tree-sitter-matlab", rev = "1bdb8cf5e73620892a199f659ceb9c06d02e4b2f" }
@@ -3904,7 +3903,6 @@ language-id = "restructuredtext"
 roots = ["conf.py", "pyproject.toml"]
 language-servers = ["esbonio"]
 
-
 [[grammar]]
 name = "rst"
 source = { git = "https://github.com/stsewd/tree-sitter-rst", rev = "a60f1070b824cb8bb8409b4b6d7da0d07997c30e" }
@@ -4066,7 +4064,6 @@ comment-token = "#"
 indent = { tab-width = 2, unit = "  " }
 formatter = { command = "gn", args = ["format", "--stdin"] }
 language-servers = ["gn-language-server"]
-
 
 [[grammar]]
 name = "gn"
@@ -4480,7 +4477,6 @@ comment-token = "//"
 indent = { tab-width = 2, unit = "  " }
 language-servers = ["groovy-language-server"]
 
-
 [[grammar]]
 name = "groovy"
 source = { git = "https://github.com/murtaza64/tree-sitter-groovy", rev = "2a6ddd558b6aa39c5b77d8db9fe9baf817486b2c" }
@@ -4513,7 +4509,6 @@ comment-token = '#'
 block-comment-tokens = { start = "<#", end = "#>" }
 indent = { tab-width = 4, unit = "    " }
 language-servers = ["powershell-editor-services"]
-
 
 [[grammar]]
 name = "powershell"
@@ -4830,7 +4825,6 @@ comment-token = "#"
 indent = { tab-width = 2, unit = "  " }
 language-servers = ["cucumber-language-server"]
 
-
 [[grammar]]
 name = "gherkin"
 source = { git = "https://github.com/SamyAB/tree-sitter-gherkin", rev = "43873ee8de16476635b48d52c46f5b6407cb5c09" }
@@ -4843,7 +4837,6 @@ comment-token = "//"
 block-comment-tokens = { start = "/*", end = "*/" }
 indent = { tab-width = 2, unit = "  " }
 language-servers = ["thrift-ls"]
-
 
 [[grammar]]
 name = "thrift"
@@ -5680,7 +5673,6 @@ language-servers = ["ebnfer"]
 indent = { tab-width = 4, unit = "    " }
 block-comment-tokens = { end = "*)", start = "(*" }
 
-
 [[grammar]]
 name = "ebnf"
 source = { git = "https://github.com/RubixDev/ebnf/", rev = "8e635b0b723c620774dfb8abf382a7f531894b40", subpath = "crates/tree-sitter-ebnf" }
@@ -5867,3 +5859,16 @@ language-servers = ["strz"]
 [[grammar]]
 name = "structurizr"
 source = { git = "https://github.com/sinon/tree-sitter-structurizr", rev = "301152e1207534e792c0cd0aaea3436e2e26984c", subpath = "crates/strz-grammar" }
+
+[[language]]
+name = "goose"
+scope = "source.goose"
+file-types = ["goose"]
+comment-token = "//"
+block-comment-tokens = { start = "/*", end = "*/" }
+indent = { tab-width = 4, unit = "    " }
+language-servers = ["goose"]
+
+[[grammar]]
+name = "goose"
+source = { git = "https://github.com/aardappel/goose", subpath = "tree-sitter", rev = "96bc6e2d0efaa1dd87ec1b645d9f6a799590c242" } }
