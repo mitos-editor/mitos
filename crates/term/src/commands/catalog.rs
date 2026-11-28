@@ -1431,14 +1431,14 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
     TypableCommand {
         name: "vcs-history",
         aliases: &[],
-        doc: "Browse repository commits. Select a commit, then a file to review its changes.",
+        doc: "Browse repository commits and their files.",
         action: CommandAction::Committed(super::vcs::typed::git_history),
         args: CommandArgs::new(&[], &[]),
     },
     TypableCommand {
         name: "vcs-file-history",
         aliases: &[],
-        doc: "Browse commits that changed the current file, following renames. Enter reviews the selected change; Alt-a offers more comparisons.",
+        doc: "Browse commits that changed the current file.",
         action: CommandAction::Committed(super::vcs::typed::file_history),
         args: CommandArgs::new(&[], &[]),
     },

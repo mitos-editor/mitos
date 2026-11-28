@@ -82,7 +82,7 @@ History helps when an unfamiliar piece of code has a reason behind it:
 1. Put the cursor on an unchanged line and press `Space g b`. The blame popup
    identifies the commit that last changed it and shows its message.
 2. Press `Esc`, then `Space g f` to browse commits that changed this file.
-3. Read the preview, or press `Enter` to open a commit's diff.
+3. Press `Alt-o` to open the commit's diff or `Enter` to open the file at that commit.
 4. Use `Ctrl-o` to return through your earlier locations.
 
 Browsing history opens read-only versions; it does not switch your branch or

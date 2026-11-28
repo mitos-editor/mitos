@@ -11,7 +11,7 @@ use vcs::operations::{
     history::{CommitEntry, HistoryFile, RevisionFile},
     GitRepository,
 };
-use view::{features::change_review::HistoricalReviewRequest, DocumentId, Editor};
+use view::{editor::Action, features::change_review::HistoricalReviewRequest, DocumentId, Editor};
 
 #[cfg(test)]
 mod tests;
@@ -63,7 +63,7 @@ fn browser(
 ) -> Result<Picker<Arc<CommitEntry>, Data>> {
     let cursor = repo.history_cursor(path.as_deref())?;
     let title = if path.is_some() {
-        "File history · first parent · Enter review"
+        "File history · first parent · Enter version"
     } else {
         "Git history · Enter files"
     };
@@ -119,14 +119,9 @@ fn browser(
         data,
         |cx, commit, data, action| {
             if let Some(file) = &commit.file {
-                match review_request(cx.editor, &data.repo, commit, file, 0) {
-                    Ok(request) => {
-                        cx.editor.open_historical_review(request, action);
-                    }
-                    Err(error) => {
-                        cx.editor.set_error(|| error.to_string());
-                        return PickerCallbackResult::KeepOpen;
-                    }
+                if let Err(error) = open_file(cx.editor, &data.repo, commit, file, 0, action) {
+                    cx.editor.set_error(|| error.to_string());
+                    return PickerCallbackResult::KeepOpen;
                 }
                 PickerCallbackResult::Close
             } else {
@@ -217,6 +212,26 @@ fn review_request(
     HistoricalReviewRequest::revisions(editor, repo.clone(), before, after)
 }
 
+fn open_file(
+    editor: &mut Editor,
+    repo: &GitRepository,
+    commit: &CommitEntry,
+    file: &HistoryFile,
+    parent: usize,
+    action: Action,
+) -> Result<()> {
+    if let Some(path) = &file.after {
+        let endpoint = RevisionFile::new(commit.id.clone(), path.clone())?;
+        let request =
+            HistoricalReviewRequest::revisions(editor, repo.clone(), None, Some(endpoint))?;
+        editor.open_historical_version(request, action);
+    } else {
+        let request = review_request(editor, repo, commit, file, parent)?;
+        editor.open_historical_review(request, action);
+    }
+    Ok(())
+}
+
 #[derive(Clone)]
 enum ChoiceKind {
     Review(usize),
@@ -297,7 +312,12 @@ fn action_picker(
                             Ok(true)
                         }
                     }
-                    ChoiceKind::Version | ChoiceKind::Buffer => {
+                    ChoiceKind::Version => {
+                        let file = commit.file.as_ref().unwrap();
+                        open_file(cx.editor, &data.repo, &commit, file, baseline, action)?;
+                        Ok(false)
+                    }
+                    ChoiceKind::Buffer => {
                         let path = commit
                             .file
                             .as_ref()
@@ -306,25 +326,13 @@ fn action_picker(
                                 anyhow::anyhow!("This file is deleted in the selected revision")
                             })?;
                         let endpoint = RevisionFile::new(commit.id.clone(), path.clone())?;
-                        let request = match choice.kind {
-                            ChoiceKind::Buffer => HistoricalReviewRequest::against_buffer(
-                                cx.editor,
-                                data.repo.clone(),
-                                endpoint,
-                                data.buffer.unwrap(),
-                            )?,
-                            _ => HistoricalReviewRequest::revisions(
-                                cx.editor,
-                                data.repo.clone(),
-                                None,
-                                Some(endpoint),
-                            )?,
-                        };
-                        if matches!(choice.kind, ChoiceKind::Version) {
-                            cx.editor.open_historical_version(request, action);
-                        } else {
-                            cx.editor.open_historical_review(request, action);
-                        }
+                        let request = HistoricalReviewRequest::against_buffer(
+                            cx.editor,
+                            data.repo.clone(),
+                            endpoint,
+                            data.buffer.unwrap(),
+                        )?;
+                        cx.editor.open_historical_review(request, action);
                         Ok(false)
                     }
                 }
@@ -373,7 +381,7 @@ fn files_picker(
 ) -> Picker<HistoryFile, Files> {
     let browser = Rc::new(RefCell::new(browser));
     let title = format!(
-        "{} · parent {} · Enter review",
+        "{} · parent {} · Enter version",
         commit.id.short(),
         parent + 1
     );
@@ -410,17 +418,15 @@ fn files_picker(
             parent,
             path,
         },
-        |cx, file, data, action| match review_request(
+        |cx, file, data, action| match open_file(
             cx.editor,
             &data.data.repo,
             &data.commit,
             file,
             data.parent,
+            action,
         ) {
-            Ok(request) => {
-                cx.editor.open_historical_review(request, action);
-                PickerCallbackResult::Close
-            }
+            Ok(()) => PickerCallbackResult::Close,
             Err(error) => {
                 cx.editor.set_error(|| error.to_string());
                 PickerCallbackResult::KeepOpen

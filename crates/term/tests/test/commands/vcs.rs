@@ -812,7 +812,10 @@ async fn picker_reviews_toggle_comparisons_open_buffers_and_keep_invalid_syntax_
     wait_for_review_buffer(&mut app, "\"value\": 3").await?;
     press_keys(&mut app, "<space>'").await?;
     wait_for_review_screen(&mut app, "Unstaged", "\"value\": 3").await?;
-    press_keys(&mut app, "<A-p>").await?;
+    press_keys(&mut app, "<ret>").await?;
+    assert!(current_ref!(app.editor).1.review().is_none());
+    assert_eq!(current_ref!(app.editor).1.path(), Some(path.as_path()));
+    press_keys(&mut app, "<space>'<A-p>").await?;
     wait_for_review_screen(&mut app, "Staged", "\"value\": 1").await?;
     press_keys(&mut app, "<A-o>").await?;
     wait_for_review_buffer(&mut app, "\"value\": 2").await?;

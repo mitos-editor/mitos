@@ -64,7 +64,6 @@ pub struct ChangeReviewPreview<T> {
     events: Option<broadcast::Receiver<view::file_watcher::Events>>,
     checked: tokio::time::Instant,
     scroll: PreviewScroll,
-    review_on_accept: bool,
     opened_document: bool,
 }
 
@@ -85,7 +84,6 @@ impl<T> ChangeReviewPreview<T> {
             events: None,
             checked: tokio::time::Instant::now(),
             scroll: PreviewScroll::default(),
-            review_on_accept: false,
             opened_document: false,
         }
     }
@@ -128,11 +126,10 @@ impl<T> PickerPreview<T> for ChangeReviewPreview<T> {
         self.stop();
     }
     fn open_on_accept(&self, item: &T) -> bool {
-        self.review_on_accept
-            || matches!(
-                (self.status)(item).change(),
-                vcs::FileChange::Deleted { .. }
-            )
+        matches!(
+            (self.status)(item).change(),
+            vcs::FileChange::Deleted { .. }
+        )
     }
 
     fn close_on_open(&self) -> bool {
@@ -395,7 +392,6 @@ impl<T> PickerPreview<T> for ChangeReviewPreview<T> {
                 self.stop();
             }
             PreviewAction::Open(action) => {
-                self.review_on_accept = true;
                 let Some(item) = item else {
                     return EventResult::Consumed(None);
                 };

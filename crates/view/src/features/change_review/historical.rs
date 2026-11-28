@@ -246,13 +246,13 @@ impl HistoricalReviewRequest {
         &self,
         canceled: &dyn Fn() -> bool,
     ) -> Result<(Arc<ReviewSource>, Arc<Review>)> {
-        let source = self.source(canceled)?;
+        let source = self.source(canceled, false)?;
         let review = source.compute(canceled);
         ensure!(!canceled(), "Historical review canceled");
         Ok((source, review))
     }
 
-    fn source(&self, canceled: &dyn Fn() -> bool) -> Result<Arc<ReviewSource>> {
+    fn source(&self, canceled: &dyn Fn() -> bool, version_only: bool) -> Result<Arc<ReviewSource>> {
         ensure!(!canceled(), "Historical review canceled");
         let comparison: vcs::Comparison = match &self.input {
             #[cfg(feature = "git")]
@@ -264,6 +264,7 @@ impl HistoricalReviewRequest {
             } => vcs::Comparison {
                 before: before
                     .as_ref()
+                    .filter(|_| !version_only)
                     .map(|file| repository.read_revision_file(file, self.trusted))
                     .transpose()?
                     .unwrap_or_default(),
@@ -274,7 +275,11 @@ impl HistoricalReviewRequest {
                     .unwrap_or_default(),
             },
             Input::Snapshot(comparison) => vcs::Comparison {
-                before: comparison.before.clone(),
+                before: if version_only {
+                    Vec::new()
+                } else {
+                    comparison.before.clone()
+                },
                 after: comparison.after.clone(),
             },
             #[cfg(feature = "git")]
@@ -282,7 +287,16 @@ impl HistoricalReviewRequest {
                 repository,
                 entry,
                 file,
-            } => repository.read_stash_file(entry, file, self.trusted)?,
+            } => {
+                if version_only {
+                    vcs::Comparison {
+                        before: Vec::new(),
+                        after: repository.read_stash_version(entry, file, self.trusted)?,
+                    }
+                } else {
+                    repository.read_stash_file(entry, file, self.trusted)?
+                }
+            }
         };
         ensure!(!canceled(), "Historical review canceled");
         // Historical encodings are detected from the historical bytes, independently of today's file.
@@ -412,7 +426,7 @@ impl Editor {
         tokio::spawn(async move {
             let captured = request.clone();
             let result = super::run_review(worker, cancel.clone(), move || {
-                let source = captured.source(&|| check.is_canceled())?;
+                let source = captured.source(&|| check.is_canceled(), true)?;
                 source.prepare_syntax(&|| check.is_canceled());
                 ensure!(!check.is_canceled(), "Historical source canceled");
                 let transaction = text_diff::compare_ropes(&before, source.after());
