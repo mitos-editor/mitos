@@ -5871,4 +5871,4 @@ language-servers = ["goose"]
 
 [[grammar]]
 name = "goose"
-source = { git = "https://github.com/aardappel/goose", subpath = "tree-sitter", rev = "96bc6e2d0efaa1dd87ec1b645d9f6a799590c242" } }
+source = { git = "https://github.com/aardappel/goose", subpath = "tree-sitter", rev = "96bc6e2d0efaa1dd87ec1b645d9f6a799590c242" }
