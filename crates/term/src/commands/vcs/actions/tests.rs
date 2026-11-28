@@ -136,7 +136,8 @@ async fn completed_actions_refresh_the_stash_picker_without_watchers_and_preserv
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn stash_inspection_opens_native_review_without_changing_git_state() -> anyhow::Result<()> {
+async fn stash_inspection_opens_saved_version_and_review_without_changing_git_state(
+) -> anyhow::Result<()> {
     let dir = repo()?;
     let repo = GitRepository::discover(dir.path())?;
     std::fs::write(dir.path().join("file.txt"), "saved change\n")?;
@@ -165,6 +166,19 @@ async fn stash_inspection_opens_native_review_without_changing_git_state() -> an
     .await?;
     compositor.push(files);
     key(&mut app, &mut compositor, &mut jobs, "ret");
+    let (_, doc) = view::current_ref!(app.editor);
+    assert!(doc.review().is_none() && doc.is_content_readonly());
+    assert_eq!(
+        doc.display_metadata().source_path,
+        Some(repo.root().join("file.txt").as_path())
+    );
+
+    let restored = compositor
+        .last_picker
+        .take()
+        .expect("restorable stash files");
+    compositor.push(restored);
+    key(&mut app, &mut compositor, &mut jobs, "A-o");
     assert!(view::current_ref!(app.editor).1.review().is_some());
     assert!(compositor
         .find::<ui::Popup<ui::change_review::ReviewView>>()

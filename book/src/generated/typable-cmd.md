@@ -116,8 +116,8 @@
 | `:vcs-push` | Upload commits from the current branch. Optionally give a remote name. |
 | `:vcs-show-change` | Inspect the current change against HEAD, including deleted lines and unsaved edits. |
 | `:vcs-diff` | Review the current file. Choose head (all changes), staged (next commit), unstaged (saved changes), or buffer (unstaged and unsaved changes). |
-| `:vcs-history` | Browse repository commits. Select a commit, then a file to review its changes. |
-| `:vcs-file-history` | Browse commits that changed the current file, following renames. Enter reviews the selected change; Alt-a offers more comparisons. |
+| `:vcs-history` | Browse repository commits and their files. |
+| `:vcs-file-history` | Browse commits that changed the current file. |
 | `:vcs-diff-refresh` | Reload the current diff. Reviews of past commits keep the versions originally chosen. |
 | `:vcs-diff-open-source` | Open the source at the selected diff line. |
 | `:vcs-diff-open-file` | Open the current file from a diff review. |

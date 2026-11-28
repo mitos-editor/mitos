@@ -20,7 +20,10 @@ use std::{
 use tui::text::Span;
 use vcs::operations::{FileOperation, GitRepository, StashEntry, StashFile};
 use view::{
-    features::git_operations::{GitAction, GitRequest},
+    features::{
+        change_review::HistoricalReviewRequest,
+        git_operations::{GitAction, GitRequest},
+    },
     Editor,
 };
 
@@ -455,12 +458,14 @@ fn stash_files_picker(
     entry: StashEntry,
 ) -> Picker<StashFile, StashFiles> {
     let data = StashFiles {
-        repo: repo.clone(),
-        entry: entry.clone(),
+        repo,
+        entry,
         theme: Arc::new(editor.theme.clone()),
         paths: crate::commands::picker::PathStyleConfig::new(editor),
     };
-    Picker::new(
+    let preview_repo = data.repo.clone();
+    let preview_entry = data.entry.clone();
+    Picker::new_with_callback_result(
         editor.redraw().clone(),
         [
             PickerColumn::new("kind", |file: &StashFile, data: &StashFiles| {
@@ -478,17 +483,31 @@ fn stash_files_picker(
         1,
         [],
         data,
-        move |cx, file, action| {
-            let request = view::features::change_review::HistoricalReviewRequest::stash(
-                cx.editor,
-                repo.clone(),
-                entry.clone(),
-                file.clone(),
-            );
-            cx.editor.open_historical_review(request, action);
+        |cx, file, data, action| {
+            let request = data.review_request(cx.editor, file);
+            if file.is_deleted() {
+                cx.editor.open_historical_review(request, action);
+            } else {
+                cx.editor.open_historical_version(request, action);
+            }
+            PickerCallbackResult::Close
         },
     )
-    .with_title("Stash files · Enter to review")
+    .with_custom_preview(
+        ui::change_review::HistoricalReviewPreview::new(
+            |file: &StashFile| Some(file.clone()),
+            move |editor, file| {
+                Ok(HistoricalReviewRequest::stash(
+                    editor,
+                    preview_repo.clone(),
+                    preview_entry.clone(),
+                    file.clone(),
+                ))
+            },
+        )
+        .with_keymap(|maps| &maps.picker),
+    )
+    .with_title("Stash files · Enter version")
     .with_file_updates(
         editor,
         |data| data.repo.root(),
@@ -509,6 +528,12 @@ struct StashFiles {
     entry: StashEntry,
     theme: Arc<theme::Theme>,
     paths: crate::commands::picker::PathStyleConfig,
+}
+
+impl StashFiles {
+    fn review_request(&self, editor: &Editor, file: &StashFile) -> HistoricalReviewRequest {
+        HistoricalReviewRequest::stash(editor, self.repo.clone(), self.entry.clone(), file.clone())
+    }
 }
 
 #[cfg(test)]

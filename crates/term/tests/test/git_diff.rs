@@ -180,15 +180,10 @@ async fn native_review_reopens_picker_and_opens_another_diff_in_a_split() -> any
         .path()
         .ends_with("a.txt"));
 
-    // Reopening the retained review picker must use the usual split acceptance.
-    keys(&mut app, "<space>'<C-a><C-k>b.txt").await?;
-    tokio::time::timeout(Duration::from_secs(10), async {
-        while current_ref!(app.editor).1.id() == first {
-            keys(&mut app, "<C-v>").await.unwrap();
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    })
-    .await?;
+    // Keep the first review visible and open another diff in the new split.
+    keys(&mut app, "<C-w>v<space>'<C-a><C-k>b.txt").await?;
+    preview_contains(&mut app, "changed-b").await?;
+    keys(&mut app, "<A-o>").await?;
     ready(&mut app).await?;
     let second = current_ref!(app.editor).1.id();
     assert_ne!(first, second);
@@ -441,7 +436,7 @@ async fn history_diff_word_style_takes_precedence_over_whitespace_style() -> any
     preview_contains(&mut app, "λx  y").await?;
     assert_word_style(&app);
 
-    keys(&mut app, "<C-s>").await?;
+    keys(&mut app, "<A-o>").await?;
     ready(&mut app).await?;
     keys(&mut app, "").await?;
     assert_word_style(&app);
@@ -594,7 +589,7 @@ async fn review_syntax_uses_each_source_context_and_follows_theme_changes() -> a
         keys(&mut app, &format!("<ret>source.{extension}")).await?;
         preview_contains(&mut app, "let old").await?;
         assert_colors(&app, Color::Red, Color::Green);
-        keys(&mut app, "<C-s>").await?;
+        keys(&mut app, "<A-o>").await?;
         assert_ne!(current_ref!(app.editor).1.id(), live_review);
         ready(&mut app).await?;
         keys(&mut app, "").await?;
@@ -696,7 +691,7 @@ async fn file_history_restores_query_opens_splits_and_historical_syntax() -> any
 
     tokio::time::timeout(Duration::from_secs(10), async {
         while current_ref!(app.editor).1.review().is_none() {
-            keys(&mut app, "<ret>").await.unwrap();
+            keys(&mut app, "<A-o>").await.unwrap();
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
     })
@@ -710,10 +705,18 @@ async fn file_history_restores_query_opens_splits_and_historical_syntax() -> any
         .to_string()
         .contains("old_version"));
     keys(&mut app, "<space>'<C-v>").await?;
-    ready(&mut app).await?;
-    assert_ne!(current_ref!(app.editor).1.id(), first);
+    preview_contains(&mut app, "fn new_version()").await?;
+    let (_, doc) = current_ref!(app.editor);
+    assert_ne!(doc.id(), first);
+    assert_eq!(
+        doc.text().to_string(),
+        "fn new_version() { let value = 2; }\n"
+    );
+    assert!(doc.review().is_none() && doc.is_content_readonly());
     assert_eq!(app.editor.tree.views().count(), 2);
     assert_eq!(app.editor.tree.get(first_view).document_id(), first);
+    keys(&mut app, "<space>'<A-o>").await?;
+    ready(&mut app).await?;
     // Removed lines open the parent version rather than today's file.
     keys(&mut app, "/old_version<ret><ret>").await?;
     let (_, doc) = current_ref!(app.editor);
@@ -727,7 +730,7 @@ async fn file_history_restores_query_opens_splits_and_historical_syntax() -> any
         "historical source uses the ordinary language syntax tree"
     );
     assert!(doc.path().is_none());
-    keys(&mut app, "<space>'<A-a>Open historical version<ret>").await?;
+    keys(&mut app, "<space>'<ret>").await?;
     tokio::time::timeout(Duration::from_secs(10), async {
         while !current_ref!(app.editor)
             .1
@@ -805,20 +808,11 @@ async fn repository_history_selects_merge_parents_and_retains_nested_browsers() 
     preview_contains(&mut app, "fn side()").await?;
     assert!(current_ref!(app.editor).1.review().is_none());
 
-    tokio::time::timeout(Duration::from_secs(10), async {
-        while current_ref!(app.editor).1.review().is_none() {
-            keys(&mut app, "<C-v>").await.unwrap();
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    })
-    .await?;
-    ready(&mut app).await?;
-    let first = current_ref!(app.editor).1.id();
-    assert!(current_ref!(app.editor)
-        .1
-        .text()
-        .to_string()
-        .contains("fn side()"));
+    keys(&mut app, "<C-v>").await?;
+    preview_contains(&mut app, "fn side()").await?;
+    let (_, doc) = current_ref!(app.editor);
+    assert_eq!(doc.text().to_string(), "fn side() {}\n");
+    assert!(doc.review().is_none() && doc.is_content_readonly());
     // Restore the file browser, return to its commit browser, and choose the second parent.
     keys(&mut app, "<space>'<A-h>").await?;
     preview_contains(&mut app, &head[..12]).await?;
@@ -827,18 +821,12 @@ async fn repository_history_selects_merge_parents_and_retains_nested_browsers() 
     preview_contains(&mut app, "Review against parent 2 (").await?;
     keys(&mut app, "<ret>main.rs").await?;
     preview_contains(&mut app, "fn original()").await?;
-    tokio::time::timeout(Duration::from_secs(10), async {
-        while current_ref!(app.editor).1.id() == first {
-            keys(&mut app, "<C-s>").await.unwrap();
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    })
-    .await?;
+    keys(&mut app, "<A-o>").await?;
     ready(&mut app).await?;
     let (_, doc) = current_ref!(app.editor);
     assert!(doc.text().to_string().contains("fn original()"));
     assert!(doc.text().to_string().contains("fn main()"));
-    assert_eq!(app.editor.tree.views().count(), 3);
+    assert_eq!(app.editor.tree.views().count(), 2);
     assert_eq!(std::fs::read(workspace.join(".git/index"))?, index);
     assert_eq!(std::fs::read_to_string(&path)?, "fn main() {}\n");
     assert!(app.close().await.is_empty());

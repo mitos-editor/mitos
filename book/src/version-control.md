@@ -83,9 +83,8 @@ preview shows a diff so you can review the result.
 | `Ctrl-t` | Hide or show the preview |
 
 For deleted files, `Enter` opens a review. `Alt-o` also works when the preview is
-hidden. After opening a diff, `Space '` restores the picker, and further
-selections open as reviews. Use `Ctrl-v` / `Ctrl-s` to open them in a vertical /
-horizontal split.
+hidden. After opening a file or diff, `Space '` restores the picker.
+Use `Ctrl-v` / `Ctrl-s` to open the selected file in a vertical or horizontal split.
 
 Results refresh as files change, keeping the query and selected file. Remap these
 controls under `[keys.git-picker]`; shared navigation uses `[keys.picker]`.
@@ -149,11 +148,9 @@ after a refresh.
 To review two files side by side:
 
 1. Press `Space g s`, select a file, and press `Alt-o`.
-2. Press `Space '` to restore the picker and select another file.
-3. Press `Ctrl-v` to open the second diff in a vertical split.
-
-Use `Ctrl-w v` / `Ctrl-w s` to split an existing review. The command palette also
-lists the diff commands.
+2. Press `Ctrl-w v` for a vertical split or `Ctrl-w s` for a horizontal split.
+3. In the new split, press `Space '` to restore the picker, select another file,
+   and press `Alt-o`.
 
 Binary files and submodules show an explanation instead of a text diff. Very
 large files may be rejected, or their diffs shortened with a notice.
@@ -250,8 +247,9 @@ on disk.
 
 Press `Alt-l` in the changed-file picker or choose `vcs_stash_picker` from the
 command palette to browse the newest 500 stashes. Press `Enter` to browse a
-stash's saved staged version, working tree, and untracked files, then `Enter` on
-a file to review its saved changes. `Alt-Enter` keeps the picker open.
+stash's saved staged version, working tree, and untracked files. Press `Enter`
+on a file to open its saved version or `Alt-o` to open its diff. For deleted
+files, `Enter` opens the diff. `Alt-Enter` keeps the picker open.
 
 In the stash picker, use these shortcuts directly or choose an action with
 `Alt-a`:
@@ -394,9 +392,10 @@ detected renames. The preview shows the selected commit's diff against
 its first parent. `Ctrl-t` hides or shows the preview; `Alt-k` / `Alt-j` or
 `Alt-Up` / `Alt-Down` scroll it.
 
-Press `Enter` to open the diff in a review buffer. `Ctrl-v` / `Ctrl-s` open it in a
-vertical / horizontal split. `Space '` restores the picker with its query and
-selection, so you can open another comparison alongside it.
+Press `Enter` to open the file at the selected commit or `Alt-o` to open its diff
+in a review buffer. For a deletion, `Enter` opens the diff. `Ctrl-v` / `Ctrl-s`
+open the file in a vertical or horizontal split. `Space '` restores the picker
+with its query and selection.
 
 Use `Alt-a` to open the file's version at that commit or choose another parent
 of a merge commit. When browsing from an editable file buffer, it also offers a
@@ -422,8 +421,10 @@ compare with their first parent by default; use `Alt-a` to choose another parent
 `Alt-a` also offers historical versions and comparisons with an open buffer for
 that file.
 
-In the changed-file browser, `Alt-h` returns to the commit browser with its query
-and selection. `Space '` restores the last picker after opening a review.
+In the commit's file browser, `Enter` opens the file at that commit and `Alt-o`
+opens its diff against the selected parent. For a deletion, `Enter` opens the
+diff. `Alt-h` returns to the commit browser with its query and selection.
+`Space '` restores the last picker.
 
 ### Older versions and comparisons
 

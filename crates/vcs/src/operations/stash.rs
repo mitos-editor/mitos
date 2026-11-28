@@ -34,6 +34,7 @@ impl StashLayer {
 pub struct StashFile {
     path: PathBuf,
     layer: StashLayer,
+    deleted: bool,
 }
 
 impl StashFile {
@@ -42,6 +43,9 @@ impl StashFile {
     }
     pub fn untracked(&self) -> bool {
         self.layer == StashLayer::Untracked
+    }
+    pub fn is_deleted(&self) -> bool {
+        self.deleted
     }
     pub fn layer(&self) -> StashLayer {
         self.layer
@@ -149,6 +153,25 @@ impl GitRepository {
         file: &StashFile,
         trusted: bool,
     ) -> Result<crate::review::Comparison> {
+        self.read_stash_sources(entry, file, trusted, true)
+    }
+
+    pub fn read_stash_version(
+        &self,
+        entry: &StashEntry,
+        file: &StashFile,
+        trusted: bool,
+    ) -> Result<Vec<u8>> {
+        Ok(self.read_stash_sources(entry, file, trusted, false)?.after)
+    }
+
+    fn read_stash_sources(
+        &self,
+        entry: &StashEntry,
+        file: &StashFile,
+        trusted: bool,
+        include_base: bool,
+    ) -> Result<crate::review::Comparison> {
         let repo = self.open_read(trusted)?;
         let trees = trees(&repo, &entry.id)?;
         let read = |tree: &gix::Tree<'_>| -> Result<Vec<u8>> {
@@ -162,20 +185,23 @@ impl GitRepository {
                 None => Ok(Vec::new()),
             }
         };
-        let (before, after) = match file.layer {
-            StashLayer::Untracked => (
-                Vec::new(),
-                read(
-                    trees
-                        .untracked
-                        .as_ref()
-                        .context("Stash has no untracked tree")?,
-                )?,
-            ),
-            StashLayer::Staged => (read(&trees.base)?, read(&trees.index)?),
-            StashLayer::Worktree => (read(&trees.base)?, read(&trees.worktree)?),
+        let after = match file.layer {
+            StashLayer::Staged => &trees.index,
+            StashLayer::Worktree => &trees.worktree,
+            StashLayer::Untracked => trees
+                .untracked
+                .as_ref()
+                .context("Stash has no untracked tree")?,
         };
-        Ok(crate::review::Comparison { before, after })
+        let before = if include_base && !file.untracked() {
+            read(&trees.base)?
+        } else {
+            Vec::new()
+        };
+        Ok(crate::review::Comparison {
+            before,
+            after: read(after)?,
+        })
     }
 }
 
@@ -193,6 +219,7 @@ fn changed_paths(
     });
     let mut bytes = 0;
     diff.for_each_to_obtain_tree(after, |change| -> gix::Result<_> {
+        let deleted = matches!(change, Change::Deletion { .. });
         let location = match change {
             Change::Addition {
                 location,
@@ -226,7 +253,11 @@ fn changed_paths(
             files.len() < 20_000,
             "Stash contains too many files to display (limit 20000)"
         );
-        files.push(StashFile { path, layer });
+        files.push(StashFile {
+            path,
+            layer,
+            deleted,
+        });
         Ok(ControlFlow::Continue(()))
     })?;
     Ok(())

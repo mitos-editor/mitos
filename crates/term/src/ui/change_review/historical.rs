@@ -3,6 +3,7 @@ use super::ReviewView;
 use crate::compositor::DrawContext;
 use crate::{
     compositor::{Context, EventResult},
+    keymap::component::{action_hint, ComponentKeymaps, PickerAction},
     ui::picker::{
         scroll::{self, PreviewScroll},
         PickerPreview, PreviewAction,
@@ -12,6 +13,7 @@ use event::TaskController;
 use std::{sync::Arc, time::Duration};
 use tokio::sync::oneshot;
 use tui::buffer::Buffer;
+use ui_core::keymap::Keymap;
 use view::{
     features::change_review::{HistoricalReviewRequest, HistoricalReviewSnapshot},
     graphics::Rect,
@@ -24,6 +26,7 @@ type Key<T, K> = Box<dyn Fn(&T) -> Option<K>>;
 /// One selected comparison, canceled when hidden or replaced; pagination rows have no key.
 pub struct HistoricalReviewPreview<T, K> {
     key: Key<T, K>,
+    keymap: fn(&ComponentKeymaps) -> &Keymap<PickerAction>,
     capture: Capture<T>,
     selected: Option<(K, HistoricalReviewRequest)>,
     task: TaskController,
@@ -42,6 +45,7 @@ impl<T, K: Eq> HistoricalReviewPreview<T, K> {
     ) -> Self {
         Self {
             key: Box::new(key),
+            keymap: |maps| &maps.history_picker,
             capture: Box::new(capture),
             selected: None,
             task: TaskController::new(),
@@ -52,6 +56,11 @@ impl<T, K: Eq> HistoricalReviewPreview<T, K> {
             scroll: PreviewScroll::default(),
             opened_document: false,
         }
+    }
+
+    pub fn with_keymap(mut self, keymap: fn(&ComponentKeymaps) -> &Keymap<PickerAction>) -> Self {
+        self.keymap = keymap;
+        self
     }
 
     fn stop(&mut self) {
@@ -92,9 +101,6 @@ impl<T, K: Eq> HistoricalReviewPreview<T, K> {
 impl<T, K: Eq> PickerPreview<T> for HistoricalReviewPreview<T, K> {
     fn cancel(&mut self) {
         self.stop();
-    }
-    fn open_on_accept(&self, item: &T) -> bool {
-        (self.key)(item).is_some()
     }
     fn close_on_open(&self) -> bool {
         self.opened_document
@@ -188,8 +194,7 @@ impl<T, K: Eq> PickerPreview<T> for HistoricalReviewPreview<T, K> {
             );
         }
         if area.height > 1 {
-            use crate::keymap::component::{action_hint, PickerAction};
-            let keys = &cx.config.component_keys.history_picker;
+            let keys = (self.keymap)(&cx.config.component_keys);
             surface.set_stringn(
                 area.x,
                 area.bottom() - 1,
@@ -315,10 +320,6 @@ mod tests {
         assert!(preview.pending.is_some());
         let surface = render(&mut preview, 0, &mut app);
         assert!(preview.pending.is_none() && preview.snapshot.is_none());
-        assert!(
-            !preview.open_on_accept(&0),
-            "pagination rows must use normal picker acceptance"
-        );
         let text: String = surface.content.iter().map(|cell| cell.symbol()).collect();
         assert!(!text.contains("removed"));
         Ok(())
