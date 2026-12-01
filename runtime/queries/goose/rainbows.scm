@@ -1,3 +1,6 @@
+; SPDX-License-Identifier: Apache-2.0
+; From aardappel/goose at 96bc6e2d0efaa1dd87ec1b645d9f6a799590c242.
+
 ; Scopes are direct parents of paired delimiters.
 [
   (block)
