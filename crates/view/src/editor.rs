@@ -902,7 +902,7 @@ impl Editor {
         self.quicklist.replace(entries);
     }
 
-    /// Appends a view's location, preserving its exact selection.
+    /// Appends one quicklist entry per selection, in document order.
     pub fn add_to_quicklist(&mut self, view_id: ViewId) {
         let view = self.tree.get(view_id);
         let doc = &self.documents[&view.doc];
@@ -910,10 +910,12 @@ impl Editor {
             || QuicklistTarget::Document(doc.id()),
             |path| QuicklistTarget::Path(path.to_owned()),
         );
-        self.quicklist.push(QuicklistEntry {
-            target,
-            position: QuicklistPosition::Selection(doc.selection(view_id).clone()),
-        });
+        for &range in doc.selection(view_id) {
+            self.quicklist.push(QuicklistEntry {
+                target: target.clone(),
+                position: QuicklistPosition::Selection(range.into()),
+            });
+        }
     }
 
     pub fn jump_next_quicklist(&mut self, view_id: ViewId, count: usize, same_file: bool) -> bool {
