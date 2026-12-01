@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use editor_core::Selection;
+use editor_core::{Range, Selection};
 use term::{
     application::TestApplication,
     config::{Config, ConfigLoadError},
@@ -155,12 +155,12 @@ async fn quicklist_activation_keeps_stale_columns_on_their_original_lines() -> a
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn quicklist_add_saved_location_preserves_selection_and_existing_entries(
-) -> anyhow::Result<()> {
+async fn quicklist_add_saved_selections_as_separate_entries() -> anyhow::Result<()> {
     let mut f = Fixture::new(&["first.txt", "second.txt"])?;
     let id = f.app.editor.open(&f.paths[0], Action::Replace)?;
     let view_id = f.app.editor.tree.focus();
-    let selection = Selection::single(10, 6);
+    let ranges = [Range::new(1, 4), Range::new(10, 6)];
+    let selection = Selection::new(ranges.into_iter().collect(), 1);
     f.app
         .editor
         .document_mut(id)
@@ -169,21 +169,18 @@ async fn quicklist_add_saved_location_preserves_selection_and_existing_entries(
     f.app.editor.quicklist.set_current(Some(0));
     let original = f.app.editor.quicklist.entries().to_vec();
     f.keys("v<A-q>").await?;
+    assert_eq!(f.app.editor.quicklist.entries().len(), 4);
     assert_eq!(&f.app.editor.quicklist.entries()[..2], original.as_slice());
     assert_eq!(f.app.editor.quicklist.current(), Some(0));
-    assert_eq!(
-        f.app.editor.quicklist.entries()[2],
-        QuicklistEntry {
-            target: QuicklistTarget::Path(f.paths[0].clone()),
-            position: QuicklistPosition::Selection(selection.clone()),
-        }
-    );
+    assert_eq!(current_ref!(f.app.editor).1.selection(view_id), &selection);
     assert!(f.app.editor.close_document(id, false).is_ok());
     f.app.editor.quicklist.set_current(Some(1));
-    f.keys("]q").await?;
-    let (view, doc) = current_ref!(f.app.editor);
-    assert_eq!(doc.path(), Some(f.paths[0].as_path()));
-    assert_eq!(doc.selection(view.id), &selection);
+    for range in ranges {
+        f.keys("]q").await?;
+        let (view, doc) = current_ref!(f.app.editor);
+        assert_eq!(doc.path(), Some(f.paths[0].as_path()));
+        assert_eq!(doc.selection(view.id), &Selection::from(range));
+    }
     f.finish().await;
     Ok(())
 }
