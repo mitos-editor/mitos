@@ -587,6 +587,12 @@
     "url": "https://github.com/camdencheek/tree-sitter-go-mod/archive/2e886870578eeba1927a2dc4bd2e2b3f598c5f9a.tar.gz",
     "hash": "sha256-3ggAKPKcgLXKFri1GZoa5eGbBAcBYKdLepv8z3GjwiQ="
   },
+  "goose": {
+    "git": "https://github.com/aardappel/goose",
+    "rev": "96bc6e2d0efaa1dd87ec1b645d9f6a799590c242",
+    "url": "https://github.com/aardappel/goose/archive/96bc6e2d0efaa1dd87ec1b645d9f6a799590c242.tar.gz",
+    "hash": "sha256-D0uoNZAsu2QyxmHHCNmW24+U3tAb5998QWIHIkH9AAQ="
+  },
   "gotmpl": {
     "git": "https://github.com/ngalaiko/tree-sitter-go-template",
     "rev": "06b2fd2ac32a7be71cdcf925eeeb868a68e2acde",

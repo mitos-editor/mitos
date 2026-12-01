@@ -63,6 +63,7 @@ ghostty-ls = { command = "ghostty-ls" } # https://github.com/MKindberg/ghostty-l
 gitlab-ci-ls = { command = "gitlab-ci-ls" }
 gleam = { command = "gleam", args = ["lsp"] }
 gn-language-server = { command = "gn-language-server" }
+goose = { command = "goose", args = ["lsp"] }
 groovy-language-server = { command = "groovy-language-server" }
 glsl_analyzer = { command = "glsl_analyzer" }
 glsld = { command = "glsld", args = ["--stdio"] }
@@ -5867,3 +5868,16 @@ language-servers = ["strz"]
 [[grammar]]
 name = "structurizr"
 source = { git = "https://github.com/sinon/tree-sitter-structurizr", rev = "301152e1207534e792c0cd0aaea3436e2e26984c", subpath = "crates/strz-grammar" }
+
+[[language]]
+name = "goose"
+scope = "source.goose"
+file-types = ["goose"]
+comment-token = "//"
+block-comment-tokens = { start = "/*", end = "*/" }
+indent = { tab-width = 4, unit = "    " }
+language-servers = ["goose"]
+
+[[grammar]]
+name = "goose"
+source = { git = "https://github.com/aardappel/goose", subpath = "tree-sitter", rev = "96bc6e2d0efaa1dd87ec1b645d9f6a799590c242" }
