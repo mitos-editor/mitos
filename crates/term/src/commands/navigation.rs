@@ -2,22 +2,14 @@
 
 use super::context::Context;
 use crate::{
+    commands::movement::{
+        extend_next_char, extend_prev_char, extend_till_char, extend_till_prev_char,
+        extend_to_first_nonwhitespace, extend_to_line_end, extend_to_line_end_newline,
+        extend_to_line_start, goto_first_nonwhitespace, goto_line_end, goto_line_end_newline,
+        goto_line_start,
+    },
     commands::picker::PathStyleConfig,
     ui::{self, overlay::overlaid, Picker},
-    commands::movement::{
-        extend_to_line_end_newline,
-        extend_to_line_end,
-        extend_to_line_start,
-        extend_to_first_nonwhitespace,
-        goto_line_end_newline,
-        goto_line_end,
-        goto_line_start,
-        goto_first_nonwhitespace,
-        extend_next_char,
-        extend_prev_char,
-        extend_till_char,
-        extend_till_prev_char,
-    },
 };
 use editor_core::{
     chars::char_is_word,
@@ -578,7 +570,6 @@ fn jump_to_word(cx: &mut Context, behaviour: Movement) {
     jump_to_label(cx, words, behaviour)
 }
 
-
 struct FlashMatch {
     range: Range,
     label: char,
@@ -620,7 +611,8 @@ fn flash_chunks(editor: &mut Editor, input: &str, forward: bool) -> Option<Vec<F
             }
         }
     } else {
-        let search_range = (text.line_to_char_idx(text.char_to_line_idx(doc.view_offset(view.id).anchor))
+        let search_range = (text
+            .line_to_char_idx(text.char_to_line_idx(doc.view_offset(view.id).anchor))
             ..(primary_selection.anchor - input.len() + 1))
             .rev();
         for pos in search_range {
