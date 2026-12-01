@@ -769,7 +769,7 @@ fn flash_impl_rec(
 
         let key_input = event.char().filter(|_| event.modifiers.is_empty()); // ys: apparently ignore some control char presses
 
-        if is_first_call && key_input.is_some() {
+        if is_first_call {
             // ys: apparently ignore some control char presses and move on within the same first call of the function
             doc_mut!(cx.editor, &doc_id).remove_jump_labels(view_id);
             let new_search_str = format!("{}{}", search_str, key_input.unwrap());
@@ -790,7 +790,7 @@ fn flash_impl_rec(
         let primary_selection = doc.selection(view.id).primary();
 
         // check if we've hit a match; allow for search of length 1
-        if !is_first_call && !search_str.is_empty() && key_input.is_some() {
+        if !is_first_call && !search_str.is_empty() {
             //ys: check the case where the input is a label
             if let Some(ref chunks) = possible_chunks {
                 let key_char = key_input.unwrap();
