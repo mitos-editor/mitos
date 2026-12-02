@@ -584,7 +584,7 @@ fn flash_chunks(editor: &mut Editor, input: &str, forward: bool) -> Option<Vec<F
 
     // Calculate the jump candidates: ranges for any visible words with two or
     // more characters.
-    let alphabet = &editor.config().jump_label_alphabet; // TODO: alternatively default to ('a'..='z').chain('A'..='Z').collect()
+    let alphabet = &editor.config().jump_label_alphabet;
     if alphabet.is_empty() {
         return None;
     }
