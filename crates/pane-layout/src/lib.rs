@@ -99,7 +99,7 @@ pub enum SplitStrategy {
     Balanced,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Direction {
     Up,
     Down,
@@ -326,6 +326,21 @@ impl<K: Key, P: Pane<K>> Tree<K, P> {
     }
 
     pub fn split(&mut self, pane: P, layout: Layout) -> K {
+        let direction = match layout {
+            Layout::Horizontal => Direction::Down,
+            Layout::Vertical => Direction::Right,
+        };
+        self.split_in_direction(pane, direction)
+    }
+
+    /// Insert a pane next to the focused pane and give the new pane focus.
+    pub fn split_in_direction(&mut self, pane: P, direction: Direction) -> K {
+        let (layout, before) = match direction {
+            Direction::Up => (Layout::Horizontal, true),
+            Direction::Down => (Layout::Horizontal, false),
+            Direction::Left => (Layout::Vertical, true),
+            Direction::Right => (Layout::Vertical, false),
+        };
         let focus = self.focus;
         let parent = self.nodes[focus].parent;
 
@@ -341,7 +356,6 @@ impl<K: Key, P: Pane<K>> Tree<K, P> {
             _ => unreachable!(),
         };
         if container.layout == layout {
-            // insert node after the current item if there is children already
             let pos = if container.children.is_empty() {
                 0
             } else {
@@ -350,7 +364,7 @@ impl<K: Key, P: Pane<K>> Tree<K, P> {
                     .iter()
                     .position(|child| child.id == focus)
                     .unwrap();
-                pos + 1
+                pos + usize::from(!before)
             };
             container.insert_child(pos, node);
             self.nodes[node].parent = parent;
@@ -366,8 +380,9 @@ impl<K: Key, P: Pane<K>> Tree<K, P> {
                 } => container,
                 _ => unreachable!(),
             };
-            container.push_child(focus);
-            container.push_child(node);
+            let (first, second) = if before { (node, focus) } else { (focus, node) };
+            container.push_child(first);
+            container.push_child(second);
             self.nodes[focus].parent = split;
             self.nodes[node].parent = split;
 

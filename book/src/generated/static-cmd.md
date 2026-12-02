@@ -331,6 +331,10 @@
 | `split_down_new` | Open a scratch buffer below | normal: `` <C-w>ns ``, `` <space>wns ``, `` <C-w>n<C-s> ``, `` <space>wn<C-s> ``, select: `` <C-w>ns ``, `` <space>wns ``, `` <C-w>n<C-s> ``, `` <space>wn<C-s> `` |
 | `split_right` | Split right | normal: `` <C-w>S ``, `` <C-w>v ``, `` <space>wS ``, `` <space>wv ``, `` <C-w><C-v> ``, `` <space>w<C-v> ``, select: `` <C-w>S ``, `` <C-w>v ``, `` <space>wS ``, `` <space>wv ``, `` <C-w><C-v> ``, `` <space>w<C-v> `` |
 | `split_right_new` | Open a scratch buffer to the right | normal: `` <C-w>nS ``, `` <C-w>nv ``, `` <space>wnS ``, `` <space>wnv ``, `` <C-w>n<C-v> ``, `` <space>wn<C-v> ``, select: `` <C-w>nS ``, `` <C-w>nv ``, `` <space>wnS ``, `` <space>wnv ``, `` <C-w>n<C-v> ``, `` <space>wn<C-v> `` |
+| `split_left` | Split left |  |
+| `split_left_new` | Open a scratch buffer to the left |  |
+| `split_up` | Split up |  |
+| `split_up_new` | Open a scratch buffer above |  |
 | `close_view` | Close current view | normal: `` <C-w>q ``, `` <space>wq ``, `` <C-w><C-q> ``, `` <space>w<C-q> ``, select: `` <C-w>q ``, `` <space>wq ``, `` <C-w><C-q> ``, `` <space>w<C-q> `` |
 | `close_other_views` | Close views except current | normal: `` <C-w>o ``, `` <space>wo ``, `` <C-w><C-o> ``, `` <space>w<C-o> ``, select: `` <C-w>o ``, `` <space>wo ``, `` <C-w><C-o> ``, `` <space>w<C-o> `` |
 | `select_register` | Select register | normal: `` " ``, select: `` " `` |

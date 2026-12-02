@@ -47,8 +47,11 @@ the same window menu. To show a different file after splitting, use `Space b`
 or `:open`. In a picker, `Ctrl-v` opens the selected file to the right and
 `Ctrl-s` opens it below.
 
-Use `:split-down <path>` or `:split-right <path>` to open a file in a split. To
-start with files in separate views, see [Starting Mitos](./invocation.md).
+Use `:split-left`, `:split-down`, `:split-up`, or `:split-right` to show the
+current buffer in that direction. Add a path to open a file there. To bind a
+split command to a key, see [Key remapping](./remapping.md).
+
+To start with files in separate views, see [Starting Mitos](./invocation.md).
 
 Press `Ctrl-e` to switch between the editor and the
 [file explorer sidebar](./pickers.md#sidebar). Jumping left from a split at the

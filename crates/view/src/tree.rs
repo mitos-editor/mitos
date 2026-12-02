@@ -40,8 +40,8 @@ impl Tree {
     pub(crate) fn insert(&mut self, view: View) -> ViewId {
         self.layout.insert(view)
     }
-    pub(crate) fn split(&mut self, view: View, layout: Layout) -> ViewId {
-        self.layout.split(view, layout)
+    pub(crate) fn split(&mut self, view: View, direction: Direction) -> ViewId {
+        self.layout.split_in_direction(view, direction)
     }
     pub(crate) fn remove(&mut self, id: ViewId) {
         self.layout.remove(id);

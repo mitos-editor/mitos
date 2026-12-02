@@ -75,6 +75,10 @@
 | `:split-right-new`, `:vnew`, `:split-vertical-new` | Open a scratch buffer to the right. |
 | `:split-down`, `:hs`, `:sp`, `:split-horizontal` | Split down, optionally opening a file. |
 | `:split-down-new`, `:hnew`, `:split-horizontal-new` | Open a scratch buffer below. |
+| `:split-left` | Split left, optionally opening a file. |
+| `:split-left-new` | Open a scratch buffer to the left. |
+| `:split-up` | Split up, optionally opening a file. |
+| `:split-up-new` | Open a scratch buffer above. |
 | `:tutor` | Open the tutorial. |
 | `:goto`, `:g` | Go to line number. |
 | `:set-language`, `:lang` | Set the language of current buffer (show current language if no value specified). |
