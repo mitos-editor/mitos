@@ -1256,7 +1256,7 @@ async fn native_fetch_updates_tracking_refs_and_fetch_head_without_checkout() ->
 async fn branch_pages_replay_and_continue_across_packed_and_loose_refs() -> Result<()> {
     let dir = initial()?;
     let repo = GitRepository::discover(dir.path())?;
-    let git = repo.open(false)?;
+    let git = gix::open::Options::isolated().open(dir.path())?;
     let id = git.head_id()?.detach();
     for index in 0..205 {
         git.reference(
@@ -1307,7 +1307,7 @@ async fn branch_pages_replay_and_continue_across_packed_and_loose_refs() -> Resu
 async fn branch_pages_publish_before_a_later_ref_error() -> Result<()> {
     let dir = initial()?;
     let repo = GitRepository::discover(dir.path())?;
-    let git = repo.open(false)?;
+    let git = gix::open::Options::isolated().open(dir.path())?;
     let id = git.head_id()?.detach();
     for index in 0..205 {
         git.reference(
