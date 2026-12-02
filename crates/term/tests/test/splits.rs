@@ -3,6 +3,38 @@ use super::*;
 use stdx::path;
 
 #[tokio::test(flavor = "multi_thread")]
+async fn split_commands_open_in_the_named_direction() -> anyhow::Result<()> {
+    let mut app = helpers::AppBuilder::new().build()?;
+    let original = app.editor.tree.focus();
+
+    for (keys, right) in [
+        ("<C-w>s", false),
+        ("<C-w>S", true),
+        ("<space>ws", false),
+        ("<space>wS", true),
+        (":split-down<ret>", false),
+        (":split-right<ret>", true),
+    ] {
+        helpers::keys(&mut app, keys).await?;
+        helpers::assert_status_not_error(&app.editor);
+        assert_eq!(app.editor.tree.views().count(), 2, "{keys}");
+        let current = app.editor.tree.focus();
+        let before = app.editor.tree.get(original).area;
+        let after = app.editor.tree.get(current).area;
+        if right {
+            assert!(after.x > before.x && after.y == before.y, "{keys}");
+        } else {
+            assert!(after.y > before.y && after.x == before.x, "{keys}");
+        }
+        helpers::keys(&mut app, "<C-w>q").await?;
+        assert_eq!(app.editor.tree.focus(), original);
+    }
+
+    assert!(app.close().await.is_empty());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn split_strategy_can_be_changed_through_runtime_commands() -> anyhow::Result<()> {
     let mut app = helpers::AppBuilder::new()
         .with_lang_loader(language::syntax::Loader::default())

@@ -64,8 +64,8 @@ FLAGS:
     --log <file>                   Specify a file to use for logging
                                    (default file: mitos.log in the cache directory)
     -V, --version                  Print version information
-    --vsplit                       Split all given files vertically into different windows
-    --hsplit                       Split all given files horizontally into different windows
+    --vsplit                       Open files side by side
+    --hsplit                       Open files one above the other
     -w, --working-dir <path>       Specify an initial working directory
     +[N]                           Open the first file or piped input at line N, or the last line
                                    if N is not specified.

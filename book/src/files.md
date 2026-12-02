@@ -34,21 +34,21 @@ requires a terminal that supports clickable links.
 
 | Keys | Action |
 | --- | --- |
-| `Ctrl-w v` | Split vertically, showing the current buffer |
-| `Ctrl-w s` | Split horizontally, showing the current buffer |
+| `Ctrl-w s` | Show the current buffer in a new view below |
+| `Ctrl-w S` | Show the current buffer in a new view to the right |
 | `Ctrl-w h` / `j` / `k` / `l` | Focus the split to the left / below / above / right |
 | `Ctrl-w w` / `Ctrl-w W` | Focus the next / previous pane, including the visible sidebar |
 | `Ctrl-w H` / `J` / `K` / `L` | Swap the current view with an adjacent view |
 | `Ctrl-w q` | Close the current view |
 | `Ctrl-w o` | Keep only the current view |
 
-Press the keys in sequence, for example `Ctrl-w`, then `v`. `Space w` opens
+Press the keys in sequence, for example `Ctrl-w`, then `s`. `Space w` opens
 the same window menu. To show a different file after splitting, use `Space b`
-or `:open`. In a picker, `Ctrl-v` opens the selected file vertically and
-`Ctrl-s` opens it horizontally.
+or `:open`. In a picker, `Ctrl-v` opens the selected file to the right and
+`Ctrl-s` opens it below.
 
-You can also use `:split-vertical <path>` or `:split-horizontal <path>`. To start with files in
-separate views, see [Starting Mitos](./invocation.md).
+Use `:split-down <path>` or `:split-right <path>` to open a file in a split. To
+start with files in separate views, see [Starting Mitos](./invocation.md).
 
 Press `Ctrl-e` to switch between the editor and the
 [file explorer sidebar](./pickers.md#sidebar). Jumping left from a split at the

@@ -19,7 +19,7 @@ The title in the top border identifies the picker.
 
 Use `Ctrl-n` and `Ctrl-p` or the arrow keys to move between results. `Enter`
 opens the selected item; `Alt-Enter` opens it in the background while keeping
-the picker open. `Ctrl-v` opens a vertical split and `Ctrl-s` a horizontal one.
+the picker open. `Ctrl-v` opens a split to the right and `Ctrl-s` opens one below.
 `Ctrl-t` toggles the preview. `Esc` closes the picker.
 
 Scroll the preview with `Alt-j` / `Alt-k` or `Alt-Down` / `Alt-Up`. Each press
