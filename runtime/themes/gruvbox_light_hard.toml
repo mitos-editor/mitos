@@ -1,0 +1,9 @@
+# Author: Twinkle <saintwinkle@gmail.com>
+# License: MPL-2.0 (see licenses/gruvbox_light_hard.license)
+# Adapted from https://github.com/helix-editor/helix/blob/eb3c4e9f005d323ea8de828c23b4a7c0903a5702/runtime/themes/gruvbox_light_hard.toml
+# Gruvbox palette: https://github.com/morhetz/gruvbox (see licenses/gruvbox.license)
+
+inherits = "gruvbox_light"
+
+[palette]
+bg0 = "#f9f5d7" # main background
