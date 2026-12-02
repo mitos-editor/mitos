@@ -25,13 +25,19 @@ Helix built a strong foundation. Mitos is a chance to build on it at a faster pa
 
 ## Installation
 
-On Linux and macOS:
+Direct download:
 
 ```sh
 curl -fsSL https://mitos.computer/install.sh | sh
 ```
 
-On Windows, run in PowerShell:
+Homebrew (Linux and macOS)
+
+```sh
+brew install mitos
+```
+
+PowerShell (Windows):
 
 ```powershell
 & ([scriptblock]::Create((Invoke-RestMethod https://mitos.computer/install.ps1)))
