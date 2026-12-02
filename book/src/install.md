@@ -1,11 +1,14 @@
 # Installation
 
 Mitos runs on Linux, macOS, and Windows. The executable is called `ms`.
-Use the [installer](#installer), download a [release archive](#release-archives),
-or use a Linux [AppImage](#appimage) or [Debian package](#debian-and-ubuntu).
+Use the [installer](#installer), install with [Homebrew](#homebrew-linux-and-macos),
+download a [release archive](#release-archives), or use a Linux
+[AppImage](#appimage) or [Debian package](#debian-and-ubuntu).
 You can also [build from source](./building-from-source.md).
 
-## Direct download (Linux and macOS)
+## Installer
+
+### Linux and macOS
 
 ```sh
 curl -fsSL https://mitos.computer/install.sh | sh
@@ -28,15 +31,7 @@ it with an older `--version` switches back. Use `--install-dir` and `--bin-dir`
 to choose other directories. The installer leaves an existing `ms` from another
 installation alone. View the [shell installer source](https://github.com/mitos-editor/mitos/blob/main/book/install/install.sh).
 
-## Homebrew (Linux and macOS)
-
-If you use Homebrew, run the following command to get started:
-
-```sh
-brew install mitos
-```
-
-## Windows
+### Windows
 
 Run in PowerShell 5.1 or newer:
 
@@ -58,7 +53,7 @@ Use `-InstallDir` for another location, or `-NoModifyPath` to manage `Path`
 yourself. Rerun to upgrade or select another version.
 View the [PowerShell installer source](https://github.com/mitos-editor/mitos/blob/main/book/install/install.ps1).
 
-## Nightly builds
+### Nightly builds
 
 Nightlies contain recent changes from `main` and may have bugs. The installer
 uses stable releases by default. To try the latest successful nightly:
@@ -79,13 +74,19 @@ as `--version` or `-Version`. An explicit version overrides the channel.
 The last 14 nightly builds remain available on GitHub. Previously installed
 versions remain on your machine.
 
-## Uninstall
+### Uninstall
 
 On Linux/macOS, remove the installer-created `~/.local/bin/ms` symlink and
 `~/.local/share/mitos` directory. On Windows, remove `%LOCALAPPDATA%\Mitos` and
 its `bin` entry from your user `Path`. Adjust these paths for custom installs.
 Your configuration and personal dictionaries remain in the Mitos configuration
 and state directories.
+
+## Homebrew (Linux and macOS)
+
+```sh
+brew install mitos
+```
 
 ## Release archives
 
@@ -105,7 +106,7 @@ Extract the archive and keep `runtime/` beside `ms` (`ms.exe` on Windows).
 It contains the themes, language queries, dictionaries, and compiled grammars.
 No Rust toolchain or grammar compilation is needed.
 
-## Linux and macOS
+### Linux and macOS
 
 For example, install version `0.2.0` on an Apple Silicon Mac, using
 [GitHub CLI](https://cli.github.com/):
@@ -124,7 +125,7 @@ using the table above. You can also download the archive in your browser.
 Add `~/.local/bin` to your shell's `PATH` if it is not already there.
 Mitos follows the executable's symlink to find the bundled runtime.
 
-## Windows
+### Windows
 
 Extract the ZIP to a permanent directory, such as
 `$HOME\Apps\Mitos\mitos-v0.2.0-x86_64-windows`. Add that directory to your
