@@ -19,7 +19,7 @@ impl PreparedOperation {
             repo.index_path(),
             gix::lock::acquire::Fail::Immediately,
             None,
-            0,
+            repo.refs.shared_repository_permissions,
         )?;
         self.ensure_current()?;
         let mut index = repo.open_index()?;

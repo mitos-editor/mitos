@@ -5496,6 +5496,7 @@ dependencies = [
  "dunce",
  "event",
  "gix",
+ "gix-fs",
  "log",
  "parking_lot 0.12.5",
  "ropey",

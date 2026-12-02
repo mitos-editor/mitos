@@ -149,8 +149,7 @@ fn execute_inner(
     }
     let upstream = if let Some(branch) = branch {
         let source = format!("refs/heads/{branch}");
-        let Some(selected) = pull_refspecs(specs, source.as_bytes().as_bstr(), repo.object_hash())?
-        else {
+        let Some(selected) = pull_refspecs(specs, source.as_bytes().as_bstr())? else {
             return Ok(NativeOutcome::Unsupported("fetch refspecs"));
         };
         upstream.replace_refspecs(
@@ -182,7 +181,7 @@ fn execute_inner(
         repo.git_dir().join("FETCH_HEAD"),
         gix::lock::acquire::Fail::Immediately,
         None,
-        0,
+        Default::default(),
     )?;
     #[cfg(windows)]
     let connection = if upstream
@@ -348,14 +347,13 @@ fn record_default_head(
 fn pull_refspecs(
     specs: &[gix::refspec::RefSpec],
     source: &gix::bstr::BStr,
-    hash: gix::hash::Kind,
 ) -> Result<Option<Vec<BString>>> {
     use gix::refspec::{instruction::Fetch, Instruction};
     // Match configured mappings rather than inventing a conventional tracking
     // name. Specializing to this source avoids fetching unrelated branches.
     let item = gix::refspec::match_group::Item {
         full_ref_name: source,
-        target: hash.null_ref(),
+        target: None,
         object: None,
     };
     let outcome =
@@ -403,8 +401,7 @@ mod tests {
         let raw = b"+refs/heads/main:refs/remotes/origin/non-utf8-\xff";
         let spec =
             gix::refspec::parse(raw.as_bstr(), gix::refspec::parse::Operation::Fetch)?.to_owned();
-        let selected =
-            pull_refspecs(&[spec], "refs/heads/main".into(), gix::hash::Kind::Sha1)?.unwrap();
+        let selected = pull_refspecs(&[spec], "refs/heads/main".into())?.unwrap();
         assert_eq!(
             selected,
             vec![

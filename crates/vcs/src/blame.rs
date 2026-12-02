@@ -52,7 +52,7 @@ pub(super) fn watched_paths(repo: &gix::Repository) -> Result<Vec<PathBuf>> {
         if let Ok(spec) = repo.rev_parse(revision.as_bstr())
             && let Some(reference) = spec.first_reference()
         {
-            let name = reference.name.as_bstr();
+            let name = reference.name().as_bstr();
             let directory = if name.starts_with(b"refs/") {
                 repo.common_dir()
             } else {

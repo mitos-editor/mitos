@@ -1025,6 +1025,14 @@ async fn branch_creation_inherits_tracking_like_git() -> Result<()> {
     exec_git_cmd(&["config", "branch.autoSetupMerge", "inherit"], root);
     exec_git_cmd(&["config", "branch.autoSetupRebase", "remote"], root);
     exec_git_cmd(&["branch", "oracle"], root);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(
+            root.join(".git/config"),
+            std::fs::Permissions::from_mode(0o600),
+        )?;
+    }
     let repo = GitRepository::discover(root)?;
     execute(
         &repo,
@@ -1033,6 +1041,14 @@ async fn branch_creation_inherits_tracking_like_git() -> Result<()> {
         },
     )
     .await?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(root.join(".git/config"))?
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
     let git = repo.open_read(true)?;
     let config = git.config_snapshot();
     for key in ["remote", "merge", "rebase"] {

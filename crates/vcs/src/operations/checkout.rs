@@ -254,7 +254,7 @@ impl PreparedOperation {
             repo.index_path(),
             gix::lock::acquire::Fail::Immediately,
             None,
-            0,
+            repo.refs.shared_repository_permissions,
         )?;
         self.ensure_current()?;
         let fail = gix::lock::acquire::Fail::Immediately;
@@ -368,7 +368,7 @@ impl PreparedOperation {
                 std::fs::create_dir_all(destination.parent().unwrap())?;
                 let source = prepared.join(&relative);
                 if std::fs::symlink_metadata(&source)?.is_symlink() {
-                    gix::fs::symlink::create(&std::fs::read_link(&source)?, &destination)?;
+                    gix_fs::symlink::create(&std::fs::read_link(&source)?, &destination)?;
                 } else {
                     let mut file = std::fs::OpenOptions::new()
                         .write(true)
