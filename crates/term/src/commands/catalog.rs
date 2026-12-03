@@ -454,6 +454,9 @@ pub struct TypableCommand {
 #[derive(Clone, Copy)]
 pub enum CommandAction {
     Committed(fn(&mut compositor::Context, Args) -> anyhow::Result<()>),
+    CommittedWithCallback(
+        fn(&mut compositor::Context, Args) -> anyhow::Result<compositor::Callback>,
+    ),
     Preview(fn(&mut compositor::Context, Args, PromptEvent) -> anyhow::Result<()>),
 }
 
@@ -463,11 +466,14 @@ impl CommandAction {
         cx: &mut compositor::Context,
         args: Args,
         event: PromptEvent,
-    ) -> anyhow::Result<()> {
+    ) -> anyhow::Result<Option<compositor::Callback>> {
         match self {
-            Self::Committed(run) if event == PromptEvent::Validate => run(cx, args),
-            Self::Committed(_) => Ok(()),
-            Self::Preview(run) => run(cx, args, event),
+            Self::Committed(run) if event == PromptEvent::Validate => run(cx, args).map(|()| None),
+            Self::CommittedWithCallback(run) if event == PromptEvent::Validate => {
+                run(cx, args).map(Some)
+            }
+            Self::Committed(_) | Self::CommittedWithCallback(_) => Ok(None),
+            Self::Preview(run) => run(cx, args, event).map(|()| None),
         }
     }
 }
@@ -1320,7 +1326,7 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         name: "vcs-conflict-next",
         aliases: &[],
         doc: "Move to the next conflict; pass previous to move backwards.",
-        action: CommandAction::Committed(super::conflicts::navigate),
+        action: CommandAction::CommittedWithCallback(super::conflicts::navigate),
         args: CommandArgs::new(&[], &[completers::none]),
     },
     TypableCommand {

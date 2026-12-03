@@ -1485,6 +1485,39 @@ async fn conflict_navigation_counts_wrap_and_resolution_macros_replay() -> anyho
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn conflict_navigation_places_the_opening_marker_at_the_top() -> anyhow::Result<()> {
+    let prefix = "before\n".repeat(20);
+    let conflict = "<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> topic\n";
+    let mut config = test_config();
+    config.editor.scroll.padding = 5;
+    config.keys = toml::from_str("[normal]\nF5 = ':vcs-conflict-next'")?;
+    let mut app = AppBuilder::new()
+        .with_config(config)
+        .with_input_text(format!("#[|]#{prefix}{conflict}"))
+        .build()?;
+
+    for keys in ["]m", "[m", ":vcs-conflict-next<ret>", "<F5>"] {
+        press_keys(&mut app, keys).await?;
+        let (view, doc) = current_ref!(app.editor);
+        let cursor = doc
+            .selection(view.id)
+            .primary()
+            .cursor(doc.text().slice(..));
+        let offset = doc.view_offset(view.id);
+        assert_eq!(cursor, prefix.len(), "{keys}");
+        assert_eq!(
+            (offset.anchor, offset.vertical_offset),
+            (cursor, 0),
+            "{keys}"
+        );
+        press_keys(&mut app, "gg").await?;
+    }
+
+    assert!(app.close().await.is_empty());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn conflict_line_numbers_share_a_start_and_advance_by_the_longest_side() -> anyhow::Result<()>
 {
     let original = "préfix\n<<<<<<< HEAD\ncurrent one\ncurrent two\n||||||| base\nbase one\nbase two\nbase three\n=======\nincoming one\nincoming two\nincoming three\nincoming four\n>>>>>>> topic\nsuffix\n";

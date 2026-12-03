@@ -58,8 +58,6 @@ pub fn navigate(editor: &mut Editor, forward: bool, count: usize) -> Result<()> 
     let jump = (doc.id(), doc.selection(view.id).clone());
     view.push_jump(doc, jump);
     doc.set_selection(view.id, Selection::point(pos));
-    // Show as much of the conflict as fits below its opening marker.
-    crate::align_view(doc, view, crate::Align::Top);
     editor.set_status(format!("Conflict {} of {}", index + 1, total));
     Ok(())
 }

@@ -116,10 +116,12 @@ impl Command {
         cx: &mut compositor::Context,
         args: Args,
         preview: &mut GotoLinePreview,
-    ) -> anyhow::Result<()> {
+    ) -> anyhow::Result<Option<compositor::Callback>> {
         match self.invocation {
             Invocation::Typable(command) => if command.name == "goto" {
-                preview.handle(cx.editor, args, PromptEvent::Validate)
+                preview
+                    .handle(cx.editor, args, PromptEvent::Validate)
+                    .map(|()| None)
             } else {
                 preview.abort(cx.editor);
                 command.action.execute(cx, args, PromptEvent::Validate)
@@ -128,7 +130,7 @@ impl Command {
             Invocation::Shell(behavior) => {
                 cx.editor
                     .request_shell_filter(cx.editor.tree.focus(), &args.join(" "), behavior);
-                Ok(())
+                Ok(None)
             }
         }
     }
@@ -158,11 +160,12 @@ impl Sequence {
                 Step::Command(command) => {
                     let mut args = command.arguments(cx.editor, cx.jobs.interactive_shell());
                     if let Some(result) = args.as_mut().now_or_never() {
-                        if let Err(error) =
-                            result.and_then(|args| command.apply(cx, args, &mut self.preview))
-                        {
-                            self.preview.abort(cx.editor);
-                            return Err(error);
+                        match result.and_then(|args| command.apply(cx, args, &mut self.preview)) {
+                            Ok(callback) => callbacks.extend(callback),
+                            Err(error) => {
+                                self.preview.abort(cx.editor);
+                                return Err(error);
+                            }
                         }
                         continue;
                     }
@@ -180,7 +183,12 @@ impl Sequence {
                             let result = match result
                                 .and_then(|args| command.apply(cx, args, &mut self.preview))
                             {
-                                Ok(()) => self.run(cx),
+                                Ok(callback) => {
+                                    if let Some(callback) = callback {
+                                        callback(compositor, cx);
+                                    }
+                                    self.run(cx)
+                                }
                                 Err(error) => {
                                     self.preview.abort(cx.editor);
                                     Err(error)
