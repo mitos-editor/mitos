@@ -40,6 +40,7 @@ pub struct EditorView {
     pub(super) sidebar: Option<super::sidebar::Sidebar>,
     sidebar_area: Option<Rect>,
     resizing: Option<resize::Resize>,
+    sidebar_drag: bool,
     pub keymaps: Keymaps,
     pending_auto_info_since: Option<Instant>,
     on_next_key: Option<OnKeyCallback>,
@@ -57,6 +58,7 @@ impl EditorView {
             sidebar: None,
             sidebar_area: None,
             resizing: None,
+            sidebar_drag: false,
             keymaps,
             pending_auto_info_since: None,
             on_next_key: None,
@@ -623,6 +625,9 @@ impl Component for EditorView {
             });
             if !context.editor.config().mouse.enable {
                 return EventResult::Consumed(None);
+            }
+            if let Some(result) = self.handle_sidebar_drag(mouse, context) {
+                return result;
             }
             if matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left)) {
                 if in_sidebar && !self.sidebar_focused() {

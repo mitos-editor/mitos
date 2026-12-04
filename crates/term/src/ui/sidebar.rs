@@ -139,6 +139,10 @@ impl Sidebar {
         self.width = Some(Self::fitted_width(total, self.width, delta));
     }
 
+    pub(super) fn set_width(&mut self, total: u16, width: u16) {
+        self.width = Some(Self::fitted_width(total, Some(width), 0));
+    }
+
     fn fitted_width(total: u16, width: Option<u16>, delta: isize) -> u16 {
         let max = total.saturating_sub(24).max(20) as isize;
         let width = width.unwrap_or_else(|| (total / 3).clamp(20, 36)) as isize;
