@@ -9,6 +9,7 @@ use std::{
     io,
     process::{Output, Stdio},
 };
+use tokio::io::{AsyncRead, AsyncReadExt as _};
 use tokio::process::Command;
 
 #[derive(Debug, thiserror::Error)]
@@ -48,6 +49,43 @@ pub(crate) async fn output(mut command: Command, input: Option<&Rope>) -> Result
         }
     )?;
     Ok(output)
+}
+
+/// Capture a noninteractive tool without allowing its pipes to grow without bound.
+pub(crate) async fn limited_output(mut command: Command, limit: u64) -> anyhow::Result<Output> {
+    command
+        .kill_on_drop(true)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = command.spawn().map_err(Error::Spawn)?;
+    let stdout = child.stdout.take().unwrap();
+    let stderr = child.stderr.take().unwrap();
+    let (status, stdout, stderr) = tokio::try_join!(
+        async {
+            child
+                .wait()
+                .await
+                .map_err(|error| Error::Wait(error).into())
+        },
+        read_limited(stdout, limit),
+        read_limited(stderr, limit),
+    )?;
+    Ok(Output {
+        status,
+        stdout,
+        stderr,
+    })
+}
+
+async fn read_limited(pipe: impl AsyncRead + Unpin, limit: u64) -> anyhow::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    pipe.take(limit + 1).read_to_end(&mut bytes).await?;
+    anyhow::ensure!(
+        bytes.len() as u64 <= limit,
+        "plugin process exceeded its output limit"
+    );
+    Ok(bytes)
 }
 
 #[cfg(test)]
