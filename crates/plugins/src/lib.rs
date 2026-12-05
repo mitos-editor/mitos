@@ -1,5 +1,6 @@
 //! Discover local packages and run their commands without borrowing editor state.
 
+mod api_version;
 mod manifest;
 mod runtime;
 #[cfg(test)]
@@ -22,6 +23,8 @@ use wasmtime::Engine;
 
 pub const MAX_SELECTIONS: usize = 1_024;
 pub const MAX_TEXT_BYTES: usize = 256 * 1024;
+/// Top-level component custom section containing the UTF-8 WIT package version.
+pub const COMPONENT_API_SECTION: &str = "mitos:api-version";
 const MAX_SOURCE_BYTES: u64 = 1024 * 1024;
 const MAX_ARGUMENTS: usize = 256;
 const MAX_STATUS_BYTES: usize = 4 * 1024;
@@ -85,6 +88,7 @@ pub struct Plugins {
 
 struct Package {
     entrypoint: PathBuf,
+    schema: manifest::Schema,
     runtime: Mutex<Option<Runtime>>,
     available: Arc<Semaphore>,
 }
@@ -163,6 +167,7 @@ impl Plugins {
                 id,
                 Arc::new(Package {
                     entrypoint: plugin.entrypoint,
+                    schema: plugin.schema,
                     runtime: Mutex::new(None),
                     available: Arc::new(Semaphore::new(1)),
                 }),
@@ -316,7 +321,11 @@ impl Invocation {
             .lock()
             .map_err(|_| anyhow::anyhow!("plugin worker failed"))?;
         if runtime.is_none() {
-            *runtime = Some(Runtime::load(engine, &self.package.entrypoint)?);
+            *runtime = Some(Runtime::load(
+                engine,
+                &self.package.entrypoint,
+                self.package.schema,
+            )?);
         }
         let output = match run(runtime.as_mut().unwrap()) {
             Ok(output) => output,

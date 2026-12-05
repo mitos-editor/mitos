@@ -1,6 +1,6 @@
 mod output;
 
-wit_bindgen::generate!({ path: "../../../crates/plugins/wit", world: "tool-plugin" });
+wit_bindgen::generate!({ path: "../../../crates/plugins/wit/v0.1.0", world: "tool-plugin" });
 
 use exports::mitos::plugin::tool_results::{Guest, ProcessOutput, Report};
 

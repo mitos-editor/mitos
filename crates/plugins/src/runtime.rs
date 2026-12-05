@@ -1,3 +1,5 @@
+mod v0_1_0;
+
 use std::path::Path;
 
 use anyhow::{Context as _, Result};
@@ -6,20 +8,10 @@ use wasmtime::{
     Config, Engine, Store, StoreLimits, StoreLimitsBuilder,
 };
 
-use crate::read_component;
+use crate::{api_version::ApiVersion, manifest::Schema, read_component};
 
-wasmtime::component::bindgen!({ path: "wit", world: "plugin" });
-mod tool {
-    wasmtime::component::bindgen!({ path: "wit", world: "tool-plugin" });
-}
-mod motion {
-    wasmtime::component::bindgen!({ path: "wit", world: "motion-plugin" });
-}
-
-pub(crate) use exports::mitos::plugin::commands::{Request, Response};
-pub use motion::exports::mitos::plugin::motions::{Edge, Key, LineMotion, Outcome, Viewport};
-pub use tool::exports::mitos::plugin::tool_results::ProcessOutput;
-use tool::{exports::mitos::plugin::tool_results::Report, ToolPlugin};
+pub use v0_1_0::{Edge, Key, LineMotion, Outcome, ProcessOutput, Viewport};
+pub(super) use v0_1_0::{Report, Request, Response};
 
 const FUEL: u64 = 10_000_000;
 const MEMORY_LIMIT: usize = 16 * 1024 * 1024;
@@ -32,45 +24,51 @@ pub(crate) fn engine() -> Result<Engine> {
     Ok(Engine::new(&config)?)
 }
 
-pub(crate) struct Runtime {
-    store: Store<StoreLimits>,
-    instance: wasmtime::component::Instance,
+fn new_store(engine: &Engine) -> Result<Store<StoreLimits>> {
+    let mut store = Store::new(
+        engine,
+        StoreLimitsBuilder::new()
+            .memory_size(MEMORY_LIMIT)
+            .memories(2)
+            .tables(2)
+            .table_elements(1024)
+            .instances(16)
+            .build(),
+    );
+    store.limiter(|limits| limits);
+    store.set_fuel(FUEL)?;
+    Ok(store)
+}
+
+pub(super) enum Runtime {
+    V0_1_0(v0_1_0::Instance),
 }
 
 impl Runtime {
-    pub(crate) fn load(engine: &Engine, path: &Path) -> Result<Self> {
-        Self::instantiate(engine, path).with_context(|| format!("loading {}", path.display()))
+    pub(super) fn load(engine: &Engine, path: &Path, schema: Schema) -> Result<Self> {
+        read_component(path)
+            .and_then(|bytes| Self::instantiate(engine, &bytes, schema))
+            .with_context(|| format!("loading {}", path.display()))
     }
 
-    fn instantiate(engine: &Engine, path: &Path) -> Result<Self> {
-        let component = Component::from_binary(engine, &read_component(path)?)?;
-        let mut store = Store::new(
-            engine,
-            StoreLimitsBuilder::new()
-                .memory_size(MEMORY_LIMIT)
-                .memories(2)
-                .tables(2)
-                .table_elements(1024)
-                .instances(16)
-                .build(),
-        );
-        store.limiter(|limits| limits);
-        store.set_fuel(FUEL)?;
-
-        // The v1 command world exports one interface and receives only owned inputs.
-        let linker = Linker::new(engine);
-        let instance = linker.instantiate(&mut store, &component)?;
-        Ok(Self { store, instance })
+    fn instantiate(engine: &Engine, bytes: &[u8], schema: Schema) -> Result<Self> {
+        match ApiVersion::read(bytes, schema)? {
+            ApiVersion::V0_1_0 => {
+                let component = Component::from_binary(engine, bytes)?;
+                let mut store = new_store(engine)?;
+                let instance = Linker::new(engine).instantiate(&mut store, &component)?;
+                Ok(Self::V0_1_0(v0_1_0::Instance::new(store, instance)))
+            }
+        }
     }
 
     pub(crate) fn run(
         &mut self,
         input: &Request,
     ) -> wasmtime::Result<std::result::Result<Response, String>> {
-        self.store.set_fuel(FUEL)?;
-        Plugin::new(&mut self.store, &self.instance)?
-            .mitos_plugin_commands()
-            .call_run(&mut self.store, input)
+        match self {
+            Self::V0_1_0(instance) => instance.run(input),
+        }
     }
 
     pub(crate) fn analyze(
@@ -78,10 +76,9 @@ impl Runtime {
         name: &str,
         output: &ProcessOutput,
     ) -> wasmtime::Result<std::result::Result<Report, String>> {
-        self.store.set_fuel(FUEL)?;
-        ToolPlugin::new(&mut self.store, &self.instance)?
-            .mitos_plugin_tool_results()
-            .call_analyze(&mut self.store, name, output)
+        match self {
+            Self::V0_1_0(instance) => instance.analyze(name, output),
+        }
     }
 
     pub(crate) fn step(
@@ -91,9 +88,8 @@ impl Runtime {
         query: &str,
         key: Key,
     ) -> wasmtime::Result<std::result::Result<Outcome, String>> {
-        self.store.set_fuel(FUEL)?;
-        motion::MotionPlugin::new(&mut self.store, &self.instance)?
-            .mitos_plugin_motions()
-            .call_step(&mut self.store, name, view, query, key)
+        match self {
+            Self::V0_1_0(instance) => instance.step(name, view, query, key),
+        }
     }
 }

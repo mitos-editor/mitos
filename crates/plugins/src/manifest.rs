@@ -4,7 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use anyhow::{ensure, Context as _, Result};
+use anyhow::{bail, ensure, Context as _, Result};
 use serde::Deserialize;
 
 use crate::{read_bounded, valid_identifier, Command};
@@ -14,13 +14,46 @@ const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
 #[derive(Deserialize)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
 struct Manifest {
-    api_version: u32,
+    schema_version: Option<u32>,
+    version: Option<String>,
+    api_version: Option<u32>,
     commands: BTreeMap<String, Command>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Schema {
+    Legacy,
+    V1,
+}
+
+impl Manifest {
+    fn schema(&self) -> Result<Schema> {
+        match (self.schema_version, self.api_version) {
+            (Some(schema), None) => {
+                ensure!(
+                    schema == 1,
+                    "unsupported plugin manifest schema version {schema}"
+                );
+                let version = self
+                    .version
+                    .as_deref()
+                    .context("missing plugin package version")?;
+                semver::Version::parse(version).context("invalid plugin package version")?;
+                Ok(Schema::V1)
+            }
+            (None, Some(api)) if self.version.is_none() => {
+                ensure!(api == 1, "unsupported legacy plugin API version {api}");
+                Ok(Schema::Legacy)
+            }
+            _ => bail!("expected `schema-version` and `version` in the plugin manifest"),
+        }
+    }
 }
 
 pub(super) struct PackageManifest {
     pub id: String,
     pub entrypoint: PathBuf,
+    pub schema: Schema,
     pub commands: BTreeMap<String, Command>,
 }
 
@@ -63,11 +96,7 @@ fn read_package(directory: &Path, manifest_path: &Path) -> Result<Option<Package
         .context("invalid plugin directory name")?;
     let source = String::from_utf8(read_bounded(manifest_path, MAX_MANIFEST_BYTES)?)?;
     let manifest: Manifest = toml::from_str(&source)?;
-    ensure!(
-        manifest.api_version == 1,
-        "unsupported plugin API version {}",
-        manifest.api_version
-    );
+    let schema = manifest.schema()?;
     ensure!(
         !manifest.commands.is_empty(),
         "expected at least one command"
@@ -106,6 +135,7 @@ fn read_package(directory: &Path, manifest_path: &Path) -> Result<Option<Package
     Ok(Some(PackageManifest {
         id: id.to_owned(),
         entrypoint: directory.join("plugin.wasm"),
+        schema,
         commands: manifest.commands,
     }))
 }

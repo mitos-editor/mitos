@@ -12,11 +12,14 @@ homepage.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+semver = "1"
 serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["sync"] }
 toml.workspace = true
+wasmparser = { version = "0.263", default-features = false, features = ["component-model", "std"] }
 wasmtime.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+wasm-encoder = "0.263"
