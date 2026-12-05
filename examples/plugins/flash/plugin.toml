@@ -1,0 +1,21 @@
+api-version = 1
+
+[commands.forward]
+description = "Extend forward to a labelled character match."
+[commands.forward.motion]
+multi-selection = "forward"
+
+[commands.backward]
+description = "Extend backward to a labelled character match."
+[commands.backward.motion]
+multi-selection = "backward"
+
+[commands.forward-till]
+description = "Extend forward to just before a labelled character match."
+[commands.forward-till.motion]
+multi-selection = "forward-till"
+
+[commands.backward-till]
+description = "Extend backward to just after a labelled character match."
+[commands.backward-till.motion]
+multi-selection = "backward-till"

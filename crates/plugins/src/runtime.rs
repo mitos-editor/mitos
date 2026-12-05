@@ -12,8 +12,12 @@ wasmtime::component::bindgen!({ path: "wit", world: "plugin" });
 mod tool {
     wasmtime::component::bindgen!({ path: "wit", world: "tool-plugin" });
 }
+mod motion {
+    wasmtime::component::bindgen!({ path: "wit", world: "motion-plugin" });
+}
 
 pub(crate) use exports::mitos::plugin::commands::{Request, Response};
+pub use motion::exports::mitos::plugin::motions::{Edge, Key, LineMotion, Outcome, Viewport};
 pub use tool::exports::mitos::plugin::tool_results::ProcessOutput;
 use tool::{exports::mitos::plugin::tool_results::Report, ToolPlugin};
 
@@ -78,5 +82,18 @@ impl Runtime {
         ToolPlugin::new(&mut self.store, &self.instance)?
             .mitos_plugin_tool_results()
             .call_analyze(&mut self.store, name, output)
+    }
+
+    pub(crate) fn step(
+        &mut self,
+        name: &str,
+        view: &Viewport,
+        query: &str,
+        key: Key,
+    ) -> wasmtime::Result<std::result::Result<Outcome, String>> {
+        self.store.set_fuel(FUEL)?;
+        motion::MotionPlugin::new(&mut self.store, &self.instance)?
+            .mitos_plugin_motions()
+            .call_step(&mut self.store, name, view, query, key)
     }
 }

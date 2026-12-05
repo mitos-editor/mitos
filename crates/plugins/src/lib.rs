@@ -15,7 +15,7 @@ use std::{
 
 use anyhow::{ensure, Context as _, Result};
 
-pub use runtime::ProcessOutput;
+pub use runtime::{Edge, Key, LineMotion, Outcome, ProcessOutput, Viewport};
 use runtime::{Request, Runtime};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use wasmtime::Engine;
@@ -34,6 +34,22 @@ pub struct Command {
     #[serde(default)]
     pub selections: bool,
     pub process: Option<Process>,
+    pub motion: Option<Motion>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub struct Motion {
+    pub multi_selection: Option<CharMotion>,
+}
+
+#[derive(Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CharMotion {
+    Forward,
+    Backward,
+    ForwardTill,
+    BackwardTill,
 }
 
 #[derive(Clone, serde::Deserialize)]
@@ -259,6 +275,20 @@ impl Invocation {
             })
         })();
         self.complete(result)
+    }
+
+    pub fn run_motion(self, view: &Viewport, query: &str, key: Key) -> Completion<Outcome> {
+        let output = (|| {
+            let output = self.call(|runtime| runtime.step(&self.input.name, view, query, key))?;
+            if let Outcome::Preview(preview) = &output {
+                ensure!(
+                    preview.query.len() <= 64 && preview.labels.len() <= 128,
+                    "plugin motion preview exceeds its limits"
+                );
+            }
+            Ok(output)
+        })();
+        self.complete(output)
     }
 
     fn complete<T>(self, result: Result<T>) -> Completion<T> {
