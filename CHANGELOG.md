@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- Drag the border of the file explorer sidebar with the mouse to resize it.
 - Remove the `Space i` and `Space B` Git aliases. Use `Space g i` to inspect the current change and `Space g t` to toggle inline blame.
 
 - Folding shortcuts now sit directly under `z` and sticky `Z`: `zc` closes, `zo` opens, `za` toggles, `zf` folds selections, `zC` closes all, `zO` opens all, and `zA` toggles all. Opening selection folds preserves their boundaries so they can be closed again. Vertical centering remains on `zz`; `zc` now closes a fold.

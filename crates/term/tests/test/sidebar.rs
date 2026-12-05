@@ -478,6 +478,78 @@ async fn clicking_the_sidebar_cancels_pending_editor_input() -> anyhow::Result<(
     Ok(())
 }
 
+#[cfg(windows)]
+use crossterm::event::{Event, KeyModifiers as Modifiers, MouseButton, MouseEvent, MouseEventKind};
+#[cfg(not(windows))]
+use termina::event::{Event, Modifiers, MouseButton, MouseEvent, MouseEventKind};
+
+async fn mouse(app: &mut TestApplication, kind: MouseEventKind, column: u16) {
+    app.handle_terminal_events(Ok(Event::Mouse(MouseEvent {
+        kind,
+        row: 1,
+        column,
+        modifiers: Modifiers::empty(),
+    })))
+    .await;
+    // Layout, and so the tree area, only updates on render.
+    let mut idle = futures_util::stream::iter(Vec::<std::io::Result<Event>>::new());
+    app.event_loop_until_idle(&mut idle).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn dragging_the_sidebar_border_resizes_it() -> anyhow::Result<()> {
+    if super::helpers::isolation::workspace(
+        "test::sidebar::dragging_the_sidebar_border_resizes_it",
+    )?
+    .is_none()
+    {
+        return Ok(());
+    }
+    let (mut app, _dir, _root) = sidebar().await?;
+    let width = app.editor.tree.area().x;
+    let down = MouseEventKind::Down(MouseButton::Left);
+    let drag = MouseEventKind::Drag(MouseButton::Left);
+    let up = MouseEventKind::Up(MouseButton::Left);
+
+    // Grow, then shrink.
+    mouse(&mut app, down, width - 1).await;
+    mouse(&mut app, drag, width + 7).await;
+    assert_eq!(app.editor.tree.area().x, width + 8);
+    mouse(&mut app, drag, width + 1).await;
+    assert_eq!(app.editor.tree.area().x, width + 2);
+    // Shrinking stops at the minimum width.
+    mouse(&mut app, drag, 0).await;
+    assert_eq!(app.editor.tree.area().x, 20);
+    mouse(&mut app, up, 0).await;
+
+    // After release, further drags do nothing.
+    mouse(&mut app, drag, 30).await;
+    assert_eq!(app.editor.tree.area().x, 20);
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn dragging_from_inside_the_sidebar_does_not_resize_it() -> anyhow::Result<()> {
+    if super::helpers::isolation::workspace(
+        "test::sidebar::dragging_from_inside_the_sidebar_does_not_resize_it",
+    )?
+    .is_none()
+    {
+        return Ok(());
+    }
+    let (mut app, _dir, _root) = sidebar().await?;
+    let width = app.editor.tree.area().x;
+    mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 2).await;
+    mouse(
+        &mut app,
+        MouseEventKind::Drag(MouseButton::Left),
+        width + 10,
+    )
+    .await;
+    assert_eq!(app.editor.tree.area().x, width);
+    Ok(())
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn document_rotation_stays_ordered_in_command_sequences() -> anyhow::Result<()> {
     if super::helpers::isolation::workspace(

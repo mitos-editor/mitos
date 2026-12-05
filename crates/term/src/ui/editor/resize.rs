@@ -5,6 +5,7 @@ use std::num::NonZeroUsize;
 use view::{info::Info, tree, Editor};
 
 use super::{canonicalize_key, EditorView};
+use crate::compositor::EventResult;
 use crate::{
     compositor::{Context, Event},
     key,
@@ -151,6 +152,41 @@ impl EditorView {
                 .resize_width(total, if grow { delta } else { -delta });
         } else {
             editor.resize_view_direction(direction, cells);
+        }
+    }
+
+    /// Drag the sidebar's right border to resize it. Returns `None` when the
+    /// event is not part of a border drag.
+    pub(super) fn handle_sidebar_drag(
+        &mut self,
+        mouse: &ui_core::input::MouseEvent,
+        cx: &mut Context,
+    ) -> Option<EventResult> {
+        use ui_core::input::{MouseButton, MouseEventKind};
+
+        let area = self.sidebar_area?;
+        match mouse.kind {
+            MouseEventKind::Down(MouseButton::Left) => {
+                let on_border = mouse.column == area.right().saturating_sub(1)
+                    && mouse.row >= area.y
+                    && mouse.row < area.bottom();
+                if !on_border {
+                    return None;
+                }
+                self.sidebar_drag = true;
+                Some(EventResult::Consumed(None))
+            }
+            MouseEventKind::Drag(MouseButton::Left) if self.sidebar_drag => {
+                let total = area.width.saturating_add(cx.editor.tree.area().width);
+                let width = mouse.column.saturating_add(1).saturating_sub(area.x);
+                self.sidebar.as_mut()?.set_width(total, width);
+                Some(EventResult::Consumed(None))
+            }
+            MouseEventKind::Up(MouseButton::Left) if self.sidebar_drag => {
+                self.sidebar_drag = false;
+                Some(EventResult::Consumed(None))
+            }
+            _ => None,
         }
     }
 }
