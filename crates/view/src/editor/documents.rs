@@ -37,8 +37,6 @@ impl Editor {
     }
 
     pub fn switch(&mut self, id: DocumentId, action: Action) {
-        use crate::tree::Layout;
-
         if !self.documents.contains_key(&id) {
             log::error!("cannot switch to document that does not exist (anymore)");
             return;
@@ -111,7 +109,7 @@ impl Editor {
                 doc.mark_as_focused();
                 return;
             }
-            Action::HorizontalSplit | Action::VerticalSplit => {
+            Action::Split(direction) => {
                 let focus_lost = self
                     .tree
                     .try_get(self.tree.focus())
@@ -130,14 +128,7 @@ impl Editor {
                 let view = source.cloned().unwrap_or_else(|| {
                     View::new(id, self.config().gutters.clone(), self.redraw().clone())
                 });
-                let view_id = self.tree.split(
-                    view,
-                    match action {
-                        Action::HorizontalSplit => Layout::Horizontal,
-                        Action::VerticalSplit => Layout::Vertical,
-                        _ => unreachable!(),
-                    },
-                );
+                let view_id = self.tree.split(view, direction);
                 let doc = doc_mut!(self, &id);
                 if let Some((selection, offset)) = state {
                     // Install the viewport before selection observers inspect the new split.

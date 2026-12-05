@@ -84,7 +84,7 @@ preview shows a diff so you can review the result.
 
 For deleted files, `Enter` opens a review. `Alt-o` also works when the preview is
 hidden. After opening a file or diff, `Space '` restores the picker.
-Use `Ctrl-v` / `Ctrl-s` to open the selected file in a vertical or horizontal split.
+Use `Ctrl-v` to open the selected file to the right or `Ctrl-s` to open it below.
 
 Results refresh as files change, keeping the query and selected file. Remap these
 controls under `[keys.git-picker]`; shared navigation uses `[keys.picker]`.
@@ -148,7 +148,7 @@ after a refresh.
 To review two files side by side:
 
 1. Press `Space g s`, select a file, and press `Alt-o`.
-2. Press `Ctrl-w v` for a vertical split or `Ctrl-w s` for a horizontal split.
+2. Press `Ctrl-w S` to open a split to the right.
 3. In the new split, press `Space '` to restore the picker, select another file,
    and press `Alt-o`.
 
@@ -393,8 +393,8 @@ its first parent. `Ctrl-t` hides or shows the preview; `Alt-k` / `Alt-j` or
 `Alt-Up` / `Alt-Down` scroll it.
 
 Press `Enter` to open the file at the selected commit or `Alt-o` to open its diff
-in a review buffer. For a deletion, `Enter` opens the diff. `Ctrl-v` / `Ctrl-s`
-open the file in a vertical or horizontal split. `Space '` restores the picker
+in a review buffer. For a deletion, `Enter` opens the diff. `Ctrl-v` opens the
+file to the right and `Ctrl-s` opens it below. `Space '` restores the picker
 with its query and selection.
 
 Use `Alt-a` to open the file's version at that commit or choose another parent

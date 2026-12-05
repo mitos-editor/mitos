@@ -55,7 +55,7 @@ position within the same file.
 To keep the caller visible while reading another file:
 
 1. Open a file, symbol, or search picker and choose the result.
-2. Press `Ctrl-v` to open it in a vertical split.
+2. Press `Ctrl-v` to open it in a split to the right.
 3. Use `Ctrl-w h` and `Ctrl-w l` to move between the left and right views.
 4. Press `Ctrl-w q` to close the focused view when you are finished.
 
