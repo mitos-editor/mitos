@@ -3,7 +3,11 @@
 use lsp_client::UriExt as _;
 mod open;
 
-use std::sync::{Arc, Weak};
+use std::{
+    fmt,
+    path::Path,
+    sync::{Arc, Weak},
+};
 
 use editor_core::{Selection, Uri};
 use event::{cancelable_future, register_hook};
@@ -11,7 +15,7 @@ use futures_util::{
     future::BoxFuture, stream::FuturesUnordered, FutureExt, StreamExt, TryFutureExt,
 };
 use language_config::LanguageServerFeature;
-use lsp_client::{lsp, Client, OffsetEncoding};
+use lsp_client::{lsp, Client, LanguageServerId, OffsetEncoding};
 
 use super::request::SelectionRequest;
 use crate::{
@@ -21,52 +25,77 @@ use crate::{
     DocumentId, Editor, ViewId,
 };
 
-/// A destination and its originating server's position encoding.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Location {
-    pub uri: Uri,
-    pub range: lsp::Range,
-    pub offset_encoding: OffsetEncoding,
-    /// The owner of a non-file URI. File locations need no provider identity.
-    pub server_id: Option<lsp_client::LanguageServerId>,
+/// A virtual URI belongs to the provider that returned it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum DocumentTarget {
+    File(Arc<Path>),
+    Server {
+        server: LanguageServerId,
+        uri: lsp::Uri,
+    },
 }
 
-impl Location {
-    pub(super) fn from_lsp(
-        location: lsp::Location,
-        offset_encoding: OffsetEncoding,
-    ) -> Option<Self> {
-        match location.uri.to_editor_uri() {
-            Ok(uri) => Some(Self {
-                uri,
-                range: location.range,
-                offset_encoding,
-                server_id: None,
-            }),
-            Err(error) => {
-                log::warn!("discarding invalid or unsupported URI: {error}");
-                None
+impl DocumentTarget {
+    pub(super) fn from_uri(uri: lsp::Uri, server: LanguageServerId) -> Option<Self> {
+        let url = uri.to_editor_url().ok()?;
+        if url.scheme().eq_ignore_ascii_case("file") {
+            match Uri::try_from(url) {
+                Ok(Uri::File(path)) => Some(Self::File(path)),
+                Err(error) => {
+                    log::warn!("discarding invalid file URI: {error}");
+                    None
+                }
+                _ => None,
+            }
+        } else {
+            Some(Self::Server { server, uri })
+        }
+    }
+
+    pub fn as_path(&self) -> Option<&Path> {
+        match self {
+            Self::File(path) => Some(path),
+            Self::Server { .. } => None,
+        }
+    }
+
+    pub(super) fn supported_by(&self, client: &Client) -> bool {
+        match self {
+            Self::File(_) => true,
+            Self::Server { server, uri } => {
+                *server == client.id() && client.supports_text_document_content(uri)
             }
         }
     }
-    pub(crate) fn from_server(
-        location: lsp::Location,
-        encoding: OffsetEncoding,
-        server_id: lsp_client::LanguageServerId,
-    ) -> Option<Self> {
-        if location
-            .uri
-            .as_str()
-            .split_once(':')
-            .is_some_and(|(scheme, _)| scheme.eq_ignore_ascii_case("file"))
-        {
-            return Self::from_lsp(location, encoding);
+}
+
+impl fmt::Display for DocumentTarget {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::File(path) => path.display().fmt(f),
+            Self::Server { uri, .. } => f.write_str(uri.as_str()),
         }
+    }
+}
+
+/// A destination and its originating server's position encoding.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Location {
+    pub target: DocumentTarget,
+    pub range: lsp::Range,
+    pub offset_encoding: OffsetEncoding,
+}
+
+impl Location {
+    pub(super) fn from_server(
+        location: lsp::Location,
+        offset_encoding: OffsetEncoding,
+        server: LanguageServerId,
+    ) -> Option<Self> {
         Some(Self {
-            uri: Uri::Virtual(location.uri.to_editor_url().ok()?),
+            target: DocumentTarget::from_uri(location.uri, server)?,
             range: location.range,
-            offset_encoding: encoding,
-            server_id: Some(server_id),
+            offset_encoding,
         })
     }
 }
@@ -224,6 +253,22 @@ pub(crate) fn mode_changed(editor: &mut Editor, old: Mode) {
     }
 }
 
+/// Track foreground work so mode changes also cancel secondary navigation requests.
+pub(super) fn begin_selection_request(
+    editor: &mut Editor,
+    servers: Vec<lsp_client::LanguageServerId>,
+) -> SelectionRequest {
+    let (view, doc) = crate::current!(editor);
+    let cancel = doc
+        .view_state_mut(view.id)
+        .navigation
+        .get_or_insert_default()
+        .restart();
+    let request = SelectionRequest::new(doc, view.id, cancel, servers);
+    editor.handlers.navigation.target = Some((request.document_id(), request.view_id()));
+    request
+}
+
 /// Request navigation at the focused selection, replacing older navigation work.
 pub fn request(editor: &mut Editor, kind: NavigationKind) {
     cancel(editor);
@@ -256,25 +301,20 @@ pub fn request(editor: &mut Editor, kind: NavigationKind) {
         no_provider(editor, kind);
         return;
     }
-    let cancel = doc
-        .view_state_mut(view.id)
-        .navigation
-        .get_or_insert_default()
-        .restart();
-    let target = (doc.id(), view.id);
+    let selection = begin_selection_request(editor, servers);
+    let document = selection.document_id();
     let request = Request {
         owner: Arc::downgrade(&shared),
-        target: SelectionRequest::new(doc, view.id, cancel, servers),
+        target: selection,
         kind,
         mode,
     };
-    editor.handlers.navigation.target = Some(target);
     let callbacks = (*shared).clone();
     let label = match kind {
         NavigationKind::References | NavigationKind::SelectReferences => "References",
         _ => "Navigating",
     };
-    let activity = editor.start_activity(label, Some(target.0));
+    let activity = editor.start_activity(label, Some(document));
     tokio::spawn(async move {
         let mut locations = Vec::new();
         let mut highlights = None;
@@ -300,19 +340,11 @@ pub fn request(editor: &mut Editor, kind: NavigationKind) {
                 if !request.is_current(editor) {
                     return;
                 }
-                locations.retain(|location| {
-                    location.server_id.is_none_or(|server| {
-                        location
-                            .uri
-                            .to_url()
-                            .ok()
-                            .and_then(|uri| uri.as_str().parse().ok())
-                            .is_some_and(|uri| {
-                                editor.language_server_by_id(server).is_some_and(|client| {
-                                    client.supports_text_document_content(&uri)
-                                })
-                            })
-                    })
+                locations.retain(|location| match &location.target {
+                    DocumentTarget::File(_) => true,
+                    DocumentTarget::Server { server, .. } => editor
+                        .language_server_by_id(*server)
+                        .is_some_and(|client| location.target.supported_by(client)),
                 });
                 if request.kind == NavigationKind::SelectReferences {
                     if let Some((encoding, highlights)) = highlights {

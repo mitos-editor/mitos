@@ -50,21 +50,9 @@ fn source_state(editor: &Editor, document: DocumentId, workspace: bool) -> Optio
 
 pub(super) fn symbol_key(
     item: &SymbolInformationItem,
-) -> (
-    String,
-    Option<lsp_client::LanguageServerId>,
-    String,
-    serde_json::Value,
-    Option<String>,
-) {
+) -> (DocumentTarget, String, serde_json::Value, Option<String>) {
     (
-        item.symbol
-            .location
-            .uri
-            .to_url()
-            .expect("symbol URIs are absolute")
-            .to_string(),
-        item.symbol.location.server_id,
+        item.symbol.location.target.clone(),
         item.symbol.name.clone(),
         // Upstream SymbolKind has no Hash implementation; use its numeric wire value.
         serde_json::to_value(item.symbol.kind).expect("symbol kinds serialize as integers"),

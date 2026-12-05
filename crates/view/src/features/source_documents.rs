@@ -8,13 +8,11 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use editor_core::Rope;
 use event::register_hook;
-use lsp_client::LanguageServerId;
 
 use crate::{editor::Action, events::DocumentDidClose, Document, DocumentId, Editor};
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum SourceDocumentKey {
-    LanguageServer(LanguageServerId, String),
     #[cfg(feature = "git")]
     Revision {
         repository: PathBuf,
@@ -26,14 +24,6 @@ pub(crate) enum SourceDocumentKey {
 #[derive(Default)]
 pub(crate) struct SourceDocuments {
     documents: HashMap<SourceDocumentKey, DocumentId>,
-}
-
-impl SourceDocuments {
-    pub(super) fn remove_server(&mut self, server: LanguageServerId) {
-        self.documents.retain(|key, _| {
-            !matches!(key, SourceDocumentKey::LanguageServer(owner, _) if *owner == server)
-        });
-    }
 }
 
 impl Editor {
@@ -91,19 +81,9 @@ impl Editor {
 
     /// Failed loads can be retried, and closed buffers cannot retain cache entries.
     pub(crate) fn forget_source_document(&mut self, document: DocumentId) {
-        self.source_documents.documents.retain(|key, id| {
-            if *id != document {
-                return true;
-            }
-            match key {
-                SourceDocumentKey::LanguageServer(server, uri) => {
-                    self.virtual_documents.remove(*server, uri)
-                }
-                #[cfg(feature = "git")]
-                SourceDocumentKey::Revision { .. } => {}
-            }
-            false
-        });
+        self.source_documents
+            .documents
+            .retain(|_, id| *id != document);
     }
 }
 

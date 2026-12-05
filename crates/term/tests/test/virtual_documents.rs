@@ -15,7 +15,7 @@ use view::{
     callbacks::EditorCallback,
     current, current_ref,
     editor::Action,
-    features::navigation::{self, NavigationKind},
+    features::navigation::{self, DocumentTarget, NavigationKind},
     DocumentId,
 };
 
@@ -444,6 +444,63 @@ async fn delayed_content_cannot_take_focus_after_the_user_switches_buffers() -> 
             .language_server_document(f.server("alpha"), &URI.parse()?),
         None
     );
+    f.content("alpha", "fresh after cancellation\n")?;
+    let reopened = f.open("alpha", Action::Load).await?;
+    assert_eq!(
+        f.app.editor.document(reopened).unwrap().text(),
+        "fresh after cancellation\n"
+    );
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn pending_content_open_cannot_take_focus_after_leaving_its_mode() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let mut f = Fixture::new(directory.path(), &["alpha"], &[]).await?;
+    let result = f.request("alpha", URI, None, Action::Replace)?;
+    let publish = f.response().await?;
+
+    f.app.editor.set_mode(view::document::Mode::Insert);
+    assert_eq!(f.app.editor.mode(), view::document::Mode::Insert);
+    f.app.editor.set_mode(view::document::Mode::Normal);
+    publish(&mut f.app.editor);
+
+    assert_eq!(current_ref!(f.app.editor).1.id(), f.origin);
+    assert!(f.finish(result).await.is_err());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn content_refresh_restarts_a_pending_open() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let mut f = Fixture::new(directory.path(), &["alpha"], &[]).await?;
+    let result = f.request("alpha", URI, None, Action::Replace)?;
+    let background = f.request("alpha", URI, None, Action::Load)?;
+    let stale = f.response().await?;
+    f.content("alpha", "refreshed source\n")?;
+    f.call(
+        "alpha",
+        "initial-refresh",
+        "workspace/textDocumentContent/refresh",
+        json!({"uri": URI}),
+    )
+    .await?;
+    stale(&mut f.app.editor);
+
+    let document = f.finish(result).await?;
+    assert_eq!(f.finish(background).await?, document);
+    assert_eq!(
+        f.app.editor.document(document).unwrap().text(),
+        "refreshed source\n"
+    );
+    assert_eq!(current_ref!(f.app.editor).1.id(), document);
+    assert_eq!(
+        f.messages("alpha")?
+            .iter()
+            .filter(|message| message["method"] == "workspace/textDocumentContent")
+            .count(),
+        2
+    );
     Ok(())
 }
 
@@ -504,8 +561,13 @@ async fn navigation_preserves_virtual_target_ownership_and_position_encoding() -
         .context("stale navigation update")?;
     assert_eq!(locations.len(), 1);
     let target = &locations[0];
-    assert_eq!(target.uri.to_url().unwrap().as_str(), URI);
-    assert_eq!(target.server_id, Some(f.server("alpha")));
+    assert_eq!(
+        target.target,
+        DocumentTarget::Server {
+            server: f.server("alpha"),
+            uri: URI.parse()?,
+        }
+    );
     assert_eq!(target.offset_encoding, lsp_client::OffsetEncoding::Utf16);
     let result = f.request("alpha", URI, Some(target.range), Action::Replace)?;
     let document = f.finish(result).await?;
@@ -572,7 +634,11 @@ async fn lazy_workspace_symbols_preserve_virtual_provider_and_opaque_data() -> a
             .context("workspace symbol response")??;
         assert_eq!(items.len(), 1);
         let item = &items[0];
-        assert_eq!(item.uri.to_url().unwrap().as_str(), URI);
+        let DocumentTarget::Server { server, uri } = &item.target else {
+            panic!("expected a server-owned symbol");
+        };
+        assert_eq!(uri.as_str(), URI);
+        assert_eq!(Some(*server), item.provider());
         assert!(item.location(&f.app.editor).is_none());
         let update =
             tokio::time::timeout(Duration::from_secs(5), item.resolve(&f.app.editor)?.run())
@@ -580,10 +646,10 @@ async fn lazy_workspace_symbols_preserve_virtual_provider_and_opaque_data() -> a
                 .context("symbol resolution")?;
         update.publish(&f.app.editor).context("current symbol")?;
         let location = item.location(&f.app.editor).unwrap();
-        assert_eq!(location.server_id, item.provider());
+        assert_eq!(location.target, item.target);
         assert_eq!(location.offset_encoding, lsp_client::OffsetEncoding::Utf16);
         assert_eq!(location.range.start.character, 3);
-        providers.push(location.server_id.unwrap());
+        providers.push(*server);
     }
     assert_ne!(providers[0], providers[1]);
     for name in ["alpha", "beta"] {

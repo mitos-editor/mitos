@@ -8,7 +8,11 @@ use lsp_client::{lsp, OffsetEncoding};
 use crate::{
     action::LspActionContext,
     callbacks::EditorCallbackSender,
-    features::{navigation::Location, request::ViewRequest, symbols::Symbol},
+    features::{
+        navigation::{DocumentTarget, Location},
+        request::ViewRequest,
+        symbols::Symbol,
+    },
     DocumentId, Editor, ViewId,
 };
 
@@ -82,9 +86,9 @@ impl DocumentSymbolsUpdate {
 
 fn normalize_with_server(
     response: Option<lsp::DocumentSymbolResponse>,
-    uri: &editor_core::Uri,
+    target: &DocumentTarget,
     encoding: OffsetEncoding,
-    server: Option<&lsp_client::Client>,
+    server: &lsp_client::Client,
 ) -> Vec<DocumentSymbol> {
     match response {
         Some(lsp::DocumentSymbolResponse::Flat(symbols)) => symbols
@@ -110,7 +114,7 @@ fn normalize_with_server(
                     Some(lsp::DocumentSymbolResponse::Nested(
                         symbol.children.unwrap_or_default(),
                     )),
-                    uri,
+                    target,
                     encoding,
                     server,
                 );
@@ -120,12 +124,7 @@ fn normalize_with_server(
                         kind: symbol.kind,
                         container_name: None,
                         location: Location {
-                            server_id: uri
-                                .as_path()
-                                .is_none()
-                                .then(|| server.map(lsp_client::Client::id))
-                                .flatten(),
-                            uri: uri.clone(),
+                            target: target.clone(),
                             range: symbol.selection_range,
                             offset_encoding: encoding,
                         },
@@ -155,19 +154,21 @@ impl Editor {
         let doc = self
             .document_mut(document)
             .context("Symbol document is closed")?;
-        let uri = doc.uri().context("Document has no URI")?;
+        let uri = doc.url().context("Document has no URI")?;
         let requests = doc
             .language_servers_with_feature(LanguageServerFeature::DocumentSymbols)
             .filter_map(|server| {
                 let client = doc.language_servers.get(server.name())?.client.clone();
                 let future = server.document_symbols(doc.identifier())?;
-                let (id, encoding, uri) = (server.id(), server.offset_encoding(), uri.clone());
+                let id = server.id();
+                let encoding = server.offset_encoding();
+                let target = DocumentTarget::from_uri(uri.clone(), id)?;
                 Some(
                     async move {
                         (
                             id,
                             future.await.map(|response| {
-                                normalize_with_server(response, &uri, encoding, Some(&client))
+                                normalize_with_server(response, &target, encoding, &client)
                             }),
                         )
                     }

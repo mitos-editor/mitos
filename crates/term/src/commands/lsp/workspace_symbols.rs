@@ -87,7 +87,7 @@ pub(super) fn picker(cx: &mut Context) {
             data.style.container_cell(item.container_name.as_deref())
         }),
         Column::new("path", |item, data| {
-            symbol_path_cell(&item.uri, &data.style)
+            symbol_path_cell(&item.target, &data.style)
         }),
     ];
     let picker_data = WorkspaceSymbolPickerData {
@@ -162,7 +162,7 @@ pub(super) fn picker(cx: &mut Context) {
     })
     .with_open_all_target(|editor, item| {
         item.is_current(editor)
-            .then(|| item.uri.as_path().map(Into::into))
+            .then(|| item.target.as_path().map(Into::into))
             .flatten()
     })
     .with_quicklist_batch(|cx, items, cancel| {
@@ -204,10 +204,7 @@ pub(super) fn picker(cx: &mut Context) {
     .with_item_key(|item| {
         (
             item.provider(),
-            item.uri
-                .to_url()
-                .expect("workspace symbols have absolute URIs")
-                .to_string(),
+            item.target.clone(),
             item.name.clone(),
             serde_json::to_value(item.kind).expect("symbol kinds serialize as integers"),
             item.container_name.clone(),
@@ -224,7 +221,7 @@ fn resolve_selected(
     let mut selected: Option<Item> = None;
     let mut query = String::new();
     let mut preview_visible = false;
-    let mut content: Option<lsp::Uri> = None;
+    let mut content = None;
     let mut pending: Option<oneshot::Receiver<anyhow::Result<Option<WorkspaceSymbolResolution>>>> =
         None;
     let mut revision = 0;
@@ -296,19 +293,14 @@ fn resolve_selected(
         if cx.preview_visible
             && let Some(item) = cx.selected
             && let Some(location) = item.location(cx.editor)
-            && let Some(server) = location.server_id
-            && let Some(uri) = location
-                .uri
-                .to_url()
-                .ok()
-                .and_then(|uri| uri.as_str().parse::<lsp::Uri>().ok())
-            && cx.editor.language_server_document(server, &uri).is_none()
-            && content.as_ref() != Some(&uri)
+            && let DocumentTarget::Server { server, uri } = &location.target
+            && cx.editor.language_server_document(*server, uri).is_none()
+            && content.as_ref() != Some(&location.target)
         {
             let cancel = cx.task.restart();
-            content = Some(uri.clone());
+            content = Some(location.target.clone());
             cx.editor
-                .preload_language_server_document(server, uri, cancel);
+                .preload_language_server_document(*server, uri.clone(), cancel);
         }
         replacement
     }
@@ -338,15 +330,8 @@ fn export_quicklist(
             entries.push(futures_util::future::ready(Ok(entry)).boxed());
             continue;
         }
-        let Some((server, uri)) = location.server_id.zip(
-            location
-                .uri
-                .to_url()
-                .ok()
-                .and_then(|uri| uri.as_str().parse::<lsp::Uri>().ok()),
-        ) else {
-            editor.set_error(|| "Workspace symbol has no usable document location");
-            return;
+        let DocumentTarget::Server { server, uri } = location.target else {
+            unreachable!("file targets have a quicklist entry");
         };
         let (sender, receiver) = oneshot::channel();
         editor.load_language_server_document(server, uri, cancel.clone(), move |_, result| {

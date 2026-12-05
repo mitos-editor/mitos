@@ -1,6 +1,6 @@
 //! Symbol data shared by document and workspace queries after protocol conversion.
 
-use lsp_client::{lsp, Client, OffsetEncoding, UriExt as _};
+use lsp_client::{lsp, Client, OffsetEncoding};
 
 use super::navigation::Location;
 
@@ -20,23 +20,14 @@ impl Symbol {
         container_name: Option<String>,
         location: lsp::Location,
         encoding: OffsetEncoding,
-        server: Option<&Client>,
+        server: &Client,
     ) -> Option<Self> {
-        Some(Self {
+        let location = Location::from_server(location, encoding, server.id())?;
+        location.target.supported_by(server).then_some(Self {
             name,
             kind,
             container_name,
-            location: match server {
-                Some(server) => {
-                    if location.uri.to_file_path().is_err()
-                        && !server.supports_text_document_content(&location.uri)
-                    {
-                        return None;
-                    }
-                    Location::from_server(location, encoding, server.id())?
-                }
-                None => Location::from_lsp(location, encoding)?,
-            },
+            location,
         })
     }
 }

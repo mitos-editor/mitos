@@ -224,7 +224,7 @@ async fn navigation_normalizes_location_shapes_and_preserves_target_ranges() -> 
         let location = &locations[0];
         assert_eq!(location.offset_encoding, OffsetEncoding::Utf16);
         let doc = current_ref!(f.app.editor).1;
-        assert_eq!(location.uri, doc.uri().unwrap());
+        assert_eq!(location.target.as_path(), doc.path());
         assert_eq!(
             lsp_client::util::lsp_range_to_range(
                 doc.text(),
