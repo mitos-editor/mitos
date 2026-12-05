@@ -9,8 +9,17 @@ use wasmtime::{
 use crate::read_component;
 
 wasmtime::component::bindgen!({ path: "wit", world: "plugin" });
+mod tool {
+    wasmtime::component::bindgen!({ path: "wit", world: "tool-plugin" });
+}
+mod motion {
+    wasmtime::component::bindgen!({ path: "wit", world: "motion-plugin" });
+}
 
 pub(crate) use exports::mitos::plugin::commands::{Request, Response};
+pub use motion::exports::mitos::plugin::motions::{Edge, Key, LineMotion, Outcome, Viewport};
+pub use tool::exports::mitos::plugin::tool_results::ProcessOutput;
+use tool::{exports::mitos::plugin::tool_results::Report, ToolPlugin};
 
 const FUEL: u64 = 10_000_000;
 const MEMORY_LIMIT: usize = 16 * 1024 * 1024;
@@ -25,7 +34,7 @@ pub(crate) fn engine() -> Result<Engine> {
 
 pub(crate) struct Runtime {
     store: Store<StoreLimits>,
-    plugin: Plugin,
+    instance: wasmtime::component::Instance,
 }
 
 impl Runtime {
@@ -50,8 +59,8 @@ impl Runtime {
 
         // The v1 command world exports one interface and receives only owned inputs.
         let linker = Linker::new(engine);
-        let plugin = Plugin::instantiate(&mut store, &component, &linker)?;
-        Ok(Self { store, plugin })
+        let instance = linker.instantiate(&mut store, &component)?;
+        Ok(Self { store, instance })
     }
 
     pub(crate) fn run(
@@ -59,8 +68,32 @@ impl Runtime {
         input: &Request,
     ) -> wasmtime::Result<std::result::Result<Response, String>> {
         self.store.set_fuel(FUEL)?;
-        self.plugin
+        Plugin::new(&mut self.store, &self.instance)?
             .mitos_plugin_commands()
             .call_run(&mut self.store, input)
+    }
+
+    pub(crate) fn analyze(
+        &mut self,
+        name: &str,
+        output: &ProcessOutput,
+    ) -> wasmtime::Result<std::result::Result<Report, String>> {
+        self.store.set_fuel(FUEL)?;
+        ToolPlugin::new(&mut self.store, &self.instance)?
+            .mitos_plugin_tool_results()
+            .call_analyze(&mut self.store, name, output)
+    }
+
+    pub(crate) fn step(
+        &mut self,
+        name: &str,
+        view: &Viewport,
+        query: &str,
+        key: Key,
+    ) -> wasmtime::Result<std::result::Result<Outcome, String>> {
+        self.store.set_fuel(FUEL)?;
+        motion::MotionPlugin::new(&mut self.store, &self.instance)?
+            .mitos_plugin_motions()
+            .call_step(&mut self.store, name, view, query, key)
     }
 }

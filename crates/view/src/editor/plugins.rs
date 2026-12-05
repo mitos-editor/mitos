@@ -1,5 +1,8 @@
 //! Adapt WASM command values to the focused document and native editor edits.
 
+mod tool;
+pub(super) use tool::Tools;
+
 use anyhow::{ensure, Context as _, Result};
 use plugins::{Commands, Completion, Invocation, Plugins, MAX_SELECTIONS, MAX_TEXT_BYTES};
 
@@ -11,11 +14,19 @@ impl Editor {
     }
 
     pub fn set_plugins(&mut self, plugins: Plugins) {
+        self.clear_plugin_tools();
         self.plugins.replace_with(plugins);
     }
 
     pub fn plugin_work_pending(&self) -> bool {
         self.plugins.is_running()
+    }
+
+    pub fn finish_plugin_motion(
+        &self,
+        completed: Completion<plugins::Outcome>,
+    ) -> Result<Option<plugins::Outcome>> {
+        self.plugins.finish(completed).transpose()
     }
 
     pub fn prepare_plugin_command(&self, name: &str, args: Vec<String>) -> Result<Invocation> {
