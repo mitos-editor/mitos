@@ -45,7 +45,7 @@
 - [Themes](./themes.md)
 - [Key remapping](./remapping.md)
 - [Custom commands](./custom-commands.md)
-- [Lua plugins](./plugins.md)
+- [WASM plugins](./plugins.md)
 - [User-defined snippets](./snippets.md)
 - [Languages](./languages.md)
 - [EditorConfig](./editorconfig.md)

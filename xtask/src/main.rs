@@ -9,6 +9,7 @@ mod grammar_sources;
 mod grammar_updates;
 mod install;
 mod path;
+mod plugin_pack;
 mod scopes;
 
 use std::{env, error::Error};
@@ -505,6 +506,7 @@ Usage: Run with `cargo xtask <task>`, eg. `cargo xtask docgen`.
                                    Build and copy ms and its runtime into <root>/bin.
                                    Defaults to the Cargo home and the release profile.
         docgen                     Generate files to be included in the mdbook output.
+        plugin-pack <core> <out>   Package a WIT-enabled core module as a WASM component.
         query-check [languages]    Check that tree-sitter queries are valid for the given
                                    languages, or all languages if none are specified.
         indent-check [languages]   Check indentation for the corpus files in tests/indent/
@@ -547,6 +549,7 @@ fn main() -> Result<(), DynError> {
         None => tasks::print_help(),
         Some("install") => install::install(args)?,
         Some("docgen") => tasks::docgen()?,
+        Some("plugin-pack") => plugin_pack::pack(args)?,
         Some("query-check") => tasks::querycheck(args)?,
         Some("indent-check") => tasks::indentcheck(args)?,
         Some("highlight-check") => tasks::highlightcheck(args)?,

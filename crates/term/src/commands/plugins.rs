@@ -14,13 +14,13 @@ pub(crate) fn load_user_plugins(editor: &mut Editor) {
         Ok((plugins, errors)) => {
             editor.set_plugins(plugins);
             if let Some(error) = errors.first() {
-                editor.set_error(|| format!("Lua plugins: {error:#}"));
+                editor.set_error(|| format!("WASM plugins: {error:#}"));
             }
             for error in errors {
-                log::warn!("Lua plugins: {error:#}");
+                log::warn!("WASM plugins: {error:#}");
             }
         }
-        Err(error) => editor.set_error(|| format!("Lua plugins: {error:#}")),
+        Err(error) => editor.set_error(|| format!("WASM plugins: {error:#}")),
     }
 }
 
@@ -36,6 +36,6 @@ pub(super) fn reload(
     let count = plugins.commands().len();
     cx.editor.set_plugins(plugins);
     cx.editor
-        .set_status(format!("Reloaded {count} Lua plugin commands"));
+        .set_status(format!("Reloaded {count} WASM plugin commands"));
     Ok(())
 }

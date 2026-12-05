@@ -93,7 +93,7 @@
 | `:snippet-reload` | Reload global and trusted workspace snippet definitions. |
 | `:snippet-open` | Open the user snippet configuration or a named .toml file in snippets/. |
 | `:snippet-open-workspace` | Open the workspace snippet configuration or a named .toml file in .mitos/snippets/. |
-| `:plugin-reload` | Reload user Lua plugin manifests and reset their Lua state. |
+| `:plugin-reload` | Reload user WASM plugin manifests and reset their instances. |
 | `:config-reload` | Refresh user config. |
 | `:config-open` | Open the user config.toml file. |
 | `:config-migrate` | Migrate legacy user settings after confirmation, creating a backup. |

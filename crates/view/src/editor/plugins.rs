@@ -1,9 +1,7 @@
-//! Adapt Lua command values to the focused document and native editor edits.
-
-use std::borrow::Cow;
+//! Adapt WASM command values to the focused document and native editor edits.
 
 use anyhow::{ensure, Context as _, Result};
-use plugins::{CommandInput, Commands, Plugins, MAX_SELECTIONS, MAX_TEXT_BYTES};
+use plugins::{Commands, Completion, Invocation, Plugins, MAX_SELECTIONS, MAX_TEXT_BYTES};
 
 use crate::{editing, Editor};
 
@@ -13,10 +11,14 @@ impl Editor {
     }
 
     pub fn set_plugins(&mut self, plugins: Plugins) {
-        self.plugins = plugins;
+        self.plugins.replace_with(plugins);
     }
 
-    pub fn run_plugin_command(&mut self, name: &str, args: &[Cow<'_, str>]) -> Result<()> {
+    pub fn plugin_work_pending(&self) -> bool {
+        self.plugins.is_running()
+    }
+
+    pub fn prepare_plugin_command(&self, name: &str, args: Vec<String>) -> Result<Invocation> {
         let command = self
             .plugin_commands()
             .get(name)
@@ -25,15 +27,14 @@ impl Editor {
             .selections
             .then(|| selection_text(self))
             .transpose()?;
-        let output = self.plugins.invoke(
-            name,
-            CommandInput {
-                args,
-                selections: selections.as_deref(),
-            },
-        )?;
+        self.plugins.prepare(name, args, selections)
+    }
 
-        // Lua ran synchronously against owned values, so the view and selection still match.
+    /// Apply a result after the frontend verifies its originating view and document revision.
+    pub fn finish_plugin_command(&mut self, completed: Completion) -> Result<bool> {
+        let Some(output) = self.plugins.finish(completed).transpose()? else {
+            return Ok(false);
+        };
         if let Some(replacements) = output.replace_selections {
             let scroll_padding = self.config().scroll.padding;
             let (view, doc) = current!(self);
@@ -45,7 +46,7 @@ impl Editor {
         if let Some(status) = output.status {
             self.set_status(status);
         }
-        Ok(())
+        Ok(true)
     }
 }
 

@@ -1,77 +1,59 @@
 use std::{fs, path::Path};
 
-use super::{CommandInput, Plugins};
+use super::Plugins;
 
-fn package(root: &Path, id: &str, source: &str) -> anyhow::Result<()> {
+const MANIFEST: &str = include_str!("../../../examples/plugins/text-tools/plugin.toml");
+const COMPONENT: &[u8] = include_bytes!("../tests/fixtures/text-tools.wasm");
+
+fn install(root: &Path, id: &str, component: &[u8]) -> anyhow::Result<()> {
     let path = root.join(id);
     fs::create_dir(&path)?;
-    fs::write(
-        path.join("plugin.toml"),
-        "api-version = 1\n[commands.run]\ndescription = 'Run'",
-    )?;
-    fs::write(path.join("init.lua"), source)?;
-    Ok(())
-}
-
-fn input() -> CommandInput<'static> {
-    CommandInput {
-        args: &[],
-        selections: None,
-    }
-}
-
-#[test]
-fn discovers_without_running_lua_and_keeps_each_package_state_private() -> anyhow::Result<()> {
-    let temp = tempfile::tempdir()?;
-    let root = temp.path();
-    let counter = "counter = 0; return { run = function() counter = counter + 1; return { status = tostring(counter) } end }";
-    package(root, "broken", "this is not valid Lua")?;
-    package(root, "first", counter)?;
-    package(root, "second", counter)?;
-    let (mut plugins, errors) = Plugins::discover(root)?;
-    assert!(errors.is_empty());
-    assert_eq!(plugins.commands().len(), 3);
-    assert!(plugins.invoke("broken.run", input()).is_err());
-    for (name, status) in [("first.run", "1"), ("first.run", "2"), ("second.run", "1")] {
-        assert_eq!(
-            plugins.invoke(name, input())?.status.as_deref(),
-            Some(status)
-        );
-    }
+    fs::write(path.join("plugin.toml"), MANIFEST)?;
+    fs::write(path.join("plugin.wasm"), component)?;
     Ok(())
 }
 
 #[test]
-fn limits_running_lua_and_keeps_ambient_libraries_out_of_scope() -> anyhow::Result<()> {
+fn discovery_stays_lazy_and_package_failures_are_independent() -> anyhow::Result<()> {
     let temp = tempfile::tempdir()?;
-    let root = temp.path();
-    package(root, "init-loop", "while true do end")?;
-    package(
-        root,
-        "command-loop",
-        "return { run = function() while true do end end }",
-    )?;
-    package(
-        root,
-        "memory",
-        "return { run = function() return { status = string.rep('x', 16 * 1024 * 1024) } end }",
-    )?;
-    package(root, "restricted", "return { run = function() assert(not (io or os or debug or require or loadfile or pcall or coroutine)); return { status = _VERSION } end }")?;
-    let (mut plugins, errors) = Plugins::discover(root)?;
+    install(temp.path(), "broken", b"invalid WASM")?;
+    install(temp.path(), "text-tools", COMPONENT)?;
+    let (plugins, errors) = Plugins::discover(temp.path())?;
     assert!(errors.is_empty());
-    for name in ["init-loop.run", "command-loop.run"] {
-        let Err(error) = plugins.invoke(name, input()) else {
-            panic!("expected a limit error");
-        };
-        assert!(format!("{error:#}").contains("execution limit"));
+    assert_eq!(plugins.commands().len(), 2);
+
+    let invalid = plugins.prepare("broken.wrap", vec![], Some(vec![]))?.run();
+    assert!(plugins.finish(invalid).unwrap().is_err());
+
+    let completed = plugins
+        .prepare(
+            "text-tools.wrap",
+            vec!["x y".to_owned()],
+            Some(vec!["界".to_owned()]),
+        )?
+        .run();
+    let output = plugins.finish(completed).unwrap()?;
+    assert_eq!(output.replace_selections.unwrap(), ["x y界]"]);
+    Ok(())
+}
+
+#[test]
+fn reload_invalidates_results_and_keeps_the_worker_budget() -> anyhow::Result<()> {
+    let temp = tempfile::tempdir()?;
+    for id in ["one", "two", "three"] {
+        install(temp.path(), id, COMPONENT)?;
     }
-    let Err(error) = plugins.invoke("memory.run", input()) else {
-        panic!("expected an allocation error");
-    };
-    assert!(format!("{error:#}").contains("memory"));
-    assert_eq!(
-        plugins.invoke("restricted.run", input())?.status.as_deref(),
-        Some("Lua 5.4")
-    );
+    let (mut plugins, errors) = Plugins::discover(temp.path())?;
+    assert!(errors.is_empty());
+    let first = plugins.prepare("one.wrap", vec![], Some(vec![]))?;
+    assert!(plugins.prepare("one.wrap", vec![], Some(vec![])).is_err());
+    let second = plugins.prepare("two.wrap", vec![], Some(vec![]))?;
+
+    plugins.replace_with(Plugins::discover(temp.path())?.0);
+    assert!(plugins.prepare("three.wrap", vec![], Some(vec![])).is_err());
+    assert!(plugins.finish(first.run()).is_none());
+    assert!(plugins.prepare("three.wrap", vec![], Some(vec![])).is_ok());
+    drop(second);
+    assert!(!plugins.is_running());
     Ok(())
 }
