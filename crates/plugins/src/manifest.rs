@@ -74,6 +74,12 @@ fn read_package(directory: &Path, manifest_path: &Path) -> Result<Option<Package
     );
     for (name, command) in &manifest.commands {
         ensure!(valid_identifier(name), "invalid command name '{name}'");
+        if command.motion.is_some() {
+            ensure!(
+                !command.selections && command.process.is_none(),
+                "'{name}' motion has its own input and cannot use selections or a process"
+            );
+        }
         ensure!(
             !command.description.trim().is_empty(),
             "missing description for '{name}'"

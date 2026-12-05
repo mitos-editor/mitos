@@ -101,3 +101,30 @@ Tool plugins declare a fixed executable and argument list in
 file's directory and passes bounded output to the component's `tool-results`
 interface. Diagnostic locations use one-based lines and optional one-based
 UTF-8 byte columns. Each location must refer to a file in the tool's directory.
+
+## Flash-style motions
+
+The `examples/plugins/flash` guest extends the selection to labelled character
+matches on the screen. Build and install it as `plugins/flash` using the example
+build steps above. Use `flash` in place of `text-tools` and package
+`mitos_flash.wasm`.
+
+```toml
+[keys.normal]
+f = ":flash.forward"
+F = ":flash.backward"
+t = ":flash.forward-till"
+T = ":flash.backward-till"
+```
+
+Add the same mappings to `[keys.select]` to use them in select mode. Type a
+search character, then select a label or type another search character to
+refine the matches. Backspace removes the last search character. Enter runs
+the corresponding line-edge motion, and Escape cancels. With multiple
+selections, the command uses the matching built-in character motion.
+
+A command with a `[commands.<name>.motion]` table uses the WIT `motions`
+interface. The host supplies the logical viewport lines, cursor position,
+label alphabet, and key input. Use character offsets for labels and jump
+targets. Mitos applies the motion to the originating selection and clears
+labels when the session ends or the view changes.
