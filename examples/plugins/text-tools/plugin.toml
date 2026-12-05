@@ -1,5 +1,0 @@
-api-version = 1
-
-[commands.wrap]
-description = "Wrap each selection in delimiters."
-selections = true

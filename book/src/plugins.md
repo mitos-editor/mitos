@@ -3,32 +3,6 @@
 WebAssembly plugins can add commands that display a status message, transform
 selected text, or do both. The plugin API is experimental.
 
-## Try the example
-
-The repository includes a Rust guest in `examples/plugins/text-tools`. From the
-repository root, build the guest and package it as a WebAssembly component.
-
-```sh
-rustup target add wasm32-unknown-unknown
-cargo build --locked --release --target wasm32-unknown-unknown \
-  --manifest-path examples/plugins/text-tools/Cargo.toml
-cargo xtask plugin-pack \
-  examples/plugins/text-tools/target/wasm32-unknown-unknown/release/mitos_text_tools.wasm \
-  examples/plugins/text-tools/target/plugin.wasm
-```
-
-Copy the example's `plugin.toml` and the generated `target/plugin.wasm` to
-`plugins/text-tools` inside your [user configuration directory](./editor.md).
-Run `:plugin-reload`, select some text, and run `:text-tools.wrap '(' ')'`.
-
-The command also appears in `:` completion and the command palette. To bind it
-to a key, add an entry to your existing `[keys.normal]` table in `config.toml`.
-
-```toml
-[keys.normal]
-"C-g" = ":text-tools.wrap '(' ')'"
-```
-
 ## Write a plugin
 
 Compile a component that exports the `commands` interface from
@@ -45,6 +19,11 @@ api-version = 1
 description = "Wrap each selection in delimiters."
 selections = true
 ```
+
+Install the package in the `plugins` directory under your [user configuration
+directory](./editor.md) and run `:plugin-reload`. For a directory named
+`text-tools`, the command below appears as `:text-tools.wrap` in completion
+and the command palette.
 
 The directory prefixes every command name. Directory and command names start
 with a lowercase ASCII letter and use lowercase ASCII letters, digits, or

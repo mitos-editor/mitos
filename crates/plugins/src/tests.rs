@@ -2,7 +2,13 @@ use std::{fs, path::Path};
 
 use super::Plugins;
 
-const MANIFEST: &str = include_str!("../../../examples/plugins/text-tools/plugin.toml");
+const MANIFEST: &str = r#"
+api-version = 1
+
+[commands.wrap]
+description = "Wrap each selection in delimiters."
+selections = true
+"#;
 const COMPONENT: &[u8] = include_bytes!("../tests/fixtures/text-tools.wasm");
 
 fn install(root: &Path, id: &str, component: &[u8]) -> anyhow::Result<()> {
