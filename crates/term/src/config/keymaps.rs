@@ -142,7 +142,8 @@ impl Keys {
         ) -> Result<(), toml::de::Error> {
             if let MappableCommand::Typable { name, .. } = command {
                 let builtin = name.strip_prefix(editor_config::CustomCommand::ESCAPE);
-                if !(builtin.is_none() && custom.get(name).is_some())
+                if !(builtin.is_none()
+                    && (custom.get(name).is_some() || plugins::is_command_name(name)))
                     && !TYPABLE_COMMAND_MAP.contains_key(builtin.unwrap_or(name))
                 {
                     return Err(toml::de::Error::custom(format!(

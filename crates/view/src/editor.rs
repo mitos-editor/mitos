@@ -18,6 +18,7 @@ pub use filesystem::FileOperation;
 mod input;
 mod language_servers;
 mod mode;
+mod plugins;
 mod saves;
 mod search;
 mod snippet;
@@ -114,6 +115,7 @@ pub struct Editor {
     pub theme: Theme,
 
     pub(crate) snippets: crate::features::snippets::SnippetStore,
+    plugins: ::plugins::Plugins,
 
     pub quicklist: Quicklist,
 
@@ -253,6 +255,7 @@ impl Editor {
             theme_loader,
             last_theme: None,
             snippets: crate::features::snippets::SnippetStore::default(),
+            plugins: Default::default(),
             quicklist: Quicklist::default(),
             registers: Registers::new(crate::clipboard::Clipboard::native(Box::new(
                 arc_swap::access::Map::new(Arc::clone(&config), |config: &Config| {

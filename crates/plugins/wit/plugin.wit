@@ -1,0 +1,26 @@
+package mitos:plugin@0.1.0;
+
+interface commands {
+    record request {
+        name: string,
+        args: list<string>,
+        selections: option<list<string>>,
+    }
+
+    /// Packed UTF-8 keeps canonical lifting linear in the guest memory size.
+    record replacements {
+        text: string,
+        byte-lengths: list<u32>,
+    }
+
+    record response {
+        status: option<string>,
+        replace-selections: option<replacements>,
+    }
+
+    run: func(input: request) -> result<response, string>;
+}
+
+world plugin {
+    export commands;
+}
