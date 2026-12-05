@@ -7,7 +7,7 @@ use std::{
 use anyhow::{ensure, Context as _, Result};
 use serde::Deserialize;
 
-use crate::{read_text, valid_identifier, Command};
+use crate::{read_bounded, valid_identifier, Command};
 
 const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
 
@@ -61,7 +61,7 @@ fn read_package(directory: &Path, manifest_path: &Path) -> Result<Option<Package
     let id = id
         .filter(|id| valid_identifier(id))
         .context("invalid plugin directory name")?;
-    let source = read_text(manifest_path, MAX_MANIFEST_BYTES)?;
+    let source = String::from_utf8(read_bounded(manifest_path, MAX_MANIFEST_BYTES)?)?;
     let manifest: Manifest = toml::from_str(&source)?;
     ensure!(
         manifest.api_version == 1,
@@ -81,7 +81,7 @@ fn read_package(directory: &Path, manifest_path: &Path) -> Result<Option<Package
     }
     Ok(Some(PackageManifest {
         id: id.to_owned(),
-        entrypoint: directory.join("init.lua"),
+        entrypoint: directory.join("plugin.wasm"),
         commands: manifest.commands,
     }))
 }

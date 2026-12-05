@@ -19,6 +19,14 @@ enum Invocation {
     Shell(ShellBehavior),
 }
 
+enum Applied {
+    Complete(Option<compositor::Callback>),
+    Plugin {
+        name: String,
+        invocation: plugins::Invocation,
+    },
+}
+
 struct Command {
     invocation: Invocation,
     input: String,
@@ -116,7 +124,7 @@ impl Command {
         cx: &mut compositor::Context,
         args: Args,
         preview: &mut GotoLinePreview,
-    ) -> anyhow::Result<Option<compositor::Callback>> {
+    ) -> anyhow::Result<Applied> {
         match self.invocation {
             Invocation::Typable(command) => if command.name == "goto" {
                 preview
@@ -126,18 +134,20 @@ impl Command {
                 preview.abort(cx.editor);
                 command.action.execute(cx, args, PromptEvent::Validate)
             }
+            .map(Applied::Complete)
             .map_err(|error| anyhow::anyhow!("'{}': {error}", command.name)),
             Invocation::Plugin(name) => {
                 preview.abort(cx.editor);
-                cx.editor
-                    .run_plugin_command(&name, args.as_slice())
+                let invocation = cx
+                    .editor
+                    .prepare_plugin_command(&name, args.into_iter().map(Cow::into_owned).collect())
                     .map_err(|error| anyhow::anyhow!("'{name}': {error:#}"))?;
-                Ok(None)
+                Ok(Applied::Plugin { name, invocation })
             }
             Invocation::Shell(behavior) => {
                 cx.editor
                     .request_shell_filter(cx.editor.tree.focus(), &args.join(" "), behavior);
-                Ok(None)
+                Ok(Applied::Complete(None))
             }
         }
     }
@@ -168,7 +178,11 @@ impl Sequence {
                     let mut args = command.arguments(cx.editor, cx.jobs.interactive_shell());
                     if let Some(result) = args.as_mut().now_or_never() {
                         match result.and_then(|args| command.apply(cx, args, &mut self.preview)) {
-                            Ok(callback) => callbacks.extend(callback),
+                            Ok(Applied::Complete(callback)) => callbacks.extend(callback),
+                            Ok(Applied::Plugin { name, invocation }) => {
+                                self.start_plugin(cx, name, invocation);
+                                return Ok(callbacks);
+                            }
                             Err(error) => {
                                 self.preview.abort(cx.editor);
                                 return Err(error);
@@ -190,11 +204,15 @@ impl Sequence {
                             let result = match result
                                 .and_then(|args| command.apply(cx, args, &mut self.preview))
                             {
-                                Ok(callback) => {
+                                Ok(Applied::Complete(callback)) => {
                                     if let Some(callback) = callback {
                                         callback(compositor, cx);
                                     }
                                     self.run(cx)
+                                }
+                                Ok(Applied::Plugin { name, invocation }) => {
+                                    self.start_plugin(cx, name, invocation);
+                                    return;
                                 }
                                 Err(error) => {
                                     self.preview.abort(cx.editor);
@@ -217,6 +235,42 @@ impl Sequence {
         }
         self.preview.abort(cx.editor);
         Ok(callbacks)
+    }
+
+    fn start_plugin(
+        self,
+        cx: &mut compositor::Context,
+        name: String,
+        invocation: plugins::Invocation,
+    ) {
+        let target = Target::capture(cx.editor);
+        let activity = cx
+            .editor
+            .start_activity("Plugin command", Some(target.document));
+        cx.jobs.callback(async move {
+            let result = tokio::task::spawn_blocking(move || invocation.run()).await;
+            Ok(job::Callback::ui(move |compositor, cx| {
+                let _activity = activity;
+                if !target.is_current(cx.editor) {
+                    return;
+                }
+                let result = result
+                    .map_err(anyhow::Error::from)
+                    .and_then(|completed| cx.editor.finish_plugin_command(completed));
+                match result {
+                    Ok(true) => match self.run(cx) {
+                        Ok(callbacks) => {
+                            for callback in callbacks {
+                                callback(compositor, cx);
+                            }
+                        }
+                        Err(error) => cx.editor.set_error(|| error.to_string()),
+                    },
+                    Ok(false) => (),
+                    Err(error) => cx.editor.set_error(|| format!("'{name}': {error:#}")),
+                }
+            }))
+        });
     }
 }
 

@@ -1287,7 +1287,7 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
     TypableCommand {
         name: "plugin-reload",
         aliases: &[],
-        doc: "Reload user Lua plugin manifests and reset their Lua state.",
+        doc: "Reload user WASM plugin manifests and reset their instances.",
         action: CommandAction::Committed(super::plugins::reload),
         args: CommandArgs::new(&[], &[]),
     },

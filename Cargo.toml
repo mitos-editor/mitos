@@ -113,7 +113,7 @@ anyhow = "1"
 jiff = { version = "1.0.2", default-features = false, features = ["std"] }
 log = "0.4"
 thiserror = "2.0"
-mlua = { version = "0.12.3", features = ["error-send", "lua54", "vendored"] }
+wasmtime = { version = "51.0.1", default-features = false, features = ["anyhow", "component-model", "cranelift", "runtime", "std"] }
 
 # Async and concurrency
 arc-swap = "1.9"

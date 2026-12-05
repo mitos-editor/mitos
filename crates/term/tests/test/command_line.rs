@@ -5,11 +5,12 @@ use ::diagnostics::Severity;
 use editor_config::{CustomCommand, CustomCommands};
 
 #[tokio::test(flavor = "multi_thread")]
-async fn lua_commands_complete_map_edit_undo_and_reload() -> anyhow::Result<()> {
+async fn wasm_commands_complete_map_edit_undo_and_reload() -> anyhow::Result<()> {
     use std::fs;
 
-    let Some(root) =
-        isolation::workspace("test::command_line::lua_commands_complete_map_edit_undo_and_reload")?
+    let Some(root) = isolation::workspace(
+        "test::command_line::wasm_commands_complete_map_edit_undo_and_reload",
+    )?
     else {
         return Ok(());
     };
@@ -26,23 +27,8 @@ async fn lua_commands_complete_map_edit_undo_and_reload() -> anyhow::Result<()> 
     fs::create_dir_all(&package)?;
     fs::write(package.join("plugin.toml"), manifest)?;
     fs::write(
-        package.join("init.lua"),
-        r#"
-        local runs = 0
-        return {
-          wrap = function(ctx)
-            runs = runs + 1
-            local replacements = {}
-            for i, selection in ipairs(ctx.selections) do
-              replacements[i] = (ctx.args[1] or '[') .. selection .. ']'
-            end
-            return { status = 'runs ' .. runs, replace_selections = replacements }
-          end,
-          invalid = function(ctx)
-            return { status = 'discard this status', replace_selections = { 'extra' } }
-          end,
-        }
-    "#,
+        package.join("plugin.wasm"),
+        include_bytes!("../../../plugins/tests/fixtures/text-tools.wasm"),
     )?;
     let workspace_package = root.join("workspace/.mitos/plugins/workspace-only");
     fs::create_dir_all(&workspace_package)?;
@@ -83,7 +69,10 @@ async fn lua_commands_complete_map_edit_undo_and_reload() -> anyhow::Result<()> 
                 Some("<ret>"),
                 Some(&|app| {
                     assert_eq!(document(app), "[界] [a]\n");
-                    assert_eq!(app.editor.get_status().unwrap().0.as_ref(), "runs 1");
+                    assert_eq!(
+                        app.editor.get_status().unwrap().0.as_ref(),
+                        "Wrapped 2 selections"
+                    );
                 }),
             ),
             (Some("u"), Some(&|app| assert_eq!(document(app), "界 a\n"))),
@@ -100,7 +89,7 @@ async fn lua_commands_complete_map_edit_undo_and_reload() -> anyhow::Result<()> 
                         .get_status()
                         .unwrap()
                         .0
-                        .contains("one replacement per nonempty selection"));
+                        .contains("unknown command"));
                     fs::write(package.join("plugin.toml"), "invalid").unwrap();
                 }),
             ),
@@ -115,14 +104,20 @@ async fn lua_commands_complete_map_edit_undo_and_reload() -> anyhow::Result<()> 
                 Some("u<space>?text-tools.wrap<ret>"),
                 Some(&|app| {
                     assert_eq!(document(app), "[界] [a]\n");
-                    assert_eq!(app.editor.get_status().unwrap().0.as_ref(), "runs 3");
+                    assert_eq!(
+                        app.editor.get_status().unwrap().0.as_ref(),
+                        "Wrapped 2 selections"
+                    );
                 }),
             ),
             (
                 Some("u:plugin-reload<ret>:text-tools.wrap<ret>"),
                 Some(&|app| {
                     assert_eq!(document(app), "[界] [a]\n");
-                    assert_eq!(app.editor.get_status().unwrap().0.as_ref(), "runs 1");
+                    assert_eq!(
+                        app.editor.get_status().unwrap().0.as_ref(),
+                        "Wrapped 2 selections"
+                    );
                 }),
             ),
         ],

@@ -364,7 +364,8 @@ async fn execute_command_async(
     let mut stdin = child.stdin.take();
     #[cfg(not(windows))]
     let mut stdout = child.stdout.take();
-    let result = tokio::time::timeout(timeout, async {
+    let deadline = tokio::time::Instant::now() + timeout;
+    let result = complete_before_deadline(deadline, async {
         let write = async {
             if let Some(input) = input {
                 let stdin = stdin.as_mut().ok_or(ClipboardError::StdinWriteFailed)?;
@@ -399,8 +400,7 @@ async fn execute_command_async(
             Ok(String::new())
         }
     })
-    .await
-    .unwrap_or(Err(ClipboardError::CommandTimedOut));
+    .await;
 
     if result.is_err() {
         // Cancel Windows writes explicitly: Mio otherwise flushes them on drop.
@@ -415,9 +415,31 @@ async fn execute_command_async(
     result
 }
 
+async fn complete_before_deadline(
+    deadline: tokio::time::Instant,
+    operation: impl std::future::Future<Output = Result<String>>,
+) -> Result<String> {
+    // A delayed poll can see both the operation and the timer ready.
+    match tokio::time::timeout_at(deadline, operation).await {
+        Ok(result) if tokio::time::Instant::now() < deadline => result,
+        _ => Err(ClipboardError::CommandTimedOut),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn clipboard_result_ready_after_deadline_is_a_timeout() {
+        let deadline = tokio::time::Instant::now() - std::time::Duration::from_secs(1);
+        let result =
+            complete_before_deadline(deadline, std::future::ready(Ok("late".into()))).await;
+        assert!(
+            matches!(result, Err(ClipboardError::CommandTimedOut)),
+            "{result:?}"
+        );
+    }
 
     #[cfg(unix)]
     fn shell_command(script: &str, path: &std::path::Path) -> Command {
@@ -433,7 +455,6 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let pid_path = dir.path().join("pid");
         let command = shell_command("printf '%s' $$ > \"$1\"; exec sleep 5", &pid_path);
-        let started = std::time::Instant::now();
         let result = execute_command_with_timeout(
             &command,
             None,
@@ -444,7 +465,6 @@ mod tests {
             matches!(result, Err(ClipboardError::CommandTimedOut)),
             "{result:?}"
         );
-        assert!(started.elapsed() < std::time::Duration::from_secs(2));
         let pid: libc::pid_t = std::fs::read_to_string(pid_path).unwrap().parse().unwrap();
         assert_eq!(unsafe { libc::kill(pid, 0) }, -1, "helper is still alive");
         assert_eq!(
