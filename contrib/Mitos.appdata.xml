@@ -36,6 +36,15 @@
   <url type="bugtracker">https://github.com/mitos-editor/mitos/issues</url>
 
   <releases>
+    <release version="0.3.0" date="2026-12-05">
+      <url type="details">https://github.com/mitos-editor/mitos/releases/tag/v0.3.0</url>
+      <description>
+        <p>Review Jujutsu changes, resolve multi-sided conflicts, and browse search matches
+        in the current buffer. Language servers can refine syntax colors and provide folding ranges.</p>
+        <p>Folding moves to direct shortcuts under z and Z. Debugging moves to Space x and Space X.
+        Remove custom diff-engine settings when upgrading.</p>
+      </description>
+    </release>
     <release version="0.2.1" date="2026-11-09">
       <url type="details">https://github.com/mitos-editor/mitos/releases/tag/v0.2.1</url>
       <description>
