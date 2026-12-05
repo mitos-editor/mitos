@@ -138,6 +138,30 @@ impl Command {
             .map_err(|error| anyhow::anyhow!("'{}': {error}", command.name)),
             Invocation::Plugin(name) => {
                 preview.abort(cx.editor);
+                if let Some(motion) = cx
+                    .editor
+                    .plugin_commands()
+                    .get(&name)
+                    .and_then(|command| command.motion.as_ref())
+                {
+                    anyhow::ensure!(args.is_empty(), "'{name}' does not take arguments");
+                    return Ok(Applied::Complete(Some(
+                        super::super::plugins::motion::start(name, motion.multi_selection),
+                    )));
+                }
+                if cx
+                    .editor
+                    .plugin_commands()
+                    .get(&name)
+                    .is_some_and(|command| command.process.is_some())
+                {
+                    anyhow::ensure!(
+                        args.is_empty(),
+                        "'{name}' uses the tool arguments from plugin.toml"
+                    );
+                    super::super::plugins::run_tool(cx, name)?;
+                    return Ok(Applied::Complete(None));
+                }
                 let invocation = cx
                     .editor
                     .prepare_plugin_command(&name, args.into_iter().map(Cow::into_owned).collect())

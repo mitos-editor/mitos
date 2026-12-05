@@ -74,10 +74,34 @@ fn read_package(directory: &Path, manifest_path: &Path) -> Result<Option<Package
     );
     for (name, command) in &manifest.commands {
         ensure!(valid_identifier(name), "invalid command name '{name}'");
+        if command.motion.is_some() {
+            ensure!(
+                !command.selections && command.process.is_none(),
+                "'{name}' motion has its own input and cannot use selections or a process"
+            );
+        }
         ensure!(
             !command.description.trim().is_empty(),
             "missing description for '{name}'"
         );
+        if let Some(process) = &command.process {
+            ensure!(
+                !command.selections,
+                "'{name}' cannot use both process and selections"
+            );
+            ensure!(
+                process
+                    .program
+                    .bytes()
+                    .next()
+                    .is_some_and(|byte| byte.is_ascii_alphanumeric())
+                    && process
+                        .program
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte)),
+                "'{name}' process must name an executable on PATH"
+            );
+        }
     }
     Ok(Some(PackageManifest {
         id: id.to_owned(),
