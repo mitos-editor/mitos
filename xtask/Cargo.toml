@@ -29,6 +29,9 @@ toml_edit.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
+plugins.workspace = true
+wasm-encoder = "0.263"
 wit-component = "0.263"
+wit-parser = "0.263"
 # Source installation must not require system OpenSSL development packages.
 gix = { workspace = true, features = ["blocking-http-transport-reqwest-rust-tls", "sha1", "sha256"] }

@@ -32,19 +32,33 @@ to a key, add an entry to your existing `[keys.normal]` table in `config.toml`.
 ## Write a plugin
 
 Compile a component that exports the `commands` interface from
-`crates/plugins/wit/plugin.wit`. Use your language's WIT bindings generator.
-For core modules carrying WIT metadata, `cargo xtask plugin-pack` and
-`wasm-tools component new` produce a component.
+`crates/plugins/wit/v0.1.0/plugin.wit` using your language's WIT bindings
+generator. For core modules carrying WIT metadata, `cargo xtask plugin-pack`
+builds the component and writes its API version.
 
 Each package directory contains `plugin.wasm` and a `plugin.toml` like this one.
 
 ```toml
-api-version = 1
+schema-version = 1
+version = "1.2.0"
 
 [commands.wrap]
 description = "Wrap each selection in delimiters."
 selections = true
 ```
+
+- `schema-version` selects the format of `plugin.toml`. Use `1`.
+- `version` is the package's own SemVer release. It can change independently
+  of the manifest schema and WIT contract.
+- The component carries its WIT API version in a top-level
+  `mitos:api-version` WebAssembly custom section. The section payload is the
+  UTF-8 SemVer string from the exported `mitos:plugin` WIT package, currently
+  `0.1.0`. Packagers that produce components directly must write the same
+  section. Mitos selects its bindings from this value.
+
+Existing packages with `api-version = 1` still load untagged components as
+WIT API `0.1.0`. To migrate, repack the same guest and replace that manifest
+field with `schema-version` and `version`.
 
 The directory prefixes every command name. Directory and command names start
 with a lowercase ASCII letter and use lowercase ASCII letters, digits, or

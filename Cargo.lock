@@ -3760,11 +3760,14 @@ name = "plugins"
 version = "0.2.1"
 dependencies = [
  "anyhow",
+ "semver",
  "serde",
  "serde_json",
  "tempfile",
  "tokio",
  "toml",
+ "wasm-encoder 0.263.0",
+ "wasmparser 0.263.0",
  "wasmtime",
 ]
 
@@ -6869,6 +6872,7 @@ dependencies = [
  "grammar-build",
  "language",
  "loader",
+ "plugins",
  "ropey",
  "serde",
  "serde_json",
@@ -6880,7 +6884,9 @@ dependencies = [
  "toml_edit",
  "ui-core",
  "view",
+ "wasm-encoder 0.263.0",
  "wit-component 0.263.0",
+ "wit-parser 0.263.0",
  "workspace",
 ]
 

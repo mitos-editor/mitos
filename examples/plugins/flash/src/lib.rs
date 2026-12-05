@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-wit_bindgen::generate!({ path: "../../../crates/plugins/wit", world: "motion-plugin" });
+wit_bindgen::generate!({ path: "../../../crates/plugins/wit/v0.1.0", world: "motion-plugin" });
 
 use exports::mitos::plugin::motions::{
     Edge, Guest, Jump, Key, Label, LineMotion, Outcome, Preview, Viewport,

@@ -1,4 +1,4 @@
-wit_bindgen::generate!({ path: "../../../crates/plugins/wit", world: "plugin" });
+wit_bindgen::generate!({ path: "../../../crates/plugins/wit/v0.1.0", world: "plugin" });
 
 use exports::mitos::plugin::commands::{Guest, Replacements, Request, Response};
 
