@@ -401,6 +401,10 @@
 | `command_palette` | Open command palette | normal: `` <space>? ``, select: `` <space>? `` |
 | `goto_word` | Jump to a two-character label | normal: `` gw `` |
 | `extend_to_word` | Extend to a two-character label | select: `` gw `` |
+| `extend_flash_forward` | Extend forward with a flash | normal: `` g; ``, select: `` g; `` |
+| `extend_flash_backward` | Extend backward with a flash | normal: `` g: ``, select: `` g: `` |
+| `extend_flash_forward_till` | Extend forward with a flash till a char | normal: `` g' ``, select: `` g' `` |
+| `extend_flash_backward_till` | Extend backward with a flash till a char | normal: `` g" ``, select: `` g" `` |
 | `snippet_picker` | Choose and insert a user-defined snippet |  |
 | `snippet_next_choice` | Choose the next snippet placeholder value |  |
 | `snippet_previous_choice` | Choose the previous snippet placeholder value |  |
