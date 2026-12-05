@@ -267,7 +267,7 @@ async fn document_symbol_queries_preserve_hierarchy_locations_and_origin() -> an
         .iter()
         .find(|symbol| symbol.symbol.name == "flat")
         .unwrap();
-    assert!(flat.symbol.location.uri.to_string().ends_with(".other"));
+    assert!(flat.symbol.location.target.to_string().ends_with(".other"));
 
     let replaced = app
         .editor

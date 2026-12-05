@@ -8,7 +8,11 @@ use lsp_client::{lsp, OffsetEncoding};
 use crate::{
     action::LspActionContext,
     callbacks::EditorCallbackSender,
-    features::{navigation::Location, request::ViewRequest, symbols::Symbol},
+    features::{
+        navigation::{DocumentTarget, Location},
+        request::ViewRequest,
+        symbols::Symbol,
+    },
     DocumentId, Editor, ViewId,
 };
 
@@ -80,22 +84,24 @@ impl DocumentSymbolsUpdate {
     }
 }
 
-fn normalize(
+fn normalize_with_server(
     response: Option<lsp::DocumentSymbolResponse>,
-    uri: &editor_core::Uri,
+    target: &DocumentTarget,
     encoding: OffsetEncoding,
+    server: &lsp_client::Client,
 ) -> Vec<DocumentSymbol> {
     match response {
         Some(lsp::DocumentSymbolResponse::Flat(symbols)) => symbols
             .into_iter()
             .filter_map(|symbol| {
                 Some(DocumentSymbol {
-                    symbol: Symbol::from_lsp(
+                    symbol: Symbol::from_lsp_with_server(
                         symbol.name,
                         symbol.kind,
                         symbol.container_name,
                         symbol.location,
                         encoding,
+                        server,
                     )?,
                     children: Vec::new(),
                 })
@@ -104,12 +110,13 @@ fn normalize(
         Some(lsp::DocumentSymbolResponse::Nested(symbols)) => symbols
             .into_iter()
             .map(|symbol| {
-                let children = normalize(
+                let children = normalize_with_server(
                     Some(lsp::DocumentSymbolResponse::Nested(
                         symbol.children.unwrap_or_default(),
                     )),
-                    uri,
+                    target,
                     encoding,
+                    server,
                 );
                 DocumentSymbol {
                     symbol: Symbol {
@@ -117,7 +124,7 @@ fn normalize(
                         kind: symbol.kind,
                         container_name: None,
                         location: Location {
-                            uri: uri.clone(),
+                            target: target.clone(),
                             range: symbol.selection_range,
                             offset_encoding: encoding,
                         },
@@ -147,19 +154,22 @@ impl Editor {
         let doc = self
             .document_mut(document)
             .context("Symbol document is closed")?;
-        let uri = doc.uri().context("Document has no URI")?;
+        let uri = doc.url().context("Document has no URI")?;
         let requests = doc
             .language_servers_with_feature(LanguageServerFeature::DocumentSymbols)
             .filter_map(|server| {
+                let client = doc.language_servers.get(server.name())?.client.clone();
                 let future = server.document_symbols(doc.identifier())?;
-                let (id, encoding, uri) = (server.id(), server.offset_encoding(), uri.clone());
+                let id = server.id();
+                let encoding = server.offset_encoding();
+                let target = DocumentTarget::from_uri(uri.clone(), id)?;
                 Some(
                     async move {
                         (
                             id,
-                            future
-                                .await
-                                .map(|response| normalize(response, &uri, encoding)),
+                            future.await.map(|response| {
+                                normalize_with_server(response, &target, encoding, &client)
+                            }),
                         )
                     }
                     .boxed(),

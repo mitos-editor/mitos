@@ -87,7 +87,7 @@ pub(super) fn picker(cx: &mut Context) {
             data.style.container_cell(item.container_name.as_deref())
         }),
         Column::new("path", |item, data| {
-            symbol_path_cell(&item.uri, &data.style)
+            symbol_path_cell(&item.target, &data.style)
         }),
     ];
     let picker_data = WorkspaceSymbolPickerData {
@@ -156,10 +156,13 @@ pub(super) fn picker(cx: &mut Context) {
             });
         },
     )
-    .with_preview(|editor, item| item.location(editor).and_then(location_to_file_location))
+    .with_preview(|editor, item| {
+        item.location(editor)
+            .and_then(|location| location_to_file_location(editor, location))
+    })
     .with_open_all_target(|editor, item| {
         item.is_current(editor)
-            .then(|| item.uri.as_path().map(Into::into))
+            .then(|| item.target.as_path().map(Into::into))
             .flatten()
     })
     .with_quicklist_batch(|cx, items, cancel| {
@@ -191,19 +194,7 @@ pub(super) fn picker(cx: &mut Context) {
                 if cancel.is_canceled() {
                     return;
                 }
-                let mut entries = Vec::with_capacity(updates.len());
-                for update in updates {
-                    let Some(item) = update.publish(editor) else {
-                        return;
-                    };
-                    if let Some(entry) = item.location(editor).and_then(location_to_quicklist_entry)
-                    {
-                        entries.push(entry);
-                    }
-                }
-                let count = entries.len();
-                editor.replace_quicklist(entries);
-                editor.set_status(format!("Quicklist populated with {count} entries"));
+                export_quicklist(editor, updates, cancel);
             }))
         });
     })
@@ -213,10 +204,7 @@ pub(super) fn picker(cx: &mut Context) {
     .with_item_key(|item| {
         (
             item.provider(),
-            item.uri
-                .to_url()
-                .expect("workspace symbols have absolute URIs")
-                .to_string(),
+            item.target.clone(),
             item.name.clone(),
             serde_json::to_value(item.kind).expect("symbol kinds serialize as integers"),
             item.container_name.clone(),
@@ -233,6 +221,7 @@ fn resolve_selected(
     let mut selected: Option<Item> = None;
     let mut query = String::new();
     let mut preview_visible = false;
+    let mut content = None;
     let mut pending: Option<oneshot::Receiver<anyhow::Result<Option<WorkspaceSymbolResolution>>>> =
         None;
     let mut revision = 0;
@@ -264,6 +253,7 @@ fn resolve_selected(
         if changed || cx.resumed {
             cx.task.cancel();
             pending = None;
+            content = None;
             selected = cx.selected.cloned();
             query = cx.query.into();
             preview_visible = cx.preview_visible;
@@ -300,6 +290,102 @@ fn resolve_selected(
                 Err(oneshot::error::TryRecvError::Empty) => {}
             }
         }
+        if cx.preview_visible
+            && let Some(item) = cx.selected
+            && let Some(location) = item.location(cx.editor)
+            && let DocumentTarget::Server { server, uri } = &location.target
+            && cx.editor.language_server_document(*server, uri).is_none()
+            && content.as_ref() != Some(&location.target)
+        {
+            let cancel = cx.task.restart();
+            content = Some(location.target.clone());
+            cx.editor
+                .preload_language_server_document(*server, uri.clone(), cancel);
+        }
         replacement
     }
+}
+
+/// Resolve every matched target before replacing the quicklist. Content loads are
+/// background operations, so exporting a cold virtual result never changes focus.
+fn export_quicklist(
+    editor: &mut Editor,
+    updates: Vec<WorkspaceSymbolResolution>,
+    cancel: event::TaskHandle,
+) {
+    let Some(items) = updates
+        .into_iter()
+        .map(|update| update.publish(editor))
+        .collect::<Option<Vec<_>>>()
+    else {
+        return;
+    };
+    let mut entries: Vec<futures_util::future::BoxFuture<'static, anyhow::Result<QuicklistEntry>>> =
+        Vec::with_capacity(items.len());
+    for item in &items {
+        let Some(location) = item.location(editor).cloned() else {
+            return;
+        };
+        if let Some(entry) = location_to_quicklist_entry(editor, &location) {
+            entries.push(futures_util::future::ready(Ok(entry)).boxed());
+            continue;
+        }
+        let DocumentTarget::Server { server, uri } = location.target else {
+            unreachable!("file targets have a quicklist entry");
+        };
+        let (sender, receiver) = oneshot::channel();
+        editor.load_language_server_document(server, uri, cancel.clone(), move |_, result| {
+            let _ = sender.send(result);
+        });
+        entries.push(
+            async move {
+                let document = receiver
+                    .await
+                    .map_err(|_| anyhow::anyhow!("Symbol document loader stopped"))??;
+                Ok(QuicklistEntry {
+                    target: QuicklistTarget::Document(document),
+                    position: QuicklistPosition::LspRange {
+                        range: location.range,
+                        offset_encoding: location.offset_encoding,
+                    },
+                })
+            }
+            .boxed(),
+        );
+    }
+    let callbacks = editor.callback_sender().clone();
+    tokio::spawn(async move {
+        let Some(result) =
+            event::cancelable_future(futures_util::future::try_join_all(entries), &cancel).await
+        else {
+            return;
+        };
+        callbacks
+            .send(move |editor| {
+                if cancel.is_canceled() || items.iter().any(|item| !item.is_current(editor)) {
+                    return;
+                }
+                match result {
+                    Ok(entries) => {
+                        if entries.iter().any(|entry| {
+                            matches!(entry.target,
+                            QuicklistTarget::Document(id) if editor.document(id).is_none())
+                        }) {
+                            editor.set_error(|| "A workspace symbol document was closed");
+                            return;
+                        }
+                        let count = entries.len();
+                        editor.replace_quicklist(entries);
+                        editor.set_status(format!("Quicklist populated with {count} entries"));
+                    }
+                    Err(error)
+                        if error
+                            .is::<view::features::virtual_documents::ContentRequestCanceled>() => {}
+                    Err(error) => {
+                        editor.set_error(|| format!("Cannot export workspace symbols: {error}"))
+                    }
+                }
+            })
+            .await;
+    });
 }

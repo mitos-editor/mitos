@@ -1,6 +1,6 @@
 //! Symbol data shared by document and workspace queries after protocol conversion.
 
-use lsp_client::{lsp, OffsetEncoding};
+use lsp_client::{lsp, Client, OffsetEncoding};
 
 use super::navigation::Location;
 
@@ -14,18 +14,20 @@ pub struct Symbol {
 }
 
 impl Symbol {
-    pub(super) fn from_lsp(
+    pub(super) fn from_lsp_with_server(
         name: String,
         kind: lsp::SymbolKind,
         container_name: Option<String>,
         location: lsp::Location,
         encoding: OffsetEncoding,
+        server: &Client,
     ) -> Option<Self> {
-        Some(Self {
+        let location = Location::from_server(location, encoding, server.id())?;
+        location.target.supported_by(server).then_some(Self {
             name,
             kind,
             container_name,
-            location: Location::from_lsp(location, encoding)?,
+            location,
         })
     }
 }

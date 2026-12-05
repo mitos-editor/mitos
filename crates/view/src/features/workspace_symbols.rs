@@ -10,9 +10,12 @@ use futures_util::{
     FutureExt, StreamExt,
 };
 use language_config::LanguageServerFeature;
-use lsp_client::{lsp, Client, OffsetEncoding, RequestUpdate, UriExt as _};
+use lsp_client::{lsp, Client, OffsetEncoding, RequestUpdate};
 
-use super::{navigation::Location, request::DocumentRequest};
+use super::{
+    navigation::{DocumentTarget, Location},
+    request::DocumentRequest,
+};
 use crate::{
     callbacks::EditorCallbackSender,
     events::{ConfigDidChange, LanguageServerExited},
@@ -131,8 +134,18 @@ impl Drop for PendingQuery {
 }
 
 impl Query {
+    fn target(&self, uri: lsp::Uri) -> Option<DocumentTarget> {
+        let server = self.server.upgrade()?;
+        let target = DocumentTarget::from_uri(uri, server.id())?;
+        target.supported_by(&server).then_some(target)
+    }
+
     fn location(&self, location: lsp::Location) -> Option<Location> {
-        Location::from_lsp(location, self.encoding)
+        Some(Location {
+            target: self.target(location.uri)?,
+            range: location.range,
+            offset_encoding: self.encoding,
+        })
     }
 
     fn is_current(&self, editor: &Editor) -> bool {
@@ -155,7 +168,7 @@ pub struct WorkspaceSymbol {
     pub name: String,
     pub kind: lsp::SymbolKind,
     pub container_name: Option<String>,
-    pub uri: editor_core::Uri,
+    pub target: DocumentTarget,
     location: OnceLock<Location>,
     wire: lsp::WorkspaceSymbol,
     query: Arc<Query>,
@@ -309,12 +322,12 @@ fn normalize_symbols(
     symbols
         .into_iter()
         .filter_map(|symbol| {
-            let (uri, location) = match &symbol.location {
+            let (target, location) = match &symbol.location {
                 lsp::OneOf::Left(location) => {
                     let location = query.location(location.clone())?;
-                    (location.uri.clone(), Some(location))
+                    (location.target.clone(), Some(location))
                 }
-                lsp::OneOf::Right(location) => (location.uri.to_editor_uri().ok()?, None),
+                lsp::OneOf::Right(location) => (query.target(location.uri.clone())?, None),
             };
             let cache = OnceLock::new();
             if let Some(location) = location {
@@ -324,7 +337,7 @@ fn normalize_symbols(
                 name: symbol.name.clone(),
                 kind: symbol.kind,
                 container_name: symbol.container_name.clone(),
-                uri,
+                target,
                 location: cache,
                 wire: symbol,
                 query: query.clone(),
