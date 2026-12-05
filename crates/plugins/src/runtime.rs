@@ -6,7 +6,7 @@ use wasmtime::{
     Config, Engine, Store, StoreLimits, StoreLimitsBuilder,
 };
 
-use crate::read_component;
+use crate::{manifest::PackageManifest, read_component};
 
 wasmtime::component::bindgen!({ path: "wit", world: "plugin" });
 mod tool {
@@ -39,11 +39,13 @@ pub(crate) struct Runtime {
 
 impl Runtime {
     pub(crate) fn load(engine: &Engine, path: &Path) -> Result<Self> {
-        Self::instantiate(engine, path).with_context(|| format!("loading {}", path.display()))
+        read_component(path)
+            .and_then(|bytes| Self::instantiate(engine, &bytes))
+            .with_context(|| format!("loading {}", path.display()))
     }
 
-    fn instantiate(engine: &Engine, path: &Path) -> Result<Self> {
-        let component = Component::from_binary(engine, &read_component(path)?)?;
+    pub(super) fn instantiate(engine: &Engine, bytes: &[u8]) -> Result<Self> {
+        let component = Component::from_binary(engine, bytes)?;
         let mut store = Store::new(
             engine,
             StoreLimitsBuilder::new()
@@ -61,6 +63,37 @@ impl Runtime {
         let linker = Linker::new(engine);
         let instance = linker.instantiate(&mut store, &component)?;
         Ok(Self { store, instance })
+    }
+
+    pub(super) fn validate(&mut self, manifest: &PackageManifest) -> Result<()> {
+        if manifest
+            .commands
+            .values()
+            .any(|command| command.process.is_none() && command.motion.is_none())
+        {
+            Plugin::new(&mut self.store, &self.instance)
+                .map_err(anyhow::Error::from)
+                .context("missing or invalid commands export")?;
+        }
+        if manifest
+            .commands
+            .values()
+            .any(|command| command.process.is_some())
+        {
+            ToolPlugin::new(&mut self.store, &self.instance)
+                .map_err(anyhow::Error::from)
+                .context("missing or invalid tool-results export")?;
+        }
+        if manifest
+            .commands
+            .values()
+            .any(|command| command.motion.is_some())
+        {
+            motion::MotionPlugin::new(&mut self.store, &self.instance)
+                .map_err(anyhow::Error::from)
+                .context("missing or invalid motions export")?;
+        }
+        Ok(())
     }
 
     pub(crate) fn run(

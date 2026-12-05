@@ -20,7 +20,7 @@ struct Manifest {
 
 pub(super) struct PackageManifest {
     pub id: String,
-    pub entrypoint: PathBuf,
+    pub directory: PathBuf,
     pub commands: BTreeMap<String, Command>,
 }
 
@@ -38,10 +38,11 @@ pub(super) fn discover(root: &Path) -> Result<(Vec<PackageManifest>, Vec<anyhow:
         if !path.is_dir() {
             continue;
         }
-        let manifest = path.join("plugin.toml");
-        match read_package(&path, &manifest)
-            .with_context(|| format!("reading {}", manifest.display()))
-        {
+        let id = path
+            .file_name()
+            .and_then(|id| id.to_str())
+            .unwrap_or_default();
+        match read_package(&path, id).with_context(|| format!("reading {}", path.display())) {
             Ok(Some(package)) => packages.push(package),
             Ok(None) => (),
             Err(error) => errors.push(error),
@@ -50,18 +51,16 @@ pub(super) fn discover(root: &Path) -> Result<(Vec<PackageManifest>, Vec<anyhow:
     Ok((packages, errors))
 }
 
-fn read_package(directory: &Path, manifest_path: &Path) -> Result<Option<PackageManifest>> {
-    let metadata = match fs::metadata(manifest_path) {
+pub(super) fn read_package(directory: &Path, id: &str) -> Result<Option<PackageManifest>> {
+    let manifest_path = directory.join("plugin.toml");
+    let metadata = match fs::metadata(&manifest_path) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error.into()),
     };
     ensure!(metadata.is_file(), "expected a regular file");
-    let id = directory.file_name().and_then(|id| id.to_str());
-    let id = id
-        .filter(|id| valid_identifier(id))
-        .context("invalid plugin directory name")?;
-    let source = String::from_utf8(read_bounded(manifest_path, MAX_MANIFEST_BYTES)?)?;
+    ensure!(valid_identifier(id), "invalid plugin package name");
+    let source = String::from_utf8(read_bounded(&manifest_path, MAX_MANIFEST_BYTES)?)?;
     let manifest: Manifest = toml::from_str(&source)?;
     ensure!(
         manifest.api_version == 1,
@@ -73,6 +72,35 @@ fn read_package(directory: &Path, manifest_path: &Path) -> Result<Option<Package
         "expected at least one command"
     );
     for (name, command) in &manifest.commands {
+        if let Some(when) = &command.when {
+            ensure!(
+                when.language
+                    .as_deref()
+                    .is_none_or(|value| !value.is_empty())
+                    && when
+                        .file_suffix
+                        .as_deref()
+                        .is_none_or(|value| !value.is_empty()),
+                "'{name}' has an empty command context value"
+            );
+        }
+        let has_runnable_arg = command.process.as_ref().is_some_and(|process| {
+            process
+                .args
+                .iter()
+                .any(|arg| arg.contains(crate::RUNNABLE_ARG))
+        });
+        ensure!(
+            has_runnable_arg == command.runnable.is_some(),
+            "'{name}' must declare runnable together with a process argument using {}",
+            crate::RUNNABLE_ARG
+        );
+        if let Some(runnable) = &command.runnable {
+            ensure!(
+                !runnable.kind.is_empty(),
+                "'{name}' has an empty runnable kind"
+            );
+        }
         ensure!(valid_identifier(name), "invalid command name '{name}'");
         if command.motion.is_some() {
             ensure!(
@@ -105,7 +133,7 @@ fn read_package(directory: &Path, manifest_path: &Path) -> Result<Option<Package
     }
     Ok(Some(PackageManifest {
         id: id.to_owned(),
-        entrypoint: directory.join("plugin.wasm"),
+        directory: directory.to_owned(),
         commands: manifest.commands,
     }))
 }

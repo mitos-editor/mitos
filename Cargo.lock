@@ -3760,12 +3760,14 @@ name = "plugins"
 version = "0.2.1"
 dependencies = [
  "anyhow",
+ "regex",
  "serde",
  "serde_json",
  "tempfile",
  "tokio",
  "toml",
  "wasmtime",
+ "wit-component 0.263.0",
 ]
 
 [[package]]
@@ -6869,6 +6871,7 @@ dependencies = [
  "grammar-build",
  "language",
  "loader",
+ "plugins",
  "ropey",
  "serde",
  "serde_json",
@@ -6880,7 +6883,6 @@ dependencies = [
  "toml_edit",
  "ui-core",
  "view",
- "wit-component 0.263.0",
  "workspace",
 ]
 
