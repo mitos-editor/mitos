@@ -14,7 +14,8 @@ use super::super::{
 use crate::{compositor, job, ui::PromptEvent};
 
 enum Invocation {
-    Typable(TypableCommand),
+    Typable(&'static TypableCommand),
+    Plugin(String),
     Shell(ShellBehavior),
 }
 
@@ -80,13 +81,12 @@ impl Command {
             .with_interactive_shell(interactive_shell);
         let input = self.input.clone();
         let positional = self.positional.clone();
-        let signature = match &self.invocation {
-            Invocation::Typable(command) => command.args.signature(),
-            Invocation::Shell(_) => SHELL_ARGS.signature(),
-        };
-        let name = match &self.invocation {
-            Invocation::Typable(command) => Some(command.name),
-            Invocation::Shell(_) => None,
+        let (signature, name) = match &self.invocation {
+            Invocation::Typable(command) => {
+                (command.args.signature(), Some(Cow::Borrowed(command.name)))
+            }
+            Invocation::Plugin(name) => (Signature::DEFAULT, Some(Cow::Owned(name.clone()))),
+            Invocation::Shell(_) => (SHELL_ARGS.signature(), None),
         };
         async move {
             let mut parser = Tokenizer::new(&input, true);
@@ -127,6 +127,13 @@ impl Command {
                 command.action.execute(cx, args, PromptEvent::Validate)
             }
             .map_err(|error| anyhow::anyhow!("'{}': {error}", command.name)),
+            Invocation::Plugin(name) => {
+                preview.abort(cx.editor);
+                cx.editor
+                    .run_plugin_command(&name, args.as_slice())
+                    .map_err(|error| anyhow::anyhow!("'{name}': {error:#}"))?;
+                Ok(None)
+            }
             Invocation::Shell(behavior) => {
                 cx.editor
                     .request_shell_filter(cx.editor.tree.focus(), &args.join(" "), behavior);
@@ -213,9 +220,9 @@ impl Sequence {
     }
 }
 
-fn command(command: &TypableCommand, input: &str, positional: &[Cow<'_, str>]) -> Step {
+fn command(invocation: Invocation, input: &str, positional: &[Cow<'_, str>]) -> Step {
     Step::Command(Command {
-        invocation: Invocation::Typable(command.clone()),
+        invocation,
         input: input.to_owned(),
         positional: positional
             .iter()
@@ -266,7 +273,7 @@ impl Session {
             let Invocation::Typable(cmd) = command.invocation else {
                 continue;
             };
-            let args = preview_arguments(&cmd, &command.input, &command.positional)?;
+            let args = preview_arguments(cmd, &command.input, &command.positional)?;
             if cmd.name == "goto" {
                 preview_updated = true;
                 self.preview.handle(cx.editor, args, event)?;
@@ -310,8 +317,7 @@ fn resolve(editor: &Editor, input: &str, validate: bool) -> anyhow::Result<VecDe
         for configured in &custom.commands {
             if let Some(typable) = configured.strip_prefix(':') {
                 let (name, args, _) = command_line::split(typable);
-                let cmd = TYPABLE_COMMAND_MAP
-                    .get(name)
+                let cmd = find_invocation(editor, name, true)
                     .ok_or_else(|| anyhow::anyhow!("no such command: '{name}'"))?;
                 steps.push_back(command(cmd, args, positional.as_slice()));
             } else {
@@ -324,7 +330,7 @@ fn resolve(editor: &Editor, input: &str, validate: bool) -> anyhow::Result<VecDe
         } else {
             (name, args)
         };
-        let Some(cmd) = TYPABLE_COMMAND_MAP.get(name) else {
+        let Some(cmd) = find_invocation(editor, name, !escaped) else {
             if validate {
                 anyhow::bail!("no such command: '{name}'");
             }
@@ -333,6 +339,17 @@ fn resolve(editor: &Editor, input: &str, validate: bool) -> anyhow::Result<VecDe
         steps.push_back(command(cmd, args, &[]));
     }
     Ok(steps)
+}
+
+fn find_invocation(editor: &Editor, name: &str, allow_plugins: bool) -> Option<Invocation> {
+    TYPABLE_COMMAND_MAP
+        .get(name)
+        .copied()
+        .map(Invocation::Typable)
+        .or_else(|| {
+            (allow_plugins && editor.plugin_commands().contains_key(name))
+                .then(|| Invocation::Plugin(name.to_owned()))
+        })
 }
 
 pub(in crate::commands) fn execute_keybinding(

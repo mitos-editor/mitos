@@ -35,6 +35,7 @@ members = [
   "crates/editor-config",
   "crates/vcs",
   "crates/parsec",
+  "crates/plugins",
   "crates/snippets",
   "crates/spelling",
   "crates/strcase",
@@ -90,6 +91,7 @@ text-io = { path = "crates/text-io" }
 lsp = { path = "crates/lsp" }
 lsp-types = { path = "crates/lsp-types" }
 parsec = { path = "crates/parsec" }
+plugins = { path = "crates/plugins" }
 snippets = { path = "crates/snippets" }
 spelling = { path = "crates/spelling" }
 strcase = { path = "crates/strcase" }
@@ -111,6 +113,7 @@ anyhow = "1"
 jiff = { version = "1.0.2", default-features = false, features = ["std"] }
 log = "0.4"
 thiserror = "2.0"
+mlua = { version = "0.12.3", features = ["error-send", "lua54", "vendored"] }
 
 # Async and concurrency
 arc-swap = "1.9"

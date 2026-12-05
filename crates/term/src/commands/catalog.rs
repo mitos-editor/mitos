@@ -1285,6 +1285,13 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         action: CommandAction::Committed(super::snippets::typed::open_workspace), args: CommandArgs::new(&[], &[completers::none]),
     },
     TypableCommand {
+        name: "plugin-reload",
+        aliases: &[],
+        doc: "Reload user Lua plugin manifests and reset their Lua state.",
+        action: CommandAction::Committed(super::plugins::reload),
+        args: CommandArgs::new(&[], &[]),
+    },
+    TypableCommand {
         name: "config-reload",
         aliases: &[],
         doc: "Refresh user config.",
