@@ -5,6 +5,57 @@ use ::diagnostics::Severity;
 use editor_config::{CustomCommand, CustomCommands};
 
 #[tokio::test(flavor = "multi_thread")]
+async fn wasm_runnable_requires_a_matching_tag_at_the_cursor() -> anyhow::Result<()> {
+    use std::fs;
+
+    let root = tempfile::tempdir()?;
+    let package = root.path().join("tools");
+    fs::create_dir(&package)?;
+    fs::write(
+        package.join("plugin.toml"),
+        r#"
+api-version = 1
+
+[commands.run]
+description = "Run a matching function."
+
+[commands.run.when]
+language = "go"
+file-suffix = "_test.go"
+
+[commands.run.runnable]
+kind = "function"
+name = '^Test'
+
+[commands.run.process]
+program = "go"
+args = ["test", "-run=^${runnable}$"]
+"#,
+    )?;
+    let file = root.path().join("sample_test.go");
+    fs::write(&file, "package sample\n\nfunc TestOne() {\n    work()\n}\n")?;
+    let (registry, errors) = plugins::Plugins::discover(root.path())?;
+    assert!(errors.is_empty());
+    let mut app = AppBuilder::new()
+        .with_file(file, Some(editor_core::Position::new(3, 5)))
+        .build()?;
+    app.editor.set_plugins(registry);
+    tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        run_event_loop_until_idle(&mut app),
+    )
+    .await?;
+
+    assert!(app.editor.prepare_plugin_tool("tools.run".into()).is_ok());
+    keys(&mut app, "gg").await?;
+    let Err(error) = app.editor.prepare_plugin_tool("tools.run".into()) else {
+        panic!("matched a runnable at the start of the file");
+    };
+    assert!(error.to_string().contains("no matching runnable"));
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn wasm_motion_draws_labels_cancels_and_accepts_queued_keys() -> anyhow::Result<()> {
     let root = tempfile::tempdir()?;
     let dir = root.path().join("flash");

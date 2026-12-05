@@ -12,11 +12,13 @@ homepage.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["sync"] }
 toml.workspace = true
 wasmtime.workspace = true
+wit-component = "0.263"
 
 [dev-dependencies]
 tempfile.workspace = true

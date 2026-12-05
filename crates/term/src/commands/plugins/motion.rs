@@ -4,7 +4,7 @@ use std::{collections::VecDeque, sync::Arc};
 
 use anyhow::{ensure, Context as _, Result};
 use editor_core::{graphemes, Selection, Tendril};
-use plugins::{CharMotion, Commands, Completion, Edge, Key, LineMotion, Outcome, Viewport};
+use plugins::{CharMotion, Completion, Edge, Key, LineMotion, Outcome, Viewport};
 use stdx::rope::RopeExt as _;
 use text_layout::text_annotations::Overlay;
 use ui_core::input::{KeyCode, KeyEvent, KeyModifiers, MouseEventKind};
@@ -68,7 +68,7 @@ fn run_native(compositor: &mut Compositor, cx: &mut Context, command: fn(&mut co
 struct MotionLayer {
     name: String,
     token: Arc<()>,
-    catalog: Commands,
+    command: Arc<plugins::Command>,
     document: DocumentId,
     view: ViewId,
     binding: u64,
@@ -118,10 +118,15 @@ impl MotionLayer {
                 .map(|&ch| ch as u32)
                 .collect(),
         };
+        let command = editor
+            .plugin_commands()
+            .get(&name)
+            .context("plugin motion is no longer available")?
+            .clone();
         Ok(Self {
             name,
             token: Arc::new(()),
-            catalog: editor.plugin_commands().clone(),
+            command,
             document: doc.id(),
             view: view.id,
             binding: view.binding_revision(),
@@ -138,7 +143,10 @@ impl MotionLayer {
 
     fn is_current(&self, editor: &Editor) -> bool {
         !self.closed
-            && Arc::ptr_eq(&self.catalog, editor.plugin_commands())
+            && editor
+                .plugin_commands()
+                .get(&self.name)
+                .is_some_and(|command| Arc::ptr_eq(&self.command, command))
             && editor.tree.focus() == self.view
             && editor.tree.try_get(self.view).is_some_and(|view| {
                 view.binding_revision() == self.binding && view.document_id() == self.document

@@ -1,6 +1,7 @@
 //! Discover local packages and run their commands without borrowing editor state.
 
 mod manifest;
+mod package;
 mod runtime;
 #[cfg(test)]
 mod tests;
@@ -9,12 +10,14 @@ use std::{
     collections::BTreeMap,
     fs::File,
     io::Read as _,
-    path::{Path, PathBuf},
-    sync::{Arc, Mutex, OnceLock},
+    path::Path,
+    sync::{Arc, OnceLock},
 };
 
 use anyhow::{ensure, Context as _, Result};
 
+use package::{Package, Source};
+pub use package::{PackageLoader, PreparedPackage};
 pub use runtime::{Edge, Key, LineMotion, Outcome, ProcessOutput, Viewport};
 use runtime::{Request, Runtime};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
@@ -27,7 +30,7 @@ const MAX_ARGUMENTS: usize = 256;
 const MAX_STATUS_BYTES: usize = 4 * 1024;
 const MAX_IN_FLIGHT: usize = 2;
 
-#[derive(serde::Deserialize)]
+#[derive(Clone, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Command {
     pub description: String,
@@ -35,9 +38,33 @@ pub struct Command {
     pub selections: bool,
     pub process: Option<Process>,
     pub motion: Option<Motion>,
+    pub when: Option<CommandContext>,
+    pub runnable: Option<Runnable>,
 }
 
-#[derive(serde::Deserialize)]
+#[derive(Clone, serde::Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub struct CommandContext {
+    pub language: Option<String>,
+    pub file_suffix: Option<String>,
+}
+
+#[derive(Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Runnable {
+    pub kind: String,
+    #[serde(deserialize_with = "runnable_pattern")]
+    pub name: regex::Regex,
+}
+
+fn runnable_pattern<'de, D: serde::Deserializer<'de>>(input: D) -> Result<regex::Regex, D::Error> {
+    let source = <String as serde::Deserialize>::deserialize(input)?;
+    regex::Regex::new(&source).map_err(serde::de::Error::custom)
+}
+
+pub const RUNNABLE_ARG: &str = "${runnable}";
+
+#[derive(Clone, serde::Deserialize)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
 pub struct Motion {
     pub multi_selection: Option<CharMotion>,
@@ -75,7 +102,7 @@ pub struct ToolReport {
 }
 
 /// Metadata can be shared with a prompt without retaining a loaded component.
-pub type Commands = Arc<BTreeMap<String, Command>>;
+pub type Commands = Arc<BTreeMap<String, Arc<Command>>>;
 
 pub struct Plugins {
     commands: Commands,
@@ -83,15 +110,19 @@ pub struct Plugins {
     runner: Arc<Runner>,
 }
 
-struct Package {
-    entrypoint: PathBuf,
-    runtime: Mutex<Option<Runtime>>,
-    available: Arc<Semaphore>,
-}
-
 struct Runner {
     engine: OnceLock<Result<Engine, String>>,
     available: Arc<Semaphore>,
+    loading: Arc<Semaphore>,
+}
+
+impl Runner {
+    fn engine(&self) -> Result<&Engine> {
+        self.engine
+            .get_or_init(|| runtime::engine().map_err(|error| error.to_string()))
+            .as_ref()
+            .map_err(|error| anyhow::anyhow!("{error}"))
+    }
 }
 
 pub struct CommandOutput {
@@ -100,7 +131,6 @@ pub struct CommandOutput {
 }
 
 pub struct Invocation {
-    catalog: Commands,
     package: Arc<Package>,
     runner: Arc<Runner>,
     input: Request,
@@ -108,7 +138,7 @@ pub struct Invocation {
 }
 
 pub struct Completion<T = CommandOutput> {
-    catalog: Commands,
+    package: Arc<Package>,
     result: Result<T>,
     _permits: Permits,
 }
@@ -126,6 +156,7 @@ impl Default for Plugins {
             runner: Arc::new(Runner {
                 engine: OnceLock::new(),
                 available: Arc::new(Semaphore::new(MAX_IN_FLIGHT)),
+                loading: Arc::new(Semaphore::new(1)),
             }),
         }
     }
@@ -135,6 +166,10 @@ impl Default for Plugins {
 pub fn is_command_name(name: &str) -> bool {
     name.split_once('.')
         .is_some_and(|(package, command)| valid_identifier(package) && valid_identifier(command))
+}
+
+pub fn is_package_name(name: &str) -> bool {
+    valid_identifier(name)
 }
 
 fn valid_identifier(name: &str) -> bool {
@@ -149,37 +184,46 @@ impl Plugins {
     /// neighbors, while explicit reload can keep the live catalog if there are any errors.
     pub fn discover(root: &Path) -> Result<(Self, Vec<anyhow::Error>)> {
         let (discovered, errors) = manifest::discover(root)?;
-        let mut commands = BTreeMap::new();
-        let mut packages = BTreeMap::new();
-        for plugin in discovered {
-            let id = plugin.id;
-            commands.extend(
-                plugin
-                    .commands
-                    .into_iter()
-                    .map(|(name, command)| (format!("{id}.{name}"), command)),
-            );
-            packages.insert(
-                id,
-                Arc::new(Package {
-                    entrypoint: plugin.entrypoint,
-                    runtime: Mutex::new(None),
-                    available: Arc::new(Semaphore::new(1)),
-                }),
-            );
+        let mut plugins = Self::default();
+        for manifest in discovered {
+            let source = Source::File(manifest.directory.join("plugin.wasm"));
+            let package = Package::new(manifest.id.clone(), source, None);
+            plugins.insert(manifest, package);
         }
-        Ok((
-            Self {
-                commands: Arc::new(commands),
-                packages,
-                ..Self::default()
-            },
-            errors,
-        ))
+        Ok((plugins, errors))
     }
 
     pub fn commands(&self) -> &Commands {
         &self.commands
+    }
+
+    pub fn package_loader(&self) -> Result<PackageLoader> {
+        PackageLoader::new(self.runner.clone())
+    }
+
+    pub fn replace_package(&mut self, prepared: PreparedPackage) {
+        let PreparedPackage {
+            manifest,
+            package,
+            _permit,
+        } = prepared;
+        let id = &manifest.id;
+        Arc::make_mut(&mut self.commands).retain(|name, _| {
+            name.split_once('.')
+                .is_none_or(|(package, _)| package != id)
+        });
+        self.insert(manifest, package);
+    }
+
+    fn insert(&mut self, manifest: manifest::PackageManifest, package: Package) {
+        let id = manifest.id;
+        Arc::make_mut(&mut self.commands).extend(
+            manifest
+                .commands
+                .into_iter()
+                .map(|(name, command)| (format!("{id}.{name}"), Arc::new(command))),
+        );
+        self.packages.insert(id, Arc::new(package));
     }
 
     /// Keep a single execution budget across reloads while invalidating old results.
@@ -217,7 +261,6 @@ impl Plugins {
             .try_acquire_owned()
             .context("the plugin workers are busy")?;
         Ok(Invocation {
-            catalog: self.commands.clone(),
             package: package.clone(),
             runner: self.runner.clone(),
             input: Request {
@@ -233,11 +276,15 @@ impl Plugins {
     }
 
     pub fn finish<T>(&self, completed: Completion<T>) -> Option<Result<T>> {
-        Arc::ptr_eq(&self.commands, &completed.catalog).then_some(completed.result)
+        self.packages
+            .get(&completed.package.id)
+            .filter(|package| Arc::ptr_eq(package, &completed.package))
+            .map(|_| completed.result)
     }
 
     pub fn is_running(&self) -> bool {
         self.runner.available.available_permits() != MAX_IN_FLIGHT
+            || self.runner.loading.available_permits() == 0
     }
 }
 
@@ -293,7 +340,7 @@ impl Invocation {
 
     fn complete<T>(self, result: Result<T>) -> Completion<T> {
         Completion {
-            catalog: self.catalog,
+            package: self.package,
             result,
             _permits: self.permits,
         }
@@ -303,20 +350,13 @@ impl Invocation {
         &self,
         run: impl FnOnce(&mut Runtime) -> wasmtime::Result<std::result::Result<T, String>>,
     ) -> Result<T> {
-        let engine = self
-            .runner
-            .engine
-            .get_or_init(|| runtime::engine().map_err(|error| error.to_string()));
-        let engine = engine
-            .as_ref()
-            .map_err(|error| anyhow::anyhow!("{error}"))?;
         let mut runtime = self
             .package
             .runtime
             .lock()
             .map_err(|_| anyhow::anyhow!("plugin worker failed"))?;
         if runtime.is_none() {
-            *runtime = Some(Runtime::load(engine, &self.package.entrypoint)?);
+            *runtime = Some(self.package.source.load(self.runner.engine()?)?);
         }
         let output = match run(runtime.as_mut().unwrap()) {
             Ok(output) => output,
@@ -388,6 +428,15 @@ fn check_strings(values: &[String], max_items: usize, label: &str) -> Result<()>
         "too many {label} or text bytes"
     );
     Ok(())
+}
+
+/// Package a guest core module carrying the WIT metadata emitted by its bindings.
+pub fn pack_core_module(path: &Path) -> Result<Vec<u8>> {
+    let source = read_component(path)?;
+    wit_component::ComponentEncoder::default()
+        .module(&source)?
+        .validate(true)
+        .encode()
 }
 
 fn read_component(path: &Path) -> Result<Vec<u8>> {
