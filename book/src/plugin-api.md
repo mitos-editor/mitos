@@ -16,6 +16,8 @@ version changes, update your [SDK](./writing-plugins.md#create-the-project)
 or WIT bindings, then rebuild and reinstall your plugin.
 
 Leave `manifest-version = 1` in `plugin.toml`. It describes the file format.
+To label your own release, add an optional `version = "1.2.0"`. Mitos checks
+compatibility using the API version in `plugin.wasm`.
 
 ## Rust callbacks
 

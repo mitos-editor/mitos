@@ -528,6 +528,21 @@ fn check_strings(values: &[String], max_items: usize, label: &str) -> Result<()>
 /// Package a guest core module carrying the WIT metadata emitted by its bindings.
 pub fn pack_core_module(path: &Path) -> Result<Vec<u8>> {
     let source = read_component(path)?;
+    let (_, metadata) = wit_component::metadata::decode(&source)?;
+    let world = &metadata.resolve.worlds[metadata.world];
+    let mut callbacks = false;
+    for key in world.exports.keys() {
+        let name = metadata.resolve.name_world_key(key);
+        runtime::check_interface(&name)?;
+        callbacks |= name.starts_with("mitos:plugin/callbacks@");
+    }
+    ensure!(
+        callbacks,
+        "missing plugin callbacks. Rebuild with mitos-plugin {API_VERSION} or the matching WIT file."
+    );
+    for key in world.imports.keys() {
+        runtime::check_interface(&metadata.resolve.name_world_key(key))?;
+    }
     wit_component::ComponentEncoder::default()
         .module(&source)?
         .validate(true)

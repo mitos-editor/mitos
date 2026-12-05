@@ -67,6 +67,12 @@ fn manifest_format_is_independent_of_the_component_api() -> anyhow::Result<()> {
     fs::write(&manifest, "api-version = 1")?;
     assert!(read()?.is_some());
 
+    fs::write(&manifest, format!("{MANIFEST}version = '7.4.3'"))?;
+    assert!(read()?.is_some());
+    fs::write(&manifest, format!("{MANIFEST}version = 'next'"))?;
+    let error = read().err().unwrap().to_string();
+    assert!(error.contains("invalid plugin version"), "{error}");
+
     fs::write(&manifest, "manifest-version = 2")?;
     let error = read().err().unwrap().to_string();
     assert!(error.contains("manifest version 2"), "{error}");
@@ -78,6 +84,18 @@ fn manifest_format_is_independent_of_the_component_api() -> anyhow::Result<()> {
         error.contains("register commands and hooks in setup"),
         "{error}"
     );
+    Ok(())
+}
+
+#[test]
+fn packaging_requires_versioned_plugin_bindings() -> anyhow::Result<()> {
+    let source = tempfile::NamedTempFile::new()?;
+    fs::write(source.path(), b"\0asm\x01\0\0\0")?;
+    let error = crate::pack_core_module(source.path())
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("missing plugin callbacks"), "{error}");
+    assert!(error.contains(crate::API_VERSION), "{error}");
     Ok(())
 }
 
