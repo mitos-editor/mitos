@@ -1,0 +1,71 @@
+package mitos:plugin@0.1.0;
+
+interface commands {
+    record request {
+        name: string,
+        args: list<string>,
+        selections: option<list<string>>,
+    }
+
+    /// Packed UTF-8 keeps canonical lifting linear in the guest memory size.
+    record replacements {
+        text: string,
+        byte-lengths: list<u32>,
+    }
+
+    record response {
+        status: option<string>,
+        replace-selections: option<replacements>,
+    }
+
+    run: func(input: request) -> result<response, string>;
+}
+
+world plugin {
+    export commands;
+}
+
+interface tool-results {
+    record process-output {
+        exit-code: option<s32>,
+        stdout: string,
+        stderr: string,
+    }
+
+    record report {
+        status: string,
+        /// A JSON array of {file, line, column?, message} diagnostic objects.
+        diagnostics: string,
+    }
+
+    analyze: func(name: string, output: process-output) -> result<report, string>;
+}
+
+world tool-plugin {
+    export tool-results;
+}
+
+interface motions {
+    variant key { character(u32), backspace, enter }
+
+    record viewport {
+        /// Character offset of the first character in text.
+        offset: u32,
+        text: string,
+        cursor: u32,
+        alphabet: list<u32>,
+    }
+
+    record label { position: u32, character: u32 }
+    record preview { query: string, labels: list<label> }
+    enum edge { before, at, after }
+    record jump { position: u32, edge: edge }
+    enum line-motion { start, first-nonblank, end, end-with-newline }
+    variant outcome { preview(preview), jump(jump), line(line-motion), cancel }
+
+    step: func(name: string, view: viewport, query: string, input: key) -> result<outcome, string>;
+}
+
+world motion-plugin {
+    export motions;
+}

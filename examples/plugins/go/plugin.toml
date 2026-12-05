@@ -1,0 +1,26 @@
+api-version = 1
+
+[commands.test]
+description = "Run the current Go package's tests and annotate failures."
+
+[commands.test.process]
+program = "go"
+args = ["test", "-json", "-count=1", "-timeout=90s", "."]
+
+[commands.test.when]
+language = "go"
+
+[commands.test-nearest]
+description = "Run the Go test under the cursor and annotate failures."
+
+[commands.test-nearest.when]
+language = "go"
+file-suffix = "_test.go"
+
+[commands.test-nearest.runnable]
+kind = "function"
+name = '^Test([^\p{Ll}]|$)'
+
+[commands.test-nearest.process]
+program = "go"
+args = ["test", "-json", "-count=1", "-timeout=90s", "-run=^${runnable}$", "."]
