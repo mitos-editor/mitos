@@ -1,0 +1,19 @@
+[package]
+name = "mitos-flash"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+mitos-plugin = { git = "https://github.com/mitos-editor/mitos", rev = "bbe7411dcd098cd371864cba72bf96033c18e72a" }
+
+[profile.release]
+opt-level = "s"
+lto = true
+panic = "abort"
+strip = true
