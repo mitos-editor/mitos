@@ -66,6 +66,8 @@ pub enum DiagnosticProvider {
     },
     /// Diagnostics from the built-in spellchecker.
     Spelling,
+    /// Findings from the latest run of a user plugin command.
+    Plugin(Arc<str>),
 }
 
 impl DiagnosticProvider {

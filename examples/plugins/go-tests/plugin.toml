@@ -1,0 +1,8 @@
+api-version = 1
+
+[commands.test]
+description = "Run the current Go package's tests and annotate failures."
+
+[commands.test.process]
+program = "go"
+args = ["test", "-json", "-count=1", "-timeout=90s", "."]

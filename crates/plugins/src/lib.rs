@@ -15,6 +15,7 @@ use std::{
 
 use anyhow::{ensure, Context as _, Result};
 
+pub use runtime::ProcessOutput;
 use runtime::{Request, Runtime};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use wasmtime::Engine;
@@ -32,6 +33,29 @@ pub struct Command {
     pub description: String,
     #[serde(default)]
     pub selections: bool,
+    pub process: Option<Process>,
+}
+
+#[derive(Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Process {
+    pub program: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Finding {
+    pub file: String,
+    pub line: usize,
+    pub column: Option<usize>,
+    pub message: String,
+}
+
+pub struct ToolReport {
+    pub status: String,
+    pub diagnostics: Vec<Finding>,
 }
 
 /// Metadata can be shared with a prompt without retaining a loaded component.
@@ -67,9 +91,9 @@ pub struct Invocation {
     permits: Permits,
 }
 
-pub struct Completion {
+pub struct Completion<T = CommandOutput> {
     catalog: Commands,
-    result: Result<CommandOutput>,
+    result: Result<T>,
     _permits: Permits,
 }
 
@@ -192,7 +216,7 @@ impl Plugins {
         })
     }
 
-    pub fn finish(&self, completed: Completion) -> Option<Result<CommandOutput>> {
+    pub fn finish<T>(&self, completed: Completion<T>) -> Option<Result<T>> {
         Arc::ptr_eq(&self.commands, &completed.catalog).then_some(completed.result)
     }
 
@@ -205,6 +229,39 @@ impl Invocation {
     /// Compile and execute this invocation on a blocking worker.
     pub fn run(self) -> Completion {
         let result = self.execute();
+        self.complete(result)
+    }
+
+    pub fn run_tool(self, output: &ProcessOutput) -> Completion<ToolReport> {
+        let result = (|| {
+            let report = self.call(|runtime| runtime.analyze(&self.input.name, output))?;
+            ensure!(
+                report.status.len() <= MAX_STATUS_BYTES,
+                "plugin status exceeds its byte limit"
+            );
+            ensure!(
+                report.diagnostics.len() <= MAX_TEXT_BYTES,
+                "plugin diagnostics exceed their byte limit"
+            );
+            let diagnostics: Vec<Finding> =
+                serde_json::from_str(&report.diagnostics).context("invalid plugin diagnostics")?;
+            ensure!(diagnostics.len() <= 256, "too many plugin diagnostics");
+            ensure!(
+                diagnostics.iter().all(|finding| finding.line > 0
+                    && finding.column != Some(0)
+                    && !finding.message.is_empty()
+                    && finding.message.len() <= 4096),
+                "invalid plugin diagnostic location or message"
+            );
+            Ok(ToolReport {
+                status: report.status,
+                diagnostics,
+            })
+        })();
+        self.complete(result)
+    }
+
+    fn complete<T>(self, result: Result<T>) -> Completion<T> {
         Completion {
             catalog: self.catalog,
             result,
@@ -212,7 +269,10 @@ impl Invocation {
         }
     }
 
-    fn execute(&self) -> Result<CommandOutput> {
+    fn call<T>(
+        &self,
+        run: impl FnOnce(&mut Runtime) -> wasmtime::Result<std::result::Result<T, String>>,
+    ) -> Result<T> {
         let engine = self
             .runner
             .engine
@@ -228,20 +288,24 @@ impl Invocation {
         if runtime.is_none() {
             *runtime = Some(Runtime::load(engine, &self.package.entrypoint)?);
         }
-        let output = match runtime.as_mut().unwrap().run(&self.input) {
+        let output = match run(runtime.as_mut().unwrap()) {
             Ok(output) => output,
             Err(error) => {
                 *runtime = None;
                 return Err(error.into());
             }
         };
-        let output = output.map_err(|error| {
+        output.map_err(|error| {
             if error.len() <= MAX_STATUS_BYTES {
                 anyhow::anyhow!("{error}")
             } else {
                 anyhow::anyhow!("plugin error exceeds its byte limit")
             }
-        })?;
+        })
+    }
+
+    fn execute(&self) -> Result<CommandOutput> {
+        let output = self.call(|runtime| runtime.run(&self.input))?;
         ensure!(
             output
                 .status

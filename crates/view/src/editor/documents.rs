@@ -257,6 +257,7 @@ impl Editor {
             let diagnostics =
                 Editor::doc_diagnostics(&self.language_servers, &self.diagnostics, &doc);
             doc.replace_language_server_diagnostics(diagnostics);
+            self.restore_tool_diagnostics(&mut doc);
 
             let trust_full = self
                 .workspace_trust

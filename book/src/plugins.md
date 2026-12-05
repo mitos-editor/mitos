@@ -77,3 +77,27 @@ execution fuel, text sizes, and the number of pending invocations. The command
 interface has no WASI imports. Guest code runs on blocking workers. Native
 compilation can finish in the background after a reload and its result is
 discarded.
+
+## Go test diagnostics
+
+The `examples/plugins/go-tests` guest runs the current Go package and annotates
+failing assertions, subtests, and build errors with source locations. Build and
+package it using the same commands as the earlier example, replacing
+`text-tools` with `go-tests` and `mitos_text_tools.wasm` with
+`mitos_go_tests.wasm`. Install `plugin.toml` and `plugin.wasm` under
+`plugins/go` in your user configuration directory.
+
+Open a saved file in the Go package, [trust the workspace](./workspace-trust.md),
+and run `:go.test`. The command runs `go test -json -count=1 -timeout=90s .`
+in the file's directory. Mitos shows findings through its regular diagnostics
+UI. Set `editor.diagnostics.inline.other-lines` to `"error"` to show failure
+messages away from the cursor. Findings for other files in the package appear
+when you open them, provided their saved contents are still current. Edits
+clear that buffer's test findings. The next run or plugin reload clears the
+previous report.
+
+Tool plugins declare a fixed executable and argument list in
+`[commands.<name>.process]`. Mitos runs the tool without a shell in the saved
+file's directory and passes bounded output to the component's `tool-results`
+interface. Diagnostic locations use one-based lines and optional one-based
+UTF-8 byte columns. Each location must refer to a file in the tool's directory.

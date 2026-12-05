@@ -116,6 +116,7 @@ pub struct Editor {
 
     pub(crate) snippets: crate::features::snippets::SnippetStore,
     plugins: ::plugins::Plugins,
+    plugin_tools: plugins::Tools,
 
     pub quicklist: Quicklist,
 
@@ -256,6 +257,7 @@ impl Editor {
             last_theme: None,
             snippets: crate::features::snippets::SnippetStore::default(),
             plugins: Default::default(),
+            plugin_tools: Default::default(),
             quicklist: Quicklist::default(),
             registers: Registers::new(crate::clipboard::Clipboard::native(Box::new(
                 arc_swap::access::Map::new(Arc::clone(&config), |config: &Config| {

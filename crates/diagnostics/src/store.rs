@@ -28,7 +28,8 @@ impl DiagnosticStore {
         // Neither association can move an endpoint strictly before the first
         // edit. In particular an EOF append need not remap an entire store.
         if self.entries.iter().all(|diagnostic| {
-            diagnostic.range.start < prefix
+            !matches!(diagnostic.provider, DiagnosticProvider::Plugin(_))
+                && diagnostic.range.start < prefix
                 && ((diagnostic.zero_width && diagnostic.range.end == diagnostic.range.start)
                     || (diagnostic.range.start < diagnostic.range.end
                         && diagnostic.range.end < prefix))
@@ -61,6 +62,9 @@ impl DiagnosticStore {
         self.entries.retain_mut(|diagnostic| {
             let update_line = index >= unchanged;
             index += 1;
+            if matches!(diagnostic.provider, DiagnosticProvider::Plugin(_)) {
+                return false;
+            }
             if diagnostic.zero_width {
                 diagnostic.range.end = diagnostic.range.start
             } else if diagnostic.range.start >= diagnostic.range.end {
