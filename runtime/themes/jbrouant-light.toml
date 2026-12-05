@@ -1,0 +1,256 @@
+# "JBrouant Light"
+# Derived from the palette of juliebrouant.com and the illustrations,
+# ceramics and photographs in its portfolio section.
+#
+# Site palette:   #FDEFC9 cream, #F0DCA7 sand, #FAC8BE peach,
+#                 #FF6248 coral, #D34D00 / #B64200 burnt orange,
+#                 #4B4D27 olive.
+# Portfolio adds: #FCD000 golden yellow, #E39631 ochre, #C81A0A vermilion,
+#                 #57341A umber, #2C3E9E cobalt.
+
+"type" = "cobalt"
+"type.builtin" = { fg = "cobalt", modifiers = ["bold"] }
+"type.parameter" = { fg = "cobalt", modifiers = ["italic"] }
+"type.enum" = "cobalt"
+"type.enum.variant" = "cobalt"
+"constructor" = "cobalt"
+
+"constant" = "umber"
+"constant.builtin" = "rust"
+"constant.builtin.boolean" = "rust"
+"constant.character" = "string_green"
+"constant.character.escape" = "orange"
+"constant.numeric" = "umber"
+"constant.numeric.integer" = "umber"
+"constant.numeric.float" = "umber"
+
+"string" = "string_green"
+"string.regexp" = "rust"
+"string.special" = "umber"
+"string.special.path" = "umber"
+"string.special.url" = { fg = "cobalt", modifiers = ["underlined"] }
+"string.special.symbol" = "rust"
+"embedded" = { fg = "rust", modifiers = ["bold"] }
+
+"comment" = { fg = "comment", modifiers = ["italic"] }
+"comment.line" = { fg = "comment", modifiers = ["italic"] }
+"comment.line.documentation" = { fg = "comment", modifiers = ["italic"] }
+"comment.block" = { fg = "comment", modifiers = ["italic"] }
+"comment.block.documentation" = { fg = "comment", modifiers = ["italic"] }
+"comment.unused" = { fg = "comment", modifiers = ["dim"] }
+
+"variable" = "ink"
+"variable.builtin" = { fg = "rust", modifiers = ["italic"] }
+"variable.parameter" = "ink"
+"variable.other.member" = "umber"
+"variable.other.member.private" = { fg = "umber", modifiers = ["dim"] }
+"variable.mutable" = "ink"
+"variable.builtin.mutable" = { fg = "rust", modifiers = ["italic"] }
+"variable.parameter.mutable" = "ink"
+
+"label" = "rust"
+
+"punctuation" = "punct"
+"punctuation.delimiter" = "punct"
+"punctuation.bracket" = "ink_soft"
+"punctuation.special" = "orange"
+
+"keyword" = { fg = "rust", modifiers = ["bold"] }
+"keyword.control" = { fg = "rust", modifiers = ["bold"] }
+"keyword.control.conditional" = { fg = "rust", modifiers = ["bold"] }
+"keyword.control.repeat" = { fg = "rust", modifiers = ["bold"] }
+"keyword.control.import" = { fg = "rust", modifiers = ["bold"] }
+"keyword.control.return" = { fg = "rust", modifiers = ["bold"] }
+"keyword.control.exception" = { fg = "rust", modifiers = ["bold"] }
+"keyword.operator" = "orange"
+"keyword.directive" = "umber"
+"keyword.function" = { fg = "rust", modifiers = ["bold"] }
+"keyword.storage" = { fg = "rust", modifiers = ["bold"] }
+"keyword.storage.type" = { fg = "rust", modifiers = ["bold"] }
+"keyword.storage.modifier" = { fg = "rust", modifiers = ["bold"] }
+
+"operator" = "orange"
+
+"function" = "olive"
+"function.builtin" = "olive"
+"function.method" = "olive"
+"function.macro" = { fg = "olive", modifiers = ["italic"] }
+"function.special" = { fg = "olive", modifiers = ["bold"] }
+"function.public" = { fg = "olive", modifiers = ["bold"] }
+"function.method.public" = { fg = "olive", modifiers = ["bold"] }
+"function.method.private" = { fg = "olive", modifiers = ["dim"] }
+
+"tag" = "rust"
+"tag.builtin" = "rust"
+"attribute" = "umber"
+"namespace" = { fg = "olive", modifiers = ["italic"] }
+"special" = "cobalt"
+
+"markup.heading" = { fg = "rust", modifiers = ["bold"] }
+"markup.heading.marker" = "comment"
+"markup.heading.1" = { fg = "rust", modifiers = ["bold"] }
+"markup.heading.2" = { fg = "cobalt", modifiers = ["bold"] }
+"markup.heading.3" = { fg = "umber", modifiers = ["bold"] }
+"markup.heading.4" = { fg = "orange", modifiers = ["bold"] }
+"markup.heading.5" = { fg = "olive", modifiers = ["bold"] }
+"markup.heading.6" = { fg = "string_green", modifiers = ["bold"] }
+"markup.list" = "rust"
+"markup.list.numbered" = "rust"
+"markup.list.unnumbered" = "olive"
+"markup.list.checked" = "string_green"
+"markup.list.unchecked" = "comment"
+"markup.bold" = { fg = "ink", modifiers = ["bold"] }
+"markup.italic" = { fg = "ink", modifiers = ["italic"] }
+"markup.strikethrough" = { modifiers = ["crossed_out"] }
+"markup.link.url" = { fg = "cobalt", modifiers = ["underlined"] }
+"markup.link.label" = "rust"
+"markup.link.text" = "umber"
+"markup.link" = { fg = "cobalt", modifiers = ["underlined"] }
+"markup.quote" = { fg = "comment", modifiers = ["italic"] }
+"markup.raw.inline" = "coral"
+"markup.raw.block" = "coral"
+"markup.normal.completion" = "ink"
+"markup.normal.hover" = "ink"
+"markup.heading.completion" = { fg = "rust", modifiers = ["bold"] }
+"markup.heading.hover" = { fg = "rust", modifiers = ["bold"] }
+"markup.raw.inline.completion" = "string_green"
+"markup.raw.inline.hover" = "string_green"
+
+"diff.plus" = "string_green"
+"diff.plus.gutter" = "string_green"
+"diff.plus.line" = { bg = "diff_plus_line" }
+"diff.plus.word" = { bg = "diff_plus_word" }
+"diff.minus" = "rust"
+"diff.minus.gutter" = "rust"
+"diff.minus.line" = { bg = "diff_minus_line" }
+"diff.minus.word" = { bg = "diff_minus_word" }
+"diff.delta" = "umber"
+"diff.delta.moved" = "cobalt"
+"diff.delta.conflict" = "red_vivid"
+"diff.delta.gutter" = "umber"
+
+rainbow = ["rust", "cobalt", "olive", "umber", "orange", "string_green"]
+
+"ui.background" = { fg = "ink", bg = "cream" }
+"ui.background.separator" = { fg = "sand_dark", bg = "sand" }
+"ui.cursor" = { fg = "cream", bg = "comment" }
+"ui.cursor.normal" = { fg = "cream", bg = "comment" }
+"ui.cursor.insert" = { fg = "cream", bg = "comment" }
+"ui.cursor.select" = { fg = "cream", bg = "comment" }
+"ui.cursor.primary" = { fg = "cream", bg = "rust" }
+"ui.cursor.primary.normal" = { fg = "cream", bg = "rust" }
+"ui.cursor.primary.insert" = { fg = "cream", bg = "orange" }
+"ui.cursor.primary.select" = { fg = "cream", bg = "cobalt" }
+"ui.cursor.match" = { bg = "whisper" }
+"ui.cursorline.primary" = { bg = "cream_alt" }
+"ui.cursorline.secondary" = { bg = "cream_soft" }
+"ui.cursorcolumn.primary" = { bg = "cream_alt" }
+"ui.cursorcolumn.secondary" = { bg = "cream_soft" }
+"ui.gutter" = { bg = "sand" }
+"ui.gutter.selected" = { bg = "sand_dark" }
+"ui.gutter.virtual" = { bg = "sand" }
+"ui.gutter.selected.virtual" = { bg = "sand_dark" }
+"ui.linenr" = "linenr"
+"ui.linenr.selected" = { fg = "rust", modifiers = ["bold"] }
+"ui.statusline" = { fg = "ink_soft", bg = "sand_dark" }
+"ui.statusline.inactive" = { fg = "comment", bg = "cream_alt" }
+"ui.statusline.normal" = { fg = "cream", bg = "olive", modifiers = ["bold"] }
+"ui.statusline.insert" = { fg = "cream", bg = "rust", modifiers = ["bold"] }
+"ui.statusline.select" = { fg = "cream", bg = "cobalt", modifiers = ["bold"] }
+"ui.statusline.active" = { fg = "cream", bg = "olive", modifiers = ["bold"] }
+"ui.statusline.separator" = { fg = "sand_dark", bg = "sand" }
+"ui.bufferline" = { fg = "comment", bg = "sand" }
+"ui.bufferline.active" = { fg = "ink", bg = "sand_dark", modifiers = ["bold"] }
+"ui.bufferline.background" = { bg = "sand" }
+"ui.popup" = { fg = "ink", bg = "sand" }
+"ui.popup.info" = { fg = "ink", bg = "sand_dark" }
+"ui.breadcrumb" = { fg = "olive", bg = "sand", modifiers = ["bold"] }
+"ui.breadcrumb.separator" = { fg = "punct" }
+"ui.border" = { fg = "punct" }
+"ui.picker.header" = { fg = "comment", modifiers = ["bold"] }
+"ui.picker.header.column" = { fg = "comment", modifiers = ["bold", "underlined"] }
+"ui.picker.header.column.active" = { fg = "rust", modifiers = ["bold", "underlined"] }
+"ui.window" = { fg = "sand_dark" }
+"ui.help" = { fg = "ink", bg = "sand" }
+"ui.text" = "ink"
+"ui.text.focus" = { fg = "ink", bg = "peach", modifiers = ["bold"] }
+"ui.text.inactive" = "comment"
+"ui.text.info" = { fg = "rust", modifiers = ["bold"] }
+"ui.text.directory" = { fg = "cobalt" }
+"ui.text.symlink" = { fg = "cobalt", modifiers = ["italic"] }
+"ui.menu" = { fg = "ink", bg = "sand" }
+"ui.menu.selected" = { fg = "ink", bg = "peach", modifiers = ["bold"] }
+"ui.menu.scroll" = { fg = "rust", bg = "sand" }
+"ui.selection" = { bg = "peach" }
+"ui.selection.primary" = { bg = "peach_strong" }
+"ui.highlight" = { bg = "sand_dark" }
+"ui.highlight.frameline" = { bg = "peach_strong" }
+"ui.virtual.ruler" = { fg = "linenr", bg = "cream_alt" }
+"ui.virtual" = { fg = "punct" }
+"ui.virtual.whitespace" = "whisper"
+"ui.virtual.trailing_whitespace" = { bg = "peach" }
+"ui.virtual.indent-guide" = "whisper"
+"ui.virtual.inlay-hint" = { fg = "comment", modifiers = ["italic"] }
+"ui.virtual.inlay-hint.parameter" = { fg = "comment", modifiers = ["italic"] }
+"ui.virtual.inlay-hint.type" = { fg = "comment", modifiers = ["italic"] }
+"ui.virtual.inline-completion" = { fg = "comment", modifiers = ["italic", "dim"] }
+"ui.virtual.code-lens" = { fg = "comment", modifiers = ["italic"] }
+"ui.virtual.inline-blame" = { fg = "comment", modifiers = ["italic"] }
+"ui.virtual.debug-value" = { fg = "cobalt", modifiers = ["italic"] }
+"ui.virtual.fold" = { fg = "comment", bg = "sand_dark", modifiers = ["bold"] }
+"ui.virtual.conflict" = { fg = "ink", bg = "sand" }
+"ui.virtual.conflict.current" = { fg = "rust", bg = "conflict_current" }
+"ui.virtual.conflict.incoming" = { fg = "string_green", bg = "conflict_incoming" }
+"ui.virtual.conflict.base" = { fg = "comment", bg = "conflict_base" }
+"ui.virtual.wrap" = "whisper"
+"ui.virtual.jump-label" = { fg = "coral", modifiers = ["bold", "underlined"] }
+"ui.debug.breakpoint" = { fg = "red_vivid" }
+"ui.debug.active" = { fg = "red_vivid", bg = "peach" }
+"tabstop" = { fg = "ink", bg = "peach_strong", modifiers = ["bold"] }
+
+"warning" = { fg = "umber", modifiers = ["bold"] }
+"error" = { fg = "red_vivid", modifiers = ["bold"] }
+"info" = { fg = "cobalt", modifiers = ["bold"] }
+"hint" = { fg = "string_green", modifiers = ["bold"] }
+
+"diagnostic.hint" = { underline = { color = "string_green", style = "curl" } }
+"diagnostic.info" = { underline = { color = "cobalt", style = "curl" } }
+"diagnostic.warning" = { underline = { color = "umber", style = "curl" } }
+"diagnostic.error" = { underline = { color = "red_vivid", style = "curl" } }
+"diagnostic.unnecessary" = { modifiers = ["dim"] }
+"diagnostic.deprecated" = { modifiers = ["crossed_out"] }
+"diagnostic.spelling" = { underline = { color = "string_green", style = "curl" } }
+"hint.diagnostic.inline" = { fg = "string_green", modifiers = ["italic"] }
+"info.diagnostic.inline" = { fg = "cobalt", modifiers = ["italic"] }
+"warning.diagnostic.inline" = { fg = "umber", modifiers = ["italic"] }
+"error.diagnostic.inline" = { fg = "red_vivid", modifiers = ["italic"] }
+
+[palette]
+cream = "#FDEFC9"
+cream_alt = "#F7E7BE"
+cream_soft = "#FAEBCB"
+sand = "#F0DCA7"
+sand_dark = "#E6CE94"
+whisper = "#D8BE84"
+linenr = "#847757"
+ink = "#3A3226"
+ink_soft = "#4E4535"
+comment = "#756A52"
+rust = "#B64200"
+red_vivid = "#C81A0A"
+orange = "#B04A00"
+umber = "#8A5F00"
+string_green = "#5C6B2A"
+olive = "#45521F"
+cobalt = "#2C3E9E"
+coral = "#FF6248"
+peach = "#FAC8BE"
+peach_strong = "#FFB7A3"
+punct = "#6B6250"
+diff_plus_line = "#E9EDCF"
+diff_plus_word = "#DDE4B3"
+diff_minus_line = "#F8DCCF"
+diff_minus_word = "#F2C6B7"
+conflict_current = "#F8DCCF"
+conflict_incoming = "#E9EDCF"
+conflict_base = "#F0DCA7"
