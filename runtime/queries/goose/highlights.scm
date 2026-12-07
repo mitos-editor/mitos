@@ -75,6 +75,7 @@
 
 ; The queries of a const if condition, keywords there only.
 (const_query name: (identifier) @keyword)
+(const_assert_statement "assert" @keyword)
 
 [
   "fn"
@@ -85,6 +86,7 @@
   "let"
   "var"
   "const"
+  "linear"
   "pad"
   "reusable"
   "namespace"
