@@ -4,10 +4,33 @@
 
 ## [Unreleased]
 
-- Remove the `Space i` and `Space B` Git aliases. Use `Space g i` to inspect the current change and `Space g t` to toggle inline blame.
+## [0.3.0](https://github.com/mitos-editor/mitos/compare/v0.2.1...v0.3.0) - 2026-12-05
 
-- Folding shortcuts now sit directly under `z` and sticky `Z`: `zc` closes, `zo` opens, `za` toggles, `zf` folds selections, `zC` closes all, `zO` opens all, and `zA` toggles all. Opening selection folds preserves their boundaries so they can be closed again. Vertical centering remains on `zz`; `zc` now closes a fold.
-- Debugging commands move from `Space G` to `Space x` for one command or `Space X` for a sticky menu. Breakpoint conditions and log messages move to `B c` and `B l` within the debug menu.
+### Highlights
+
+- Review Jujutsu changes against the working-copy parent in trusted workspaces. Resolve multi-sided Jujutsu snapshot conflicts by keeping a side, restoring the base, or choosing the section at the cursor. [Jujutsu documentation](https://mitos.computer/docs/version-control.html#jujutsu) · [#1194](https://github.com/mitos-editor/mitos/pull/1194) · [#1198](https://github.com/mitos-editor/mitos/pull/1198)
+- Browse search matches in the current buffer, including unsaved edits and scratch buffers. Workspace search highlights matches in previews. Supported pickers can open all matching files or buffers with `Alt-a`. [Search documentation](https://mitos.computer/docs/search.html#browse-matches-in-the-current-buffer) · [#1040](https://github.com/mitos-editor/mitos/pull/1040) · [#1319](https://github.com/mitos-editor/mitos/pull/1319)
+- Language servers can refine syntax colors, provide folding ranges and collapsed labels, update linked names, and report diagnostics across a workspace. Completion details, code action help, and signature documentation are easier to inspect. [Language servers](https://mitos.computer/docs/lsp.html) · [Semantic highlighting](https://mitos.computer/docs/themes.html#semantic-highlighting) · [Folding](https://mitos.computer/docs/folding.html)
+- Open a file with a line range selected, for example `ms src/main.rs:20-35`. Reorder buffers, navigate the sidebar with the keyboard, and select picker results with a click. [#1304](https://github.com/mitos-editor/mitos/pull/1304) · [#597](https://github.com/mitos-editor/mitos/pull/597) · [#1276](https://github.com/mitos-editor/mitos/pull/1276) · [#1274](https://github.com/mitos-editor/mitos/pull/1274)
+- Open files or scratch buffers to the left, right, above, or below with the directional split commands. Use `Ctrl-w s` to split below and `Ctrl-w S` to split right. [Working in splits](https://mitos.computer/docs/files.html#work-in-splits) · [#1345](https://github.com/mitos-editor/mitos/pull/1345)
+- Enable smooth page scrolling and navigation with `editor.scroll.smooth = true`. Balanced split sizing, configurable breadcrumb separators, and a delay for keybinding help give you more control over the editor layout. [Configuration reference](https://mitos.computer/docs/configuration.html)
+- Try development builds through the hosted installers’ nightly channel. Stable remains the default. Release downloads also include a source archive with pinned grammar sources. [Nightly installation](https://mitos.computer/docs/install.html#nightly-builds) · [#1032](https://github.com/mitos-editor/mitos/pull/1032)
+
+### Breaking changes and upgrading
+
+- In custom keybindings, rename `split_horizontal` to `split_down` and `split_vertical` to `split_right`. Rename the corresponding scratch-buffer commands to `split_down_new` and `split_right_new`, and the selected-file commands to `goto_file_in_split_down` and `goto_file_in_split_right`. Existing command-line aliases such as `:split-horizontal` and `:split-vertical` still work. [Command reference](https://mitos.computer/docs/commands.html) · [#1345](https://github.com/mitos-editor/mitos/pull/1345)
+- Folding shortcuts now sit directly under `z` and sticky `Z`. Use `zc` to close a fold, `zo` to open it, `za` to toggle it, and `zf` to fold selections. Use `zC`, `zO`, and `zA` for all folds. Use `zz` to center the view vertically. Opening a selection fold preserves its boundaries so you can close it again. [Folding shortcuts](https://mitos.computer/docs/folding.html)
+- The backtick key now opens a case menu with conversions such as camelCase, snake_case, and kebab-case. Press backtick then `l` for the previous lowercase action. [#1260](https://github.com/mitos-editor/mitos/pull/1260)
+- Debugging moves from `Space G` to `Space x` for one command or `Space X` for a sticky menu. Breakpoint conditions and log messages move to `B c` and `B l` within the debug menu. [#1165](https://github.com/mitos-editor/mitos/pull/1165)
+- The `Space i` and `Space B` Git aliases are removed. Use `Space g i` to inspect the current change and `Space g t` to toggle inline blame. [#1232](https://github.com/mitos-editor/mitos/pull/1232)
+- Remove `[editor.diff]` from `config.toml` and `diff-engine` from language entries in `languages.toml` if you set them. Reviews now choose comparison behavior automatically. [#1096](https://github.com/mitos-editor/mitos/pull/1096)
+
+### Fixes and language updates
+
+- Buffer and jump history stay local to each split. Populated scratch buffers survive switching, and adding several selections to the quicklist gives each selection its own entry. [#1272](https://github.com/mitos-editor/mitos/pull/1272) · [#1283](https://github.com/mitos-editor/mitos/pull/1283) · [#1337](https://github.com/mitos-editor/mitos/pull/1337)
+- Prompts use native editing shortcuts and keep completions visible while results refresh. Rendering does less work on long off-screen text, and large pickers load results incrementally. [#1306](https://github.com/mitos-editor/mitos/pull/1306) · [#1263](https://github.com/mitos-editor/mitos/pull/1263) · [#1217](https://github.com/mitos-editor/mitos/pull/1217) · [#1006](https://github.com/mitos-editor/mitos/pull/1006)
+- Saving files on Windows now preserves whether file permissions inherit from the parent directory. [#1320](https://github.com/mitos-editor/mitos/pull/1320)
+- Added D2, Goose, and Structurizr DSL support, plus hard-contrast Gruvbox light and dark themes. TOML prefers Taplo, and the health report shows language-server and debugger capabilities. Use `ms --health rust --summary` for a shorter report. [Language support](https://mitos.computer/docs/lang-support.html) · [Troubleshooting](https://mitos.computer/docs/troubleshooting.html)
 
 ## [0.2.1](https://github.com/mitos-editor/mitos/compare/v0.2.0...v0.2.1) - 2026-11-09
 

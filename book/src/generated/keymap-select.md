@@ -33,7 +33,7 @@
 | `` G `` | Go to line | `` goto_line `` |
 | `` g `` | Goto | Prefix |
 | `` : `` | Enter command mode | `` command_mode `` |
-| `` <A-q> `` | Add current location to quicklist | `` add_to_quicklist `` |
+| `` <A-q> `` | Add each selection to quicklist | `` add_to_quicklist `` |
 | `` i `` | Insert before selection | `` insert_mode `` |
 | `` I `` | Insert at start of line | `` insert_at_line_start `` |
 | `` a `` | Append after selection | `` append_mode `` |
@@ -250,16 +250,17 @@
 | `` <C-w><C-w> `` | Go to next window | `` rotate_view `` |
 | `` <C-w>w `` | Go to next window | `` rotate_view `` |
 | `` <C-w>W `` | Go to previous window | `` rotate_view_reverse `` |
-| `` <C-w><C-s> `` | Horizontal bottom split | `` split_horizontal `` |
-| `` <C-w>s `` | Horizontal bottom split | `` split_horizontal `` |
-| `` <C-w><C-v> `` | Vertical right split | `` split_vertical `` |
-| `` <C-w>v `` | Vertical right split | `` split_vertical `` |
+| `` <C-w><C-s> `` | Split down | `` split_down `` |
+| `` <C-w>s `` | Split down | `` split_down `` |
+| `` <C-w>S `` | Split right | `` split_right `` |
+| `` <C-w><C-v> `` | Split right | `` split_right `` |
+| `` <C-w>v `` | Split right | `` split_right `` |
 | `` <C-w><C-t> `` | Transpose splits | `` transpose_view `` |
 | `` <C-w>t `` | Transpose splits | `` transpose_view `` |
 | `` <C-w>r `` | Resize windows (Enter to confirm, Escape to cancel) | `` resize_mode `` |
 | `` <C-w>= `` | Make all splits the same size | `` equalize_views `` |
-| `` <C-w>f `` | Open files in selections in a horizontal split | `` goto_file_in_horizontal_split `` |
-| `` <C-w>F `` | Open files in selections in a vertical split | `` goto_file_in_vertical_split `` |
+| `` <C-w>f `` | Open files in selections below | `` goto_file_in_split_down `` |
+| `` <C-w>F `` | Open files in selections to the right | `` goto_file_in_split_right `` |
 | `` <C-w><C-q> `` | Close current view | `` close_view `` |
 | `` <C-w>q `` | Close current view | `` close_view `` |
 | `` <C-w><C-o> `` | Close views except current | `` close_other_views `` |
@@ -284,16 +285,17 @@
 | `` <C-w><S-left> `` | Swap with left split | `` swap_view_left `` |
 | `` <C-w>J `` | Swap with split below | `` swap_view_down `` |
 | `` <C-w><S-down> `` | Swap with split below | `` swap_view_down `` |
-| `` <C-w>n `` | New split scratch buffer | Prefix |
+| `` <C-w>n `` | Split with a scratch buffer | Prefix |
 
-#### `` <C-w>n `` — New split scratch buffer
+#### `` <C-w>n `` — Split with a scratch buffer
 
 | Key | Description | Command |
 | --- | --- | --- |
-| `` <C-w>n<C-s> `` | Horizontal bottom split scratch buffer | `` split_horizontal_new `` |
-| `` <C-w>ns `` | Horizontal bottom split scratch buffer | `` split_horizontal_new `` |
-| `` <C-w>n<C-v> `` | Vertical right split scratch buffer | `` split_vertical_new `` |
-| `` <C-w>nv `` | Vertical right split scratch buffer | `` split_vertical_new `` |
+| `` <C-w>n<C-s> `` | Open a scratch buffer below | `` split_down_new `` |
+| `` <C-w>ns `` | Open a scratch buffer below | `` split_down_new `` |
+| `` <C-w>nS `` | Open a scratch buffer to the right | `` split_right_new `` |
+| `` <C-w>n<C-v> `` | Open a scratch buffer to the right | `` split_right_new `` |
+| `` <C-w>nv `` | Open a scratch buffer to the right | `` split_right_new `` |
 
 ### `` <space> `` — Space
 
@@ -422,16 +424,17 @@
 | `` <space>w<C-w> `` | Go to next window | `` rotate_view `` |
 | `` <space>ww `` | Go to next window | `` rotate_view `` |
 | `` <space>wW `` | Go to previous window | `` rotate_view_reverse `` |
-| `` <space>w<C-s> `` | Horizontal bottom split | `` split_horizontal `` |
-| `` <space>ws `` | Horizontal bottom split | `` split_horizontal `` |
-| `` <space>w<C-v> `` | Vertical right split | `` split_vertical `` |
-| `` <space>wv `` | Vertical right split | `` split_vertical `` |
+| `` <space>w<C-s> `` | Split down | `` split_down `` |
+| `` <space>ws `` | Split down | `` split_down `` |
+| `` <space>wS `` | Split right | `` split_right `` |
+| `` <space>w<C-v> `` | Split right | `` split_right `` |
+| `` <space>wv `` | Split right | `` split_right `` |
 | `` <space>w<C-t> `` | Transpose splits | `` transpose_view `` |
 | `` <space>wt `` | Transpose splits | `` transpose_view `` |
 | `` <space>wr `` | Resize windows (Enter to confirm, Escape to cancel) | `` resize_mode `` |
 | `` <space>w= `` | Make all splits the same size | `` equalize_views `` |
-| `` <space>wf `` | Open files in selections in a horizontal split | `` goto_file_in_horizontal_split `` |
-| `` <space>wF `` | Open files in selections in a vertical split | `` goto_file_in_vertical_split `` |
+| `` <space>wf `` | Open files in selections below | `` goto_file_in_split_down `` |
+| `` <space>wF `` | Open files in selections to the right | `` goto_file_in_split_right `` |
 | `` <space>w<C-q> `` | Close current view | `` close_view `` |
 | `` <space>wq `` | Close current view | `` close_view `` |
 | `` <space>w<C-o> `` | Close views except current | `` close_other_views `` |
@@ -456,16 +459,17 @@
 | `` <space>w<S-left> `` | Swap with left split | `` swap_view_left `` |
 | `` <space>wJ `` | Swap with split below | `` swap_view_down `` |
 | `` <space>w<S-down> `` | Swap with split below | `` swap_view_down `` |
-| `` <space>wn `` | New split scratch buffer | Prefix |
+| `` <space>wn `` | Split with a scratch buffer | Prefix |
 
-##### `` <space>wn `` — New split scratch buffer
+##### `` <space>wn `` — Split with a scratch buffer
 
 | Key | Description | Command |
 | --- | --- | --- |
-| `` <space>wn<C-s> `` | Horizontal bottom split scratch buffer | `` split_horizontal_new `` |
-| `` <space>wns `` | Horizontal bottom split scratch buffer | `` split_horizontal_new `` |
-| `` <space>wn<C-v> `` | Vertical right split scratch buffer | `` split_vertical_new `` |
-| `` <space>wnv `` | Vertical right split scratch buffer | `` split_vertical_new `` |
+| `` <space>wn<C-s> `` | Open a scratch buffer below | `` split_down_new `` |
+| `` <space>wns `` | Open a scratch buffer below | `` split_down_new `` |
+| `` <space>wnS `` | Open a scratch buffer to the right | `` split_right_new `` |
+| `` <space>wn<C-v> `` | Open a scratch buffer to the right | `` split_right_new `` |
+| `` <space>wnv `` | Open a scratch buffer to the right | `` split_right_new `` |
 
 ### `` z `` — View
 

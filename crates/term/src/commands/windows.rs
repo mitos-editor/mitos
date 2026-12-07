@@ -188,6 +188,22 @@ pub(super) fn vsplit_new(cx: &mut Context) {
     cx.editor.new_file(Action::VerticalSplit);
 }
 
+pub(super) fn split_left(cx: &mut Context) {
+    split(cx.editor, Action::Split(tree::Direction::Left));
+}
+
+pub(super) fn split_left_new(cx: &mut Context) {
+    cx.editor.new_file(Action::Split(tree::Direction::Left));
+}
+
+pub(super) fn split_up(cx: &mut Context) {
+    split(cx.editor, Action::Split(tree::Direction::Up));
+}
+
+pub(super) fn split_up_new(cx: &mut Context) {
+    cx.editor.new_file(Action::Split(tree::Direction::Up));
+}
+
 pub(super) fn wclose(cx: &mut Context) {
     if cx.editor.tree.views().count() == 1
         && let Err(err) = buffers_remaining_impl(cx.editor)
@@ -222,20 +238,27 @@ pub(super) mod typed {
         compositor,
     };
     use ::command_line::Args;
-    use view::editor::Action;
+    use view::{editor::Action, tree::Direction};
+
+    fn split_or_open(
+        cx: &mut compositor::Context,
+        args: Args,
+        action: Action,
+    ) -> anyhow::Result<()> {
+        if args.is_empty() {
+            split(cx.editor, action);
+            Ok(())
+        } else {
+            open_impl(cx, args, action)
+        }
+    }
 
     #[cold]
     pub(in crate::commands) fn vsplit(
         cx: &mut compositor::Context,
         args: Args,
     ) -> anyhow::Result<()> {
-        if args.is_empty() {
-            split(cx.editor, Action::VerticalSplit);
-        } else {
-            open_impl(cx, args, Action::VerticalSplit)?;
-        }
-
-        Ok(())
+        split_or_open(cx, args, Action::VerticalSplit)
     }
 
     #[cold]
@@ -243,13 +266,23 @@ pub(super) mod typed {
         cx: &mut compositor::Context,
         args: Args,
     ) -> anyhow::Result<()> {
-        if args.is_empty() {
-            split(cx.editor, Action::HorizontalSplit);
-        } else {
-            open_impl(cx, args, Action::HorizontalSplit)?;
-        }
+        split_or_open(cx, args, Action::HorizontalSplit)
+    }
 
-        Ok(())
+    #[cold]
+    pub(in crate::commands) fn split_left(
+        cx: &mut compositor::Context,
+        args: Args,
+    ) -> anyhow::Result<()> {
+        split_or_open(cx, args, Action::Split(Direction::Left))
+    }
+
+    #[cold]
+    pub(in crate::commands) fn split_up(
+        cx: &mut compositor::Context,
+        args: Args,
+    ) -> anyhow::Result<()> {
+        split_or_open(cx, args, Action::Split(Direction::Up))
     }
 
     #[cold]
@@ -269,6 +302,24 @@ pub(super) mod typed {
     ) -> anyhow::Result<()> {
         cx.editor.new_file(Action::HorizontalSplit);
 
+        Ok(())
+    }
+
+    #[cold]
+    pub(in crate::commands) fn split_left_new(
+        cx: &mut compositor::Context,
+        _args: Args,
+    ) -> anyhow::Result<()> {
+        cx.editor.new_file(Action::Split(Direction::Left));
+        Ok(())
+    }
+
+    #[cold]
+    pub(in crate::commands) fn split_up_new(
+        cx: &mut compositor::Context,
+        _args: Args,
+    ) -> anyhow::Result<()> {
+        cx.editor.new_file(Action::Split(Direction::Up));
         Ok(())
     }
 }

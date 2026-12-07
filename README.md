@@ -39,6 +39,12 @@ On Windows, run in PowerShell:
 
 The installers select your platform, verify the download, and install the executable with its runtime for your user account.
 
+If you use Homebrew on Linux or macOS:
+
+```sh
+brew install mitos
+```
+
 Download a binary archive for Linux, macOS, or Windows from [GitHub Releases](https://github.com/mitos-editor/mitos/releases/latest). Extract it and keep `runtime/` beside `ms` (`ms.exe` on Windows), then add the extracted directory to your `PATH`.
 
 See the [installation guide](https://mitos.computer/docs/install.html) for platform instructions.

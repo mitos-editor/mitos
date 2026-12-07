@@ -501,7 +501,7 @@ file-types = [
   { glob = "staticcheck.conf" },
 ]
 comment-token = "#"
-language-servers = [{ alternatives = ["tombi", "taplo"] }]
+language-servers = [{ alternatives = ["taplo", "tombi"] }]
 indent = { tab-width = 2, unit = "  " }
 
 [[grammar]]
@@ -4187,7 +4187,7 @@ injection-regex = "jjconfig"
 grammar = "toml"
 file-types = [{ glob = "jj/config.toml" }, { glob = "jj/**/*.toml" }, { glob = ".jj/repo/*.toml" }]
 comment-token = "#"
-language-servers = [{ alternatives = ["tombi", "taplo"] }]
+language-servers = [{ alternatives = ["taplo", "tombi"] }]
 indent = { tab-width = 2, unit = "  " }
 
 [[language]]
@@ -4237,7 +4237,7 @@ file-types = [
   { glob = ".config/mise/conf.d/*.toml" },
 ]
 comment-token = "#"
-language-servers = [{ alternatives = ["tombi", "taplo"] }]
+language-servers = [{ alternatives = ["taplo", "tombi"] }]
 indent = { tab-width = 2, unit = "  " }
 
 [[language]]
@@ -5353,7 +5353,7 @@ injection-regex = "cross(-config)"
 grammar = "toml"
 comment-token = "#"
 file-types = [{glob = "Cross.toml"}]
-language-servers = [{ alternatives = ["tombi", "taplo"] }]
+language-servers = [{ alternatives = ["taplo", "tombi"] }]
 indent = { tab-width = 2, unit = "  " }
 
 [[language]]
@@ -5363,7 +5363,7 @@ injection-regex = "git-cliff(-config)"
 grammar = "toml"
 comment-token = "#"
 file-types = [{ glob = "cliff.toml" }]
-language-servers = [{ alternatives = ["tombi", "taplo"] }]
+language-servers = [{ alternatives = ["taplo", "tombi"] }]
 indent = { tab-width = 2, unit = "  " }
 
 [[language]]

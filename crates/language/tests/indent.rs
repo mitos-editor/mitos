@@ -12,17 +12,9 @@ fn test_treesitter_indent_rust_mitos() {
     // We pin a specific git revision to prevent unrelated changes from causing the indent tests to fail.
     // Ideally, someone updates this once in a while and fixes any errors that occur.
     let rev = "af382768cdaf89ff547dbd8f644a1bddd90e7c8f";
-    let options = gix::open::Options::isolated();
-    let repo = gix::ThreadSafeRepository::discover_opts(
-        env!("CARGO_MANIFEST_DIR"),
-        Default::default(),
-        gix::sec::trust::Mapping {
-            full: options.clone(),
-            reduced: options,
-        },
-    )
-    .expect("discover fixture repository")
-    .to_thread_local();
+    let repo = gix::open::Options::isolated()
+        .discover(env!("CARGO_MANIFEST_DIR"))
+        .expect("discover fixture repository");
     let revision = gix::ObjectId::from_hex(rev.as_bytes()).unwrap();
     let Some(commit) = repo
         .try_find_object(revision)

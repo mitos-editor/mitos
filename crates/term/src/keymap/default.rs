@@ -11,13 +11,13 @@ pub fn default() -> HashMap<Mode, KeyTrie> {
         "e" => focus_sidebar,
         "C-w" | "w" => rotate_view,
         "W" => rotate_view_reverse,
-        "C-s" | "s" => split_horizontal,
-        "C-v" | "v" => split_vertical,
+        "C-s" | "s" => split_down,
+        "S" | "C-v" | "v" => split_right,
         "C-t" | "t" => transpose_view,
         "r" => resize_mode,
         "=" => equalize_views,
-        "f" => goto_file_in_horizontal_split,
-        "F" => goto_file_in_vertical_split,
+        "f" => goto_file_in_split_down,
+        "F" => goto_file_in_split_right,
         "C-q" | "q" => close_view,
         "C-o" | "o" => close_other_views,
         "C-h" | "h" | "left" => jump_view_left,
@@ -28,9 +28,9 @@ pub fn default() -> HashMap<Mode, KeyTrie> {
         "K" | "S-up" => swap_view_up,
         "H" | "S-left" => swap_view_left,
         "J" | "S-down" => swap_view_down,
-        "n" => { "New split scratch buffer"
-            "C-s" | "s" => split_horizontal_new,
-            "C-v" | "v" => split_vertical_new,
+        "n" => { "Split with a scratch buffer"
+            "C-s" | "s" => split_down_new,
+            "S" | "C-v" | "v" => split_right_new,
         },
     });
     let debug = keymap!({ "Debug"

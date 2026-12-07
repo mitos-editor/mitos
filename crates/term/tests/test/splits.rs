@@ -1,6 +1,91 @@
 use super::*;
 
 use stdx::path;
+use view::tree::Direction;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn split_commands_open_in_the_named_direction() -> anyhow::Result<()> {
+    let mut config = helpers::test_config();
+    config.keys = toml::from_str("[normal]\nA-left = 'split_left'\nA-up = 'split_up'")?;
+    let mut app = helpers::AppBuilder::new().with_config(config).build()?;
+    let original = app.editor.tree.focus();
+
+    for (keys, direction) in [
+        ("<C-w>s", Direction::Down),
+        ("<C-w>S", Direction::Right),
+        ("<space>ws", Direction::Down),
+        ("<space>wS", Direction::Right),
+        (":split-down<ret>", Direction::Down),
+        (":split-right<ret>", Direction::Right),
+        (":split-left<ret>", Direction::Left),
+        (":split-up<ret>", Direction::Up),
+        ("<A-left>", Direction::Left),
+        ("<A-up>", Direction::Up),
+    ] {
+        helpers::keys(&mut app, keys).await?;
+        helpers::assert_status_not_error(&app.editor);
+        assert_eq!(app.editor.tree.views().count(), 2, "{keys}");
+        let current = app.editor.tree.focus();
+        assert_eq!(
+            app.editor.tree.find_split_in_direction(original, direction),
+            Some(current),
+            "{keys}"
+        );
+        assert_eq!(
+            app.editor.tree.get(current).document_id(),
+            app.editor.tree.get(original).document_id()
+        );
+        helpers::keys(&mut app, "<C-w>q").await?;
+        assert_eq!(app.editor.tree.focus(), original);
+    }
+
+    assert!(app.close().await.is_empty());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn split_left_and_up_open_files_and_scratch_buffers() -> anyhow::Result<()> {
+    let file = tempfile::NamedTempFile::new()?;
+    for (name, direction) in [("left", Direction::Left), ("up", Direction::Up)] {
+        let mut app = helpers::AppBuilder::new().build()?;
+        let original = app.editor.tree.focus();
+
+        helpers::keys(
+            &mut app,
+            &format!(":split-{name} \"{}\"<ret>", file.path().display()),
+        )
+        .await?;
+        helpers::assert_status_not_error(&app.editor);
+        let opened = app.editor.tree.focus();
+        let doc = app
+            .editor
+            .document(app.editor.tree.get(opened).document_id())
+            .unwrap();
+        assert_eq!(doc.path().unwrap(), &path::normalize(file.path()));
+
+        helpers::keys(&mut app, &format!(":split-{name}-new<ret>")).await?;
+        helpers::assert_status_not_error(&app.editor);
+        let scratch = app.editor.tree.focus();
+        let tree = &app.editor.tree;
+        assert_eq!(
+            tree.find_split_in_direction(original, direction),
+            Some(opened)
+        );
+        assert_eq!(
+            tree.find_split_in_direction(opened, direction),
+            Some(scratch)
+        );
+        assert!(app
+            .editor
+            .document(tree.get(scratch).document_id())
+            .unwrap()
+            .path()
+            .is_none());
+        assert!(app.close().await.is_empty());
+    }
+
+    Ok(())
+}
 
 #[tokio::test(flavor = "multi_thread")]
 async fn split_strategy_can_be_changed_through_runtime_commands() -> anyhow::Result<()> {

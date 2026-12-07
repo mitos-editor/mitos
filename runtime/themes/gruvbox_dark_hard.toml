@@ -1,0 +1,13 @@
+# Author: Sven-Hendrik Haase <svenstaro@gmail.com>
+# Author: Jakub Bartodziej <kubabartodziej@gmail.com>
+# License: MPL-2.0 (see licenses/gruvbox_dark_hard.license)
+# Adapted from https://github.com/helix-editor/helix/blob/48d57dad471a0cb8b26aa93edc379f38b813ad72/runtime/themes/gruvbox_dark_hard.toml
+# Gruvbox palette: https://github.com/morhetz/gruvbox (see licenses/gruvbox.license)
+
+inherits = "gruvbox"
+
+"ui.cursor.match" = { bg = "bg2" }
+"diagnostic.error" = { underline = { color = "red0", style = "curl" } }
+
+[palette]
+bg0 = "#1d2021" # main background

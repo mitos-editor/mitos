@@ -71,10 +71,14 @@
 | `:debug-start`, `:dbg` | Start a debug session from a given template with given parameters. |
 | `:debug-remote`, `:dbg-tcp` | Connect to a debug adapter by TCP address and start a debugging session from a given template with given parameters. |
 | `:debug-evaluate` | Evaluate expression in current debug context. |
-| `:split-vertical`, `:vs` | Open the file in a vertical split. |
-| `:split-vertical-new`, `:vnew` | Open a scratch buffer in a vertical split. |
-| `:split-horizontal`, `:hs`, `:sp` | Open the file in a horizontal split. |
-| `:split-horizontal-new`, `:hnew` | Open a scratch buffer in a horizontal split. |
+| `:split-right`, `:vs`, `:split-vertical` | Split right, optionally opening a file. |
+| `:split-right-new`, `:vnew`, `:split-vertical-new` | Open a scratch buffer to the right. |
+| `:split-down`, `:hs`, `:sp`, `:split-horizontal` | Split down, optionally opening a file. |
+| `:split-down-new`, `:hnew`, `:split-horizontal-new` | Open a scratch buffer below. |
+| `:split-left` | Split left, optionally opening a file. |
+| `:split-left-new` | Open a scratch buffer to the left. |
+| `:split-up` | Split up, optionally opening a file. |
+| `:split-up-new` | Open a scratch buffer above. |
 | `:tutor` | Open the tutorial. |
 | `:goto`, `:g` | Go to line number. |
 | `:set-language`, `:lang` | Set the language of current buffer (show current language if no value specified). |
@@ -101,7 +105,7 @@
 | `:pipe-to` | Pipe each selection to the shell command, ignoring output. |
 | `:run-shell-command`, `:sh`, `:!` | Run a shell command |
 | `:vcs-conflict-next` | Move to the next conflict; pass previous to move backwards. |
-| `:vcs-conflict-resolve` | Keep the current side, incoming side, or both sides of the conflict at the cursor. |
+| `:vcs-conflict-resolve` | Resolve the conflict at the cursor by keeping its current side, incoming side, base, both sides, or the section under the cursor. |
 | `:vcs-conflict-source` | Open the base, current, or incoming version of a conflicted file in a read-only split. |
 | `:vcs-blame` | Show commit details for the current line, with actions to copy the commit ID or message. |
 | `:vcs-branches` | Browse local branches. Press Enter to switch to the selected branch. |

@@ -56,7 +56,7 @@ pub(super) fn between(
                 source_location,
                 location,
                 copy,
-                diff,
+                similarity,
                 ..
             } => HistoryFile {
                 before: Some(path(source_location)?),
@@ -64,7 +64,7 @@ pub(super) fn between(
                 status: format!(
                     "{}{:03}",
                     if copy { "C" } else { "R" },
-                    diff.map_or(100, |stats| (stats.similarity * 100.0) as u32)
+                    similarity.map_or(100, gix::diff::rewrites::Similarity::percentage)
                 ),
             },
             _ => return Ok(ControlFlow::Continue(())),

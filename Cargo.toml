@@ -195,7 +195,7 @@ which = "8.0"
 windows-sys = "0.61"
 
 # Version control
-gix = { version = "0.90.0", default-features = false }
+gix = { version = "0.91.0", default-features = false }
 
 # Grammar build tooling
 cc = "1.7"
@@ -208,7 +208,7 @@ quickcheck = { version = "1", default-features = false }
 same-file = "1.0.1"
 
 [workspace.package]
-version = "0.2.1"
+version = "0.3.0"
 edition = "2024"
 authors = ["Matouš Dzivjak <matousdzivjak@gmail.com>"]
 categories = ["editor"]

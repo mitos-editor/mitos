@@ -38,7 +38,7 @@
 | concerto | ✓ | ✓ | ✓ |  |  |  |  |
 | cpon | ✓ |  | ✓ |  |  |  |  |
 | cpp | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | `clangd` |
-| cross-config | ✓ | ✓ |  |  | ✓ | ✓ | first available: `tombi` → `taplo` |
+| cross-config | ✓ | ✓ |  |  | ✓ | ✓ | first available: `taplo` → `tombi` |
 | crystal | ✓ | ✓ | ✓ | ✓ | ✓ |  | `crystalline`, `ameba-ls` |
 | css | ✓ | ✓ | ✓ |  | ✓ | ✓ | `vscode-css-language-server` |
 | csv | ✓ |  |  |  |  |  |  |
@@ -93,7 +93,7 @@
 | gherkin | ✓ |  |  |  |  |  | `cucumber-language-server` |
 | ghostty | ✓ |  |  |  |  |  | `ghostty-ls` |
 | git-attributes | ✓ |  |  |  |  |  |  |
-| git-cliff-config | ✓ | ✓ |  |  | ✓ | ✓ | first available: `tombi` → `taplo` |
+| git-cliff-config | ✓ | ✓ |  |  | ✓ | ✓ | first available: `taplo` → `tombi` |
 | git-commit | ✓ | ✓ |  |  |  |  | `commit-lsp` |
 | git-config | ✓ | ✓ |  | ✓ |  |  |  |
 | git-ignore | ✓ |  |  |  |  |  |  |
@@ -145,7 +145,7 @@
 | java | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | `jdtls` |
 | javascript | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | first available: `tsc` → `typescript-language-server` → `vtsls` |
 | jinja | ✓ |  |  |  |  |  |  |
-| jjconfig | ✓ | ✓ | ✓ |  |  | ✓ | first available: `tombi` → `taplo` |
+| jjconfig | ✓ | ✓ | ✓ |  |  | ✓ | first available: `taplo` → `tombi` |
 | jjdescription | ✓ |  |  |  |  |  |  |
 | jjrevset | ✓ |  |  |  |  |  |  |
 | jjtemplate | ✓ |  |  |  |  |  |  |
@@ -193,7 +193,7 @@
 | meson | ✓ |  | ✓ |  |  | ✓ | `mesonlsp` |
 | metamath | ✓ |  |  | ✓ |  |  | `mm-lsp-server` |
 | mint |  |  |  |  |  |  | `mint` |
-| miseconfig | ✓ | ✓ | ✓ |  |  | ✓ | first available: `tombi` → `taplo` |
+| miseconfig | ✓ | ✓ | ✓ |  |  | ✓ | first available: `taplo` → `tombi` |
 | mojo | ✓ | ✓ | ✓ |  |  |  | `pixi` |
 | moonbit | ✓ | ✓ | ✓ | ✓ |  |  | `moonbit-lsp` |
 | move | ✓ |  | ✓ |  |  |  |  |
@@ -310,7 +310,7 @@
 | tlaplus | ✓ |  |  |  |  |  |  |
 | todotxt | ✓ |  |  |  |  |  |  |
 | tolk | ✓ |  | ✓ |  |  |  |  |
-| toml | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | first available: `tombi` → `taplo` |
+| toml | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | first available: `taplo` → `tombi` |
 | tql | ✓ |  | ✓ |  |  |  |  |
 | tsq | ✓ | ✓ |  |  | ✓ | ✓ | `ts_query_ls` |
 | tsx | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | first available: `tsc` → `typescript-language-server` → `vtsls` |

@@ -14,7 +14,7 @@ use std::{collections::HashMap, sync::LazyLock};
 macro_rules! static_commands {
     (@preserve keep_completion) => { true };
     (@preserve) => { false };
-    ( $($name:ident => $handler:path, $doc:literal $(; $preserve:ident)?,)* ) => {
+    ( $($name:ident => $handler:path, $doc:literal $(; $preserve:ident)? $(=> [$($alias:literal),+])?,)* ) => {
         $(
             #[allow(non_upper_case_globals)]
             pub const $name: Self = Self::Static {
@@ -28,6 +28,13 @@ macro_rules! static_commands {
         pub const STATIC_COMMAND_LIST: &'static [Self] = &[
             $( Self::$name, )*
         ];
+
+        pub(super) fn static_command_alias(name: &str) -> Option<Self> {
+            match name {
+                $( $( $($alias)|+ => Some(Self::$name), )? )*
+                _ => None,
+            }
+        }
     }
 }
 
@@ -163,7 +170,7 @@ impl MappableCommand {
         buffer_picker => super::buffers::buffer_picker, "Open buffer picker",
         jumplist_picker => super::navigation::jumplist_picker, "Open jumplist picker",
         quicklist_picker => super::quicklist::quicklist_picker, "Open quicklist picker",
-        add_to_quicklist => super::quicklist::add_to_quicklist, "Add current location to quicklist",
+        add_to_quicklist => super::quicklist::add_to_quicklist, "Add each selection to quicklist",
         symbol_picker => super::lsp::symbol_picker, "Open symbol picker",
         syntax_symbol_picker => super::syntax::syntax_symbol_picker, "Open symbol picker from syntax information",
         lsp_or_syntax_symbol_picker => super::symbols::lsp_or_syntax_symbol_picker, "Open symbol picker from LSP or syntax information",
@@ -209,8 +216,8 @@ impl MappableCommand {
         extend_to_file_start => super::navigation::extend_to_file_start, "Extend to line number `<n>` else file start",
         extend_to_file_end => super::navigation::extend_to_file_end, "Extend to file end",
         goto_file => super::files::goto_file, "Go to files/URLs in selections",
-        goto_file_in_horizontal_split => super::files::goto_file_hsplit, "Open files in selections in a horizontal split",
-        goto_file_in_vertical_split => super::files::goto_file_vsplit, "Open files in selections in a vertical split",
+        goto_file_in_split_down => super::files::goto_file_hsplit, "Open files in selections below" => ["goto_file_in_horizontal_split"],
+        goto_file_in_split_right => super::files::goto_file_vsplit, "Open files in selections to the right" => ["goto_file_in_vertical_split"],
         goto_reference => super::lsp::goto_reference, "Go to references",
         goto_window_top => super::movement::goto_window_top, "Go to window top",
         goto_window_center => super::movement::goto_window_center, "Go to window center",
@@ -361,10 +368,14 @@ impl MappableCommand {
         equalize_views => super::windows::equalize_views, "Make all splits the same size",
         rotate_view => super::windows::rotate_view, "Go to next window",
         rotate_view_reverse => super::windows::rotate_view_reverse, "Go to previous window",
-        split_horizontal => super::windows::hsplit, "Horizontal bottom split",
-        split_horizontal_new => super::windows::hsplit_new, "Horizontal bottom split scratch buffer",
-        split_vertical => super::windows::vsplit, "Vertical right split",
-        split_vertical_new => super::windows::vsplit_new, "Vertical right split scratch buffer",
+        split_down => super::windows::hsplit, "Split down" => ["split_horizontal"],
+        split_down_new => super::windows::hsplit_new, "Open a scratch buffer below" => ["split_horizontal_new"],
+        split_right => super::windows::vsplit, "Split right" => ["split_vertical"],
+        split_right_new => super::windows::vsplit_new, "Open a scratch buffer to the right" => ["split_vertical_new"],
+        split_left => super::windows::split_left, "Split left",
+        split_left_new => super::windows::split_left_new, "Open a scratch buffer to the left",
+        split_up => super::windows::split_up, "Split up",
+        split_up_new => super::windows::split_up_new, "Open a scratch buffer above",
         close_view => super::windows::wclose, "Close current view",
         close_other_views => super::windows::wonly, "Close views except current",
         select_register => super::registers::select_register, "Select register",
@@ -458,6 +469,9 @@ pub struct TypableCommand {
 #[derive(Clone, Copy)]
 pub enum CommandAction {
     Committed(fn(&mut compositor::Context, Args) -> anyhow::Result<()>),
+    CommittedWithCallback(
+        fn(&mut compositor::Context, Args) -> anyhow::Result<compositor::Callback>,
+    ),
     Preview(fn(&mut compositor::Context, Args, PromptEvent) -> anyhow::Result<()>),
 }
 
@@ -467,11 +481,14 @@ impl CommandAction {
         cx: &mut compositor::Context,
         args: Args,
         event: PromptEvent,
-    ) -> anyhow::Result<()> {
+    ) -> anyhow::Result<Option<compositor::Callback>> {
         match self {
-            Self::Committed(run) if event == PromptEvent::Validate => run(cx, args),
-            Self::Committed(_) => Ok(()),
-            Self::Preview(run) => run(cx, args, event),
+            Self::Committed(run) if event == PromptEvent::Validate => run(cx, args).map(|()| None),
+            Self::CommittedWithCallback(run) if event == PromptEvent::Validate => {
+                run(cx, args).map(Some)
+            }
+            Self::Committed(_) | Self::CommittedWithCallback(_) => Ok(None),
+            Self::Preview(run) => run(cx, args, event).map(|()| None),
         }
     }
 }
@@ -1086,31 +1103,59 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         args: CommandArgs::new(&[completers::none], &[]),
     },
     TypableCommand {
-        name: "split-vertical",
-        aliases: &["vs"],
-        doc: "Open the file in a vertical split.",
+        name: "split-right",
+        aliases: &["vs", "split-vertical"],
+        doc: "Split right, optionally opening a file.",
         action: CommandAction::Committed(super::windows::typed::vsplit),
         args: CommandArgs::new(&[], &[]).rest(completers::filename),
     },
     TypableCommand {
-        name: "split-vertical-new",
-        aliases: &["vnew"],
-        doc: "Open a scratch buffer in a vertical split.",
+        name: "split-right-new",
+        aliases: &["vnew", "split-vertical-new"],
+        doc: "Open a scratch buffer to the right.",
         action: CommandAction::Committed(super::windows::typed::vsplit_new),
         args: CommandArgs::new(&[], &[]),
     },
     TypableCommand {
-        name: "split-horizontal",
-        aliases: &["hs", "sp"],
-        doc: "Open the file in a horizontal split.",
+        name: "split-down",
+        aliases: &["hs", "sp", "split-horizontal"],
+        doc: "Split down, optionally opening a file.",
         action: CommandAction::Committed(super::windows::typed::hsplit),
         args: CommandArgs::new(&[], &[]).rest(completers::filename),
     },
     TypableCommand {
-        name: "split-horizontal-new",
-        aliases: &["hnew"],
-        doc: "Open a scratch buffer in a horizontal split.",
+        name: "split-down-new",
+        aliases: &["hnew", "split-horizontal-new"],
+        doc: "Open a scratch buffer below.",
         action: CommandAction::Committed(super::windows::typed::hsplit_new),
+        args: CommandArgs::new(&[], &[]),
+    },
+    TypableCommand {
+        name: "split-left",
+        aliases: &[],
+        doc: "Split left, optionally opening a file.",
+        action: CommandAction::Committed(super::windows::typed::split_left),
+        args: CommandArgs::new(&[], &[]).rest(completers::filename),
+    },
+    TypableCommand {
+        name: "split-left-new",
+        aliases: &[],
+        doc: "Open a scratch buffer to the left.",
+        action: CommandAction::Committed(super::windows::typed::split_left_new),
+        args: CommandArgs::new(&[], &[]),
+    },
+    TypableCommand {
+        name: "split-up",
+        aliases: &[],
+        doc: "Split up, optionally opening a file.",
+        action: CommandAction::Committed(super::windows::typed::split_up),
+        args: CommandArgs::new(&[], &[]).rest(completers::filename),
+    },
+    TypableCommand {
+        name: "split-up-new",
+        aliases: &[],
+        doc: "Open a scratch buffer above.",
+        action: CommandAction::Committed(super::windows::typed::split_up_new),
         args: CommandArgs::new(&[], &[]),
     },
     TypableCommand {
@@ -1324,13 +1369,13 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         name: "vcs-conflict-next",
         aliases: &[],
         doc: "Move to the next conflict; pass previous to move backwards.",
-        action: CommandAction::Committed(super::conflicts::navigate),
+        action: CommandAction::CommittedWithCallback(super::conflicts::navigate),
         args: CommandArgs::new(&[], &[completers::none]),
     },
     TypableCommand {
         name: "vcs-conflict-resolve",
         aliases: &[],
-        doc: "Keep the current side, incoming side, or both sides of the conflict at the cursor.",
+        doc: "Resolve the conflict at the cursor by keeping its current side, incoming side, base, both sides, or the section under the cursor.",
         action: CommandAction::Committed(super::conflicts::resolve),
         args: CommandArgs::new(&[completers::none], &[]),
     },
