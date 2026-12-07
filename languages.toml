@@ -573,7 +573,7 @@ indent = { tab-width = 2, unit = "  " }
 
 [[grammar]]
 name = "elixir"
-source = { git = "https://github.com/elixir-lang/tree-sitter-elixir", rev = "cb32ccbe17c67037b09e31bf9beb22cdae6ed8e9" }
+source = { git = "https://github.com/elixir-lang/tree-sitter-elixir", rev = "549a016863d32733e3ec0e6d47a05d8f8076d2d6" }
 
 [[language]]
 name = "fennel"
@@ -587,7 +587,7 @@ indent = { tab-width = 2, unit = "  " }
 
 [[grammar]]
 name = "fennel"
-source = { git = "https://github.com/alexmozaidze/tree-sitter-fennel", rev = "8c0d338cdb95285eb5d59a70b513ddaae374786c" }
+source = { git = "https://github.com/alexmozaidze/tree-sitter-fennel", rev = "7221fb4f80dd74669e009c2094d6e03ab8c69836" }
 
 [[language]]
 name = "fish"
@@ -938,7 +938,7 @@ args = { console = "internalConsole", attachCommands = [ "platform select remote
 
 [[grammar]]
 name = "c3"
-source = { git = "https://github.com/c3lang/tree-sitter-c3", rev = "3d673a303116418866490ca2cb74551bd13f53d6" }
+source = { git = "https://github.com/c3lang/tree-sitter-c3", rev = "a279a2fe3c3ed07b40ded315cf72de8a76236dae" }
 
 [[language]]
 name = "cel"
@@ -1146,7 +1146,7 @@ indent = { tab-width = 2, unit = "  " }
 
 [[grammar]]
 name = "typespec"
-source = { git = "https://github.com/happenslol/tree-sitter-typespec", rev = "395bef1e1eb4dd18365401642beb534e8a244056" }
+source = { git = "https://github.com/happenslol/tree-sitter-typespec", rev = "6775617c3b7b2fe1bdcd39a14ba7de6c94bb4348" }
 
 [[language]]
 name = "tsx"
@@ -1571,7 +1571,7 @@ text-width = 100
 
 [[grammar]]
 name = "lean"
-source = { git = "https://github.com/Julian/tree-sitter-lean", rev = "fefc2eff9a83eeb72cda44646709e40e33e09175" }
+source = { git = "https://github.com/Julian/tree-sitter-lean", rev = "eb87b4b1387e7962652075f5d1506119a8dfdea4" }
 
 [[language]]
 name = "lpf"
@@ -1972,7 +1972,7 @@ language-servers = [ "swipl" ]
 
 [[grammar]]
 name = "prolog"
-source = { git = "https://codeberg.org/foxy/tree-sitter-prolog", subpath = "grammars/prolog", rev = "c9362273bdec6d3c247ba8628d5a4168ea575051" }
+source = { git = "https://codeberg.org/foxy/tree-sitter-prolog", subpath = "grammars/prolog", rev = "ce724f23f294f6790d80c3ff513fb07de7ed6ab9" }
 
 [[language]]
 name = "tsq"
@@ -2319,7 +2319,7 @@ language-servers = [ "metals" ]
 
 [[grammar]]
 name = "scala"
-source = { git = "https://github.com/tree-sitter/tree-sitter-scala", rev = "0ffd19a382217047ff3bd9aa3b09cc26e1ed9ce0" }
+source = { git = "https://github.com/tree-sitter/tree-sitter-scala", rev = "5bcbc364dd22214a2b7266da7fb9f8150846845a" }
 
 [[language]]
 name = "dockerfile"
@@ -2829,7 +2829,7 @@ auto-format = false
 
 [[grammar]]
 name = "nu"
-source = { git = "https://github.com/nushell/tree-sitter-nu", rev = "0c3f6dfbc30d7713dcbb15b10954f2dee86ef63c" }
+source = { git = "https://github.com/nushell/tree-sitter-nu", rev = "5a5f9c25f9c356f703a637bb3658248a29713684" }
 
 [[language]]
 name = "vala"
@@ -2953,7 +2953,7 @@ language-servers = ["mesonlsp"]
 
 [[grammar]]
 name = "meson"
-source = { git = "https://github.com/tree-sitter-grammars/tree-sitter-meson", rev = "aa8d472034956f94f51f2ef2cbfec4cc07efbfde" }
+source = { git = "https://github.com/tree-sitter-grammars/tree-sitter-meson", rev = "3c4304db4aca0498c5c6e238b5e1c0050bd986da" }
 
 [[language]]
 name = "ssh_client_config"
@@ -2963,7 +2963,7 @@ comment-token = "#"
 
 [[grammar]]
 name = "ssh_client_config"
-source = { git = "https://github.com/metio/tree-sitter-ssh-client-config", rev = "4f2a11d286a9b1e963a1ef50cdd405dcef06afff" }
+source = { git = "https://github.com/metio/tree-sitter-ssh-client-config", rev = "f2c06649c350e6abfd0d9fcc40d71acf04601887" }
 
 [[language]]
 name = "scheme"
@@ -2999,7 +2999,7 @@ indent = { tab-width = 4, unit = "\t" }
 
 [[grammar]]
 name = "v"
-source = {git = "https://github.com/vlang/v-analyzer", subpath = "tree_sitter_v", rev = "7801a67d0583371265c2b50258ee3641c14dfdaf"}
+source = {git = "https://github.com/vlang/v-analyzer", subpath = "tree_sitter_v", rev = "1edcc6f0a634c6943cbd9df748fb3c6d5b94c467"}
 
 [[language]]
 name = "verilog"
@@ -4055,7 +4055,7 @@ formatter = { command = "just", args = ["--fmt", "--justfile", "-"] }
 
 [[grammar]]
 name = "just"
-source = { git = "https://codeberg.org/poliorcetics/tree-sitter-just", rev = "c54b851bf895599349257d8c16e9b901250cd2fb" }
+source = { git = "https://codeberg.org/poliorcetics/tree-sitter-just", rev = "94d992e7ef78653eb0515dae64eef5a265872a1f" }
 
 [[language]]
 name = "gn"
@@ -4114,7 +4114,7 @@ language-servers = ["fsharp-ls"]
 
 [[grammar]]
 name = "fsharp"
-source = { git = "https://github.com/ionide/tree-sitter-fsharp", rev = "a19412828aec9150b8696cb6597396092b36336e", subpath = "fsharp" }
+source = { git = "https://github.com/ionide/tree-sitter-fsharp", rev = "2e040feeae1044d9b763b592d83f829de5b4ec82", subpath = "fsharp" }
 
 [[language]]
 name = "t32"
@@ -4126,7 +4126,7 @@ indent = { tab-width = 2, unit = "  " }
 
 [[grammar]]
 name = "t32"
-source = { git = "https://gitlab.com/xasc/tree-sitter-t32", rev = "ee52a02aa28820bd01f448f056fa8a20a55ae254" }
+source = { git = "https://gitlab.com/xasc/tree-sitter-t32", rev = "d36444f35ca71cc2dbd4c7db6ef872281fafedd1" }
 
 [[language]]
 name = "webc"
@@ -4352,7 +4352,7 @@ language-servers = [ "templ" ]
 
 [[grammar]]
 name = "templ"
-source = { git = "https://github.com/vrischmann/tree-sitter-templ", rev = "a9f01903f715432c289065fd608806f53523ec3e" }
+source = { git = "https://github.com/vrischmann/tree-sitter-templ", rev = "825362ec1c6974e5403bf1a9f8773a6ad1ecd492" }
 
 [[language]]
 name = "dbml"
@@ -4375,7 +4375,7 @@ comment-token = "#"
 
 [[grammar]]
 name = "bitbake"
-source = { git = "https://github.com/tree-sitter-grammars/tree-sitter-bitbake", rev = "a5d04fdb5a69a02b8fa8eb5525a60dfb5309b73b" }
+source = { git = "https://github.com/tree-sitter-grammars/tree-sitter-bitbake", rev = "9e1af186266318c15899a35cb4f44feb3e1215dc" }
 
 [[language]]
 name = "log"
@@ -4863,7 +4863,7 @@ language-servers = ["circom-lsp"]
 
 [[grammar]]
 name   = "circom"
-source = { git = "https://github.com/Decurity/tree-sitter-circom", rev = "75f447fd955ec59082103f7e12fa46953d3f9484" }
+source = { git = "https://github.com/Decurity/tree-sitter-circom", rev = "2b08e767722ba5474f5ae1d10158f78956602e2a" }
 
 [[language]]
 name = "snakemake"
@@ -5289,7 +5289,7 @@ auto-format = true
 
 [[grammar]]
 name = "caddyfile"
-source = { git = "https://github.com/caddyserver/tree-sitter-caddyfile", rev = "d3028c25872c8fbe90ae5949245034e6d8545ad7" }
+source = { git = "https://github.com/caddyserver/tree-sitter-caddyfile", rev = "716ee2b59167c80fe5fe331e662e4ddb91b9f5f4" }
 
 [[language]]
 name = "properties"
@@ -5739,7 +5739,7 @@ comment-token = "//"
 
 [[grammar]]
 name = "tql"
-source = { git = "https://github.com/tenzir/tree-sitter-tql", rev = "caef7097a75e75c677205de931b56ba4825985ed" }
+source = { git = "https://github.com/tenzir/tree-sitter-tql", rev = "ee34f433e42dfe9222b26c9b75172fee18f8dfac" }
 
 [[language]]
 name = "moonbit"
@@ -5880,4 +5880,4 @@ language-servers = ["goose"]
 
 [[grammar]]
 name = "goose"
-source = { git = "https://github.com/aardappel/goose", subpath = "tree-sitter", rev = "96bc6e2d0efaa1dd87ec1b645d9f6a799590c242" }
+source = { git = "https://github.com/aardappel/goose", subpath = "tree-sitter", rev = "fe4f36ad603e32bd93ce007b1a392bc835495f2d" }
