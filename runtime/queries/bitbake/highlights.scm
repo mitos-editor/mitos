@@ -76,6 +76,8 @@
 
 (inherit_path) @namespace
 (include_path) @namespace
+(inherit_configuration_directive
+  (identifier) @namespace)
 
 
 (string) @string

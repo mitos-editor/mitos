@@ -48,6 +48,7 @@
   ";"
   "."
   ":"
+  "::"
 ] @punctuation.delimiter
 
 [
@@ -115,6 +116,9 @@
     name: (identifier) @variable.parameter))
 
 (template_parameter
+  name: (identifier) @type.parameter)
+
+(named_template_argument
   name: (identifier) @type.parameter)
 
 (function_parameter

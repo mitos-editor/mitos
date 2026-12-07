@@ -29,13 +29,6 @@
 ] @punctuation.delimiter
 
 [
-  "["
-  "]"
-  "{"
-  "}"
-] @punctuation.bracket
-
-[
   "?"
   "..."
   "+"
@@ -57,7 +50,21 @@
 [
   "("
   ")"
+  "["
+  "]"
 ] @punctuation.bracket
+
+[
+  (then_block ["{" "}"] @punctuation.bracket)
+  (else_block ["{" "}"] @punctuation.bracket)
+  (pipeline_block ["{" "}"] @punctuation.bracket)
+  (pipeline_expression ["{" "}"] @punctuation.bracket)
+  (match_statement ["{" "}"] @punctuation.bracket)
+  (match_arm ["{" "}"] @punctuation.bracket)
+  (record ["{" "}"] @punctuation.bracket)
+]
+
+(format_replacement ["{" "}"] @punctuation.special)
 
 [
   ","

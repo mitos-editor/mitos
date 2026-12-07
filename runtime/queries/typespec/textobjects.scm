@@ -40,7 +40,7 @@
   (function_parameter)? @parameter.inside)* @function.inside
 
 (decorator_arguments
-  (value_list
+  (expression_list
     (_) @parameter.inside)*) @function.inside
 
 (operation_arguments

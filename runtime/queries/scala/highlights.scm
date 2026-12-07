@@ -24,6 +24,10 @@
 
 (type_identifier) @type
 
+(colon_argument
+  lambda_start: (type_parameters
+    name: (identifier) @type.parameter))
+
 (class_definition
   name: (identifier) @type)
 
