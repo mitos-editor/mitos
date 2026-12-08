@@ -1,7 +1,8 @@
 # WASM plugins
 
-Plugins can add WebAssembly commands and contribute themes, language definitions,
-Tree-sitter queries, and language server settings. The plugin API is experimental.
+Plugins can add WebAssembly commands and analyze tool results. Packages can
+also contribute themes, language definitions, Tree-sitter queries, and language
+server settings. The plugin API is experimental.
 
 ## Write a plugin
 
@@ -82,13 +83,50 @@ alphabetically first package takes precedence.
 4. Restart Mitos to pick up asset contributions. For commands, you can run
    `:plugin-reload` in an open editor.
 
+## Develop a plugin
+
+Keep the guest's `Cargo.toml`, `plugin.toml`, and WIT bindings in your plugin
+repository. A Rust guest builds as a `cdylib` for `wasm32-unknown-unknown`.
+Run `rustup target add wasm32-unknown-unknown` once.
+
+Trust the source workspace with `:workspace-trust`, then run
+`:plugin-dev <directory> [package-name]`. Mitos builds, packages, and validates
+the guest and loads it into the current session. Run the same command after
+editing the source. A failed build leaves the running package available.
+The directory name is used unless you pass a package name.
+
+For an installed command package, `:plugin-reload <package-name>` validates and
+replaces that package. Other packages keep their instances.
+
+## Context and runnable tools
+
+Use `[commands.<name>.when]` to limit a command to a document language
+(`language`, the name from `languages.toml`) and/or a filename suffix
+(`file-suffix`). Matching commands appear in completion and the command
+palette. Keybindings use the same conditions when invoked.
+
+Tools declare a fixed executable and argument list in
+`[commands.<name>.process]`. Mitos runs the executable without a shell in the
+saved file's directory after checking workspace trust. It passes bounded
+output to the component's `tool-results` interface.
+
+A tool can declare `[commands.<name>.runnable]` with a syntax tag `kind`
+(such as `"function"`) and a `name` regular expression. Mitos selects the
+innermost matching tag enclosing the cursor and replaces `${runnable}` in
+the declared argument list with the tag's name. Mitos expands arguments
+individually and leaves their quoting to the process API. An invocation
+outside a matching tag reports an error.
+
+Tool diagnostics use one-based lines and optional one-based UTF-8 byte
+columns, and refer to files in the tool's directory.
+
 ## Loading and limits
 
 Mitos discovers manifests only in the user configuration directory. At
 startup, it reports malformed manifests and loads the valid ones. When first
 invoked, a worker compiles the component. Subsequent invocations reuse its
-instance. `:plugin-reload` rescans the directory and discards the old instances
-and pending results. If a manifest is invalid, the command keeps the previous
+instance. `:plugin-reload` without arguments rescans the installed packages and
+replaces the full catalog, including any session-only development packages. If a manifest is invalid, the command keeps the previous
 catalog and its active instances. A trap resets the affected instance.
 
 The host runs components with Wasmtime and enforces limits on guest memory,

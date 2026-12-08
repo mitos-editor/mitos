@@ -10,11 +10,7 @@ pub(super) fn pack(mut args: impl Iterator<Item = String>) -> Result<(), DynErro
     if stdx::path::canonicalize(input) == stdx::path::canonicalize(output) {
         return Err("choose a separate component output path".into());
     }
-    let source = fs::read(input)?;
-    let component = wit_component::ComponentEncoder::default()
-        .module(&source)?
-        .validate(true)
-        .encode()?;
+    let component = plugins::pack_core_module(input)?;
     fs::write(output, component)?;
     Ok(())
 }

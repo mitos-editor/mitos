@@ -74,7 +74,17 @@ pub fn tags<'a>(
     text: RopeSlice<'a>,
     pattern: Option<&'a rope::Regex>,
 ) -> impl Iterator<Item = Tag> + 'a {
-    let mut tags_iter = syntax.tags(text, loader, ..);
+    tags_in_range(syntax, loader, text, pattern, ..)
+}
+
+pub fn tags_in_range<'a>(
+    syntax: &'a Syntax,
+    loader: &'a Loader,
+    text: RopeSlice<'a>,
+    pattern: Option<&'a rope::Regex>,
+    range: impl std::ops::RangeBounds<u32>,
+) -> impl Iterator<Item = Tag> + 'a {
+    let mut tags_iter = syntax.tags(text, loader, range);
 
     iter::from_fn(move || loop {
         let QueryMatchIterEvent::Match(mat) = tags_iter.next()? else {
