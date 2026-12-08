@@ -2,7 +2,7 @@ use anyhow::{Context, Error, Result};
 use loader::VERSION_AND_GIT_HASH;
 use std::{ffi::OsString, io::IsTerminal};
 use term::application::{Application, StartupPlugins};
-use term::args::Args;
+use term::args::{Args, PluginArchive};
 use term::config::{Config, ConfigLoadError};
 
 fn setup_logging(verbosity: u64) -> Result<()> {
@@ -73,6 +73,9 @@ FLAGS:
     -c, --config <file>            Specify a file to use for configuration
     --migrate-config <file> --stdout
                                    Export migrated config to stdout without changing the file
+    --package-plugin <dir> <archive>
+                                   Package a plugin directory as a .tar.gz release
+    --install-plugin <archive>     Install or update a plugin from a local release archive
     -v                             Increase logging verbosity each use for up to 3 times
     --log <file>                   Specify a file to use for logging
                                    (default file: mitos.log in the cache directory)
@@ -110,6 +113,20 @@ FLAGS:
             && err.kind() != std::io::ErrorKind::BrokenPipe
         {
             return Err(err.into());
+        }
+        return Ok(0);
+    }
+
+    if let Some(operation) = args.plugin_archive {
+        match operation {
+            PluginArchive::Package { directory, output } => {
+                plugins::build_archive(&directory, &output)?;
+                println!("{}", output.display());
+            }
+            PluginArchive::Install { archive } => {
+                let id = plugins::install_archive(&archive, &loader::config_dir().join("plugins"))?;
+                println!("Installed plugin {id}");
+            }
         }
         return Ok(0);
     }

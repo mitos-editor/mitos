@@ -63,3 +63,44 @@ fn reload_invalidates_results_and_keeps_the_worker_budget() -> anyhow::Result<()
     assert!(!plugins.is_running());
     Ok(())
 }
+
+#[test]
+fn release_archive_validates_and_replaces_packages() -> anyhow::Result<()> {
+    let source = tempfile::tempdir()?;
+    let installed = tempfile::tempdir()?;
+    install(source.path(), "example", COMPONENT)?;
+    let package = source.path().join("example");
+    fs::create_dir(package.join("themes"))?;
+    fs::write(package.join("themes/example.toml"), "inherits = 'default'")?;
+    fs::write(package.join("README.md"), "Author documentation")?;
+    fs::write(
+        package.join("plugin.toml"),
+        format!("{MANIFEST}\n[contributes]\nthemes = true\n"),
+    )?;
+    let archive = source.path().join("example.tar.gz");
+    super::build_archive(&package, &archive)?;
+    assert_eq!(
+        super::install_archive(&archive, installed.path())?,
+        "example"
+    );
+    let (plugins, errors) = Plugins::discover(installed.path())?;
+    assert!(errors.is_empty());
+    assert_eq!(plugins.assets().len(), 1);
+    assert!(plugins.commands().contains_key("example.wrap"));
+    let destination = installed.path().join("example");
+    assert!(!destination.join("README.md").exists());
+
+    // A malformed replacement leaves the complete installed package available.
+    let broken = source.path().join("broken.tar.gz");
+    fs::write(&broken, b"not a gzip archive")?;
+    assert!(super::install_archive(&broken, installed.path()).is_err());
+    assert!(destination.join("themes/example.toml").is_file());
+
+    fs::write(package.join("plugin.toml"), MANIFEST)?;
+    let update = source.path().join("update.tar.gz");
+    super::build_archive(&package, &update)?;
+    super::install_archive(&update, installed.path())?;
+    assert!(destination.join("plugin.wasm").is_file());
+    assert!(!destination.join("themes").exists());
+    Ok(())
+}
