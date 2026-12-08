@@ -12,6 +12,7 @@ homepage.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+language-config.workspace = true
 serde.workspace = true
 tokio = { workspace = true, features = ["sync"] }
 toml.workspace = true

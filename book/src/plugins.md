@@ -1,7 +1,7 @@
 # WASM plugins
 
-WebAssembly plugins can add commands that display a status message, transform
-selected text, or do both. The plugin API is experimental.
+Plugins can add WebAssembly commands and contribute themes, language definitions,
+Tree-sitter queries, and language server settings. The plugin API is experimental.
 
 ## Write a plugin
 
@@ -10,7 +10,7 @@ Compile a component that exports the `commands` interface from
 For core modules carrying WIT metadata, `cargo xtask plugin-pack` and
 `wasm-tools component new` produce a component.
 
-Each package directory contains `plugin.wasm` and a `plugin.toml` like this one.
+A command package contains `plugin.wasm` and a `plugin.toml` like this one.
 
 ```toml
 api-version = 1
@@ -41,6 +41,33 @@ and the nonempty selections in document order when `selections = true`.
 All replacements are part of one undo group and use the document's line
 endings. A guest error, invalid result, or a change to the originating view,
 document revision, or selection prevents the edit from being applied.
+
+## Contribute editor assets
+
+An asset package can use the same `plugin.toml` without shipping a Wasm component.
+
+```toml
+api-version = 1
+
+[contributes]
+themes = true
+languages = true
+```
+
+- `themes = true` contributes the TOML themes in `themes/`. Select an installed
+  theme using its filename stem in your editor configuration.
+- `languages = true` contributes `[[language]]` and `[language-server.<name>]`
+  entries from the package's `languages.toml`. Tree-sitter queries go in
+  `queries/<language>/` and can use query inheritance. Set `grammar` to an
+  existing grammar. Mitos uses the usual language server configuration,
+  executable lookup, and workspace trust rules.
+- A package can declare both assets and commands. Restart Mitos after installing,
+  updating, or removing assets. Use `:plugin-reload` to reload commands.
+
+Language settings merge from built-in defaults, packages, user configuration,
+and trusted workspace configuration. The regular theme and query search paths
+take priority over package paths. If packages contribute the same name, the
+alphabetically first package takes precedence.
 
 ## Loading and limits
 
