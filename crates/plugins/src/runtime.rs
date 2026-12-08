@@ -35,11 +35,13 @@ pub(crate) struct Runtime {
 
 impl Runtime {
     pub(crate) fn load(engine: &Engine, path: &Path) -> Result<Self> {
-        Self::instantiate(engine, path).with_context(|| format!("loading {}", path.display()))
+        read_component(path)
+            .and_then(|bytes| Self::instantiate(engine, &bytes))
+            .with_context(|| format!("loading {}", path.display()))
     }
 
-    fn instantiate(engine: &Engine, path: &Path) -> Result<Self> {
-        let component = Component::from_binary(engine, &read_component(path)?)?;
+    pub(super) fn instantiate(engine: &Engine, bytes: &[u8]) -> Result<Self> {
+        let component = Component::from_binary(engine, bytes)?;
         let mut store = Store::new(
             engine,
             StoreLimitsBuilder::new()
