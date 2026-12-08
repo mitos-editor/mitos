@@ -3104,6 +3104,7 @@ file-types = [
   "bzl",
   "bazel",
   "star",
+  "sky", # Legacy Skylark extension
   "bxl", # Buck Extension Language
   { glob = "BUILD" },
   { glob = "BUCK" },

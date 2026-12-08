@@ -246,6 +246,7 @@ language-servers = {entries}
             ("/project/build/values.pkrvars.hcl", "packer"),
             ("/project/build/main.hcl", "hcl"),
             ("/project/infra/main.tofu", "hcl"),
+            ("/project/tools/build.sky", "starlark"),
             ("/project/editor.code-workspace", "jsonc"),
             ("/project/widget.tsrx", "ripple"),
             ("/home/user/.config/litecli/config", "ini"),
