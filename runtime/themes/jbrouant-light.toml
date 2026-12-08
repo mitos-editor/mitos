@@ -148,8 +148,6 @@ rainbow = ["rust", "cobalt", "olive", "umber", "orange", "string_green"]
 "ui.cursorcolumn.secondary" = { bg = "cream_soft" }
 "ui.gutter" = { bg = "sand" }
 "ui.gutter.selected" = { bg = "sand_dark" }
-"ui.gutter.virtual" = { bg = "sand" }
-"ui.gutter.selected.virtual" = { bg = "sand_dark" }
 "ui.linenr" = "linenr"
 "ui.linenr.selected" = { fg = "rust", modifiers = ["bold"] }
 "ui.statusline" = { fg = "ink_soft", bg = "sand_dark" }
@@ -157,7 +155,6 @@ rainbow = ["rust", "cobalt", "olive", "umber", "orange", "string_green"]
 "ui.statusline.normal" = { fg = "cream", bg = "olive", modifiers = ["bold"] }
 "ui.statusline.insert" = { fg = "cream", bg = "rust", modifiers = ["bold"] }
 "ui.statusline.select" = { fg = "cream", bg = "cobalt", modifiers = ["bold"] }
-"ui.statusline.active" = { fg = "cream", bg = "olive", modifiers = ["bold"] }
 "ui.statusline.separator" = { fg = "sand_dark", bg = "sand" }
 "ui.bufferline" = { fg = "comment", bg = "sand" }
 "ui.bufferline.active" = { fg = "ink", bg = "sand_dark", modifiers = ["bold"] }
@@ -178,6 +175,7 @@ rainbow = ["rust", "cobalt", "olive", "umber", "orange", "string_green"]
 "ui.text.info" = { fg = "rust", modifiers = ["bold"] }
 "ui.text.directory" = { fg = "cobalt" }
 "ui.text.symlink" = { fg = "cobalt", modifiers = ["italic"] }
+"ui.link" = { modifiers = ["underlined"] }
 "ui.menu" = { fg = "ink", bg = "sand" }
 "ui.menu.selected" = { fg = "ink", bg = "peach", modifiers = ["bold"] }
 "ui.menu.scroll" = { fg = "rust", bg = "sand" }
@@ -198,7 +196,6 @@ rainbow = ["rust", "cobalt", "olive", "umber", "orange", "string_green"]
 "ui.virtual.inline-blame" = { fg = "comment", modifiers = ["italic"] }
 "ui.virtual.debug-value" = { fg = "cobalt", modifiers = ["italic"] }
 "ui.virtual.fold" = { fg = "comment", bg = "sand_dark", modifiers = ["bold"] }
-"ui.virtual.conflict" = { fg = "ink", bg = "sand" }
 "ui.virtual.conflict.current" = { fg = "rust", bg = "conflict_current" }
 "ui.virtual.conflict.incoming" = { fg = "string_green", bg = "conflict_incoming" }
 "ui.virtual.conflict.base" = { fg = "comment", bg = "conflict_base" }
@@ -220,10 +217,10 @@ rainbow = ["rust", "cobalt", "olive", "umber", "orange", "string_green"]
 "diagnostic.unnecessary" = { modifiers = ["dim"] }
 "diagnostic.deprecated" = { modifiers = ["crossed_out"] }
 "diagnostic.spelling" = { underline = { color = "string_green", style = "curl" } }
-"hint.diagnostic.inline" = { fg = "string_green", modifiers = ["italic"] }
-"info.diagnostic.inline" = { fg = "cobalt", modifiers = ["italic"] }
-"warning.diagnostic.inline" = { fg = "umber", modifiers = ["italic"] }
-"error.diagnostic.inline" = { fg = "red_vivid", modifiers = ["italic"] }
+"ui.diagnostic.inline.hint" = { fg = "string_green", modifiers = ["italic"] }
+"ui.diagnostic.inline.info" = { fg = "cobalt", modifiers = ["italic"] }
+"ui.diagnostic.inline.warning" = { fg = "umber", modifiers = ["italic"] }
+"ui.diagnostic.inline.error" = { fg = "red_vivid", modifiers = ["italic"] }
 
 [palette]
 cream = "#FDEFC9"
