@@ -23,7 +23,7 @@ use view::{
     align_view,
     editor::Action,
     features::code_lenses::{self, CodeLensCommand},
-    features::navigation::{self, Location, NavigationKind},
+    features::navigation::{self, DocumentTarget, Location, NavigationKind},
     features::signature_help::SignatureHelpInvoked,
     quicklist::{QuicklistEntry, QuicklistPosition, QuicklistTarget},
     Align, Editor,
@@ -149,19 +149,31 @@ struct SymbolPickerData {
     theme: Theme,
 }
 
-fn location_to_file_location(location: &Location) -> Option<FileLocation<'_>> {
-    let path = location.uri.as_path()?;
+fn location_to_file_location<'a>(
+    editor: &Editor,
+    location: &'a Location,
+) -> Option<FileLocation<'a>> {
     let line = Some((
         location.range.start.line as usize,
         location.range.end.line as usize,
     ));
-    Some((path.into(), line))
+    match &location.target {
+        DocumentTarget::File(path) => Some((path.as_ref().into(), line)),
+        DocumentTarget::Server { server, uri } => {
+            Some((editor.language_server_document(*server, uri)?.into(), line))
+        }
+    }
 }
 
-fn location_to_quicklist_entry(location: &Location) -> Option<QuicklistEntry> {
-    let path = location.uri.as_path()?;
+fn location_to_quicklist_entry(editor: &Editor, location: &Location) -> Option<QuicklistEntry> {
+    let target = match &location.target {
+        DocumentTarget::File(path) => QuicklistTarget::Path(path.to_path_buf()),
+        DocumentTarget::Server { server, uri } => {
+            QuicklistTarget::Document(editor.language_server_document(*server, uri)?)
+        }
+    };
     Some(QuicklistEntry {
-        target: QuicklistTarget::Path(path.to_path_buf()),
+        target,
         position: QuicklistPosition::LspRange {
             range: location.range,
             offset_encoding: location.offset_encoding,
@@ -173,17 +185,28 @@ fn jump_to_location(editor: &mut Editor, location: &Location, action: Action) {
     let (view, doc) = current!(editor);
     push_jump(view, doc);
 
-    let Some(path) = location.uri.as_path() else {
-        editor.set_error(|| format!("unable to convert URI to filepath: {:?}", location.uri));
-        return;
-    };
-    jump_to_position(
-        editor,
-        path,
-        location.range,
-        location.offset_encoding,
-        action,
-    );
+    match &location.target {
+        DocumentTarget::File(path) => jump_to_position(
+            editor,
+            path,
+            location.range,
+            location.offset_encoding,
+            action,
+        ),
+        DocumentTarget::Server { server, uri } => editor.request_language_server_document(
+            *server,
+            uri.clone(),
+            Some(location.range),
+            action,
+            |editor, result| {
+                if let Err(error) = result
+                    && !error.is::<view::features::virtual_documents::ContentRequestCanceled>()
+                {
+                    editor.set_error(|| error.to_string());
+                }
+            },
+        ),
+    }
 }
 
 pub(super) fn jump_to_position(
@@ -329,11 +352,11 @@ fn symbol_name_cell<'a>(item: &'a SymbolInformationItem, data: &'a SymbolPickerD
     Line::from(spans).into()
 }
 
-fn symbol_path_cell<'a>(uri: &editor_core::Uri, data: &'a SymbolPickerData) -> Cell<'a> {
-    let path = if let Some(path) = uri.as_path() {
+fn symbol_path_cell<'a>(target: &DocumentTarget, data: &'a SymbolPickerData) -> Cell<'a> {
+    let path = if let Some(path) = target.as_path() {
         path::get_relative_path(path).to_string_lossy().to_string()
     } else {
-        uri.to_string()
+        target.to_string()
     };
     Span::styled(path, data.theme.get("ui.text.directory")).into()
 }
@@ -384,7 +407,7 @@ mod symbol_picker_tests {
                 kind: lsp::SymbolKind::FUNCTION,
                 container_name: Some("crate".into()),
                 location: Location {
-                    uri: std::path::PathBuf::from("/tmp/main.rs").into(),
+                    target: DocumentTarget::File(std::env::temp_dir().join("main.rs").into()),
                     range: lsp::Range::default(),
                     offset_encoding: OffsetEncoding::Utf16,
                 },
@@ -416,7 +439,7 @@ mod symbol_picker_tests {
         let kind = data.kind_cell(item.symbol.kind);
         let name = symbol_name_cell(&item, &data);
         let container = data.container_cell(item.symbol.container_name.as_deref());
-        let path = symbol_path_cell(&item.symbol.location.uri, &data);
+        let path = symbol_path_cell(&item.symbol.location.target, &data);
 
         assert_eq!(
             kind.content.lines[0].spans[0].style,
@@ -542,8 +565,8 @@ pub fn symbol_picker(cx: &mut Context) {
     .with_item_key(symbol_updates::symbol_key)
     .with_editor_updates(symbol_updates::document_updates(document, view))
     .with_title("Document Symbols")
-    .with_preview(move |_editor, item| location_to_file_location(&item.symbol.location))
-    .with_quicklist(move |_editor, item| location_to_quicklist_entry(&item.symbol.location))
+    .with_preview(|editor, item| location_to_file_location(editor, &item.symbol.location))
+    .with_quicklist(|editor, item| location_to_quicklist_entry(editor, &item.symbol.location))
     .truncate_start(false);
     cx.push_layer(Box::new(overlaid(picker)));
 }
@@ -623,10 +646,10 @@ pub(crate) fn goto_impl(
             let columns = [ui::PickerColumn::new(
                 "location",
                 |item: &Location, cwdir: &std::path::PathBuf| {
-                    let path = if let Some(path) = item.uri.as_path() {
+                    let path = if let Some(path) = item.target.as_path() {
                         path.strip_prefix(cwdir).unwrap_or(path).to_string_lossy()
                     } else {
-                        item.uri.to_string().into()
+                        item.target.to_string().into()
                     };
 
                     format!("{path}:{}", item.range.start.line + 1).into()
@@ -641,7 +664,8 @@ pub(crate) fn goto_impl(
                 cwdir,
                 |cx, location, action| jump_to_location(cx.editor, location, action),
             )
-            .with_preview(|_editor, location| location_to_file_location(location))
+            .with_preview(location_to_file_location)
+            .with_editor_updates(virtual_document_previews(|location| Some(location)))
             .with_title(title);
             compositor.push(Box::new(overlaid(picker)));
         }
@@ -865,6 +889,30 @@ pub(super) mod typed {
         let document = doc!(cx.editor).id();
         let servers: Vec<_> = args.iter().map(|arg| arg.as_ref()).collect();
         cx.editor.stop_language_servers(document, &servers)
+    }
+}
+
+fn virtual_document_previews<T>(
+    location: impl Fn(&T) -> Option<&Location>,
+) -> impl FnMut(ui::picker::UpdateContext<'_, T>) -> Option<Vec<T>> {
+    let mut selected = None;
+    move |cx| {
+        let next = cx
+            .selected
+            .filter(|_| cx.preview_visible)
+            .and_then(&location);
+        if selected.as_ref() != next || cx.resumed {
+            selected = next.cloned();
+            let cancel = cx.task.restart();
+            if let Some(location) = &selected
+                && let DocumentTarget::Server { server, uri } = &location.target
+                && cx.editor.language_server_document(*server, uri).is_none()
+            {
+                cx.editor
+                    .preload_language_server_document(*server, uri.clone(), cancel);
+            }
+        }
+        None
     }
 }
 

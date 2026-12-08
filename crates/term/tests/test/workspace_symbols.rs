@@ -54,8 +54,8 @@ async fn symbol_queries_use_the_originating_providers_after_focus_moves() -> any
         lsp_client::OffsetEncoding::Utf16
     );
     assert_eq!(
-        items[0].location(&app.editor).unwrap().uri,
-        app.editor.document(document).unwrap().uri().unwrap()
+        items[0].location(&app.editor).unwrap().target.as_path(),
+        app.editor.document(document).unwrap().path()
     );
     Ok(())
 }
@@ -562,8 +562,8 @@ async fn lazy_symbol_resolutions_keep_their_originating_provider_after_focus_mov
         let update = item.resolve(&app.editor)?.run().await?.unwrap();
         assert!(update.publish(&app.editor).is_some());
         assert_eq!(
-            item.location(&app.editor).unwrap().uri,
-            app.editor.document(document).unwrap().uri().unwrap()
+            item.location(&app.editor).unwrap().target.as_path(),
+            app.editor.document(document).unwrap().path()
         );
     }
     assert_ne!(providers[0], providers[1]);
