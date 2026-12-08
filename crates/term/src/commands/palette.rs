@@ -85,7 +85,10 @@ pub fn command_palette(cx: &mut Context) {
                 .editor
                 .plugin_commands()
                 .iter()
-                .filter(|(name, _)| config.commands.get(name).is_none())
+                .filter(|(name, command)| {
+                    config.commands.get(name).is_none()
+                        && cx.editor.plugin_command_available(command)
+                })
                 .map(|(name, command)| MappableCommand::Typable {
                     name: name.clone(),
                     args: String::new(),

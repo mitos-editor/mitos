@@ -14,6 +14,7 @@ homepage.workspace = true
 anyhow.workspace = true
 flate2 = "1"
 language-config.workspace = true
+regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["sync"] }
@@ -21,3 +22,4 @@ tar = { version = "0.4.46", default-features = false }
 tempfile.workspace = true
 toml.workspace = true
 wasmtime.workspace = true
+wit-component = "0.263"

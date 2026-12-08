@@ -90,12 +90,19 @@ impl ToolTask {
 
 impl Editor {
     pub fn prepare_plugin_tool(&mut self, name: String) -> Result<ToolTask> {
-        let process = self
+        let command = self
             .plugin_commands()
             .get(&name)
-            .and_then(|command| command.process.clone())
+            .context("unknown plugin command")?;
+        ensure!(
+            self.plugin_command_available(command),
+            "plugin command is unavailable for this buffer"
+        );
+        let mut process = command
+            .process
+            .clone()
             .context("no tool configured for this command")?;
-        let (_, doc) = current_ref!(self);
+        let (view, doc) = current_ref!(self);
         let path = doc
             .path()
             .context("open a saved file to run a plugin tool")?;
@@ -114,6 +121,27 @@ impl Editor {
                 .is_trusted(),
             "trust this workspace with :workspace-trust before running a plugin tool"
         );
+        if let Some(runnable) = &command.runnable {
+            let text = doc.text().slice(..);
+            let cursor = doc.selection(view.id).primary().cursor(text);
+            let byte = text.char_to_byte_idx(cursor) as u32;
+            let syntax = doc.syntax().context("buffer syntax is unavailable")?;
+            let nearest =
+                language::tags::tags_in_range(syntax, doc.syntax_loader(), text, None, byte..=byte)
+                    .filter(|tag| {
+                        tag.start <= cursor
+                            && cursor < tag.end
+                            && tag.kind.as_str() == runnable.kind
+                            && runnable.name.is_match(&tag.name)
+                    })
+                    .min_by_key(|tag| tag.end - tag.start)
+                    .context("no matching runnable at the cursor")?;
+            for arg in &mut process.args {
+                if arg.contains(plugins::RUNNABLE_ARG) {
+                    *arg = arg.replace(plugins::RUNNABLE_ARG, &nearest.name);
+                }
+            }
+        }
         let invocation = self.plugins.prepare(&name, Vec::new(), None)?;
         let documents = self
             .documents()
@@ -206,6 +234,24 @@ impl Editor {
                     );
                 }
             }
+        }
+    }
+
+    pub(super) fn clear_package_tool_state(&mut self, id: &str) {
+        let belongs = |name: &str| {
+            name.split_once('.')
+                .is_some_and(|(package, _)| package == id)
+        };
+        self.plugin_tools.jobs.retain(|name, _| !belongs(name));
+        let names: Vec<_> = self
+            .plugin_tools
+            .reports
+            .keys()
+            .filter(|name| belongs(name))
+            .cloned()
+            .collect();
+        for name in names {
+            self.clear_tool_diagnostics(&name);
         }
     }
 

@@ -104,3 +104,50 @@ fn release_archive_validates_and_replaces_packages() -> anyhow::Result<()> {
     assert!(!destination.join("themes").exists());
     Ok(())
 }
+
+#[test]
+fn targeted_reload_validates_before_replacing_only_one_package() -> anyhow::Result<()> {
+    let temp = tempfile::tempdir()?;
+    for id in ["one", "two"] {
+        install(temp.path(), id, COMPONENT)?;
+    }
+    let (mut plugins, errors) = Plugins::discover(temp.path())?;
+    assert!(errors.is_empty());
+
+    let one = plugins
+        .prepare("one.wrap", vec![], Some(vec!["old".into()]))?
+        .run();
+    let two = plugins
+        .prepare("two.wrap", vec![], Some(vec!["other".into()]))?
+        .run();
+    let path = temp.path().join("one/plugin.wasm");
+    fs::write(&path, b"broken")?;
+    assert!(plugins
+        .package_loader()?
+        .installed(temp.path(), "one")
+        .is_err());
+    assert!(plugins.commands().contains_key("one.wrap"));
+
+    fs::write(path, COMPONENT)?;
+    let replacement = plugins.package_loader()?.installed(temp.path(), "one")?;
+    assert!(plugins.package_loader().is_err());
+    plugins.replace_package(replacement);
+
+    assert!(plugins.finish(one).is_none());
+    assert_eq!(
+        plugins.finish(two).unwrap()?.replace_selections.unwrap(),
+        ["[other]"]
+    );
+    let restarted = plugins
+        .prepare("one.wrap", vec![], Some(vec!["new".into()]))?
+        .run();
+    assert_eq!(
+        plugins
+            .finish(restarted)
+            .unwrap()?
+            .replace_selections
+            .unwrap(),
+        ["[new]"]
+    );
+    Ok(())
+}
