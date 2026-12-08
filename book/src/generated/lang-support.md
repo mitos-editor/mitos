@@ -182,7 +182,7 @@
 | luap | ✓ |  |  |  |  |  |  |
 | luau | ✓ | ✓ | ✓ |  |  |  | `luau-lsp` |
 | mail | ✓ | ✓ |  |  | ✓ |  |  |
-| make | ✓ |  | ✓ |  |  | ✓ |  |
+| make | ✓ |  | ✓ |  | ✓ | ✓ |  |
 | markdoc | ✓ |  |  |  |  |  | `markdoc-ls` |
 | markdown | ✓ |  |  | ✓ |  | ✓ | first available: `marksman` → `markdown-oxide`, `rumdl` |
 | markdown-rustdoc | ✓ |  |  |  |  | ✓ |  |
