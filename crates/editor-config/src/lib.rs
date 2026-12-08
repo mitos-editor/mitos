@@ -26,6 +26,7 @@ pub use watch::WatchConfig;
 pub const DEFAULT_AUTO_SAVE_DELAY: u64 = 3000;
 
 /// Vertical guides at configured, one-based document columns.
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default, deny_unknown_fields)]
 pub struct RulersConfig {
@@ -46,6 +47,7 @@ impl Default for RulersConfig {
 }
 
 /// Whether rulers highlight columns or draw visible glyphs.
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum RulerStyle {
@@ -69,6 +71,7 @@ where
     Ok(character)
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default, deny_unknown_fields)]
 pub struct DebuggerConfig {
@@ -104,6 +107,7 @@ where
     )
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default, deny_unknown_fields)]
 pub struct GutterConfig {
@@ -137,29 +141,32 @@ impl From<Vec<GutterType>> for GutterConfig {
     }
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Deserialize)]
+#[serde(
+    untagged,
+    expecting = "an array of gutter names or a detailed gutter configuration"
+)]
+enum GutterInput {
+    Names(Vec<String>),
+    Config(GutterConfig),
+}
+
 fn deserialize_gutter_seq_or_struct<'de, D>(deserializer: D) -> Result<GutterConfig, D::Error>
 where
     D: Deserializer<'de>,
 {
-    #[derive(Deserialize)]
-    #[serde(
-        untagged,
-        expecting = "an array of gutter names or a detailed gutter configuration"
-    )]
-    enum Input {
-        Names(Vec<String>),
-        Config(GutterConfig),
-    }
-    match Input::deserialize(deserializer)? {
-        Input::Names(names) => names
+    match GutterInput::deserialize(deserializer)? {
+        GutterInput::Names(names) => names
             .into_iter()
             .map(|name| name.parse().map_err(serde::de::Error::custom))
             .collect::<Result<Vec<_>, _>>()
             .map(Into::into),
-        Input::Config(config) => Ok(config),
+        GutterInput::Config(config) => Ok(config),
     }
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default, deny_unknown_fields)]
 pub struct GutterLineNumbersConfig {
@@ -173,6 +180,7 @@ impl Default for GutterLineNumbersConfig {
     }
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum InlineBlameShow {
@@ -184,6 +192,7 @@ pub enum InlineBlameShow {
     AllLines,
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default, deny_unknown_fields)]
 pub struct InlineBlameConfig {
@@ -205,6 +214,7 @@ impl Default for InlineBlameConfig {
     }
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default, deny_unknown_fields)]
 pub struct FilePickerConfig {
@@ -255,6 +265,7 @@ impl Default for FilePickerConfig {
     }
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default, deny_unknown_fields)]
 pub struct FileExplorerConfig {
@@ -324,6 +335,7 @@ impl Default for FileExplorerConfig {
 }
 
 /// Border glyphs used by panels, popups, menus, and separators.
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum BorderStyle {
@@ -338,6 +350,7 @@ pub enum BorderStyle {
 }
 
 /// A popup border preference that follows the editor default when omitted.
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum BorderStyleOverride {
@@ -357,18 +370,21 @@ impl BorderStyleOverride {
 }
 
 /// Presentation settings shared by features whose only option is a popup border.
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct PopupConfig {
     pub border_style: BorderStyleOverride,
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default, deny_unknown_fields)]
 pub struct SplitsConfig {
     pub strategy: SplitStrategy,
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default, deny_unknown_fields)]
 pub struct Config {
@@ -379,6 +395,7 @@ pub struct Config {
     /// Line number mode.
     pub line_number: LineNumber,
     #[serde(deserialize_with = "deserialize_gutter_seq_or_struct")]
+    #[cfg_attr(feature = "json-schema", schemars(with = "GutterInput"))]
     pub gutters: GutterConfig,
     /// Automatic insertion of pairs to parentheses, brackets,
     /// etc. A custom `pairs` table maps opening to closing characters.
@@ -392,6 +409,7 @@ pub struct Config {
         serialize_with = "serialize_duration_millis",
         deserialize_with = "deserialize_duration_millis"
     )]
+    #[cfg_attr(feature = "json-schema", schemars(with = "u64"))]
     pub idle_timeout: Duration,
     /// `true` if mitos should automatically add a line comment token if you're currently in a comment
     /// and press `enter`.
@@ -403,6 +421,7 @@ pub struct Config {
         serialize_with = "serialize_duration_millis",
         deserialize_with = "deserialize_duration_millis"
     )]
+    #[cfg_attr(feature = "json-schema", schemars(with = "u64"))]
     pub auto_info_delay: Duration,
     /// Whether to show icons in the user interface. Defaults to false.
     pub icons: bool,
@@ -436,6 +455,7 @@ pub struct Config {
         serialize_with = "serialize_alphabet",
         deserialize_with = "deserialize_alphabet"
     )]
+    #[cfg_attr(feature = "json-schema", schemars(with = "String"))]
     pub jump_label_alphabet: Vec<char>,
     /// Show information about the commit that last changed a line.
     pub inline_blame: InlineBlameConfig,
@@ -463,6 +483,7 @@ pub struct Config {
 }
 
 /// User-facing configuration for `[editor.workspace-trust]`.
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct WorkspaceTrustConfig {
@@ -486,6 +507,7 @@ impl Default for WorkspaceTrustConfig {
     }
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Default, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize, Clone, Copy)]
 #[serde(rename_all = "kebab-case")]
 pub enum ImplicitTrustLevelConfig {
@@ -535,6 +557,7 @@ impl Config {
     }
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize, Clone)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct BreadcrumbConfig {
@@ -553,6 +576,7 @@ impl Default for BreadcrumbConfig {
     }
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Default, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize, Clone, Copy)]
 #[serde(rename_all = "kebab-case")]
 pub enum BreadcrumbPathOptions {
@@ -562,6 +586,7 @@ pub enum BreadcrumbPathOptions {
     None,
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct PickerConfig {
@@ -579,6 +604,7 @@ impl Default for PickerConfig {
     }
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum PickerLayout {
@@ -589,12 +615,14 @@ pub enum PickerLayout {
     Centered,
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Default, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize, Clone, Copy)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct BufferPickerConfig {
     pub start_position: PickerStartPosition,
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Default, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize, Clone, Copy)]
 #[serde(rename_all = "kebab-case")]
 pub enum PickerStartPosition {
@@ -615,6 +643,7 @@ impl PickerStartPosition {
     }
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, Eq, PartialOrd, Ord)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct SmartTabConfig {
@@ -631,6 +660,7 @@ impl Default for SmartTabConfig {
     }
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct LspConfig {
@@ -676,6 +706,7 @@ impl Default for LspConfig {
     }
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct LspSemanticTokensConfig {
@@ -688,12 +719,14 @@ impl Default for LspSemanticTokensConfig {
     }
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Default, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct LspProgressConfig {
     pub enable: bool,
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct LspMessagesConfig {
@@ -706,6 +739,7 @@ impl Default for LspMessagesConfig {
     }
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct LspSignatureHelpConfig {
@@ -725,6 +759,7 @@ impl Default for LspSignatureHelpConfig {
     }
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Default, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct LspInlayHintsConfig {
@@ -732,6 +767,7 @@ pub struct LspInlayHintsConfig {
     pub length_limit: Option<NonZeroU8>,
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct LspDocumentHighlightConfig {
@@ -744,6 +780,7 @@ impl Default for LspDocumentHighlightConfig {
     }
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct LspColorSwatchesConfig {
@@ -756,6 +793,7 @@ impl Default for LspColorSwatchesConfig {
     }
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct LspCodeLensesConfig {
@@ -773,6 +811,7 @@ impl Default for LspCodeLensesConfig {
     }
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct LspCompletionConfig {
@@ -785,6 +824,7 @@ impl Default for LspCompletionConfig {
     }
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct LspReferencesConfig {
@@ -800,6 +840,7 @@ impl Default for LspReferencesConfig {
 }
 
 /// A TOML value that is either `"none"` or a value of type `T`.
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
 pub enum OptionToml<T> {
@@ -808,6 +849,7 @@ pub enum OptionToml<T> {
     Some(T),
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default, deny_unknown_fields)]
 pub struct SearchConfig {
@@ -821,6 +863,7 @@ pub struct SearchConfig {
     pub max_matches: OptionToml<usize>,
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct CommandLineConfig {
@@ -829,6 +872,7 @@ pub struct CommandLineConfig {
     pub show: CommandLineShow,
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum CommandLineShow {
@@ -846,6 +890,7 @@ impl CommandLineConfig {
     }
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default, deny_unknown_fields)]
 pub struct StatusLineConfig {
@@ -892,6 +937,7 @@ impl Default for StatusLineConfig {
     }
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default, deny_unknown_fields)]
 pub struct ModeConfig {
@@ -912,6 +958,7 @@ impl Default for ModeConfig {
     }
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum StatusLineElement {
@@ -997,6 +1044,7 @@ pub enum StatusLineElement {
 }
 
 /// Cursor shapes for each editor mode.
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct CursorShapeConfig {
@@ -1006,6 +1054,7 @@ pub struct CursorShapeConfig {
 }
 
 /// bufferline render modes
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum BufferLine {
@@ -1018,6 +1067,7 @@ pub enum BufferLine {
     Multiple,
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum LineNumber {
@@ -1041,6 +1091,7 @@ impl std::str::FromStr for LineNumber {
     }
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum GutterType {
@@ -1073,6 +1124,7 @@ impl std::str::FromStr for GutterType {
     }
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct WhitespaceConfig {
@@ -1089,6 +1141,7 @@ impl Default for WhitespaceConfig {
     }
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged, rename_all = "kebab-case", deny_unknown_fields)]
 pub enum WhitespaceRender {
@@ -1103,6 +1156,7 @@ pub enum WhitespaceRender {
     },
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum WhitespaceRenderValue {
@@ -1157,6 +1211,7 @@ impl WhitespaceRender {
     }
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
 pub struct AutoSave {
@@ -1168,6 +1223,7 @@ pub struct AutoSave {
     pub focus_lost: bool,
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct AutoSaveAfterDelay {
@@ -1192,17 +1248,18 @@ fn default_auto_save_delay() -> u64 {
     DEFAULT_AUTO_SAVE_DELAY
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Deserialize, Serialize)]
+#[serde(untagged, deny_unknown_fields, rename_all = "kebab-case")]
+enum AutoSaveToml {
+    EnableFocusLost(bool),
+    AutoSave(AutoSave),
+}
+
 fn deserialize_auto_save<'de, D>(deserializer: D) -> Result<AutoSave, D::Error>
 where
     D: serde::Deserializer<'de>,
 {
-    #[derive(Deserialize, Serialize)]
-    #[serde(untagged, deny_unknown_fields, rename_all = "kebab-case")]
-    enum AutoSaveToml {
-        EnableFocusLost(bool),
-        AutoSave(AutoSave),
-    }
-
     match AutoSaveToml::deserialize(deserializer)? {
         AutoSaveToml::EnableFocusLost(focus_lost) => Ok(AutoSave {
             focus_lost,
@@ -1212,6 +1269,7 @@ where
     }
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct WhitespaceCharacters {
@@ -1238,6 +1296,7 @@ impl Default for WhitespaceCharacters {
     }
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct IndentGuidesConfig {
@@ -1257,6 +1316,7 @@ impl Default for IndentGuidesConfig {
 }
 
 /// Line ending configuration.
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Default, Debug, Copy, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LineEndingConfig {
@@ -1296,6 +1356,7 @@ impl From<LineEndingConfig> for LineEnding {
     }
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct WordCompletion {
@@ -1399,6 +1460,7 @@ impl Default for SearchConfig {
     }
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, Eq, PartialOrd, Ord)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct AutoReloadConfig {
@@ -1419,6 +1481,7 @@ impl Default for AutoReloadConfig {
 }
 
 /// Configuration for polling unwatched files for external changes
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, Eq, PartialOrd, Ord)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct AutoReloadPoll {
@@ -1438,6 +1501,7 @@ impl Default for AutoReloadPoll {
     }
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct ScrollConfig {
@@ -1452,6 +1516,7 @@ pub struct ScrollConfig {
         serialize_with = "serialize_duration_millis",
         deserialize_with = "deserialize_duration_millis"
     )]
+    #[cfg_attr(feature = "json-schema", schemars(with = "u64"))]
     pub animation_duration: Duration,
 }
 
@@ -1466,6 +1531,7 @@ impl Default for ScrollConfig {
     }
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct MouseConfig {
@@ -1487,6 +1553,7 @@ impl Default for MouseConfig {
     }
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Default, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct CursorConfig {
@@ -1500,6 +1567,7 @@ pub struct CursorConfig {
     pub shape: CursorShapeConfig,
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum BlockCursorRendering {
@@ -1510,6 +1578,7 @@ pub enum BlockCursorRendering {
     Native,
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct CompletionConfig {
@@ -1528,6 +1597,7 @@ pub struct CompletionConfig {
         serialize_with = "serialize_duration_millis",
         deserialize_with = "deserialize_duration_millis"
     )]
+    #[cfg_attr(feature = "json-schema", schemars(with = "u64"))]
     pub trigger_delay: Duration,
     /// Whether to insert the completion suggestion on hover. Defaults to true.
     pub preview_insert: bool,
@@ -1554,6 +1624,7 @@ impl Default for CompletionConfig {
     }
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct InlineCompletionConfig {
@@ -1562,6 +1633,7 @@ pub struct InlineCompletionConfig {
         serialize_with = "serialize_duration_millis",
         deserialize_with = "deserialize_duration_millis"
     )]
+    #[cfg_attr(feature = "json-schema", schemars(with = "u64"))]
     pub trigger_delay: Duration,
     /// Request ghost text automatically in insert mode.
     pub auto_trigger: bool,
@@ -1576,6 +1648,7 @@ impl Default for InlineCompletionConfig {
     }
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct FormatConfig {
@@ -1594,6 +1667,7 @@ impl Default for FormatConfig {
     }
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct ClipboardConfig {
@@ -1612,6 +1686,7 @@ impl Default for ClipboardConfig {
     }
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct FilesConfig {
@@ -1619,6 +1694,7 @@ pub struct FilesConfig {
     /// Time delay in milliseconds since last edit after which auto save timer triggers.
     /// Time delay defaults to false with 3000ms delay. Focus lost defaults to false.
     #[serde(deserialize_with = "deserialize_auto_save")]
+    #[cfg_attr(feature = "json-schema", schemars(with = "AutoSaveToml"))]
     pub auto_save: AutoSave,
     /// Which line ending to choose for new documents. Defaults to `native`. i.e. `crlf` on Windows, otherwise `lf`.
     pub default_line_ending: LineEndingConfig,
@@ -1643,6 +1719,7 @@ impl Default for FilesConfig {
     }
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct SaveConfig {
@@ -1671,6 +1748,7 @@ impl Default for SaveConfig {
     }
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Default, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct DiagnosticsConfig {
@@ -1679,6 +1757,7 @@ pub struct DiagnosticsConfig {
     pub end_of_line: EndOfLineDiagnosticsConfig,
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct EndOfLineDiagnosticsConfig {
@@ -1693,6 +1772,7 @@ impl Default for EndOfLineDiagnosticsConfig {
     }
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct IndentConfig {
@@ -1712,6 +1792,7 @@ impl Default for IndentConfig {
     }
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Default, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct BufferLineConfig {
@@ -1720,6 +1801,7 @@ pub struct BufferLineConfig {
     pub separator: String,
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Default, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct RainbowBracketsConfig {
@@ -1727,6 +1809,7 @@ pub struct RainbowBracketsConfig {
     pub enable: bool,
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct PathCompletionConfig {

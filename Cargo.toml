@@ -165,6 +165,7 @@ tree-house = { git = "https://github.com/mitos-editor/tree-house", rev = "f1d7c4
 # Serialization and configuration
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.150"
+schemars = "1.2.3"
 sonic-rs = "0.5"
 toml = "1.1"
 toml_edit = "0.25"

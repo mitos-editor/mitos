@@ -89,7 +89,11 @@ impl Editor {
             std::fs::create_dir_all(parent)
                 .with_context(|| format!("cannot create snippet directory {}", parent.display()))?;
         }
-        self.open(&path, crate::editor::Action::Replace)?;
+        let directive = match source {
+            SnippetSource::User => loader::config::schema_directive("snippets.toml"),
+            SnippetSource::Workspace => None,
+        };
+        self.open_with_initial_line(&path, crate::editor::Action::Replace, directive.as_deref())?;
         Ok(())
     }
 

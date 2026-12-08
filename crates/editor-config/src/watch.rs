@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 /// WatchConfig for file watching
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default, deny_unknown_fields)]
 pub struct WatchConfig {

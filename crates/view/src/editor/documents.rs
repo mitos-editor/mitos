@@ -239,6 +239,16 @@ impl Editor {
 
     // ??? possible use for integration tests
     pub fn open(&mut self, path: &Path, action: Action) -> Result<DocumentId, DocumentOpenError> {
+        self.open_with_initial_line(path, action, None)
+    }
+
+    /// Supply the first line for a new file without changing existing files or buffers.
+    pub fn open_with_initial_line(
+        &mut self,
+        path: &Path,
+        action: Action,
+        initial_line: Option<&str>,
+    ) -> Result<DocumentId, DocumentOpenError> {
         let path = stdx::path::canonicalize(path);
         let id = self.document_id_by_path(&path);
 
@@ -246,12 +256,13 @@ impl Editor {
             id
         } else {
             self.ensure_path_not_writing(&path)?;
-            let mut doc = Document::open(
+            let mut doc = Document::open_with_initial_line(
                 &path,
                 None,
                 true,
                 self.config.clone(),
                 self.syn_loader.load_full(),
+                initial_line,
             )?;
 
             let diagnostics =

@@ -15,10 +15,12 @@ homepage.workspace = true
 name = "editor_core"
 
 [features]
+json-schema = ["dep:schemars"]
 unicode-lines = ["stdx/unicode-lines"]
 integration = []
 
 [dependencies]
+schemars = { workspace = true, optional = true }
 stdx.workspace = true
 memchr.workspace = true
 

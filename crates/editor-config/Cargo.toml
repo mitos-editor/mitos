@@ -11,9 +11,11 @@ repository.workspace = true
 homepage.workspace = true
 
 [features]
+json-schema = ["dep:schemars", "clipboard/json-schema", "diagnostics/json-schema", "language-config/json-schema", "pane-layout/json-schema", "ui-core/json-schema"]
 unicode-lines = ["core/unicode-lines"]
 
 [dependencies]
+schemars = { workspace = true, optional = true }
 diagnostics.workspace = true
 core.workspace = true
 language-config.workspace = true

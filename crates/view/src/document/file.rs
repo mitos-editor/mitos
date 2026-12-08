@@ -130,10 +130,21 @@ impl Document {
     /// The editor requests syntax initialization after assigning the document an id.
     pub fn open(
         path: &Path,
+        encoding: Option<&'static Encoding>,
+        detect_language: bool,
+        config: Arc<dyn DynAccess<Config>>,
+        syntax_loader: Arc<syntax::Loader>,
+    ) -> Result<Self, DocumentOpenError> {
+        Self::open_with_initial_line(path, encoding, detect_language, config, syntax_loader, None)
+    }
+
+    pub(crate) fn open_with_initial_line(
+        path: &Path,
         mut encoding: Option<&'static Encoding>,
         detect_language: bool,
         config: Arc<dyn DynAccess<Config>>,
         syntax_loader: Arc<syntax::Loader>,
+        initial_line: Option<&str>,
     ) -> Result<Self, DocumentOpenError> {
         // If the path is not a regular file (e.g.: /dev/random) it should not be opened.
         if path.metadata().is_ok_and(|metadata| !metadata.is_file()) {
@@ -147,26 +158,30 @@ impl Document {
         };
         encoding = encoding.or(editor_config.encoding);
 
-        // Open the file if it exists, otherwise assume it is a new file (and thus empty).
         let DecodedFile {
             text,
             encoding,
             has_bom,
             binary,
-        } = if path.exists() {
-            let mut file = std::fs::File::open(path)?;
-            read_file(&mut file, encoding)?
-        } else {
-            let line_ending = editor_config
-                .line_ending
-                .unwrap_or_else(|| config.load().files.default_line_ending.into());
-            let encoding = encoding.unwrap_or(encoding::UTF_8);
-            DecodedFile {
-                text: Rope::from(line_ending.as_str()),
-                encoding,
-                has_bom: false,
-                binary: false,
+        } = match std::fs::File::open(path) {
+            Ok(mut file) => read_file(&mut file, encoding)?,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                let line_ending = editor_config
+                    .line_ending
+                    .unwrap_or_else(|| config.load().files.default_line_ending.into());
+                let newline = line_ending.as_str();
+                let text = match initial_line {
+                    Some(line) => Rope::from(format!("{line}{newline}{newline}").as_str()),
+                    None => Rope::from(newline),
+                };
+                DecodedFile {
+                    text,
+                    encoding: encoding.unwrap_or(encoding::UTF_8),
+                    has_bom: false,
+                    binary: false,
+                }
             }
+            Err(error) => return Err(error.into()),
         };
 
         let mut doc = Self::from(text, Some((encoding, has_bom)), config, syntax_loader);

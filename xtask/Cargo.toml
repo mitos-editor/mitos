@@ -16,9 +16,11 @@ homepage.workspace = true
 grammar-build.workspace = true
 language.workspace = true
 theme.workspace = true
-loader.workspace = true
 workspace.workspace = true
-term.workspace = true
+term = { workspace = true, features = ["json-schema"] }
+loader = { workspace = true, features = ["json-schema"] }
+language-config = { workspace = true, features = ["json-schema"] }
+schemars.workspace = true
 core.workspace = true
 view.workspace = true
 ui-core.workspace = true
