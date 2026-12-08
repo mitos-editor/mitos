@@ -19,6 +19,7 @@ use std::{
 const HELPER_FLAG: &str = "--internal-debug-terminal";
 const START_TIMEOUT: Duration = Duration::from_secs(10);
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct TerminalLauncherConfig {

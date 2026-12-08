@@ -4,6 +4,7 @@
 //! this crate may rewrite checked-in runtime or documentation artifacts; they
 //! are development tooling and are not linked into the editor executable.
 
+mod config_schema;
 mod docgen;
 mod grammar_sources;
 mod grammar_updates;
@@ -505,6 +506,7 @@ Usage: Run with `cargo xtask <task>`, eg. `cargo xtask docgen`.
                                    Build and copy ms and its runtime into <root>/bin.
                                    Defaults to the Cargo home and the release profile.
         docgen                     Generate files to be included in the mdbook output.
+        config-schema <directory>  Generate JSON schemas for the TOML configuration files.
         query-check [languages]    Check that tree-sitter queries are valid for the given
                                    languages, or all languages if none are specified.
         indent-check [languages]   Check indentation for the corpus files in tests/indent/
@@ -547,6 +549,15 @@ fn main() -> Result<(), DynError> {
         None => tasks::print_help(),
         Some("install") => install::install(args)?,
         Some("docgen") => tasks::docgen()?,
+        Some("config-schema") => {
+            let output = args
+                .next()
+                .ok_or("Usage: cargo xtask config-schema <directory>")?;
+            if args.next().is_some() {
+                return Err("Usage: cargo xtask config-schema <directory>".into());
+            }
+            config_schema::generate(std::path::Path::new(&output))?;
+        }
         Some("query-check") => tasks::querycheck(args)?,
         Some("indent-check") => tasks::indentcheck(args)?,
         Some("highlight-check") => tasks::highlightcheck(args)?,

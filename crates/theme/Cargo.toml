@@ -7,7 +7,11 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
+[features]
+json-schema = ["dep:schemars"]
+
 [dependencies]
+schemars = { workspace = true, optional = true }
 arrayvec.workspace = true
 core.workspace = true
 ui-core.workspace = true

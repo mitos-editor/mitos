@@ -34,6 +34,7 @@ assets = [
 ]
 
 [features]
+json-schema = ["dep:schemars", "editor-config/json-schema", "theme/json-schema", "ui-core/json-schema"]
 default = ["git", "jj"]
 unicode-lines = ["core/unicode-lines", "view/unicode-lines"]
 # Enables process fixture binaries; application behavior is chosen at construction.
@@ -67,6 +68,7 @@ path = "tests/fixtures/debuggee.rs"
 required-features = ["integration"]
 
 [dependencies]
+schemars = { workspace = true, optional = true }
 diagnostics.workspace = true
 editor-config.workspace = true
 language-config.workspace = true

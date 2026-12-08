@@ -462,3 +462,66 @@ mod tests {
         assert!(!state.is_pending());
     }
 }
+
+#[cfg(feature = "json-schema")]
+mod schema {
+    use super::{Binding, Keymap, KeymapPolicy};
+    use schemars::{json_schema, JsonSchema, Schema, SchemaGenerator};
+    use std::borrow::Cow;
+
+    // Action and key names depend on the frontend and are checked by the keymap parser.
+    impl<A, P: KeymapPolicy<A>> JsonSchema for Keymap<A, P> {
+        fn schema_name() -> Cow<'static, str> {
+            if P::LABELS {
+                "EditorKeymap"
+            } else {
+                "ComponentKeymap"
+            }
+            .into()
+        }
+
+        fn schema_id() -> Cow<'static, str> {
+            format!("ui_core::keymap::{}", Self::schema_name()).into()
+        }
+
+        fn json_schema(generator: &mut SchemaGenerator) -> Schema {
+            let mut schema = json_schema!({
+                "type": "object",
+                "additionalProperties": generator.subschema_for::<Binding<A, P>>(),
+            });
+            if P::LABELS {
+                schema.insert(
+                    "properties".into(),
+                    json_schema!({
+                        "label": generator.subschema_for::<String>(),
+                        "command": command_schema(generator),
+                    })
+                    .into(),
+                );
+            }
+            schema
+        }
+    }
+
+    impl<A, P: KeymapPolicy<A>> JsonSchema for Binding<A, P> {
+        fn schema_name() -> Cow<'static, str> {
+            format!("{}Binding", Keymap::<A, P>::schema_name()).into()
+        }
+
+        fn schema_id() -> Cow<'static, str> {
+            format!("ui_core::keymap::{}", Self::schema_name()).into()
+        }
+
+        fn json_schema(generator: &mut SchemaGenerator) -> Schema {
+            json_schema!({
+                "anyOf": [command_schema(generator), generator.subschema_for::<Keymap<A, P>>()],
+            })
+        }
+    }
+
+    fn command_schema(generator: &mut SchemaGenerator) -> Schema {
+        json_schema!({
+            "anyOf": [generator.subschema_for::<String>(), generator.subschema_for::<Vec<String>>()],
+        })
+    }
+}

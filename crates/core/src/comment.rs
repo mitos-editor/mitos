@@ -293,6 +293,7 @@ pub fn split_lines_of_selection(text: RopeSlice, selection: &Selection) -> Selec
     Selection::new(ranges, 0)
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct BlockCommentToken {
     pub start: String,

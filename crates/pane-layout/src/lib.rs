@@ -88,6 +88,7 @@ impl Layout {
 }
 
 /// How space is distributed among panes and nested split groups.
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum SplitStrategy {

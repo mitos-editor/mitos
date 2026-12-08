@@ -91,6 +91,9 @@ async fn snippet_picker_inserts_its_selected_definition() -> anyhow::Result<()> 
 async fn snippet_open_accepts_collection_paths_and_keeps_the_primary_file_default(
 ) -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
+    let existing = directory.path().join("snippets/team/rust.toml");
+    std::fs::create_dir_all(existing.parent().unwrap())?;
+    std::fs::write(&existing, "# existing snippets\n")?;
     let mut app = AppBuilder::new().build()?;
     app.editor
         .set_snippet_resources(loader::snippets::Resources {
@@ -106,15 +109,23 @@ async fn snippet_open_accepts_collection_paths_and_keeps_the_primary_file_defaul
                         .path()
                         .unwrap()
                         .ends_with(std::path::Path::new("snippets/team/rust.toml")));
+                    assert_eq!(
+                        view::doc!(app.editor).text().to_string(),
+                        "# existing snippets\n",
+                    );
                 }),
             ),
             (
                 Some(":snippet-open<ret>"),
                 Some(&|app| {
-                    assert!(view::doc!(app.editor)
-                        .path()
-                        .unwrap()
-                        .ends_with("snippets.toml"));
+                    let doc = view::doc!(app.editor);
+                    let path = doc.path().unwrap();
+                    assert!(path.ends_with("snippets.toml"));
+                    assert!(!path.exists());
+                    assert_eq!(
+                        doc.text().to_string().trim_end(),
+                        loader::config::schema_directive("snippets.toml").unwrap_or_default(),
+                    );
                 }),
             ),
         ],
