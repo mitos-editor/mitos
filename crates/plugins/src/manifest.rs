@@ -55,7 +55,10 @@ pub(super) fn discover(root: &Path) -> Result<(Vec<PackageManifest>, Vec<anyhow:
     Ok((packages, errors))
 }
 
-fn read_package(directory: &Path, manifest_path: &Path) -> Result<Option<PackageManifest>> {
+pub(super) fn read_package(
+    directory: &Path,
+    manifest_path: &Path,
+) -> Result<Option<PackageManifest>> {
     let metadata = match fs::metadata(manifest_path) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
