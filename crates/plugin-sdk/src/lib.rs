@@ -1,10 +1,11 @@
-//! Register commands, event hooks, and pickers in a setup function exported with [`export!`].
+//! Register commands, motions, event hooks, and pickers in a setup function exported with [`export!`].
 //! Each callback receives only the operations available to it.
 //!
 //! The crate version matches the WIT interface. Check `ms --health --summary` for
 //! the editor's plugin API version. Patch releases share the same interface.
 
 mod context;
+pub mod motion;
 mod picker;
 mod registry;
 
@@ -45,12 +46,12 @@ pub mod __private {
 
     pub mod bindings {
         wit_bindgen::generate!({
-            world: "plugin",
+            world: "motion-plugin",
             pub_export_macro: true,
         });
     }
 
-    use bindings::exports::mitos::plugin::callbacks;
+    use bindings::exports::mitos::plugin::{callbacks, motions};
 
     thread_local! {
         static REGISTRY: RefCell<Plugin> = RefCell::new(Plugin::default());
@@ -60,6 +61,17 @@ pub mod __private {
 
     pub trait Setup {
         fn setup(editor: &mut Plugin);
+    }
+
+    impl<T: Setup> motions::Guest for Component<T> {
+        fn step(
+            name: String,
+            view: motions::Viewport,
+            query: String,
+            input: motions::Key,
+        ) -> Result<motions::Outcome> {
+            REGISTRY.with_borrow_mut(|editor| editor.step(&name, &view, query, input))
+        }
     }
 
     impl<T: Setup> callbacks::Guest for Component<T> {

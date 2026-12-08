@@ -2,7 +2,7 @@
 
 use anyhow::{Context as _, Result};
 use wasmtime::{
-    component::{Component, HasSelf, Linker},
+    component::{Component, HasSelf, Instance, Linker},
     Config, Engine, Store, StoreLimits, StoreLimitsBuilder,
 };
 
@@ -14,15 +14,18 @@ use crate::{
 
 wasmtime::component::bindgen!({
     path: "../plugin-sdk/wit",
-    world: "plugin",
+    world: "motion-plugin",
     imports: {
         "mitos:plugin/registry.register-command": trappable,
         "mitos:plugin/registry.register-hook": trappable,
+        "mitos:plugin/registry.register-motion": trappable,
     },
 });
 
+pub use callbacks::CommandOptions;
 pub use editor_bindings::{Range as TextRange, Severity};
-pub use exports::mitos::plugin::callbacks::CommandOptions;
+use exports::mitos::plugin::{callbacks, motions};
+pub use motions::{Edge, Key, LineMotion, Outcome, Viewport};
 pub use syntax::{SyntaxNode, SyntaxTag};
 
 pub(super) use mitos::plugin::editor as editor_bindings;
@@ -45,7 +48,8 @@ pub(crate) fn engine() -> Result<Engine> {
 /// A reusable Wasmtime instance whose editor context is set for each call.
 pub(crate) struct Runtime {
     store: Store<PluginState>,
-    plugin: Plugin,
+    callbacks: callbacks::Guest,
+    motions: Option<motions::Guest>,
 }
 
 /// Setup collects registrations. A callback has an execution context instead.
@@ -58,7 +62,7 @@ struct PluginState {
 impl PluginState {
     fn registering(&mut self) -> wasmtime::Result<&mut Registration> {
         self.registration.as_mut().ok_or_else(|| {
-            wasmtime::format_err!("plugin commands and hooks can only be registered during setup")
+            wasmtime::format_err!("plugin features can only be registered during setup")
         })
     }
 
@@ -73,6 +77,12 @@ impl catalog_bindings::Host for PluginState {
     fn register_command(&mut self, spec: catalog_bindings::Command) -> wasmtime::Result<()> {
         self.registering()?
             .register(spec)
+            .map_err(|error| wasmtime::format_err!("{error:#}"))
+    }
+
+    fn register_motion(&mut self, spec: catalog_bindings::Motion) -> wasmtime::Result<()> {
+        self.registering()?
+            .register_motion(spec)
             .map_err(|error| wasmtime::format_err!("{error:#}"))
     }
 
@@ -216,12 +226,6 @@ pub(super) fn check_api_version(version: &str) -> Result<()> {
 impl Runtime {
     /// Run setup with registration imports enabled and return the validated catalog entries.
     pub(super) fn initialize(engine: &Engine, bytes: &[u8]) -> Result<(Self, Registrations)> {
-        let mut runtime = Self::instantiate(engine, bytes)?;
-        let registrations = runtime.setup()?;
-        Ok((runtime, registrations))
-    }
-
-    fn instantiate(engine: &Engine, bytes: &[u8]) -> Result<Self> {
         let component = Component::from_binary(engine, bytes)?;
         let ty = component.component_type();
         for (name, _) in ty.imports(engine).chain(ty.exports(engine)) {
@@ -251,9 +255,7 @@ impl Runtime {
         store.limiter(|state| &mut state.limits);
         store.set_fuel(FUEL)?;
 
-        let mut linker = Linker::new(engine);
-        Plugin::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| state)?;
-        let plugin = Plugin::instantiate(&mut store, &component, &linker)
+        let (instance, callbacks) = Self::instantiate(&mut store, &component)
             .map_err(anyhow::Error::from)
             .with_context(|| {
                 format!(
@@ -261,26 +263,69 @@ impl Runtime {
                      Check the plugin's bindings and rebuild with the matching SDK or WIT file."
                 )
             })?;
-        Ok(Self { store, plugin })
-    }
-
-    fn setup(&mut self) -> Result<Registrations> {
-        self.store.set_fuel(FUEL)?;
-        self.store.data_mut().registration = Some(Registration::default());
-        let result = self
-            .plugin
-            .mitos_plugin_callbacks()
-            .call_setup(&mut self.store);
-        let pending = self
-            .store
+        store.set_fuel(FUEL)?;
+        store.data_mut().registration = Some(Registration::default());
+        callbacks
+            .call_setup(&mut store)
+            .map_err(anyhow::Error::from)
+            .context("setting up plugin")?;
+        let registrations = store
             .data_mut()
             .registration
             .take()
-            .expect("registration is active during setup");
-        result
-            .map_err(anyhow::Error::from)
-            .context("setting up plugin commands and hooks")?;
-        pending.finish()
+            .expect("registration is active during setup")
+            .finish()?;
+
+        // Components without interactive motions only need the base callbacks.
+        let motions = if registrations
+            .commands
+            .values()
+            .any(|command| command.motion.is_some())
+        {
+            Some(
+                motions::GuestIndices::new(&instance.instance_pre(&store))
+                    .and_then(|indices| indices.load(&mut store, &instance))
+                    .map_err(anyhow::Error::from)
+                    .context("missing or invalid motions export")?,
+            )
+        } else {
+            None
+        };
+        Ok((
+            Self {
+                store,
+                callbacks,
+                motions,
+            },
+            registrations,
+        ))
+    }
+
+    fn instantiate(
+        store: &mut Store<PluginState>,
+        component: &Component,
+    ) -> wasmtime::Result<(Instance, callbacks::Guest)> {
+        let mut linker = Linker::new(store.engine());
+        MotionPlugin::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| state)?;
+        let pre = linker.instantiate_pre(component)?;
+        let instance = pre.instantiate(&mut *store)?;
+        let callbacks = callbacks::GuestIndices::new(&pre)?.load(store, &instance)?;
+        Ok((instance, callbacks))
+    }
+
+    pub(crate) fn step(
+        &mut self,
+        name: &str,
+        view: &Viewport,
+        query: &str,
+        key: Key,
+    ) -> wasmtime::Result<Result<Outcome, String>> {
+        self.store.set_fuel(FUEL)?;
+        let motions = self
+            .motions
+            .as_ref()
+            .ok_or_else(|| wasmtime::format_err!("plugin has no motions"))?;
+        motions.call_step(&mut self.store, name, view, query, key)
     }
 
     /// Return staged editor effects only when the command or hook succeeds.
@@ -292,8 +337,7 @@ impl Runtime {
         event: Option<PluginEvent>,
         context: ExecutionContext,
     ) -> wasmtime::Result<Result<CommandOutput, String>> {
-        let (result, execution) = self.invoke(context, event, |plugin, store| {
-            let callbacks = plugin.mitos_plugin_callbacks();
+        let (result, execution) = self.invoke(context, event, |callbacks, store| {
             if let Some(event) = event {
                 let event = match event {
                     PluginEvent::DocumentOpen => catalog_bindings::Event::DocumentOpen,
@@ -314,10 +358,8 @@ impl Runtime {
         query: &str,
         context: ExecutionContext,
     ) -> wasmtime::Result<Result<Vec<ui::PickerItem>, String>> {
-        self.invoke(context, None, |plugin, store| {
-            plugin
-                .mitos_plugin_callbacks()
-                .call_search_picker(store, &spec.name, &spec.args, query)
+        self.invoke(context, None, |callbacks, store| {
+            callbacks.call_search_picker(store, &spec.name, &spec.args, query)
         })
         .map(|(result, _)| result)
     }
@@ -328,10 +370,8 @@ impl Runtime {
         id: &str,
         context: ExecutionContext,
     ) -> wasmtime::Result<Result<Option<ui::PickerAction>, String>> {
-        self.invoke(context, None, |plugin, store| {
-            plugin
-                .mitos_plugin_callbacks()
-                .call_accept_picker(store, &spec.name, &spec.args, id)
+        self.invoke(context, None, |callbacks, store| {
+            callbacks.call_accept_picker(store, &spec.name, &spec.args, id)
         })
         .map(|(result, _)| result)
     }
@@ -341,11 +381,11 @@ impl Runtime {
         &mut self,
         context: ExecutionContext,
         event: Option<PluginEvent>,
-        run: impl FnOnce(&Plugin, &mut Store<PluginState>) -> wasmtime::Result<T>,
+        run: impl FnOnce(&callbacks::Guest, &mut Store<PluginState>) -> wasmtime::Result<T>,
     ) -> wasmtime::Result<(T, Execution)> {
         self.store.set_fuel(FUEL)?;
         self.store.data_mut().execution = Some(Execution::new(context, event));
-        let result = run(&self.plugin, &mut self.store);
+        let result = run(&self.callbacks, &mut self.store);
         let execution = self
             .store
             .data_mut()

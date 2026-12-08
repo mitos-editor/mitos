@@ -111,8 +111,16 @@ impl Command {
                 }
             }
             .map_err(|error| anyhow::anyhow!("'{}': {error}", command.name)),
-            Invocation::Plugin(name, _) => {
+            Invocation::Plugin(name, spec) => {
                 sequence.preview.abort(cx.editor);
+                if let Some(motion) = &spec.motion {
+                    return Ok(Some(super::super::plugins::motion::start(
+                        name,
+                        motion.multi_selection,
+                        sequence.keys.count,
+                        sequence.continuation(),
+                    )));
+                }
                 let options = plugins::CommandOptions {
                     flags: args.flags().map(str::to_owned).collect(),
                     count: sequence

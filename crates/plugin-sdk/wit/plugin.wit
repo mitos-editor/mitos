@@ -1,6 +1,6 @@
 package mitos:plugin@0.1.0;
 
-/// Register commands and hooks during `setup`.
+/// Register commands, motions, and hooks during `setup`.
 interface registry {
     /// Native completion for a positional argument.
     enum completion {
@@ -56,6 +56,22 @@ interface registry {
 
     /// Register a hook. Its name must be unique among the package's commands and hooks.
     register-hook: func(spec: hook);
+
+    /// Built-in character motions Mitos can use when more than one selection is active.
+    enum char-motion { forward, backward, forward-till, backward-till }
+
+    /// The name, description, and optional fallback for an interactive motion.
+    record motion {
+        /// The unqualified name. Use the same naming rules as for commands.
+        name: string,
+        /// A short, nonempty description shown in command help and the palette.
+        description: string,
+        /// Which built-in character motion to use with multiple selections.
+        multi-selection: option<char-motion>,
+    }
+
+    /// Register a motion. Its name must be unique among the package's registrations.
+    register-motion: func(spec: motion);
 }
 
 /// Read the current document, edit text, or report problems. Mitos applies edits only
@@ -370,4 +386,73 @@ world plugin {
     import syntax;
     import ui;
     export callbacks;
+}
+
+/// Callbacks for motions that respond to a sequence of keys.
+interface motions {
+    /// A key accepted by an interactive motion. A character is a Unicode scalar value.
+    variant key { character(char), backspace, enter }
+
+    /// The visible portion of the document when the motion started.
+    record viewport {
+        /// The zero-based document character offset where the visible text starts.
+        offset: u32,
+        /// The visible document text.
+        text: string,
+        /// The cursor as a zero-based document character offset.
+        cursor: u32,
+        /// Unicode characters the plugin can use as jump labels.
+        alphabet: list<char>,
+    }
+
+    /// A jump label to display in the visible text.
+    record label {
+        /// A zero-based document character offset inside the viewport.
+        position: u32,
+        /// A printable Unicode scalar value to display as the label.
+        character: char,
+    }
+
+    /// The current query and the jump labels to display as the user types.
+    record preview {
+        /// The query passed to the next call to `step` (up to 64 bytes).
+        query: string,
+        /// Up to 128 labels to display until the next preview or the end of the motion.
+        labels: list<label>,
+    }
+
+    /// Which grapheme boundary to use around a jump position.
+    enum edge { before, at, after }
+
+    /// A jump to a position inside the viewport.
+    record jump {
+        /// The target as a zero-based document character offset.
+        position: u32,
+        /// Where to move relative to the target.
+        edge: edge,
+    }
+
+    /// Built-in motions that extend the selection to a position on the current line.
+    enum line-motion { start, first-nonblank, end, end-with-newline }
+
+    /// The plugin's response to a key.
+    variant outcome {
+        /// Update the query and labels, then wait for another key.
+        preview(preview),
+        /// Apply the jump and finish the motion.
+        jump(jump),
+        /// Run a built-in line motion and finish.
+        line(line-motion),
+        /// Finish without moving the selection.
+        cancel,
+    }
+
+    /// Handle one key for the registered motion. Mitos passes the current query, initially empty.
+    step: func(name: string, view: viewport, query: string, input: key) -> result<outcome, string>;
+}
+
+/// Use this world for a component that adds interactive motions.
+world motion-plugin {
+    include plugin;
+    export motions;
 }

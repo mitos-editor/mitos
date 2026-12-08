@@ -1,8 +1,11 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    __private::bindings::mitos::plugin::registry, picker::PickerCallbacks, CommandContext,
-    DocumentContext, Picker, PickerAction, PickerContext, PickerItem, Result, WorkspaceContext,
+    __private::bindings::mitos::plugin::registry,
+    motion::{Key, Motion, Outcome, Viewport},
+    picker::PickerCallbacks,
+    CommandContext, DocumentContext, Picker, PickerAction, PickerContext, PickerItem, Result,
+    WorkspaceContext,
 };
 
 pub use registry::{Argument, Completion};
@@ -85,12 +88,14 @@ impl<const N: usize> From<[Event; N]> for Events {
 }
 
 type CommandHandler = Box<dyn FnMut(&CommandContext, &[String]) -> Result>;
+type MotionHandler = Box<dyn FnMut(&Viewport, String, Key) -> Result<Outcome>>;
 type HookHandler = Box<dyn FnMut(registry::Event) -> Result>;
 
-/// Register commands, hooks, and picker callbacks in your plugin's setup function.
+/// Register commands, motions, hooks, and picker callbacks in your plugin's setup function.
 #[derive(Default)]
 pub struct Plugin {
     commands: Vec<(Command, CommandHandler)>,
+    motions: Vec<(Motion, MotionHandler)>,
     hooks: Vec<(Hook, HookHandler)>,
     pickers: BTreeMap<String, PickerCallbacks>,
 }
@@ -115,6 +120,40 @@ impl Plugin {
             Box::new(handler),
         ));
         &mut self.commands.last_mut().unwrap().0
+    }
+
+    /// Register a command that handles one key at a time. The query starts empty.
+    /// Return a preview to keep reading keys or a jump to extend the selection.
+    pub fn motion(
+        &mut self,
+        name: &str,
+        description: &str,
+        handler: impl FnMut(&Viewport, String, Key) -> Result<Outcome> + 'static,
+    ) -> &mut Motion {
+        self.motions.push((
+            Motion(registry::Motion {
+                name: name.into(),
+                description: description.into(),
+                multi_selection: None,
+            }),
+            Box::new(handler),
+        ));
+        &mut self.motions.last_mut().unwrap().0
+    }
+
+    pub(crate) fn step(
+        &mut self,
+        name: &str,
+        view: &Viewport,
+        query: String,
+        key: Key,
+    ) -> Result<Outcome> {
+        let (_, handler) = self
+            .motions
+            .iter_mut()
+            .find(|(motion, _)| motion.0.name == name)
+            .ok_or_else(|| format!("unknown motion '{name}'"))?;
+        handler(view, query, key)
     }
 
     /// Subscribe one callback to one or more events. It receives the triggering event.
@@ -226,10 +265,15 @@ impl Plugin {
             registry::register_command(&command.0);
         }
 
+        for (motion, _) in &self.motions {
+            registry::register_motion(&motion.0);
+        }
+
         let reserved = self
             .commands
             .iter()
             .map(|(command, _)| &command.0.name)
+            .chain(self.motions.iter().map(|(motion, _)| &motion.0.name))
             .chain(self.hooks.iter().map(|(hook, _)| &hook.0.name))
             .cloned()
             .collect::<std::collections::BTreeSet<_>>();

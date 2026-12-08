@@ -101,7 +101,7 @@ To try the plugin in another project, run `:plugin-dev /path/to/text-tools`
 there. The project containing the source must be [trusted](./workspace-trust.md).
 
 See [Plugin examples](./plugin-examples.md) to add arguments, check a file
-when it's saved, or open a picker.
+when it's saved, open a picker, or [add a motion](./plugin-examples.md#add-a-motion).
 
 ## Share your plugin
 

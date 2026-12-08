@@ -32,7 +32,10 @@ Register commands and hooks in `setup`. Mitos passes each callback a context
 All four can call `ctx.workspace_root()?`. Run `cargo doc --open` in your
 Rust project to browse the SDK.
 
-Give each command and hook a unique name and keep it the same across runs.
+A [motion](./plugin-examples.md#add-a-motion) receives the visible text,
+the current search, and the next key. It has no workspace or editing methods.
+
+Give each command, motion, and hook a unique name and keep it the same across runs.
 A [hook](./plugin-examples.md#check-a-file-on-open-and-save) can listen to
 several events. Use `.language("json")` to limit it to one language.
 

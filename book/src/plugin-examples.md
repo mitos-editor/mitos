@@ -180,3 +180,33 @@ mitos_plugin::export!(setup);
 Pass each argument separately and check `output.exit_code` for failures.
 See [External programs](./plugin-api.md#external-programs) for output limits
 and background processes.
+
+## Add a motion
+
+Run `:text-tools.line`, then press `h` to extend the selection to the start
+of the line or `l` to extend it to the end. Press `Esc` to cancel.
+
+```rust,ignore
+use mitos_plugin::{motion::{Key, LineMotion, Outcome}, Plugin};
+
+fn setup(editor: &mut Plugin) {
+    editor.motion("line", "Select to a line boundary", |_, _, key| {
+        Ok(match key {
+            Key::Character('h') => Outcome::Line(LineMotion::Start),
+            Key::Character('l') => Outcome::Line(LineMotion::End),
+            _ => Outcome::Cancel,
+        })
+    });
+}
+
+mitos_plugin::export!(setup);
+```
+
+For a search that takes several keys, use `|view, query, key|`. Search
+`view.text` and return `Outcome::Preview` with labels and the query to pass
+to the next call. Use `view.alphabet` for labels. Add `view.offset` to each
+character index to get its position in the document. Return `Outcome::Jump`
+to extend the selection to a match.
+
+By default, motions need a single selection. Use `.multi_selection` to
+choose a built-in character motion for multiple selections.

@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use plugins::Plugins;
 use view::Editor;
 
+pub(super) mod motion;
 pub(super) mod picker;
 
 /// The user configuration directory is the source of installed packages.

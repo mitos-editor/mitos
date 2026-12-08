@@ -9,3 +9,6 @@ Rebuild `text-tools.wasm` and `workspace-tools.wasm` when the plugin API changes
    paths out of the binaries.
 3. From the Mitos checkout, run
    `cargo xtask plugin-pack <core.wasm> crates/plugins/tests/fixtures/<fixture>.wasm`.
+
+The motion tests use `flash.wasm`. Build `examples/plugins/flash` with the
+same settings and run `cargo xtask plugin-pack` on `mitos_flash.wasm`.

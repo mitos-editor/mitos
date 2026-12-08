@@ -201,6 +201,100 @@ F4 = [":demo.invalid", "move_char_right", ":echo finished"]
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn wasm_motion_draws_labels_cancels_and_accepts_queued_keys() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    install_plugin(
+        root.path(),
+        "flash",
+        include_bytes!("../../../plugins/tests/fixtures/flash.wasm"),
+    )?;
+    let (registry, errors) = plugins::Plugins::discover(root.path())?;
+    assert!(errors.is_empty());
+
+    assert!(registry.prepare("flash.forward", vec![]).is_err());
+    let source = r#"
+[keys.normal]
+f = ":flash.forward"
+F2 = [":flash.forward", ":echo moved"]
+"#
+    .to_owned();
+    let mut config = test_config();
+    config.editor.jump_label_alphabet = vec!['a', 's', 'd'];
+    config.keys = Config::load(Ok(&source), Err(term::config::ConfigLoadError::default()))
+        .unwrap()
+        .keys;
+    let mut app = AppBuilder::new()
+        .with_config(config.clone())
+        .with_input_text("#[x|]# 界a 界b\n")
+        .build()?;
+    app.editor.set_plugins(registry);
+
+    let selection = |app: &term::application::TestApplication| {
+        let (view, doc) = view::current_ref!(app.editor);
+        editor_core::test::plain(doc.text().slice(..), doc.selection(view.id))
+    };
+    test_key_sequences(
+        &mut app,
+        vec![
+            (
+                Some("f界"),
+                Some(&|app| {
+                    assert!(screen(app).contains("sa db"));
+                    assert_eq!(selection(app), "#[x|]# 界a 界b\n");
+                }),
+            ),
+            (
+                Some("<esc>"),
+                Some(&|app| {
+                    assert!(!screen(app).contains("sa db"));
+                    assert_eq!(selection(app), "#[x|]# 界a 界b\n");
+                }),
+            ),
+            (
+                Some("<F2>界d"),
+                Some(&|app| {
+                    assert_eq!(app.editor.get_status().unwrap().0.as_ref(), "moved");
+                    assert!(!screen(app).contains("sa db"));
+                    assert_eq!(selection(app), "#[x 界a 界|]#b\n");
+                }),
+            ),
+            (
+                Some("f<ret>"),
+                Some(&|app| {
+                    let (view, doc) = view::current_ref!(app.editor);
+                    assert_eq!(
+                        doc.selection(view.id).primary().to(),
+                        doc.text().len_chars()
+                    );
+                }),
+            ),
+        ],
+        false,
+    )
+    .await?;
+
+    let mut multiple = AppBuilder::new()
+        .with_config(config)
+        .with_input_text("#[x|]#a q #(y|)#a\n")
+        .build()?;
+    multiple
+        .editor
+        .set_plugins(plugins::Plugins::discover(root.path())?.0);
+    test_key_sequences(
+        &mut multiple,
+        vec![(
+            Some("<F2>a"),
+            Some(&|app| {
+                assert_eq!(app.editor.get_status().unwrap().0.as_ref(), "moved");
+                assert_eq!(selection(app), "#[xa|]# q #(ya|)#\n");
+            }),
+        )],
+        false,
+    )
+    .await
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn wasm_commands_complete_map_edit_undo_and_reload() -> anyhow::Result<()> {
     use std::fs;
 

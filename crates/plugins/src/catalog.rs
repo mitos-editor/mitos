@@ -9,7 +9,7 @@ use sha2::{Digest as _, Sha256};
 use crate::{
     read_bounded,
     runtime::{catalog_bindings as bindings, check_api_version},
-    valid_identifier, Command, Hook, PluginEvent, API_VERSION,
+    valid_identifier, CharMotion, Command, Hook, Motion, PluginEvent, API_VERSION,
 };
 
 pub(super) const FILE_NAME: &str = "registrations.toml";
@@ -68,6 +68,26 @@ impl Registration {
                 required: spec.required.into_iter().map(Into::into).collect(),
                 optional: spec.optional.into_iter().map(Into::into).collect(),
                 flags: spec.flags,
+                motion: None,
+            },
+        )
+    }
+
+    pub fn register_motion(&mut self, spec: bindings::Motion) -> Result<()> {
+        let multi_selection = spec.multi_selection.map(|motion| match motion {
+            bindings::CharMotion::Forward => CharMotion::Forward,
+            bindings::CharMotion::Backward => CharMotion::Backward,
+            bindings::CharMotion::ForwardTill => CharMotion::ForwardTill,
+            bindings::CharMotion::BackwardTill => CharMotion::BackwardTill,
+        });
+        self.insert_command(
+            spec.name,
+            Command {
+                description: spec.description,
+                required: Vec::new(),
+                optional: Vec::new(),
+                flags: Vec::new(),
+                motion: Some(Motion { multi_selection }),
             },
         )
     }
@@ -201,6 +221,13 @@ fn validate_command(name: &str, command: &Command) -> Result<()> {
         command.required.len() + command.optional.len() + command.flags.len()
             <= crate::MAX_ARGUMENTS,
         "too many parameters for '{name}'"
+    );
+    ensure!(
+        command.motion.is_none()
+            || (command.required.is_empty()
+                && command.optional.is_empty()
+                && command.flags.is_empty()),
+        "motion '{name}' cannot take parameters"
     );
     let mut names = std::collections::HashSet::new();
     for parameter in command

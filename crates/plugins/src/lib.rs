@@ -33,8 +33,8 @@ pub use diagnostics::{BufferFinding, FileFinding};
 use package::{Package, Source};
 pub use package::{PackageLoader, PreparedPackage};
 pub use runtime::{
-    CommandOptions, OutputMode, ProcessOptions, ProcessOutput, Severity, SyntaxNode, SyntaxTag,
-    TextRange,
+    CommandOptions, Edge, Key, LineMotion, Outcome, OutputMode, ProcessOptions, ProcessOutput,
+    Severity, SyntaxNode, SyntaxTag, TextRange, Viewport,
 };
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 pub use tool::{BackgroundProcess, RunProcess};
@@ -67,6 +67,22 @@ pub struct Command {
     pub required: Vec<Argument>,
     pub optional: Vec<Argument>,
     pub flags: Vec<String>,
+    pub motion: Option<Motion>,
+}
+
+#[derive(Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub struct Motion {
+    pub multi_selection: Option<CharMotion>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CharMotion {
+    Forward,
+    Backward,
+    ForwardTill,
+    BackwardTill,
 }
 
 #[derive(Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
@@ -88,6 +104,9 @@ pub enum ArgumentCompletion {
 impl Command {
     /// Undeclared positional arguments keep the free-form command default.
     pub fn positionals(&self) -> (usize, Option<usize>) {
+        if self.motion.is_some() {
+            return (0, Some(0));
+        }
         let max = self.required.len() + self.optional.len();
         (self.required.len(), (max != 0).then_some(max))
     }
@@ -334,6 +353,10 @@ impl Plugins {
         options: CommandOptions,
     ) -> Result<Invocation> {
         let command = self.commands.get(name).context("unknown plugin command")?;
+        ensure!(
+            command.motion.is_none(),
+            "plugin motion requires an interactive invocation"
+        );
         let (min, max) = command.positionals();
         ensure!(
             args.len() >= min && max.is_none_or(|max| args.len() <= max),
@@ -350,6 +373,12 @@ impl Plugins {
             "invalid flags for '{name}'"
         );
         self.prepare_invocation(name, args, options, None)
+    }
+
+    pub fn prepare_motion(&self, name: &str) -> Result<Invocation> {
+        let command = self.commands.get(name).context("unknown plugin motion")?;
+        ensure!(command.motion.is_some(), "this command is not a motion");
+        self.prepare_invocation(name, Vec::new(), CommandOptions::EMPTY, None)
     }
 
     pub fn prepare_hook(&self, name: &str, event: PluginEvent) -> Result<Invocation> {
@@ -442,6 +471,24 @@ impl Invocation {
             runtime.execute(&self.name, &self.args, &self.options, self.event, context)
         });
         self.complete(output)
+    }
+
+    pub fn run_motion(self, view: &Viewport, query: &str, key: Key) -> Completion<Outcome> {
+        let result = self
+            .package
+            .call(&self.runner, |runtime| {
+                runtime.step(&self.name, view, query, key)
+            })
+            .and_then(|outcome| {
+                if let Outcome::Preview(preview) = &outcome {
+                    ensure!(
+                        preview.query.len() <= 64 && preview.labels.len() <= 128,
+                        "plugin motion preview exceeds its limits"
+                    );
+                }
+                Ok(outcome)
+            });
+        self.complete(result)
     }
 
     fn complete<T>(self, result: Result<T>) -> Completion<T> {
