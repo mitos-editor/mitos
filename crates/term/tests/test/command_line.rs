@@ -5,6 +5,128 @@ use ::diagnostics::Severity;
 use editor_config::{CustomCommand, CustomCommands};
 
 #[tokio::test(flavor = "multi_thread")]
+async fn wasm_commands_complete_map_edit_undo_and_reload() -> anyhow::Result<()> {
+    use std::fs;
+
+    let Some(root) = isolation::workspace(
+        "test::command_line::wasm_commands_complete_map_edit_undo_and_reload",
+    )?
+    else {
+        return Ok(());
+    };
+    let package = loader::config_dir().join("plugins/text-tools");
+    let manifest = r#"
+        api-version = 1
+        [commands.wrap]
+        description = "Wrap each selection in delimiters."
+        selections = true
+        [commands.invalid]
+        description = "Return an invalid edit."
+        selections = true
+    "#;
+    fs::create_dir_all(&package)?;
+    fs::write(package.join("plugin.toml"), manifest)?;
+    fs::write(
+        package.join("plugin.wasm"),
+        include_bytes!("../../../plugins/tests/fixtures/text-tools.wasm"),
+    )?;
+    let workspace_package = root.join("workspace/.mitos/plugins/workspace-only");
+    fs::create_dir_all(&workspace_package)?;
+    fs::write(workspace_package.join("plugin.toml"), manifest)?;
+
+    let source = r#"[keys.normal."+"]
+        w = ":text-tools.wrap 'x y'"
+    "#
+    .to_owned();
+    let mut config = test_config();
+    config.keys = Config::load(Ok(&source), Err(term::config::ConfigLoadError::default()))
+        .unwrap()
+        .keys;
+    let mut app = AppBuilder::new()
+        .with_config(config)
+        .with_input_text("#[界|]# #(|a)#\n")
+        .build()?;
+    app.editor.commit_changes();
+    assert!(app.editor.plugin_commands().contains_key("text-tools.wrap"));
+    assert!(!app
+        .editor
+        .plugin_commands()
+        .contains_key("workspace-only.wrap"));
+
+    let document = |app: &term::application::TestApplication| {
+        view::current_ref!(app.editor).1.text().to_string()
+    };
+    test_key_sequences(
+        &mut app,
+        vec![
+            (
+                Some(":text-tools.w<tab>"),
+                Some(&|app| {
+                    assert!(screen(app).contains("Wrap each selection in delimiters."));
+                }),
+            ),
+            (
+                Some("<ret>"),
+                Some(&|app| {
+                    assert_eq!(document(app), "[界] [a]\n");
+                    assert_eq!(
+                        app.editor.get_status().unwrap().0.as_ref(),
+                        "Wrapped 2 selections"
+                    );
+                }),
+            ),
+            (Some("u"), Some(&|app| assert_eq!(document(app), "界 a\n"))),
+            (
+                Some("+w"),
+                Some(&|app| assert_eq!(document(app), "x y界] x ya]\n")),
+            ),
+            (
+                Some(":text-tools.invalid<ret>"),
+                Some(&|app| {
+                    assert_eq!(document(app), "x y界] x ya]\n");
+                    assert!(app
+                        .editor
+                        .get_status()
+                        .unwrap()
+                        .0
+                        .contains("unknown command"));
+                    fs::write(package.join("plugin.toml"), "invalid").unwrap();
+                }),
+            ),
+            (
+                Some(":plugin-reload<ret>"),
+                Some(&|app| {
+                    assert_eq!(*app.editor.get_status().unwrap().1, Severity::Error);
+                    fs::write(package.join("plugin.toml"), manifest).unwrap();
+                }),
+            ),
+            (
+                Some("u<space>?text-tools.wrap<ret>"),
+                Some(&|app| {
+                    assert_eq!(document(app), "[界] [a]\n");
+                    assert_eq!(
+                        app.editor.get_status().unwrap().0.as_ref(),
+                        "Wrapped 2 selections"
+                    );
+                }),
+            ),
+            (
+                Some("u:plugin-reload<ret>:text-tools.wrap<ret>"),
+                Some(&|app| {
+                    assert_eq!(document(app), "[界] [a]\n");
+                    assert_eq!(
+                        app.editor.get_status().unwrap().0.as_ref(),
+                        "Wrapped 2 selections"
+                    );
+                }),
+            ),
+        ],
+        false,
+    )
+    .await
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn labeled_keybindings_execute_typable_commands_macros_and_sequences() -> anyhow::Result<()> {
     let source = r#"
         [keys.normal."+"]

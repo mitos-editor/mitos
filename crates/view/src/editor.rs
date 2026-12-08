@@ -22,6 +22,7 @@ mod language_servers;
 mod mode;
 mod persistence;
 mod persistent_undo;
+mod plugins;
 mod prompt_history;
 pub(crate) use prompt_history::{PromptHistory, PromptInput};
 mod saves;
@@ -124,6 +125,7 @@ pub struct Editor {
     pub theme: Theme,
 
     pub(crate) snippets: crate::features::snippets::SnippetStore,
+    plugins: ::plugins::Plugins,
 
     pub quicklist: Quicklist,
 
@@ -265,6 +267,7 @@ impl Editor {
             theme_loader,
             last_theme: None,
             snippets: crate::features::snippets::SnippetStore::default(),
+            plugins: Default::default(),
             quicklist: Quicklist::default(),
             registers: Registers::new(crate::clipboard::Clipboard::native(Box::new(
                 arc_swap::access::Map::new(Arc::clone(&config), |config: &Config| {
