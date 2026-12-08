@@ -39,16 +39,29 @@ impl ConfigSources {
     /// Read global then permitted workspace languages, preserving best-effort I/O.
     /// Diagnostics are returned even if a permitted source fails to parse.
     pub fn languages(&self) -> LanguageSources {
-        self.languages_from(crate::lang_config_file())
+        self.languages_with_defaults(&[])
     }
 
+    pub fn languages_with_defaults(&self, defaults: &[toml::Value]) -> LanguageSources {
+        self.languages_from_layers(crate::lang_config_file(), defaults)
+    }
+
+    #[cfg(test)]
     fn languages_from(&self, global: PathBuf) -> LanguageSources {
+        self.languages_from_layers(global, &[])
+    }
+
+    fn languages_from_layers(&self, global: PathBuf, defaults: &[toml::Value]) -> LanguageSources {
         let local = self.workspace.root().join(".mitos/languages.toml");
         let skipped = (!self.local_allowed && local.exists()).then_some(SkippedConfig(local));
+        let base = defaults
+            .iter()
+            .cloned()
+            .fold(default_lang_config(), migration::merge_languages);
         let value = std::iter::once(global)
             .chain(self.local_file("languages.toml"))
             .filter_map(|file| std::fs::read_to_string(file).ok())
-            .try_fold(default_lang_config(), |base, source| {
+            .try_fold(base, |base, source| {
                 toml::from_str(&source).map(|layer| migration::merge_languages(base, layer))
             });
         LanguageSources { value, skipped }

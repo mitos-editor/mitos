@@ -1,7 +1,7 @@
 use anyhow::{Context, Error, Result};
 use loader::VERSION_AND_GIT_HASH;
 use std::{ffi::OsString, io::IsTerminal};
-use term::application::Application;
+use term::application::{Application, StartupPlugins};
 use term::args::Args;
 use term::config::{Config, ConfigLoadError};
 
@@ -177,7 +177,8 @@ FLAGS:
         loader::workspace_trust_dir(),
     );
 
-    let resources = loader::syntax::Resources::default();
+    let startup_plugins = StartupPlugins::discover();
+    let resources = startup_plugins.language_resources();
     let lang_loader = language::loader::user_lang_loader(
         &loader::config::ConfigSources::new(&workspace, &workspace_trust),
         resources.clone(),
@@ -196,7 +197,7 @@ FLAGS:
         .is_some()
         .then(|| stdx::path::canonicalize(loader::config_file()));
     // TODO: use the thread local executor to spawn the application task separately from the work pool
-    let mut app = Application::new(args, config, lang_loader, workspace_trust)
+    let mut app = Application::new(args, config, lang_loader, workspace_trust, startup_plugins)
         .context("unable to start Mitos")?;
     if let Some(token) = resume_token {
         app.enable_program_resume(token, resume_config.as_deref());
