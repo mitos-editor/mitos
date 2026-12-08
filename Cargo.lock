@@ -3778,6 +3778,7 @@ dependencies = [
  "flate2",
  "language-config",
  "serde",
+ "serde_json",
  "tar",
  "tempfile",
  "tokio",

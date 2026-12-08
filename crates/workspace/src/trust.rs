@@ -60,6 +60,8 @@ pub enum TrustQuery {
     LocalConfig,
     /// Query whether git integration can trust the .git/config
     Git,
+    /// Query whether a Lua plugin may run a tool against project code.
+    PluginProcess,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
