@@ -38,6 +38,7 @@ workspace.workspace = true
 globset.workspace = true
 file-watch.workspace = true
 command-line.workspace = true
+plugins.workspace = true
 ui-core.workspace = true
 pane-layout.workspace = true
 stdx.workspace = true
