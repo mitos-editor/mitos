@@ -24,12 +24,19 @@ pub struct Args {
     pub log_file: Option<PathBuf>,
     pub config_file: Option<PathBuf>,
     pub migrate_config: Option<PathBuf>,
+    pub plugin_archive: Option<PluginArchive>,
     pub stdout: bool,
     pub files: IndexMap<PathBuf, Vec<FileSelection>>,
     pub stdin_position: Position,
     pub working_directory: Option<PathBuf>,
     pub resume_session: Option<uuid::Uuid>,
     pub no_restore: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum PluginArchive {
+    Package { directory: PathBuf, output: PathBuf },
+    Install { archive: PathBuf },
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -109,6 +116,34 @@ impl Args {
                     Some(path) => args.migrate_config = Some(path.into()),
                     None => anyhow::bail!("--migrate-config must specify a config file"),
                 },
+                "--package-plugin" | "--install-plugin" => {
+                    anyhow::ensure!(
+                        args.plugin_archive.is_none(),
+                        "choose one plugin archive operation"
+                    );
+                    let path = argv
+                        .next_if(|path| !path.starts_with("--"))
+                        .map(PathBuf::from);
+                    args.plugin_archive = Some(if arg == "--package-plugin" {
+                        let directory = path.ok_or_else(|| {
+                            anyhow::anyhow!(
+                                "--package-plugin requires a directory and an output path"
+                            )
+                        })?;
+                        let output = argv
+                            .next_if(|path| !path.starts_with("--"))
+                            .map(PathBuf::from)
+                            .ok_or_else(|| {
+                                anyhow::anyhow!("--package-plugin requires an output path")
+                            })?;
+                        PluginArchive::Package { directory, output }
+                    } else {
+                        let archive = path.ok_or_else(|| {
+                            anyhow::anyhow!("--install-plugin requires an archive path")
+                        })?;
+                        PluginArchive::Install { archive }
+                    });
+                }
                 "--stdout" => args.stdout = true,
                 "--resume-session" => {
                     let id = argv.next().ok_or_else(|| {
