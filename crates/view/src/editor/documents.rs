@@ -369,6 +369,7 @@ impl Editor {
         let diagnostics =
             Editor::doc_diagnostics(&self.language_servers, &self.diagnostics, &document);
         document.replace_language_server_diagnostics(diagnostics);
+        self.restore_tool_diagnostics(&mut document);
         document.set_version_control_head(vcs.head_name);
         self.restore_file_position(&mut document);
         if !document.is_binary()
