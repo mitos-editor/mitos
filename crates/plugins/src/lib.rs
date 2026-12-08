@@ -1,5 +1,6 @@
 //! Discover local packages and run their commands without borrowing editor state.
 
+mod assets;
 mod manifest;
 mod runtime;
 #[cfg(test)]
@@ -15,6 +16,7 @@ use std::{
 
 use anyhow::{ensure, Context as _, Result};
 
+pub use assets::Assets;
 use runtime::{Request, Runtime};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use wasmtime::Engine;
@@ -40,6 +42,7 @@ pub type Commands = Arc<BTreeMap<String, Command>>;
 pub struct Plugins {
     commands: Commands,
     packages: BTreeMap<String, Arc<Package>>,
+    assets: Vec<Assets>,
     runner: Arc<Runner>,
 }
 
@@ -83,6 +86,7 @@ impl Default for Plugins {
         Self {
             commands: Default::default(),
             packages: Default::default(),
+            assets: Vec::new(),
             runner: Arc::new(Runner {
                 engine: OnceLock::new(),
                 available: Arc::new(Semaphore::new(MAX_IN_FLIGHT)),
@@ -111,7 +115,14 @@ impl Plugins {
         let (discovered, errors) = manifest::discover(root)?;
         let mut commands = BTreeMap::new();
         let mut packages = BTreeMap::new();
+        let mut assets = Vec::new();
         for plugin in discovered {
+            if let Some(contribution) = plugin.assets {
+                assets.push(contribution);
+            }
+            if plugin.commands.is_empty() {
+                continue;
+            }
             let id = plugin.id;
             commands.extend(
                 plugin
@@ -132,10 +143,15 @@ impl Plugins {
             Self {
                 commands: Arc::new(commands),
                 packages,
+                assets,
                 ..Self::default()
             },
             errors,
         ))
+    }
+
+    pub fn assets(&self) -> &[Assets] {
+        &self.assets
     }
 
     pub fn commands(&self) -> &Commands {
