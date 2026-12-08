@@ -24,6 +24,7 @@ mod startup;
 
 pub(crate) use draft_policy::{recover_policy, DraftAccess};
 pub(crate) use drafts::recover;
+pub use startup::StartupPlugins;
 
 use crate::{
     compositor::{self, Compositor},

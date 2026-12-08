@@ -3,25 +3,9 @@
 use std::path::PathBuf;
 
 use plugins::Plugins;
-use view::Editor;
 
-fn plugin_dir() -> PathBuf {
+pub(crate) fn plugin_dir() -> PathBuf {
     loader::config_dir().join("plugins")
-}
-
-pub(crate) fn load_user_plugins(editor: &mut Editor) {
-    match Plugins::discover(&plugin_dir()) {
-        Ok((plugins, errors)) => {
-            editor.set_plugins(plugins);
-            if let Some(error) = errors.first() {
-                editor.set_error(|| format!("WASM plugins: {error:#}"));
-            }
-            for error in errors {
-                log::warn!("WASM plugins: {error:#}");
-            }
-        }
-        Err(error) => editor.set_error(|| format!("WASM plugins: {error:#}")),
-    }
 }
 
 pub(super) fn reload(

@@ -1110,3 +1110,91 @@ async fn workspace_path_expansion_preserves_paths_outside_the_workspace() -> any
     )
     .await
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn asset_plugin_adds_theme_language_queries_and_lsp() -> anyhow::Result<()> {
+    use std::fs;
+
+    let Some(root) = isolation::workspace(
+        "test::command_line::asset_plugin_adds_theme_language_queries_and_lsp",
+    )?
+    else {
+        return Ok(());
+    };
+    let package = loader::config_dir().join("plugins/demo");
+    fs::create_dir_all(package.join("themes"))?;
+    fs::create_dir_all(package.join("queries/contributed-json"))?;
+    fs::write(
+        package.join("plugin.toml"),
+        r#"
+api-version = 1
+[contributes]
+themes = true
+languages = true
+"#,
+    )?;
+    fs::write(
+        package.join("themes/contributed-theme.toml"),
+        "inherits = 'default'",
+    )?;
+    fs::write(
+        package.join("queries/contributed-json/highlights.scm"),
+        "; inherits: json\n",
+    )?;
+    fs::write(
+        package.join("languages.toml"),
+        r#"
+[[language]]
+name = "contributed-json"
+language-id = "json"
+scope = "source.contributed-json"
+file-types = ["contribjson"]
+grammar = "json"
+language-servers = ["contributed-server"]
+
+[language-server.contributed-server]
+command = "mitos-example-lsp"
+args = ["--stdio"]
+config.settings = "package"
+"#,
+    )?;
+    fs::write(
+        loader::config_dir().join("languages.toml"),
+        r#"
+[language-server.contributed-server]
+config.settings = "user"
+"#,
+    )?;
+    let startup = term::application::StartupPlugins::discover();
+    let resources = startup.language_resources();
+    assert_eq!(
+        resources.query_file("contributed-json", "highlights.scm")?,
+        "; inherits: json\n"
+    );
+    let workspace = workspace::ResolvedWorkspace::current();
+    let trust = workspace::WorkspaceTrust::fully_trusted(root.join("trust"));
+    let syntax = language::loader::user_lang_loader(
+        &loader::config::ConfigSources::new(&workspace, &trust),
+        resources,
+    )?;
+    let file = root.join("workspace/demo.contribjson");
+    fs::write(&file, "{}\n")?;
+    let mut config = test_config();
+    config.editor.lsp.enable = false;
+    let app = AppBuilder::new()
+        .with_config(config)
+        .with_lang_loader(syntax)
+        .with_file(file, None)
+        .build()?;
+    let (_, doc) = view::current_ref!(app.editor);
+    assert_eq!(doc.language_name(), Some("contributed-json"));
+    let servers = doc.syntax_loader().language_server_configs();
+    assert_eq!(servers["contributed-server"].command, "mitos-example-lsp");
+    assert_eq!(
+        servers["contributed-server"].config.as_ref().unwrap()["settings"],
+        "user"
+    );
+    let theme = app.editor.theme_loader.load("contributed-theme")?;
+    assert_eq!(theme.name(), "contributed-theme");
+    Ok(())
+}
