@@ -6,11 +6,16 @@ use wasmtime::{
     Config, Engine, Store, StoreLimits, StoreLimitsBuilder,
 };
 
-use crate::read_component;
+use crate::{manifest::PackageManifest, read_component};
 
 wasmtime::component::bindgen!({ path: "wit", world: "plugin" });
+mod tool {
+    wasmtime::component::bindgen!({ path: "wit", world: "tool-plugin" });
+}
 
 pub(crate) use exports::mitos::plugin::commands::{Request, Response};
+pub use tool::exports::mitos::plugin::tool_results::ProcessOutput;
+use tool::{exports::mitos::plugin::tool_results::Report, ToolPlugin};
 
 const FUEL: u64 = 10_000_000;
 const MEMORY_LIMIT: usize = 16 * 1024 * 1024;
@@ -25,7 +30,7 @@ pub(crate) fn engine() -> Result<Engine> {
 
 pub(crate) struct Runtime {
     store: Store<StoreLimits>,
-    plugin: Plugin,
+    instance: wasmtime::component::Instance,
 }
 
 impl Runtime {
@@ -50,8 +55,30 @@ impl Runtime {
 
         // The v1 command world exports one interface and receives only owned inputs.
         let linker = Linker::new(engine);
-        let plugin = Plugin::instantiate(&mut store, &component, &linker)?;
-        Ok(Self { store, plugin })
+        let instance = linker.instantiate(&mut store, &component)?;
+        Ok(Self { store, instance })
+    }
+
+    pub(super) fn validate(&mut self, manifest: &PackageManifest) -> Result<()> {
+        if manifest
+            .commands
+            .values()
+            .any(|command| command.process.is_none())
+        {
+            Plugin::new(&mut self.store, &self.instance)
+                .map_err(anyhow::Error::from)
+                .context("missing or invalid commands export")?;
+        }
+        if manifest
+            .commands
+            .values()
+            .any(|command| command.process.is_some())
+        {
+            ToolPlugin::new(&mut self.store, &self.instance)
+                .map_err(anyhow::Error::from)
+                .context("missing or invalid tool-results export")?;
+        }
+        Ok(())
     }
 
     pub(crate) fn run(
@@ -59,8 +86,19 @@ impl Runtime {
         input: &Request,
     ) -> wasmtime::Result<std::result::Result<Response, String>> {
         self.store.set_fuel(FUEL)?;
-        self.plugin
+        Plugin::new(&mut self.store, &self.instance)?
             .mitos_plugin_commands()
             .call_run(&mut self.store, input)
+    }
+
+    pub(crate) fn analyze(
+        &mut self,
+        name: &str,
+        output: &ProcessOutput,
+    ) -> wasmtime::Result<std::result::Result<Report, String>> {
+        self.store.set_fuel(FUEL)?;
+        ToolPlugin::new(&mut self.store, &self.instance)?
+            .mitos_plugin_tool_results()
+            .call_analyze(&mut self.store, name, output)
     }
 }

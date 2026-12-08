@@ -151,6 +151,19 @@ impl Command {
             .map_err(|error| anyhow::anyhow!("'{}': {error}", command.name)),
             Invocation::Plugin(name) => {
                 sequence.preview.abort(cx.editor);
+                if cx
+                    .editor
+                    .plugin_commands()
+                    .get(&name)
+                    .is_some_and(|command| command.process.is_some())
+                {
+                    anyhow::ensure!(
+                        args.is_empty(),
+                        "'{name}' uses the tool arguments from plugin.toml"
+                    );
+                    super::super::plugins::run_tool(cx, name)?;
+                    return Ok(Applied::Complete(None));
+                }
                 let invocation = cx
                     .editor
                     .prepare_plugin_command(&name, args.into_iter().map(Cow::into_owned).collect())

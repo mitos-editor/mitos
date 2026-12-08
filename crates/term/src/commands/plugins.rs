@@ -23,3 +23,21 @@ pub(super) fn reload(
         .set_status(format!("Reloaded {count} WASM plugin commands"));
     Ok(())
 }
+
+pub(in crate::commands) fn run_tool(
+    cx: &mut crate::compositor::Context,
+    name: String,
+) -> anyhow::Result<()> {
+    let task = cx.editor.prepare_plugin_tool(name.clone())?;
+    let activity = cx.editor.start_activity("Plugin tool", None);
+    cx.jobs.callback(async move {
+        let finished = task.run().await;
+        Ok(crate::job::Callback::editor(move |editor| {
+            let _activity = activity;
+            if let Err(error) = editor.finish_plugin_tool(finished) {
+                editor.set_error(|| format!("'{name}': {error:#}"));
+            }
+        }))
+    });
+    Ok(())
+}
