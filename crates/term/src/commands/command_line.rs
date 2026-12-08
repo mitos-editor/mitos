@@ -46,7 +46,10 @@ pub(super) fn command_mode(cx: &mut Context) {
     );
 
     let custom_commands = cx.editor.config().commands.clone();
-    prompt.doc_fn = Box::new(move |input| command_line_doc_with_custom(input, &custom_commands));
+    let plugin_commands = cx.editor.plugin_commands().clone();
+    prompt.doc_fn = Box::new(move |input| {
+        command_line_doc_with_extensions(input, &custom_commands, &plugin_commands)
+    });
 
     // Calculate initial completion
     prompt.recalculate_completion(cx.editor);
@@ -135,17 +138,22 @@ fn command_line_doc(input: &str) -> Option<Cow<'_, str>> {
     Some(Cow::Owned(doc))
 }
 
-fn command_line_doc_with_custom<'a>(
+fn command_line_doc_with_extensions<'a>(
     input: &'a str,
     custom_commands: &CustomCommands,
+    plugin_commands: &plugins::Commands,
 ) -> Option<Cow<'a, str>> {
     let (command, _, _) = command_line::split(input);
-    if !command.starts_with(CustomCommand::ESCAPE)
-        && let Some(command) = custom_commands.get(command)
-    {
+    if command.starts_with(CustomCommand::ESCAPE) {
+        return command_line_doc(input);
+    }
+    if let Some(command) = custom_commands.get(command) {
         return (!command.hidden).then(|| Cow::Owned(custom_command_prompt(command)));
     }
-    command_line_doc(input)
+    command_line_doc(input).or_else(|| {
+        let command = plugin_commands.get(command)?;
+        Some(Cow::Owned(command.description.clone()))
+    })
 }
 
 fn complete_command_line(editor: &Editor, input: &str) -> CompletionResult {
@@ -175,11 +183,20 @@ fn complete_command_line(editor: &Editor, input: &str) -> CompletionResult {
             let builtins = TYPABLE_COMMAND_LIST
                 .iter()
                 .map(|command| Cow::Borrowed(command.name));
+            let plugins = editor
+                .plugin_commands()
+                .keys()
+                .filter(|name| config.commands.get(name).is_none())
+                .map(|name| Cow::Owned(name.clone()));
 
-            fuzzy_match(command, custom.chain(builtins), MatchKind::Text)
-                .into_iter()
-                .map(|(name, _)| (0.., name.into()))
-                .collect()
+            fuzzy_match(
+                command,
+                custom.chain(builtins).chain(plugins),
+                MatchKind::Text,
+            )
+            .into_iter()
+            .map(|(name, _)| (0.., name.into()))
+            .collect()
         }
     } else if escaped {
         TYPABLE_COMMAND_MAP
@@ -524,7 +541,9 @@ mod command_line_doc_tests {
             ..CustomCommand::default()
         }]);
 
-        let doc = command_line_doc_with_custom("save-and-close", &commands).unwrap();
+        let doc =
+            command_line_doc_with_extensions("save-and-close", &commands, &Default::default())
+                .unwrap();
         assert!(doc.starts_with("`:save-and-close` `<path>` — Save *and* close"));
         assert!(doc.contains("Maps to: `:write` → `:buffer-close`"));
     }

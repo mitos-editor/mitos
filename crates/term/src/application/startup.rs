@@ -370,6 +370,8 @@ where
             }
         }
 
+        crate::commands::plugins::load_user_plugins(&mut editor);
+
         #[cfg(windows)]
         let signals = futures_util::stream::pending().boxed();
         #[cfg(not(windows))]
