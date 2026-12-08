@@ -153,7 +153,7 @@ fn package_files(directory: &Path) -> Result<(manifest::PackageManifest, Vec<Pat
         manifest::read_package(directory, &manifest_path)?.context("missing plugin.toml")?;
     let mut files = vec![PathBuf::from("plugin.toml")];
     if !package.commands.is_empty() {
-        runtime::Runtime::load(&runtime::engine()?, &package.entrypoint)?;
+        runtime::Runtime::load(&runtime::engine()?, &package.entrypoint)?.validate(&package)?;
         files.push(PathBuf::from("plugin.wasm"));
     }
     if let Some(assets) = &package.assets {

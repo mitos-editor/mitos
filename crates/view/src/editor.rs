@@ -126,6 +126,7 @@ pub struct Editor {
 
     pub(crate) snippets: crate::features::snippets::SnippetStore,
     plugins: ::plugins::Plugins,
+    plugin_tools: plugins::Tools,
 
     /// Stays open when the terminal is temporarily too small to display it.
     pub sidebar_open: bool,
@@ -271,6 +272,7 @@ impl Editor {
             snippets: crate::features::snippets::SnippetStore::default(),
             sidebar_open: false,
             plugins: Default::default(),
+            plugin_tools: Default::default(),
             quicklist: Quicklist::default(),
             registers: Registers::new(crate::clipboard::Clipboard::native(Box::new(
                 arc_swap::access::Map::new(Arc::clone(&config), |config: &Config| {
