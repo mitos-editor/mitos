@@ -5,8 +5,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
 use crate::{
-    read_bounded, runtime::catalog_bindings as bindings, valid_identifier, Command, Hook,
-    PluginEvent,
+    read_bounded,
+    runtime::{catalog_bindings as bindings, motion_registry_bindings as motions},
+    valid_identifier, CharMotion, Command, Hook, Motion, PluginEvent,
 };
 
 pub(super) const FILE_NAME: &str = "registrations.toml";
@@ -41,6 +42,25 @@ impl Registration {
             spec.name,
             Command {
                 description: spec.description,
+                motion: None,
+            },
+        )
+    }
+
+    pub fn register_motion(&mut self, spec: motions::Motion) -> Result<()> {
+        let motion = Motion {
+            multi_selection: spec.multi_selection.map(|motion| match motion {
+                motions::CharMotion::Forward => CharMotion::Forward,
+                motions::CharMotion::Backward => CharMotion::Backward,
+                motions::CharMotion::ForwardTill => CharMotion::ForwardTill,
+                motions::CharMotion::BackwardTill => CharMotion::BackwardTill,
+            }),
+        };
+        self.insert_command(
+            spec.name,
+            Command {
+                description: spec.description,
+                motion: Some(motion),
             },
         )
     }

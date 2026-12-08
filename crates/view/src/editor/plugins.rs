@@ -83,6 +83,17 @@ impl Editor {
         }
     }
 
+    pub fn prepare_plugin_motion(&self, name: &str) -> Result<plugins::Invocation> {
+        self.plugins.prepare_motion(name)
+    }
+
+    pub fn finish_plugin_motion(
+        &self,
+        completed: plugins::Completion<plugins::Outcome>,
+    ) -> Result<Option<plugins::Outcome>> {
+        self.plugins.finish(completed).transpose()
+    }
+
     pub fn plugin_work_pending(&self) -> bool {
         self.plugins.is_running() || !self.plugin_events.is_empty()
     }

@@ -28,6 +28,16 @@ mod hooks {
     });
 }
 
+mod motion {
+    wasmtime::component::bindgen!({
+        path: "../plugin-sdk/wit",
+        world: "motion-plugin",
+        imports: { default: trappable },
+    });
+}
+pub use motion::exports::mitos::plugin::motions::{Edge, Key, LineMotion, Outcome, Viewport};
+pub(super) use motion::mitos::plugin::motion_registry as motion_registry_bindings;
+
 pub use editor_bindings::Severity;
 pub(super) use mitos::plugin::editor as editor_bindings;
 use mitos::plugin::{process, syntax};
@@ -151,6 +161,14 @@ impl syntax::Host for PluginState {
     }
 }
 
+impl motion_registry_bindings::Host for PluginState {
+    fn register_motion(&mut self, spec: motion_registry_bindings::Motion) -> wasmtime::Result<()> {
+        self.registering()?
+            .register_motion(spec)
+            .map_err(|error| wasmtime::format_err!("{error:#}"))
+    }
+}
+
 impl Runtime {
     pub(super) fn initialize(engine: &Engine, bytes: &[u8]) -> Result<(Self, Registrations)> {
         let mut runtime = Self::instantiate(engine, bytes)?;
@@ -185,6 +203,7 @@ impl Runtime {
         editor_bindings::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| state)?;
         process::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| state)?;
         syntax::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| state)?;
+        motion_registry_bindings::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| state)?;
         let instance = linker.instantiate(&mut store, &component)?;
         let registration = registration::RegistrationPlugin::new(&mut store, &instance)
             .map_err(anyhow::Error::from)
@@ -216,7 +235,11 @@ impl Runtime {
     }
 
     fn validate(&mut self, registrations: &Registrations) -> Result<()> {
-        if !registrations.commands.is_empty() {
+        if registrations
+            .commands
+            .values()
+            .any(|command| command.motion.is_none())
+        {
             Plugin::new(&mut self.store, &self.instance)
                 .map_err(anyhow::Error::from)
                 .context("missing or invalid commands export")?;
@@ -225,6 +248,15 @@ impl Runtime {
             hooks::HookPlugin::new(&mut self.store, &self.instance)
                 .map_err(anyhow::Error::from)
                 .context("missing or invalid hooks export")?;
+        }
+        if registrations
+            .commands
+            .values()
+            .any(|command| command.motion.is_some())
+        {
+            motion::MotionPlugin::new(&mut self.store, &self.instance)
+                .map_err(anyhow::Error::from)
+                .context("missing or invalid motions export")?;
         }
         Ok(())
     }
@@ -263,5 +295,17 @@ impl Runtime {
             .take()
             .expect("editor context is active while a handler runs");
         Ok(result?.map(|()| execution.finish()))
+    }
+    pub(crate) fn step(
+        &mut self,
+        name: &str,
+        view: &Viewport,
+        query: &str,
+        key: Key,
+    ) -> wasmtime::Result<std::result::Result<Outcome, String>> {
+        self.store.set_fuel(FUEL)?;
+        motion::MotionPlugin::new(&mut self.store, &self.instance)?
+            .mitos_plugin_motions()
+            .call_step(&mut self.store, name, view, query, key)
     }
 }

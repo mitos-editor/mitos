@@ -4,9 +4,10 @@
 > Plugins are experimental. Changes to the plugin API or package format may
 > break existing plugins.
 
-Plugins can add commands, themes, and language support to Mitos. A command
-might change selected text, run a test, or show problems in a file. Some
-plugins check files automatically when you open or save them.
+Plugins can add commands, motions, themes, and language support to Mitos. A
+command might change selected text, run a test, or show problems in a file. A
+motion can label matches so you can jump to one. Some plugins check files
+automatically when you open or save them.
 
 ## Install a plugin
 

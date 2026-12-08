@@ -157,6 +157,13 @@ execution trust, reload the plugin, or exit the editor.
 Mitos limits concurrent processes and captured output. Use `run_process`
 when your callback needs to read a tool's output.
 
+## Add a motion
+
+Use the `motion-plugin` world. Call `register-motion` in the registration
+hook and implement the `motions.step` callback. A motion can show jump labels, respond as the user types, and move the cursor
+or extend the selection. Positions use Unicode character offsets. Mitos
+clears the labels when the motion ends or the user changes views.
+
 ## Share your plugin
 
 Put the manifest, the component if needed, and any declared assets in a
