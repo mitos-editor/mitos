@@ -121,3 +121,28 @@ interface buffer-commands {
 world buffer-plugin {
     export buffer-commands;
 }
+
+interface motions {
+    variant key { character(u32), backspace, enter }
+
+    record viewport {
+        /// Character offset of the first character in text.
+        offset: u32,
+        text: string,
+        cursor: u32,
+        alphabet: list<u32>,
+    }
+
+    record label { position: u32, character: u32 }
+    record preview { query: string, labels: list<label> }
+    enum edge { before, at, after }
+    record jump { position: u32, edge: edge }
+    enum line-motion { start, first-nonblank, end, end-with-newline }
+    variant outcome { preview(preview), jump(jump), line(line-motion), cancel }
+
+    step: func(name: string, view: viewport, query: string, input: key) -> result<outcome, string>;
+}
+
+world motion-plugin {
+    export motions;
+}

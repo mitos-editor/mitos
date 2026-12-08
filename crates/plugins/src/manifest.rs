@@ -108,6 +108,12 @@ pub(super) fn read_package(directory: &Path, id: &str) -> Result<Option<PackageM
             );
         }
         ensure!(valid_identifier(name), "invalid command name '{name}'");
+        if command.motion.is_some() {
+            ensure!(
+                !command.selections && !command.buffer && command.process.is_none(),
+                "'{name}' motion has its own input and cannot use selections, buffer, or a process"
+            );
+        }
         ensure!(
             !command.description.trim().is_empty(),
             "missing description for '{name}'"

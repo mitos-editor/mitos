@@ -1,8 +1,8 @@
 # WASM plugins
 
-Plugins can add WebAssembly commands and analyze tool results. Packages can
-also contribute themes, language definitions, Tree-sitter queries, and language
-server settings. The plugin API is experimental.
+Plugins can add WebAssembly commands, tool result analyzers, and interactive
+motions. Packages can also contribute themes, language definitions, Tree-sitter
+queries, and language server settings. The plugin API is experimental.
 
 ## Write a plugin
 
@@ -162,6 +162,14 @@ A tool uses the event's file and still requires a trusted workspace. Event
 runs happen in the background without setting the status bar. Pending runs
 for the same document, command, and event coalesce. The queue is bounded and
 discards older pending work when full.
+
+## Motions
+
+A `[commands.<name>.motion]` table selects the `motions` interface.
+The guest receives the logical viewport, cursor position, label alphabet,
+query, and next key, and returns a preview, a jump, a line motion, or cancel.
+Use Unicode character offsets. Mitos owns the motion session and clears labels
+when it ends or the view changes.
 
 ## Loading and limits
 

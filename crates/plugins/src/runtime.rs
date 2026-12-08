@@ -19,6 +19,9 @@ mod tool {
         with: { "mitos:plugin/diagnostics": super::buffer::mitos::plugin::diagnostics },
     });
 }
+mod motion {
+    wasmtime::component::bindgen!({ path: "wit", world: "motion-plugin" });
+}
 
 #[cfg(test)]
 pub(crate) use buffer::exports::mitos::plugin::buffer_commands::Edit;
@@ -32,6 +35,7 @@ pub use buffer::mitos::plugin::diagnostics::Severity;
 pub(crate) use buffer::mitos::plugin::diagnostics::{Batch, Location};
 use buffer::BufferPlugin;
 pub(crate) use exports::mitos::plugin::commands::{Request, Response};
+pub use motion::exports::mitos::plugin::motions::{Edge, Key, LineMotion, Outcome, Viewport};
 pub use tool::exports::mitos::plugin::tool_results::ProcessOutput;
 use tool::{exports::mitos::plugin::tool_results::Report, ToolPlugin};
 
@@ -83,7 +87,7 @@ impl Runtime {
         if manifest
             .commands
             .values()
-            .any(|command| command.process.is_none() && !command.buffer)
+            .any(|command| command.process.is_none() && !command.buffer && command.motion.is_none())
         {
             Plugin::new(&mut self.store, &self.instance)
                 .map_err(anyhow::Error::from)
@@ -102,6 +106,15 @@ impl Runtime {
             BufferPlugin::new(&mut self.store, &self.instance)
                 .map_err(anyhow::Error::from)
                 .context("missing or invalid buffer-commands export")?;
+        }
+        if manifest
+            .commands
+            .values()
+            .any(|command| command.motion.is_some())
+        {
+            motion::MotionPlugin::new(&mut self.store, &self.instance)
+                .map_err(anyhow::Error::from)
+                .context("missing or invalid motions export")?;
         }
         Ok(())
     }
@@ -135,5 +148,18 @@ impl Runtime {
         ToolPlugin::new(&mut self.store, &self.instance)?
             .mitos_plugin_tool_results()
             .call_analyze(&mut self.store, name, output)
+    }
+
+    pub(crate) fn step(
+        &mut self,
+        name: &str,
+        view: &Viewport,
+        query: &str,
+        key: Key,
+    ) -> wasmtime::Result<std::result::Result<Outcome, String>> {
+        self.store.set_fuel(FUEL)?;
+        motion::MotionPlugin::new(&mut self.store, &self.instance)?
+            .mitos_plugin_motions()
+            .call_step(&mut self.store, name, view, query, key)
     }
 }
