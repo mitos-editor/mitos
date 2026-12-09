@@ -870,9 +870,9 @@ pub struct SearchConfig {
 #[serde(rename_all = "kebab-case")]
 pub enum SearchHighlightMode {
     /// Highlight while typing a search and after running it.
-    #[default]
     Persistent,
     /// Highlight only while typing in the buffer search prompt.
+    #[default]
     Preview,
     /// Only show the search's selection.
     Off,

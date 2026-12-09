@@ -70,10 +70,8 @@ async fn search_highlight_mode_controls_the_rendered_overlay() -> anyhow::Result
     let view = app.editor.tree.focus();
 
     keys(&mut app, "/one<ret>").await?;
-    assert!(has_search_overlay(&app, view));
-
-    keys(&mut app, ":set search.highlight preview<ret>").await?;
     assert!(!has_search_overlay(&app, view));
+
     keys(&mut app, "/one").await?;
     assert!(has_search_overlay(&app, view));
     keys(&mut app, "<esc>").await?;
@@ -104,6 +102,7 @@ async fn search_highlight_mode_controls_the_rendered_overlay() -> anyhow::Result
 async fn clear_search_highlights_affects_only_the_focused_split() -> anyhow::Result<()> {
     let mut app = search_highlight_app()?;
     let other = app.editor.tree.focus();
+    keys(&mut app, ":set search.highlight persistent<ret>").await?;
     keys(&mut app, "/one<ret><C-w>v/one<ret>").await?;
     let focused = app.editor.tree.focus();
     assert_ne!(focused, other);
