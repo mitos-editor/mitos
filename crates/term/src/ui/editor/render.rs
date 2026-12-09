@@ -524,7 +524,8 @@ impl PaneRenderer {
         }
 
         highlights::diagnostic_highlights(doc, theme, &mut overlays);
-        if let Some(query) = doc.search_highlight(view.id)
+        if let Some(highlight) = doc.search_highlight(view.id)
+            && let Some(query) = highlight.visible_query(config.search.highlight)
             && let Some(overlay) = highlights::search_highlights(query, layout, ranges, theme)
         {
             overlays.push(overlay);

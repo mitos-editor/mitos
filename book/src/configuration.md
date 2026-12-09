@@ -739,6 +739,7 @@ enable delayed saving.
 | `smart-case` | boolean | `true` | Search case-insensitively unless the pattern contains an uppercase character. |
 | `wrap-around` | boolean | `true` | Continue at the other end of the document after the last match or change. |
 | `max-matches` | nonnegative integer or `"none"` | `100` | Limit the search-position counting scan; both the match index and total may be capped. `"none"` removes the match limit, while the time budget still applies. |
+| `highlight` | `"persistent"`, `"preview"`, or `"off"` | `"persistent"` | Highlight other matches after a buffer search, only while typing in the search prompt, or never. |
 
 ### `[editor.rulers]`
 

@@ -19,7 +19,7 @@ use view::{
     align_view,
     document::Mode,
     features::{
-        buffer_search::Query,
+        buffer_search::{Highlight, Query},
         workspace_search::{Request as SearchRequest, WorkspaceSearch},
     },
     quicklist::{QuicklistEntry, QuicklistPosition, QuicklistTarget},
@@ -50,13 +50,16 @@ fn searcher(cx: &mut Context, direction: Direction) {
         Some(reg),
         ui::completers::none,
         move |cx, query, _, event| {
-            if event == PromptEvent::Validate {
-                cx.editor.registers.last_search_register = reg;
-            } else if event != PromptEvent::Update {
-                return;
-            }
+            let highlight = match event {
+                PromptEvent::Update => Highlight::Preview(query),
+                PromptEvent::Validate => {
+                    cx.editor.registers.last_search_register = reg;
+                    Highlight::Committed(query)
+                }
+                PromptEvent::Abort => return,
+            };
             cx.editor
-                .search_buffer(&query, movement, direction, 1, wrap_around);
+                .search_buffer(highlight, movement, direction, 1, wrap_around);
         },
     );
 }
@@ -73,10 +76,13 @@ fn search_next_or_prev_impl(cx: &mut Context, movement: Movement, direction: Dir
         let is_crlf = doc!(cx.editor).line_ending == LineEnding::Crlf;
         match Query::new(&query, search_config.smart_case, is_crlf) {
             Ok(query) => {
-                if let view::editor::SearchOutcome::NotFound =
-                    cx.editor
-                        .search_buffer(&query, movement, direction, count, wrap_around)
-                {
+                if let view::editor::SearchOutcome::NotFound = cx.editor.search_buffer(
+                    Highlight::Committed(query),
+                    movement,
+                    direction,
+                    count,
+                    wrap_around,
+                ) {
                     cx.editor.set_error(|| "No more matches")
                 }
             }
@@ -173,6 +179,15 @@ pub(super) fn make_search_word_bounded(cx: &mut Context) {
         }
         Err(err) => cx.editor.set_error(|| err.to_string()),
     }
+}
+
+pub(super) fn clear_search_highlights(
+    cx: &mut crate::compositor::Context,
+    _args: command_line::Args,
+) -> anyhow::Result<()> {
+    let (view, doc) = current!(cx.editor);
+    doc.set_search_highlight(view.id, None);
+    Ok(())
 }
 
 struct GlobalSearchConfig {
