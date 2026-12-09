@@ -108,7 +108,11 @@ impl Args {
                     let mut path = || {
                         argv.next()
                             .filter(|arg| literal || !arg.as_encoded_bytes().starts_with(b"-"))
-                            .map(|arg| stdx::path::canonicalize(PathBuf::from(arg)))
+                            .map(|arg| {
+                                view::features::change_review::resolve_file_comparison_path(
+                                    Path::new(&arg),
+                                )
+                            })
                             .ok_or_else(|| anyhow::anyhow!("--diff requires two file paths"))
                     };
                     args.diff = Some([path()?, path()?]);
@@ -331,6 +335,18 @@ mod tests {
         let args = Args::parse_args_from(["ms", "--diff", "same", "same"]).unwrap();
         let [before, after] = args.diff.unwrap();
         assert_eq!(before, after);
+    }
+
+    #[test]
+    fn diff_preserves_the_empty_side() {
+        let args = Args::parse_args_from(["ms", "--diff", "--", "/dev/null", "file"]).unwrap();
+        assert_eq!(args.diff.unwrap()[0], PathBuf::from("/dev/null"));
+
+        #[cfg(windows)]
+        for device in ["NUL", r"\\.\nul"] {
+            let args = Args::parse_args_from(["ms", "--diff", "file", device]).unwrap();
+            assert_eq!(args.diff.unwrap()[1], PathBuf::from("/dev/null"));
+        }
     }
 
     #[test]

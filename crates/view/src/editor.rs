@@ -869,10 +869,8 @@ impl Editor {
                 let review = doc.review().filter(|review| review.is_live());
                 let mut demand = Demand::default();
                 if let Some(review) = review {
-                    if let Some(base) = review.file_base() {
-                        demand
-                            .source_files
-                            .extend([base.to_owned(), review.path().to_owned()]);
+                    if let Some(paths) = review.comparison_source_paths() {
+                        demand.source_files.extend(paths.map(Path::to_owned));
                     } else if let Some(parent) = review.path().parent() {
                         demand.roots.push(parent.to_owned());
                     }

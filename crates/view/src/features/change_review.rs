@@ -323,9 +323,10 @@ impl ReviewRequest {
     }
 
     fn stamp(&self) -> RepositoryStamp {
-        let mut paths = vec![self.path.clone()];
+        let mut paths = Vec::new();
         match &self.input {
             ReviewInput::Repository(input) => {
+                paths.push(self.path.clone());
                 let directory = self
                     .path
                     .parent()
@@ -352,9 +353,10 @@ impl ReviewRequest {
                 }
             }
             ReviewInput::Files(input) => {
-                paths.push(input.base.clone());
-                paths.push(stdx::path::canonicalize_existing(&input.base));
-                paths.push(stdx::path::canonicalize_existing(&self.path));
+                for path in comparison_source_paths([&input.base, &self.path]) {
+                    paths.push(path.to_owned());
+                    paths.push(stdx::path::canonicalize_existing(path));
+                }
             }
         }
         paths.sort();
@@ -480,6 +482,30 @@ impl ReviewRequest {
     }
 }
 
+const EMPTY_COMPARISON_PATH: &str = "/dev/null";
+
+/// Preserve Git's missing-side operand before resolving paths against the working directory.
+pub fn resolve_file_comparison_path(path: &Path) -> PathBuf {
+    let bytes = path.as_os_str().as_encoded_bytes();
+    if is_empty_comparison_path(path)
+        || (cfg!(windows)
+            && (bytes.eq_ignore_ascii_case(b"NUL") || bytes.eq_ignore_ascii_case(br"\\.\NUL")))
+    {
+        return EMPTY_COMPARISON_PATH.into();
+    }
+    stdx::path::canonicalize(path)
+}
+
+fn is_empty_comparison_path(path: &Path) -> bool {
+    path == Path::new(EMPTY_COMPARISON_PATH)
+}
+
+fn comparison_source_paths(paths: [&Path; 2]) -> impl Iterator<Item = &Path> {
+    paths
+        .into_iter()
+        .filter(|path| !is_empty_comparison_path(path))
+}
+
 fn check_file(path: &Path) -> Result<()> {
     let metadata = path
         .metadata()
@@ -493,6 +519,9 @@ fn check_file(path: &Path) -> Result<()> {
 }
 
 fn read_file(path: &Path) -> Result<Rope> {
+    if is_empty_comparison_path(path) {
+        return Ok(Rope::new());
+    }
     check_file(path)?;
     let mut bytes = Vec::new();
     File::open(path)

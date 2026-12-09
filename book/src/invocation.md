@@ -34,6 +34,11 @@ The files can be anywhere, including outside a repository. For the two-file
 `pacdiff` workflow, run `DIFFPROG='ms --diff' pacdiff`. Use
 `ms --diff -- -before.conf -after.conf` for paths that start with a dash.
 
+Use `/dev/null` for an empty side. For a deletion such as
+`ms --diff before.conf /dev/null`, Mitos opens the review in a single pane.
+See [Use Mitos with Git difftool](./version-control.md#use-mitos-with-git-difftool)
+to compare versions selected by Git.
+
 ## Choose the layout and working directory
 
 ```sh

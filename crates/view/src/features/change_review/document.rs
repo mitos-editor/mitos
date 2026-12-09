@@ -109,6 +109,10 @@ impl ReviewDocument {
             Request::Historical(_) => None,
         }
     }
+    pub(crate) fn comparison_source_paths(&self) -> Option<impl Iterator<Item = &Path>> {
+        let base = self.file_base()?;
+        Some(super::comparison_source_paths([base, self.path()]))
+    }
     pub fn workspace(&self) -> &Path {
         self.request.workspace()
     }
@@ -160,17 +164,20 @@ struct Computed {
 }
 
 impl Editor {
-    /// Open a unified review beside the real document so editing and saving use
-    /// the ordinary file buffer, including its workspace and VCS features.
+    /// Open a unified review beside the editable file when the comparison has one.
     pub fn open_file_comparison(&mut self, before: &Path, after: &Path) -> Result<()> {
-        let before = stdx::path::canonicalize(before);
-        let after = stdx::path::canonicalize(after);
-        super::check_file(&before)?;
-        super::check_file(&after)?;
-        let target = self.open(&after, Action::Load)?;
+        let [before, after] = [before, after].map(super::resolve_file_comparison_path);
+        for path in super::comparison_source_paths([&before, &after]) {
+            super::check_file(path)?;
+        }
+        let target = (!super::is_empty_comparison_path(&after))
+            .then(|| self.open(&after, Action::Load))
+            .transpose()?;
         let request = ReviewRequest::for_files(self, &before, &after);
         self.open_review(request, Action::VerticalSplit, None);
-        self.switch(target, Action::VerticalSplit);
+        if let Some(target) = target {
+            self.switch(target, Action::VerticalSplit);
+        }
         Ok(())
     }
 
@@ -588,6 +595,10 @@ impl Editor {
             .ok_or_else(|| anyhow::anyhow!("The current buffer is not a diff review"))?;
         let path = state.path().to_owned();
         let file_comparison = state.file_base().is_some();
+        ensure!(
+            !file_comparison || !super::is_empty_comparison_path(&path),
+            "The right side has no file to open"
+        );
         if jump && let Request::Historical(request) = &state.request {
             ensure!(!state.loading, "Wait for the review to finish loading");
             let source = state

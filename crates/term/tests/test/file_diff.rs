@@ -45,7 +45,10 @@ async fn file_diff_jumps_to_the_editable_pane_and_follows_unsaved_edits() -> any
     std::fs::write(&after, "header\ncurrent value\nfooter\n")?;
     let mut app = open_diff([before.clone(), after.clone()], test_config())?;
     let right = current_ref!(app.editor).0.id;
-    assert_eq!(current_ref!(app.editor).1.path(), Some(after.as_path()));
+    assert_eq!(
+        current_ref!(app.editor).1.path().unwrap().canonicalize()?,
+        after.canonicalize()?
+    );
     let (review_view, review_id) = app
         .editor
         .tree
@@ -118,6 +121,56 @@ async fn file_diff_polls_the_baseline_when_native_watching_is_disabled() -> anyh
     wait_for_review(&mut app, review, "before").await?;
     std::fs::write(before, "baseline updated externally\n")?;
     wait_for_review(&mut app, review, "baseline updated externally").await?;
+    assert!(app.close().await.is_empty());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn file_diff_opens_an_editable_added_file() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let file = dir.path().join("added file.txt");
+    std::fs::write(&file, "new line\n")?;
+    let mut app = open_diff([PathBuf::from("/dev/null"), file.clone()], test_config())?;
+    let target = current_ref!(app.editor).1;
+    assert_eq!(target.path().unwrap().canonicalize()?, file.canonicalize()?);
+    assert!(!target.is_readonly());
+    let review_id = app
+        .editor
+        .documents()
+        .find(|doc| doc.review().is_some())
+        .unwrap()
+        .id();
+    wait_for_review(&mut app, review_id, "new line").await?;
+    let review = app
+        .editor
+        .document(review_id)
+        .unwrap()
+        .review()
+        .unwrap()
+        .review();
+    assert_eq!((review.additions, review.deletions), (1, 0));
+    assert!(app.close().await.is_empty());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn file_diff_reviews_deleted_text_in_a_single_pane() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let file = dir.path().join("old file.txt");
+    std::fs::write(&file, "old line\n")?;
+    let mut app = open_diff([file, PathBuf::from("/dev/null")], test_config())?;
+    let review_id = current_ref!(app.editor).1.id();
+    wait_for_review(&mut app, review_id, "old line").await?;
+    let doc = current_ref!(app.editor).1;
+    assert!(doc.is_readonly());
+    let review = doc.review().unwrap().review();
+    assert_eq!((review.additions, review.deletions), (0, 1));
+    assert_eq!(app.editor.tree.views().count(), 1);
+    let error = app
+        .editor
+        .open_review_source(true, view::editor::Action::Replace)
+        .unwrap_err();
+    assert_eq!(error.to_string(), "The right side has no file to open");
     assert!(app.close().await.is_empty());
     Ok(())
 }

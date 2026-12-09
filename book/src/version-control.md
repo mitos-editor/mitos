@@ -158,6 +158,30 @@ To review two files side by side:
 Binary files and submodules show an explanation instead of a text diff. Very
 large files may be rejected, or their diffs shortened with a notice.
 
+### Use Mitos with Git difftool
+
+Use Mitos as the interactive viewer for a Git comparison:
+
+```sh
+git difftool --no-prompt --extcmd='ms --diff --' -- path/to/file
+git difftool --no-prompt --extcmd='ms --diff --' --cached
+```
+
+Git selects the versions using the same revision, staging, and path arguments
+as `git diff` and opens one review per changed file. Added and deleted files
+appear as comparisons against an empty side.
+
+To save the command as a named tool:
+
+```sh
+git config --global difftool.mitos.cmd 'ms --diff -- "$LOCAL" "$REMOTE"'
+git difftool --no-prompt --tool=mitos
+```
+
+When Git passes a working-tree file on the right, `:write` saves edits to that
+file. Git also passes temporary files for some comparisons. Git discards those
+copies after you close Mitos.
+
 ### Inspecting the current change
 
 Press `Space g i` or run `:vcs-show-change` to inspect the change at the cursor in a
