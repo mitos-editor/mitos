@@ -19,6 +19,5 @@
 
 (identifier) @local.reference
 
-; Leading-dot members resolve through their inferred type.
-((field_expression !object) @local.scope
-  (#set! local.scope-inherits false))
+; Only the object of a field expression can refer to a local binding.
+(field_expression member: (identifier) @_)
