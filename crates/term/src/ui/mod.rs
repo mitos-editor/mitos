@@ -168,10 +168,10 @@ fn search_prompt_impl(
                     doc.set_view_offset(view.id, offset_snapshot);
                     doc.finish_selection_preview(view.id);
                     if highlight_search {
-                        let query = (doc.version() == highlight_version)
+                        let highlight = (doc.version() == highlight_version)
                             .then(|| highlight_snapshot.clone())
                             .flatten();
-                        doc.set_search_highlight(view.id, query);
+                        doc.set_search_highlight(view.id, highlight);
                     }
                 }
                 PromptEvent::Update | PromptEvent::Validate => {
@@ -216,7 +216,9 @@ fn search_prompt_impl(
                                         },
                                     )
                                 {
-                                    doc_mut!(cx.editor, &doc_id).finish_selection_preview(view_id);
+                                    let doc = doc_mut!(cx.editor, &doc_id);
+                                    doc.set_search_highlight(view_id, None);
+                                    doc.finish_selection_preview(view_id);
                                     cx.editor.set_error(|| err.to_string());
                                     return;
                                 }

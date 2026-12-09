@@ -861,6 +861,21 @@ pub struct SearchConfig {
     pub wrap_around: bool,
     /// Maximum counted matches. The time budget still applies with `"none"`.
     pub max_matches: OptionToml<usize>,
+    /// When to highlight other matches in the current buffer.
+    pub highlight: SearchHighlightMode,
+}
+
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SearchHighlightMode {
+    /// Highlight while typing a search and after running it.
+    #[default]
+    Persistent,
+    /// Highlight only while typing in the buffer search prompt.
+    Preview,
+    /// Only show the search's selection.
+    Off,
 }
 
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
@@ -1456,6 +1471,7 @@ impl Default for SearchConfig {
             wrap_around: true,
             smart_case: true,
             max_matches: OptionToml::Some(100),
+            highlight: SearchHighlightMode::default(),
         }
     }
 }

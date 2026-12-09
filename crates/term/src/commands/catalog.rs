@@ -1205,6 +1205,13 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         args: CommandArgs::new(&[completers::setting], &[]),
     },
     TypableCommand {
+        name: "clear-search-highlights",
+        aliases: &[],
+        doc: "Clear search highlights in the focused split.",
+        action: CommandAction::Committed(super::search::clear_search_highlights),
+        args: CommandArgs::new(&[], &[]),
+    },
+    TypableCommand {
         name: "sort",
         aliases: &[],
         doc: "Stably sort selected contents. Supports --numeric (-n), --natural (-N), --length (-l), --key (-k) REGEX and --ignore-leading-blanks (-b), plus --insensitive (-i) and --reverse (-r).",
