@@ -19,6 +19,21 @@ Use `ms +42 src/main.rs` to open the first file at line 42, or
 `ms + src/main.rs` to start at its last line. Use `--` before a filename that
 starts with a dash: `ms -- -notes.txt`.
 
+## Compare two files
+
+```sh
+ms --diff before.conf after.conf
+```
+
+Mitos shows a unified diff on the left and opens `after.conf` for editing on
+the right. The review follows unsaved edits. In the review, use `[g` and `]g`
+to move between hunks and `Enter` to jump to the matching line in `after.conf`.
+Use `:write` in the right pane to save your edits.
+
+The files can be anywhere, including outside a repository. For the two-file
+`pacdiff` workflow, run `DIFFPROG='ms --diff' pacdiff`. Use
+`ms --diff -- -before.conf -after.conf` for paths that start with a dash.
+
 ## Choose the layout and working directory
 
 ```sh

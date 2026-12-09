@@ -92,6 +92,9 @@ See [Component keys](./remapping.md#component-keys).
 
 ### Review buffers
 
+To compare two files directly, start Mitos with
+[`ms --diff <before> <after>`](./invocation.md#compare-two-files).
+
 Run `:vcs-diff` to compare the current file with `HEAD`, including unsaved edits.
 Choose another comparison with:
 

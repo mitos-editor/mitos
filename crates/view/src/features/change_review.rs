@@ -1,12 +1,19 @@
 //! Immutable comparison capture and background work shared by frontends.
 
-use anyhow::{ensure, Result};
+use anyhow::{ensure, Context, Result};
 use editor_core::{
     encoding::{self, Encoding},
     Rope,
 };
-use std::{path::PathBuf, sync::Arc, time::SystemTime};
-use vcs::{ComparisonKind, FileStatus, MAX_REVIEW_BYTES};
+use std::{
+    fs::File,
+    io::Read,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::SystemTime,
+};
+use text_diff::MAX_REVIEW_BYTES;
+use vcs::{ComparisonKind, FileStatus};
 
 use crate::{DocumentId, Editor};
 
@@ -36,6 +43,8 @@ pub enum ReviewComparison {
     Head,
     /// HEAD compared with the saved working file, independent of open buffers.
     HeadToWorktree,
+    /// An arbitrary file on disk compared with the current editor buffer.
+    Files,
 }
 
 impl ReviewComparison {
@@ -46,6 +55,7 @@ impl ReviewComparison {
             Self::Unstaged => "unstaged",
             Self::Buffer => "buffer",
             Self::Head | Self::HeadToWorktree => "HEAD",
+            Self::Files => "files",
         }
     }
 
@@ -57,11 +67,12 @@ impl ReviewComparison {
             Self::Buffer => "Unsaved · index → buffer",
             Self::Head => "Changes · HEAD → buffer",
             Self::HeadToWorktree => "Changes · HEAD → working tree",
+            Self::Files => "File comparison",
         }
     }
 
     fn uses_buffer(self) -> bool {
-        matches!(self, Self::Buffer | Self::Head)
+        matches!(self, Self::Buffer | Self::Head | Self::Files)
     }
 }
 
@@ -69,17 +80,61 @@ impl ReviewComparison {
 #[derive(Clone)]
 pub struct ReviewRequest {
     worker: Arc<tokio::sync::Semaphore>,
-    providers: vcs::DiffProviderRegistry,
-    status: FileStatus,
-    fresh_status: bool,
+    input: ReviewInput,
+    path: PathBuf,
     prefer_conflicts: bool,
     comparison: ReviewComparison,
-    trust_full: bool,
     buffer: Option<Rope>,
     document: Option<(DocumentId, i32)>,
     encoding: Option<&'static Encoding>,
-    workspace: std::path::PathBuf,
+    workspace: PathBuf,
     context: LanguageContext,
+}
+
+#[derive(Clone)]
+enum ReviewInput {
+    Repository(RepositoryInput),
+    Files(FileInput),
+}
+
+#[derive(Clone)]
+struct RepositoryInput {
+    providers: vcs::DiffProviderRegistry,
+    status: FileStatus,
+    fresh_status: bool,
+    trust_full: bool,
+}
+
+#[derive(Clone)]
+struct FileInput {
+    base: PathBuf,
+    base_context: LanguageContext,
+    binary_buffer: bool,
+}
+
+impl ReviewInput {
+    fn same_target(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Repository(a), Self::Repository(b)) => {
+                a.status == b.status
+                    && a.fresh_status == b.fresh_status
+                    && a.trust_full == b.trust_full
+            }
+            (Self::Files(a), Self::Files(b)) => {
+                a.base == b.base
+                    && a.base_context.current(&b.base_context)
+                    && a.binary_buffer == b.binary_buffer
+            }
+            _ => false,
+        }
+    }
+}
+
+fn repository_trusted(editor: &Editor, workspace: &Path) -> bool {
+    editor
+        .workspace_trust
+        .query(workspace, workspace::trust::TrustQuery::Git)
+        .is_trusted()
 }
 
 #[derive(PartialEq, Eq)]
@@ -146,31 +201,63 @@ impl ReviewRequest {
         editor: &Editor,
         status: &FileStatus,
         comparison: ReviewComparison,
-        workspace: &std::path::Path,
+        workspace: &Path,
     ) -> Self {
-        let document = editor.document_by_path(status.path());
-        let workspace = document
-            .map_or(workspace, |doc| doc.workspace_root())
-            .to_owned();
+        Self::capture(
+            editor,
+            status.path(),
+            comparison,
+            workspace,
+            |workspace, _| {
+                ReviewInput::Repository(RepositoryInput {
+                    providers: editor.diff_providers.clone(),
+                    status: status.clone(),
+                    fresh_status: false,
+                    trust_full: repository_trusted(editor, workspace),
+                })
+            },
+        )
+    }
+
+    fn for_files(editor: &Editor, base: &Path, path: &Path) -> Self {
+        Self::capture(
+            editor,
+            path,
+            ReviewComparison::Files,
+            editor.workspace().root(),
+            |_, document| {
+                ReviewInput::Files(FileInput {
+                    base: base.to_owned(),
+                    base_context: LanguageContext::historical(editor, base),
+                    binary_buffer: document.is_some_and(crate::Document::is_binary),
+                })
+            },
+        )
+    }
+
+    fn capture(
+        editor: &Editor,
+        path: &Path,
+        comparison: ReviewComparison,
+        workspace: &Path,
+        input: impl FnOnce(&Path, Option<&crate::Document>) -> ReviewInput,
+    ) -> Self {
+        let document = editor.document_by_path(path);
+        let workspace = document.map_or(workspace, |doc| doc.workspace_root());
         Self {
             worker: editor.handlers.change_review.worker.clone(),
-            providers: editor.diff_providers.clone(),
-            status: status.clone(),
-            fresh_status: false,
+            input: input(workspace, document),
+            path: path.to_owned(),
             prefer_conflicts: false,
             comparison,
-            trust_full: editor
-                .workspace_trust
-                .query(&workspace, workspace::trust::TrustQuery::Git)
-                .is_trusted(),
             buffer: comparison
                 .uses_buffer()
                 .then(|| document.map(|doc| doc.text().clone()))
                 .flatten(),
             document: document.map(|doc| (doc.id(), doc.version())),
             encoding: document.map(|doc| doc.encoding()),
-            workspace,
-            context: LanguageContext::capture(editor, status.path()),
+            workspace: workspace.to_owned(),
+            context: LanguageContext::capture(editor, path),
         }
     }
 
@@ -182,64 +269,92 @@ impl ReviewRequest {
 
     /// Re-resolve renames and conflicts when opening directly or refreshing.
     pub fn with_fresh_status(mut self) -> Self {
-        self.fresh_status = true;
+        if let ReviewInput::Repository(input) = &mut self.input {
+            input.fresh_status = true;
+        }
         self
     }
 
+    fn refresh(&self, editor: &Editor) -> Self {
+        match &self.input {
+            ReviewInput::Repository(input) => {
+                Self::new(editor, &input.status, self.comparison, &self.workspace)
+                    .with_fresh_status()
+            }
+            ReviewInput::Files(input) => Self::for_files(editor, &input.base, &self.path),
+        }
+    }
+
+    fn file_base(&self) -> Option<&Path> {
+        match &self.input {
+            ReviewInput::Files(input) => Some(&input.base),
+            ReviewInput::Repository(_) => None,
+        }
+    }
+
     pub fn is_current(&self, editor: &Editor) -> bool {
-        self.context.is_current(editor, self.status.path())
-            && self.encoding
-                == editor
-                    .document_by_path(self.status.path())
-                    .map(|doc| doc.encoding())
-            && self.trust_full
-                == editor
-                    .workspace_trust
-                    .query(&self.workspace, workspace::trust::TrustQuery::Git)
-                    .is_trusted()
+        let document = editor.document_by_path(&self.path);
+        let input_is_current = match &self.input {
+            ReviewInput::Repository(input) => {
+                input.trust_full == repository_trusted(editor, &self.workspace)
+            }
+            ReviewInput::Files(input) => {
+                input.binary_buffer == document.is_some_and(crate::Document::is_binary)
+                    && input
+                        .base_context
+                        .current(&LanguageContext::historical(editor, &input.base))
+            }
+        };
+        self.context.is_current(editor, &self.path)
+            && self.encoding == document.map(|doc| doc.encoding())
+            && input_is_current
             && (!self.comparison.uses_buffer()
-                || match self.document {
-                    Some((id, version)) => editor.document(id).is_some_and(|doc| {
-                        doc.version() == version && doc.path() == Some(self.status.path())
-                    }),
-                    None => editor.document_by_path(self.status.path()).is_none(),
-                })
+                || self.document == document.map(|doc| (doc.id(), doc.version())))
     }
 
     pub fn same_target(&self, other: &Self) -> bool {
         self.prefer_conflicts == other.prefer_conflicts
-            && self.status == other.status
-            && self.fresh_status == other.fresh_status
+            && self.path == other.path
+            && self.input.same_target(&other.input)
             && self.encoding == other.encoding
             && self.context.current(&other.context)
             && self.comparison == other.comparison
-            && self.trust_full == other.trust_full
             && (!self.comparison.uses_buffer() || self.document == other.document)
     }
 
     fn stamp(&self) -> RepositoryStamp {
-        let directory = self
-            .status
-            .path()
-            .parent()
-            .and_then(|path| path.ancestors().find(|path| path.is_dir()))
-            .unwrap_or(&self.workspace);
-        let mut paths = self
-            .providers
-            .repository_watches(directory, self.trust_full)
-            .paths;
-        paths.extend(
-            directory
-                .ancestors()
-                .map(|path| path.join(".gitattributes")),
-        );
-        paths.push(self.status.path().to_owned());
-        for change in [&self.status.staged, &self.status.unstaged]
-            .into_iter()
-            .flatten()
-        {
-            if let vcs::FileChange::Renamed { from_path, .. } = change {
-                paths.push(from_path.clone());
+        let mut paths = vec![self.path.clone()];
+        match &self.input {
+            ReviewInput::Repository(input) => {
+                let directory = self
+                    .path
+                    .parent()
+                    .and_then(|path| path.ancestors().find(|path| path.is_dir()))
+                    .unwrap_or(&self.workspace);
+                paths.extend(
+                    input
+                        .providers
+                        .repository_watches(directory, input.trust_full)
+                        .paths,
+                );
+                paths.extend(
+                    directory
+                        .ancestors()
+                        .map(|path| path.join(".gitattributes")),
+                );
+                for change in [&input.status.staged, &input.status.unstaged]
+                    .into_iter()
+                    .flatten()
+                {
+                    if let vcs::FileChange::Renamed { from_path, .. } = change {
+                        paths.push(from_path.clone());
+                    }
+                }
+            }
+            ReviewInput::Files(input) => {
+                paths.push(input.base.clone());
+                paths.push(stdx::path::canonicalize_existing(&input.base));
+                paths.push(stdx::path::canonicalize_existing(&self.path));
             }
         }
         paths.sort();
@@ -284,7 +399,7 @@ impl ReviewRequest {
         ensure!(!canceled(), "Diff preview canceled");
         ensure!(
             stamp == self.stamp(),
-            "Repository changed while loading the diff; refreshing will retry"
+            "Source changed while loading the diff; refreshing will retry"
         );
         Ok(Arc::new(ReviewSnapshot {
             content,
@@ -314,6 +429,25 @@ impl ReviewRequest {
     }
 
     fn source(&self) -> Result<ReviewSource> {
+        if let Some(buffer) = &self.buffer {
+            ensure!(
+                buffer.len() <= MAX_REVIEW_BYTES,
+                "Buffer too large to review (limit 10 MiB)"
+            );
+        }
+        let input = match &self.input {
+            ReviewInput::Repository(input) => input,
+            ReviewInput::Files(input) => {
+                ensure!(!input.binary_buffer, "Binary file: text diff unavailable");
+                let before = read_file(&input.base)?;
+                let after = match &self.buffer {
+                    Some(buffer) => buffer.clone(),
+                    None => read_file(&self.path)?,
+                };
+                return Ok(ReviewSource::new(before, after, None, self.context.clone())
+                    .with_before_context(input.base_context.clone()));
+            }
+        };
         let kind = match self.comparison {
             ReviewComparison::Historical => {
                 anyhow::bail!("Historical sources require a captured revision")
@@ -326,28 +460,48 @@ impl ReviewRequest {
             ReviewComparison::Head | ReviewComparison::HeadToWorktree => {
                 ComparisonKind::HeadToWorktree
             }
+            ReviewComparison::Files => anyhow::bail!("File comparisons require two paths"),
         };
-        let comparison = if self.fresh_status {
-            self.providers
-                .read_current_comparison(&self.status, kind, self.trust_full)?
+        let comparison = if input.fresh_status {
+            input
+                .providers
+                .read_current_comparison(&input.status, kind, input.trust_full)?
         } else {
-            self.providers
-                .read_comparison(&self.status, kind, self.trust_full)?
+            input
+                .providers
+                .read_comparison(&input.status, kind, input.trust_full)?
         };
-        let (before, after) = if let Some(buffer) = self.buffer.clone() {
-            ensure!(
-                buffer.len() <= MAX_REVIEW_BYTES,
-                "Buffer too large to review (limit 10 MiB)"
-            );
-            (decode(&comparison.before, self.encoding)?, buffer)
-        } else {
-            (
-                decode(&comparison.before, self.encoding)?,
-                decode(&comparison.after, self.encoding)?,
-            )
+        let before = decode(&comparison.before, self.encoding)?;
+        let after = match &self.buffer {
+            Some(buffer) => buffer.clone(),
+            None => decode(&comparison.after, self.encoding)?,
         };
         Ok(ReviewSource::new(before, after, None, self.context.clone()))
     }
+}
+
+fn check_file(path: &Path) -> Result<()> {
+    let metadata = path
+        .metadata()
+        .with_context(|| format!("Could not access {}", path.display()))?;
+    ensure!(
+        metadata.is_file(),
+        "Expected a regular file: {}",
+        path.display()
+    );
+    Ok(())
+}
+
+fn read_file(path: &Path) -> Result<Rope> {
+    check_file(path)?;
+    let mut bytes = Vec::new();
+    File::open(path)
+        .and_then(|file| {
+            file.take(MAX_REVIEW_BYTES as u64 + 1)
+                .read_to_end(&mut bytes)
+        })
+        .with_context(|| format!("Could not read {}", path.display()))?;
+    decode(&bytes, None)
 }
 
 fn decode(bytes: &[u8], encoding: Option<&'static Encoding>) -> Result<Rope> {

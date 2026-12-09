@@ -69,6 +69,30 @@ async fn preview_contains(app: &mut TestApplication, needle: &str) -> anyhow::Re
     Ok(())
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn file_comparison_keeps_the_editable_buffers_repository_diff() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let before = dir.path().join("package.conf");
+    let after = dir.path().join("active.conf");
+    git(dir.path(), &["init"]);
+    std::fs::write(&after, "repository value\n")?;
+    git(dir.path(), &["add", "active.conf"]);
+    git(dir.path(), &["commit", "-m", "initial"]);
+    std::fs::write(&before, "package value\n")?;
+    std::fs::write(&after, "worktree value\n")?;
+
+    let mut app = super::file_diff::open_diff([before, after], test_config())?;
+    assert!(current_ref!(app.editor).1.diff_handle().is_some());
+    keys(&mut app, "iunsaved-<esc>:vcs-diff<ret>").await?;
+    ready(&mut app).await?;
+    let review = current_ref!(app.editor).1.text().to_string();
+    assert!(review.contains("repository value"));
+    assert!(review.contains("unsaved-worktree value"));
+    assert!(!review.contains("package value"));
+    assert!(app.close().await.is_empty());
+    Ok(())
+}
+
 #[cfg(feature = "jj")]
 #[tokio::test(flavor = "multi_thread")]
 async fn jujutsu_diff_command_compares_parent_with_unsaved_buffer() -> anyhow::Result<()> {

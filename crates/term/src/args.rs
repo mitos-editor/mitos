@@ -2,6 +2,7 @@ use anyhow::Result;
 use editor_core::{pos_at_coords, Position, Range, RopeSlice};
 use indexmap::IndexMap;
 use std::{
+    ffi::OsString,
     ops,
     path::{Path, PathBuf},
 };
@@ -26,6 +27,7 @@ pub struct Args {
     pub migrate_config: Option<PathBuf>,
     pub stdout: bool,
     pub files: IndexMap<PathBuf, Vec<FileSelection>>,
+    pub diff: Option<[PathBuf; 2]>,
     pub stdin_position: Position,
     pub working_directory: Option<PathBuf>,
     pub resume_session: Option<uuid::Uuid>,
@@ -63,16 +65,23 @@ impl FileSelection {
 
 impl Args {
     pub fn parse_args() -> Result<Args> {
-        Self::parse_args_from(std::env::args())
+        Self::parse_args_from(std::env::args_os())
     }
 
     #[allow(clippy::too_many_lines)]
-    fn parse_args_from(argv: impl IntoIterator<Item = String>) -> Result<Args> {
+    fn parse_args_from(argv: impl IntoIterator<Item = impl Into<OsString>>) -> Result<Args> {
         let mut args = Args::default();
-        let mut argv = argv.into_iter().peekable();
+        let mut argv = argv.into_iter().map(Into::into).peekable();
         let mut line_number = None;
 
-        let mut insert_file = |arg: &str| {
+        let mut insert_file = |arg: OsString| {
+            let Some(arg) = arg.to_str() else {
+                args.files
+                    .entry(stdx::path::canonicalize(PathBuf::from(arg)))
+                    .or_default()
+                    .push(FileSelection::default());
+                return;
+            };
             let (filename, selection) = parse_file_selection(arg);
 
             // Before setting the working directory, resolve all the paths in args.files
@@ -84,7 +93,7 @@ impl Args {
         argv.next(); // skip the program, we don't care about that
 
         while let Some(arg) = argv.next() {
-            match arg.as_str() {
+            match arg.to_str().unwrap_or_default() {
                 "--" => break, // stop parsing at this point treat the remaining as files
                 "--version" => args.display_version = true,
                 "--help" => args.display_help = true,
@@ -93,6 +102,20 @@ impl Args {
                 "--no-color" => args.health_options.no_color = true,
                 "--tutor" => args.load_tutor = true,
                 "--no-restore" => args.no_restore = true,
+                "--diff" => {
+                    anyhow::ensure!(args.diff.is_none(), "--diff can only be used once");
+                    let literal = argv.next_if(|arg| arg == "--").is_some();
+                    let mut path = || {
+                        argv.next()
+                            .filter(|arg| literal || !arg.as_encoded_bytes().starts_with(b"-"))
+                            .map(|arg| stdx::path::canonicalize(PathBuf::from(arg)))
+                            .ok_or_else(|| anyhow::anyhow!("--diff requires two file paths"))
+                    };
+                    args.diff = Some([path()?, path()?]);
+                    if literal {
+                        break;
+                    }
+                }
                 "--vsplit" => match args.split {
                     Some(_) => anyhow::bail!("can only set a split once of a specific type"),
                     None => args.split = Some(Layout::Vertical),
@@ -103,9 +126,14 @@ impl Args {
                 },
                 "--health" => {
                     args.health = true;
-                    args.health_arg = argv.next_if(|opt| !opt.starts_with('-'));
+                    args.health_arg = argv
+                        .next_if(|opt| !opt.as_encoded_bytes().starts_with(b"-"))
+                        .map(|category| category.to_string_lossy().into_owned());
                 }
-                "--migrate-config" => match argv.next().filter(|arg| !arg.starts_with("--")) {
+                "--migrate-config" => match argv
+                    .next()
+                    .filter(|arg| !arg.as_encoded_bytes().starts_with(b"--"))
+                {
                     Some(path) => args.migrate_config = Some(path.into()),
                     None => anyhow::bail!("--migrate-config must specify a config file"),
                 },
@@ -115,17 +143,20 @@ impl Args {
                         anyhow::anyhow!("--resume-session requires a checkpoint ID")
                     })?;
                     args.resume_session = Some(
-                        id.parse()
-                            .map_err(|_| anyhow::anyhow!("invalid resume checkpoint ID"))?,
+                        id.to_str()
+                            .and_then(|id| id.parse().ok())
+                            .ok_or_else(|| anyhow::anyhow!("invalid resume checkpoint ID"))?,
                     );
                 }
-                "-g" | "--grammar" => match argv.next().as_deref() {
-                    Some("fetch") => args.fetch_grammars = true,
-                    Some("build") => args.build_grammars = true,
-                    _ => {
-                        anyhow::bail!("--grammar must be followed by either 'fetch' or 'build'")
+                "-g" | "--grammar" => {
+                    match argv.next().as_deref().and_then(std::ffi::OsStr::to_str) {
+                        Some("fetch") => args.fetch_grammars = true,
+                        Some("build") => args.build_grammars = true,
+                        _ => {
+                            anyhow::bail!("--grammar must be followed by either 'fetch' or 'build'")
+                        }
                     }
-                },
+                }
                 "-c" | "--config" => match argv.next().as_deref() {
                     Some(path) => args.config_file = Some(path.into()),
                     None => anyhow::bail!("--config must specify a path to read"),
@@ -162,24 +193,38 @@ impl Args {
                         }
                     }
                 }
-                arg if args.health && args.health_arg.is_none() => {
-                    args.health_arg = Some(arg.to_owned())
+                _ if args.health && args.health_arg.is_none() => {
+                    args.health_arg = Some(arg.to_string_lossy().into_owned())
                 }
                 "+" => line_number = Some(usize::MAX),
-                arg if arg.starts_with('+') => {
-                    match arg[1..].parse::<usize>() {
+                value if value.starts_with('+') => {
+                    match value[1..].parse::<usize>() {
                         Ok(n) => line_number = Some(n.saturating_sub(1)),
                         _ => insert_file(arg),
                     };
                 }
-                arg => insert_file(arg),
+                _ => insert_file(arg),
             }
         }
 
         // push the remaining args, if any to the files
         for arg in argv {
-            insert_file(&arg);
+            insert_file(arg);
         }
+
+        anyhow::ensure!(
+            args.diff.is_none()
+                || (args.files.is_empty()
+                    && args.split.is_none()
+                    && line_number.is_none()
+                    && args.resume_session.is_none()
+                    && !args.load_tutor
+                    && !args.health
+                    && !args.fetch_grammars
+                    && !args.build_grammars
+                    && args.migrate_config.is_none()),
+            "--diff opens exactly two files and cannot be combined with another opening mode"
+        );
 
         if let Some(line_number) = line_number {
             if let Some(first_selection) = args
@@ -274,6 +319,41 @@ mod tests {
     use crate::{application::TestApplication, config::Config};
     use editor_core::Position;
     use std::path::PathBuf;
+
+    #[test]
+    fn diff_takes_two_literal_paths() {
+        let args = Args::parse_args_from(["ms", "--diff", "--", "-config:15", "+27"]).unwrap();
+        let [before, after] = args.diff.unwrap();
+        assert!(before.ends_with("-config:15"));
+        assert!(after.ends_with("+27"));
+        assert!(args.files.is_empty());
+
+        let args = Args::parse_args_from(["ms", "--diff", "same", "same"]).unwrap();
+        let [before, after] = args.diff.unwrap();
+        assert_eq!(before, after);
+    }
+
+    #[test]
+    fn diff_rejects_missing_or_conflicting_arguments() {
+        for arguments in [
+            vec!["ms", "--diff"],
+            vec!["ms", "--diff", "before"],
+            vec!["ms", "--diff", "before", "--vsplit"],
+            vec!["ms", "--diff", "before", "after", "extra"],
+            vec!["ms", "--diff", "before", "after", "--tutor"],
+            vec!["ms", "--vsplit", "--diff", "before", "after"],
+            vec![
+                "ms",
+                "--diff",
+                "before",
+                "after",
+                "--resume-session",
+                "00000000-0000-0000-0000-000000000000",
+            ],
+        ] {
+            assert!(Args::parse_args_from(arguments).is_err());
+        }
+    }
 
     #[test]
     fn health_options_work_before_and_after_the_category() {

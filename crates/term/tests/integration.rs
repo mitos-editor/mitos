@@ -41,6 +41,7 @@ mod test {
     mod document_features;
     mod document_symbols;
     mod editing_hooks;
+    mod file_diff;
     mod file_explorer;
     mod file_operations;
     mod folding;

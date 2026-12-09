@@ -84,7 +84,8 @@ impl Application {
                 .inspect_err(|error| log::warn!("Could not create workspace checkpoint: {error}"))
                 .ok()
         });
-        let session = workspace_session.filter(|_| restore_layout && args.files.is_empty());
+        let session = workspace_session
+            .filter(|_| restore_layout && args.files.is_empty() && args.diff.is_none());
         Self::build(
             backend,
             args,
@@ -243,7 +244,9 @@ where
         let editor_view = Box::new(ui::EditorView::new(Keymaps::new(keys)));
         compositor.push(editor_view);
 
-        if args.load_tutor {
+        if let Some([before, after]) = &args.diff {
+            editor.open_file_comparison(before, after)?;
+        } else if args.load_tutor {
             let path = loader::runtime_file(Path::new("tutor"));
             editor.open_scratch(&path, Action::VerticalSplit)?;
         } else if !args.files.is_empty() {

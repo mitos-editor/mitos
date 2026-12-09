@@ -768,11 +768,12 @@ impl Document {
         if let Some(name) = self.virtual_name() {
             return name.into();
         }
-        if self.is_content_readonly()
-            && let Some(path) = self.source_path()
-        {
-            let path = path.strip_prefix(self.workspace_root()).unwrap_or(path);
-            return self.display_metadata().format_name(path).into();
+        if self.is_content_readonly() {
+            let display = self.display_metadata();
+            if let Some(path) = display.source_path {
+                let path = path.strip_prefix(self.workspace_root()).unwrap_or(path);
+                return display.format_name(path).into();
+            }
         }
         self.display_path()
             .map_or_else(|| SCRATCH_BUFFER_NAME.into(), |path| path.to_string_lossy())

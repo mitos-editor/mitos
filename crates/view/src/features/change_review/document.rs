@@ -33,7 +33,7 @@ enum Request {
 impl Request {
     fn path(&self) -> &Path {
         match self {
-            Self::Live(r) => r.status.path(),
+            Self::Live(r) => &r.path,
             Self::Historical(r) => &r.path,
         }
     }
@@ -103,6 +103,12 @@ impl ReviewDocument {
     pub fn path(&self) -> &Path {
         self.request.path()
     }
+    pub(crate) fn file_base(&self) -> Option<&Path> {
+        match &self.request {
+            Request::Live(request) => request.file_base(),
+            Request::Historical(_) => None,
+        }
+    }
     pub fn workspace(&self) -> &Path {
         self.request.workspace()
     }
@@ -154,6 +160,20 @@ struct Computed {
 }
 
 impl Editor {
+    /// Open a unified review beside the real document so editing and saving use
+    /// the ordinary file buffer, including its workspace and VCS features.
+    pub fn open_file_comparison(&mut self, before: &Path, after: &Path) -> Result<()> {
+        let before = stdx::path::canonicalize(before);
+        let after = stdx::path::canonicalize(after);
+        super::check_file(&before)?;
+        super::check_file(&after)?;
+        let target = self.open(&after, Action::Load)?;
+        let request = ReviewRequest::for_files(self, &before, &after);
+        self.open_review(request, Action::VerticalSplit, None);
+        self.switch(target, Action::VerticalSplit);
+        Ok(())
+    }
+
     /// Open an independent review in a regular editor view. No filesystem identity
     /// is assigned to the projection; the source remains a separate document.
     pub fn open_review(
@@ -272,10 +292,7 @@ impl Editor {
         let state = self.document(id).and_then(Document::review).unwrap();
         let observed = (!force).then(|| state.observed.clone()).flatten();
         let request = match &state.request {
-            Request::Live(request) => Request::Live(
-                ReviewRequest::new(self, &request.status, state.comparison(), state.workspace())
-                    .with_fresh_status(),
-            ),
+            Request::Live(request) => Request::Live(request.refresh(self)),
             // A refresh retries the exact captured objects and buffer snapshot.
             Request::Historical(request) => {
                 let mut request = request.clone();
@@ -409,7 +426,7 @@ impl Editor {
                             return;
                         }
                         Err(anyhow::anyhow!(
-                            "Source changed while loading the diff; use :diff-refresh"
+                            "Source changed while loading the diff; use :vcs-diff-refresh"
                         ))
                     } else {
                         result
@@ -570,6 +587,7 @@ impl Editor {
             .review()
             .ok_or_else(|| anyhow::anyhow!("The current buffer is not a diff review"))?;
         let path = state.path().to_owned();
+        let file_comparison = state.file_base().is_some();
         if jump && let Request::Historical(request) = &state.request {
             ensure!(!state.loading, "Wait for the review to finish loading");
             let source = state
@@ -617,9 +635,24 @@ impl Editor {
         );
         let id = self.open(&path, Action::Load)?;
         if let Some((source, _)) = &target {
-            ensure!(self.document(id).is_some_and(|doc| !doc.is_binary() && doc.text() == source.after()), "The file differs from this snapshot. Refresh or use :diff-open-file to view its current contents");
+            ensure!(
+                self.document(id).is_some_and(|doc| !doc.is_binary() && doc.text() == source.after()),
+                "The file differs from this snapshot. Refresh or use :vcs-diff-open-file to view its current contents"
+            );
         }
-        self.switch(id, action);
+        if file_comparison && action == Action::Replace {
+            let existing_view = self
+                .tree
+                .views()
+                .find(|(view, _)| view.doc == id)
+                .map(|(view, _)| view.id);
+            match existing_view {
+                Some(view) => self.focus(view),
+                None => self.switch(id, Action::VerticalSplit),
+            }
+        } else {
+            self.switch(id, action);
+        }
         if let Some((_, line)) = target {
             let padding = self.config().scroll.padding;
             let (view, doc) = crate::current!(self);
