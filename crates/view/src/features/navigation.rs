@@ -250,12 +250,16 @@ pub fn request(editor: &mut Editor, kind: NavigationKind) {
         NavigationKind::References | NavigationKind::SelectReferences => "References",
         _ => "Navigating",
     };
-    let activity = editor.start_activity(label, Some(target.0));
+    let activity = editor.start_cancellable_activity(label, Some(target.0));
     tokio::spawn(async move {
         let mut locations = Vec::new();
         let mut highlights = None;
         loop {
-            match cancelable_future(futures.next(), request.target.cancel_handle()).await {
+            let response = cancelable_future(futures.next(), request.target.cancel_handle());
+            let Some(response) = activity.run(response).await else {
+                return;
+            };
+            match response {
                 Some(Some((encoding, Ok(Response::Locations(response))))) => locations.extend(
                     response
                         .into_iter()
@@ -271,6 +275,9 @@ pub fn request(editor: &mut Editor, kind: NavigationKind) {
         }
         callbacks
             .send(move |editor| {
+                if activity.is_canceled() {
+                    return;
+                }
                 let _activity = activity;
                 if !request.is_current(editor) {
                     return;

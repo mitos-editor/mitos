@@ -158,7 +158,7 @@
 | `insert_at_line_end` | Insert at end of line | normal: `` A ``, select: `` A `` |
 | `open_below` | Open new line below selection | normal: `` o ``, select: `` o `` |
 | `open_above` | Open new line above selection | normal: `` O ``, select: `` O `` |
-| `normal_mode` | Enter normal mode | normal: `` <esc> ``, select: `` v ``, insert: `` <esc> `` |
+| `normal_mode` | Enter normal mode | normal: `` <C-c> ``, `` <esc> ``, select: `` v ``, `` <C-c> ``, insert: `` <C-c> ``, `` <esc> `` |
 | `select_mode` | Enter selection extend mode | normal: `` v `` |
 | `exit_select_mode` | Exit selection mode | select: `` <esc> `` |
 | `goto_definition` | Go to definition | normal: `` gd ``, select: `` gd `` |
@@ -286,7 +286,7 @@
 | `inline_completion_trigger` | Trigger inline completion |  |
 | `hover` | Show docs for item under cursor | normal: `` <space>k ``, select: `` <space>k `` |
 | `goto_hover` | Show docs for item under cursor in a new buffer | normal: `` <space>K ``, select: `` <space>K `` |
-| `toggle_comments` | Comment/uncomment selections | normal: `` <C-c> ``, `` <space>c ``, select: `` <C-c> ``, `` <space>c `` |
+| `toggle_comments` | Comment/uncomment selections | normal: `` <space>c ``, select: `` <space>c `` |
 | `toggle_line_comments` | Line comment/uncomment selections | normal: `` <space><A-c> ``, select: `` <space><A-c> `` |
 | `toggle_block_comments` | Block comment/uncomment selections | normal: `` <space>C ``, select: `` <space>C `` |
 | `cycle_primary_selection_forward` | Make the next selection primary | normal: `` ) ``, select: `` ) `` |

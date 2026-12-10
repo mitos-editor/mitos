@@ -106,6 +106,7 @@
 | `` <A-)> `` | Rotate selection contents forward | `` rotate_selection_contents_forward `` |
 | `` <A-:> `` | Ensure all selections face forward | `` ensure_selections_forward `` |
 | `` <esc> `` | Enter normal mode | `` normal_mode `` |
+| `` <C-c> `` | Enter normal mode | `` normal_mode `` |
 | `` <C-b> `` | Move page up | `` page_up `` |
 | `` <pageup> `` | Move page up | `` page_up `` |
 | `` <C-e> `` | Switch focus between editor and file explorer sidebar | `` switch_sidebar_focus `` |
@@ -116,7 +117,6 @@
 | `` <C-k> `` | Move current line selection up | `` move_lines_up `` |
 | `` <C-j> `` | Move current line selection down | `` move_lines_down `` |
 | `` <C-w> `` | Window | Prefix |
-| `` <C-c> `` | Comment/uncomment selections | `` toggle_comments `` |
 | `` <C-i> `` | Jump forward on jumplist | `` jump_forward `` |
 | `` <tab> `` | Jump forward on jumplist | `` jump_forward `` |
 | `` <C-o> `` | Jump backward on jumplist | `` jump_backward `` |
