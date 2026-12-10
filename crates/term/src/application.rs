@@ -265,6 +265,7 @@ where
     }
 
     fn restore_term(&mut self) -> std::io::Result<()> {
+        self.render_state.terminal_progress_sent = None;
         self.terminal.show_cursor().ok();
         self.terminal.backend_mut().restore()
     }

@@ -3,6 +3,38 @@ use ratatui::buffer::{Buffer, Cell, CellDiffOption, CellWidth};
 use ratatui::style::Modifier;
 use ui_core::hyperlinks::HyperlinkBuffer;
 
+/// OSC 9 overlaps with terminal notifications. Only send progress to known
+/// implementations, and avoid sending it through unverified multiplexer paths.
+pub(super) fn supports_progress() -> bool {
+    let program = std::env::var("TERM_PROGRAM").ok();
+    let term = std::env::var("TERM").unwrap_or_default();
+    if std::env::var_os("TMUX").is_some()
+        || std::env::var_os("ZELLIJ").is_some()
+        || term.starts_with("screen")
+        || term.starts_with("tmux")
+    {
+        return false;
+    }
+    matches!(
+        program.as_deref(),
+        Some("ghostty" | "kitty" | "Windows_Terminal")
+    ) || matches!(term.as_str(), "xterm-kitty" | "xterm-ghostty")
+        || (cfg!(windows)
+            && (std::env::var_os("WT_SESSION").is_some()
+                || std::env::var_os("ConEmuPID").is_some()))
+}
+
+pub(super) fn terminal_progress(
+    writer: &mut impl std::io::Write,
+    running: bool,
+) -> std::io::Result<()> {
+    writer.write_all(if running {
+        b"\x1b]9;4;3;0\x1b\\"
+    } else {
+        b"\x1b]9;4;0;0\x1b\\"
+    })
+}
+
 /// Metadata-only changes supplement Ratatui's ordinary glyph/style diff.
 #[derive(Debug, Default)]
 pub(super) struct HyperlinkState {
@@ -128,6 +160,15 @@ pub(super) fn modifier_changes(
     ]
     .into_iter()
     .flatten()
+}
+
+#[cfg(test)]
+#[test]
+fn terminal_progress_sets_indeterminate_state_and_clears_it() {
+    let mut output = Vec::new();
+    terminal_progress(&mut output, true).unwrap();
+    terminal_progress(&mut output, false).unwrap();
+    assert_eq!(output, b"\x1b]9;4;3;0\x1b\\\x1b]9;4;0;0\x1b\\");
 }
 
 #[cfg(test)]

@@ -106,6 +106,8 @@ impl Capabilities {
 /// Terminal backend supporting a wide variety of terminals
 pub struct CrosstermBackend<W: Write> {
     hyperlinks: super::output::HyperlinkState,
+    supports_progress: bool,
+    progress_running: bool,
     buffer: W,
     config: Config,
     capabilities: Capabilities,
@@ -125,6 +127,8 @@ where
         crossterm::style::force_color_output(true);
         CrosstermBackend {
             hyperlinks: Default::default(),
+            supports_progress: super::output::supports_progress(),
+            progress_running: false,
             buffer,
             capabilities: Capabilities::from_env_or_default(&config),
             config,
@@ -308,6 +312,16 @@ where
         self.hyperlinks.prepare(links, buffer);
     }
 
+    fn supports_progress(&self) -> bool {
+        self.supports_progress
+    }
+
+    fn set_progress(&mut self, running: bool) -> io::Result<()> {
+        super::output::terminal_progress(&mut self.buffer, running)?;
+        self.progress_running = running;
+        Ok(())
+    }
+
     fn claim(&mut self) -> io::Result<()> {
         self.hyperlinks = Default::default();
         terminal::enable_raw_mode()?;
@@ -356,6 +370,9 @@ where
     }
 
     fn restore(&mut self) -> io::Result<()> {
+        if self.progress_running {
+            self.set_progress(false)?;
+        }
         self.buffer.write_all(b"\x1b]8;;\x1b\\")?;
         // reset cursor shape
         self.buffer
