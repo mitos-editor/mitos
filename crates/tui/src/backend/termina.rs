@@ -579,6 +579,11 @@ impl Backend for TerminaBackend {
 }
 
 impl BackendExt for TerminaBackend {
+    fn write_control_sequence(&mut self, sequence: &[u8]) -> io::Result<()> {
+        self.terminal.write_all(sequence)?;
+        self.terminal.flush()
+    }
+
     fn set_hyperlinks(
         &mut self,
         links: ui_core::hyperlinks::HyperlinkBuffer,

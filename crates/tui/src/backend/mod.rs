@@ -41,6 +41,10 @@ pub trait BackendExt {
 
     /// Claims the terminal for TUI use.
     fn claim(&mut self) -> Result<(), io::Error>;
+    /// Send a program lifecycle report through the backend's terminal connection.
+    fn write_control_sequence(&mut self, _sequence: &[u8]) -> io::Result<()> {
+        Ok(())
+    }
     /// Updates terminal configuration while the backend owns the terminal.
     fn reconfigure(&mut self, config: Config) -> Result<(), io::Error>;
     /// Restores the terminal to its normal state, undoing [`Self::claim`].

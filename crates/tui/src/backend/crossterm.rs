@@ -300,6 +300,11 @@ impl<W> BackendExt for CrosstermBackend<W>
 where
     W: Write,
 {
+    fn write_control_sequence(&mut self, sequence: &[u8]) -> io::Result<()> {
+        self.buffer.write_all(sequence)?;
+        self.buffer.flush()
+    }
+
     fn set_hyperlinks(
         &mut self,
         links: ui_core::hyperlinks::HyperlinkBuffer,

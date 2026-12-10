@@ -20,30 +20,30 @@ use view::{
 };
 
 pub(super) struct SessionStore {
-    workspace: PathBuf,
+    workspace: Option<PathBuf>,
     file: PathBuf,
-    legacy_file: PathBuf,
+    legacy_file: Option<PathBuf>,
 }
 
 // Keep versions in separate directories so older binaries cannot replace newer state.
 const SESSION_DIRECTORY: &str = "sessions/v2";
 
-#[derive(Serialize, Deserialize)]
-struct Session {
+#[derive(PartialEq, Serialize, Deserialize)]
+pub(super) struct Session {
     files: Vec<FileState>,
     active: Option<usize>,
     #[serde(default)]
     layout: Option<LayoutSnapshot<PaneState>>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(PartialEq, Serialize, Deserialize)]
 struct FileState {
     path: OsString,
     #[serde(flatten)]
     cursor: TextPosition,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(PartialEq, Serialize, Deserialize)]
 struct PaneState {
     file: usize,
     view: ViewSnapshot,
@@ -61,15 +61,41 @@ impl SessionStore {
         let file = state_dir.join(SESSION_DIRECTORY).join(&filename);
         let legacy_file = state_dir.join("sessions/v1").join(filename);
         Ok(Self {
-            workspace,
+            workspace: Some(workspace),
             file,
-            legacy_file,
+            legacy_file: Some(legacy_file),
         })
+    }
+
+    pub(super) fn resume(directory: &Path, id: uuid::Uuid) -> Self {
+        Self {
+            workspace: None,
+            file: directory.join(format!("{id}.json")),
+            legacy_file: None,
+        }
+    }
+
+    pub(super) fn remove(&self) -> io::Result<()> {
+        match fs::remove_file(&self.file) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            result => result,
+        }
     }
 
     pub(super) fn restore(&self, editor: &mut Editor) -> bool {
         match self.load() {
-            Ok(Some(session)) => self.open_files(editor, session),
+            Ok(Some(session)) => {
+                if self.open_files(editor, session) {
+                    true
+                } else if self.workspace.is_none() {
+                    // This instance may have been empty while the workspace had
+                    // another saved session.
+                    editor.new_file_welcome();
+                    true
+                } else {
+                    false
+                }
+            }
             Ok(None) => false,
             Err(error) => {
                 log::warn!("Could not read session {:?}: {error}", self.file);
@@ -90,21 +116,40 @@ impl SessionStore {
     }
 
     fn load(&self) -> anyhow::Result<Option<Session>> {
-        let file = File::open(&self.file).or_else(|error| {
-            if error.kind() == io::ErrorKind::NotFound {
-                File::open(&self.legacy_file)
-            } else {
-                Err(error)
-            }
-        });
+        let file = if self.workspace.is_none() {
+            // Windows needs write access to change the checkpoint's timestamp.
+            File::options()
+                .read(true)
+                .write(true)
+                .open(&self.file)
+                .or_else(|_| File::open(&self.file))
+        } else {
+            File::open(&self.file).or_else(|error| {
+                if error.kind() == io::ErrorKind::NotFound
+                    && let Some(file) = &self.legacy_file
+                {
+                    File::open(file)
+                } else {
+                    Err(error)
+                }
+            })
+        };
         match file {
-            Ok(file) => Ok(Some(serde_json::from_reader(BufReader::new(file))?)),
+            Ok(file) => {
+                let session = serde_json::from_reader(BufReader::new(&file))?;
+                if self.workspace.is_none()
+                    && let Err(error) = file.set_modified(std::time::SystemTime::now())
+                {
+                    log::debug!("Could not refresh the terminal checkpoint age: {error}");
+                }
+                Ok(Some(session))
+            }
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
             Err(error) => Err(error.into()),
         }
     }
 
-    fn write(&self, session: &Session) -> anyhow::Result<()> {
+    pub(super) fn write(&self, session: &Session) -> anyhow::Result<()> {
         let directory = self
             .file
             .parent()
@@ -120,7 +165,7 @@ impl SessionStore {
         Ok(())
     }
 
-    fn capture(&self, editor: &Editor) -> Session {
+    pub(super) fn capture(&self, editor: &Editor) -> Session {
         let focused_view = editor.tree.focus();
         let focused_doc = editor
             .tree
@@ -130,15 +175,19 @@ impl SessionStore {
         let mut indexes = HashMap::new();
         let mut active = None;
         for doc in editor.documents() {
-            let Some(path) = doc
-                .path()
-                .and_then(|path| path.canonicalize().ok())
-                .filter(|path| path.is_file())
-            else {
+            let Some(path) = doc.path() else {
                 continue;
             };
-            let Ok(path) = path.strip_prefix(&self.workspace) else {
-                continue;
+            let path = if let Some(workspace) = &self.workspace {
+                let Some(path) = path.canonicalize().ok().filter(|path| path.is_file()) else {
+                    continue;
+                };
+                let Ok(path) = path.strip_prefix(workspace) else {
+                    continue;
+                };
+                path.as_os_str().to_owned()
+            } else {
+                path.as_os_str().to_owned()
             };
             let selection = editor
                 .tree
@@ -158,10 +207,7 @@ impl SessionStore {
                 active = Some(files.len());
             }
             indexes.insert(doc.id(), files.len());
-            files.push(FileState {
-                path: path.as_os_str().to_owned(),
-                cursor,
-            });
+            files.push(FileState { path, cursor });
         }
         let layout = editor.tree.snapshot(|view| {
             let id = view.document_id();
@@ -220,16 +266,20 @@ impl SessionStore {
         true
     }
 
-    fn existing_file(&self, relative: &Path) -> Option<PathBuf> {
-        if relative.as_os_str().is_empty()
-            || !relative
-                .components()
-                .all(|part| matches!(part, Component::Normal(_)))
-        {
-            return None;
+    fn existing_file(&self, path: &Path) -> Option<PathBuf> {
+        if let Some(workspace) = &self.workspace {
+            if path.as_os_str().is_empty()
+                || !path
+                    .components()
+                    .all(|part| matches!(part, Component::Normal(_)))
+            {
+                return None;
+            }
+            let path = workspace.join(path).canonicalize().ok()?;
+            (path.starts_with(workspace) && path.is_file()).then_some(path)
+        } else {
+            (path.is_absolute() && path.is_file()).then(|| path.to_owned())
         }
-        let path = self.workspace.join(relative).canonicalize().ok()?;
-        (path.starts_with(&self.workspace) && path.is_file()).then_some(path)
     }
 }
 
@@ -263,12 +313,13 @@ mod tests {
     fn legacy_snapshots_are_loaded_until_a_new_snapshot_is_saved() -> anyhow::Result<()> {
         let directory = tempfile::tempdir()?;
         let store = SessionStore::new(directory.path(), directory.path())?;
-        fs::create_dir_all(store.legacy_file.parent().unwrap())?;
+        let legacy_file = store.legacy_file.as_ref().unwrap();
+        fs::create_dir_all(legacy_file.parent().unwrap())?;
         let legacy = serde_json::json!({
             "files": [{ "path": OsString::from("first.txt"), "row": 1, "col": 2 }],
             "active": 0
         });
-        fs::write(&store.legacy_file, legacy.to_string())?;
+        fs::write(legacy_file, legacy.to_string())?;
         let loaded = store.load()?.unwrap();
         assert_eq!(loaded.active, Some(0));
         assert!(loaded.layout.is_none());
@@ -281,7 +332,28 @@ mod tests {
             layout: None,
         })?;
         assert!(store.load()?.unwrap().files.is_empty());
-        assert_eq!(fs::read_to_string(&store.legacy_file)?, legacy.to_string());
+        assert_eq!(fs::read_to_string(legacy_file)?, legacy.to_string());
+        Ok(())
+    }
+
+    #[test]
+    fn loading_a_terminal_checkpoint_refreshes_its_age() -> anyhow::Result<()> {
+        use std::time::{Duration, SystemTime};
+
+        let directory = tempfile::tempdir()?;
+        let store = SessionStore::resume(directory.path(), uuid::Uuid::new_v4());
+        store.write(&Session {
+            files: Vec::new(),
+            active: None,
+            layout: None,
+        })?;
+        let old = SystemTime::now() - Duration::from_secs(60 * 60);
+        File::options()
+            .write(true)
+            .open(&store.file)?
+            .set_modified(old)?;
+        assert!(store.load()?.is_some());
+        assert!(fs::metadata(&store.file)?.modified()? > old + Duration::from_secs(60));
         Ok(())
     }
 

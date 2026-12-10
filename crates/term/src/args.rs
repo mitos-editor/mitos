@@ -28,6 +28,7 @@ pub struct Args {
     pub files: IndexMap<PathBuf, Vec<FileSelection>>,
     pub stdin_position: Position,
     pub working_directory: Option<PathBuf>,
+    pub resume_session: Option<uuid::Uuid>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -110,6 +111,15 @@ impl Args {
                     None => anyhow::bail!("--migrate-config must specify a config file"),
                 },
                 "--stdout" => args.stdout = true,
+                "--resume-session" => {
+                    let id = argv.next().ok_or_else(|| {
+                        anyhow::anyhow!("--resume-session requires a checkpoint ID")
+                    })?;
+                    args.resume_session = Some(
+                        id.parse()
+                            .map_err(|_| anyhow::anyhow!("invalid resume checkpoint ID"))?,
+                    );
+                }
                 "-g" | "--grammar" => match argv.next().as_deref() {
                     Some("fetch") => args.fetch_grammars = true,
                     Some("build") => args.build_grammars = true,
@@ -191,6 +201,10 @@ impl Args {
         anyhow::ensure!(
             args.health || !(args.health_options.summary || args.health_options.no_color),
             "--summary and --no-color require --health"
+        );
+        anyhow::ensure!(
+            args.resume_session.is_none() || (args.files.is_empty() && !args.load_tutor),
+            "--resume-session cannot be combined with file arguments or --tutor"
         );
         Ok(args)
     }
