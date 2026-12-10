@@ -2,6 +2,7 @@
 
 mod archive;
 mod assets;
+mod buffer;
 mod manifest;
 mod package;
 mod runtime;
@@ -20,10 +21,11 @@ use anyhow::{ensure, Context as _, Result};
 
 pub use archive::{build_archive, install_archive};
 pub use assets::Assets;
+pub use buffer::BufferEdit;
 use package::{Package, Source};
 pub use package::{PackageLoader, PreparedPackage};
-pub use runtime::ProcessOutput;
-use runtime::{Request, Runtime};
+use runtime::{BufferRequest, Request, Runtime};
+pub use runtime::{BufferSnapshot, ProcessOutput};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use wasmtime::Engine;
 
@@ -40,6 +42,8 @@ pub struct Command {
     pub description: String,
     #[serde(default)]
     pub selections: bool,
+    #[serde(default)]
+    pub buffer: bool,
     pub process: Option<Process>,
     pub when: Option<CommandContext>,
     pub runnable: Option<Runnable>,
@@ -117,12 +121,14 @@ impl Runner {
 pub struct CommandOutput {
     pub status: Option<String>,
     pub replace_selections: Option<Vec<String>>,
+    pub edits: Vec<BufferEdit>,
 }
 
 pub struct Invocation {
     package: Arc<Package>,
     runner: Arc<Runner>,
     input: Request,
+    buffer: Option<BufferSnapshot>,
     permits: Permits,
 }
 
@@ -237,13 +243,24 @@ impl Plugins {
         name: &str,
         args: Vec<String>,
         selections: Option<Vec<String>>,
+        buffer: Option<BufferSnapshot>,
     ) -> Result<Invocation> {
         let command = self.commands.get(name).context("unknown plugin command")?;
         ensure!(
             command.selections == selections.is_some(),
             "plugin command received the wrong selection context"
         );
+        ensure!(
+            command.buffer == buffer.is_some(),
+            "plugin command received the wrong buffer context"
+        );
         check_strings(&args, MAX_ARGUMENTS, "plugin arguments")?;
+        if let Some(snapshot) = &buffer {
+            ensure!(
+                snapshot.text.len() <= MAX_TEXT_BYTES,
+                "plugin buffer exceeds its byte limit"
+            );
+        }
         if let Some(selections) = &selections {
             check_strings(selections, MAX_SELECTIONS, "plugin selections")?;
         }
@@ -268,6 +285,7 @@ impl Plugins {
                 args,
                 selections,
             },
+            buffer,
             permits: Permits {
                 _editor: editor_permit,
                 _package: package_permit,
@@ -290,8 +308,11 @@ impl Plugins {
 
 impl Invocation {
     /// Compile and execute this invocation on a blocking worker.
-    pub fn run(self) -> Completion {
-        let result = self.execute();
+    pub fn run(mut self) -> Completion {
+        let result = match self.buffer.take() {
+            Some(buffer) => self.execute_buffer(buffer),
+            None => self.execute(),
+        };
         self.complete(result)
     }
 
@@ -360,15 +381,29 @@ impl Invocation {
         })
     }
 
+    fn execute_buffer(&mut self, buffer: BufferSnapshot) -> Result<CommandOutput> {
+        let chars = buffer.text.chars().count();
+        let request = BufferRequest {
+            name: std::mem::take(&mut self.input.name),
+            args: std::mem::take(&mut self.input.args),
+            buffer,
+        };
+        let output = self.call(|runtime| runtime.run_buffer(&request))?;
+        check_status(output.status.as_deref())?;
+        let edits = output
+            .edits
+            .map(|batch| buffer::edits(batch, chars))
+            .transpose()?;
+        Ok(CommandOutput {
+            status: output.status,
+            replace_selections: None,
+            edits: edits.unwrap_or_default(),
+        })
+    }
+
     fn execute(&self) -> Result<CommandOutput> {
         let output = self.call(|runtime| runtime.run(&self.input))?;
-        ensure!(
-            output
-                .status
-                .as_ref()
-                .is_none_or(|status| status.len() <= MAX_STATUS_BYTES),
-            "plugin status exceeds its byte limit"
-        );
+        check_status(output.status.as_deref())?;
         let replace_selections = output
             .replace_selections
             .map(|replacements| {
@@ -403,8 +438,17 @@ impl Invocation {
         Ok(CommandOutput {
             status: output.status,
             replace_selections,
+            edits: Vec::new(),
         })
     }
+}
+
+fn check_status(status: Option<&str>) -> Result<()> {
+    ensure!(
+        status.is_none_or(|status| status.len() <= MAX_STATUS_BYTES),
+        "plugin status exceeds its byte limit"
+    );
+    Ok(())
 }
 
 fn check_strings(values: &[String], max_items: usize, label: &str) -> Result<()> {
