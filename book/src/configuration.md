@@ -144,6 +144,11 @@ is no workspace. Launches with explicit paths, piped input, or `--tutor`
 leave the saved session alone. If several instances use the same session, the
 last one to quit supplies the saved state.
 
+With session restore enabled, each interactive editor also checkpoints its
+workspace layout while it runs. If Mitos exits unexpectedly, the next plain
+`ms` launch offers that checkpoint or the last saved session. These layout
+checkpoints contain file paths and pane positions.
+
 Run `ms --no-restore` to skip session restore for one launch and keep the
 saved workspace session available for later. This run also skips terminal
 resume checkpoints. Recent files and prompt history use their own settings.

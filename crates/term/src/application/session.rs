@@ -19,6 +19,7 @@ use view::{
     Editor,
 };
 
+#[derive(Clone)]
 pub(super) struct SessionStore {
     workspace: Option<PathBuf>,
     file: PathBuf,
@@ -50,6 +51,18 @@ struct PaneState {
 }
 
 impl SessionStore {
+    pub(super) fn recovery_directory(&self) -> PathBuf {
+        self.file.with_extension("recovery")
+    }
+
+    pub(super) fn checkpoint(&self, file: PathBuf) -> Self {
+        Self {
+            workspace: self.workspace.clone(),
+            file,
+            legacy_file: None,
+        }
+    }
+
     pub(super) fn new(state_dir: &Path, workspace: &Path) -> io::Result<Self> {
         let workspace = workspace.canonicalize()?;
         let digest = Sha256::digest(workspace.as_os_str().as_encoded_bytes());
@@ -115,7 +128,7 @@ impl SessionStore {
             }))
     }
 
-    fn load(&self) -> anyhow::Result<Option<Session>> {
+    pub(super) fn load(&self) -> anyhow::Result<Option<Session>> {
         let file = if self.workspace.is_none() {
             // Windows needs write access to change the checkpoint's timestamp.
             File::options()
@@ -163,6 +176,14 @@ impl SessionStore {
         temporary.as_file().sync_all()?;
         temporary.persist(&self.file)?;
         Ok(())
+    }
+
+    pub(super) fn write_checkpoint(&self, session: &Session) -> anyhow::Result<()> {
+        if session.has_files() {
+            self.write(session)
+        } else {
+            Ok(self.remove()?)
+        }
     }
 
     pub(super) fn capture(&self, editor: &Editor) -> Session {
@@ -223,7 +244,7 @@ impl SessionStore {
         }
     }
 
-    fn open_files(&self, editor: &mut Editor, session: Session) -> bool {
+    pub(super) fn open_files(&self, editor: &mut Editor, session: Session) -> bool {
         let documents: Vec<_> = session
             .files
             .iter()
@@ -280,6 +301,12 @@ impl SessionStore {
         } else {
             (path.is_absolute() && path.is_file()).then(|| path.to_owned())
         }
+    }
+}
+
+impl Session {
+    pub(super) fn has_files(&self) -> bool {
+        !self.files.is_empty()
     }
 }
 

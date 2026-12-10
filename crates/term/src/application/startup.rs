@@ -65,8 +65,8 @@ impl Application {
             .context("failed to create terminal backend")?;
         #[cfg(windows)]
         let backend = CrosstermBackend::new(std::io::stdout(), terminal_config(&config));
-        let session = if config.editor.restore_session
-            && args.files.is_empty()
+        let workspace_session = if config.editor.restore_session
+            && !args.no_restore
             && !args.load_tutor
             && stdin().is_terminal()
         {
@@ -77,6 +77,12 @@ impl Application {
         } else {
             None
         };
+        let recovery = workspace_session.as_ref().and_then(|session| {
+            super::recovery::Recovery::new(session)
+                .inspect_err(|error| log::warn!("Could not create workspace checkpoint: {error}"))
+                .ok()
+        });
+        let session = workspace_session.filter(|_| args.files.is_empty());
         Self::build(
             backend,
             args,
@@ -87,6 +93,7 @@ impl Application {
             setup,
             Some(super::input::Control::default()),
             session,
+            recovery,
         )
     }
 }
@@ -155,6 +162,7 @@ where
             setup,
             None,
             None,
+            None,
         )
     }
 
@@ -169,9 +177,11 @@ where
         setup: impl FnOnce(&mut view::handlers::Handlers, &editor_config::Config),
         terminal_input: Option<super::input::Control>,
         session: Option<SessionStore>,
+        recovery: Option<super::recovery::Recovery>,
     ) -> Result<Self, Error> {
         use view::editor::Action;
         let session = session.filter(|_| !args.no_restore);
+        let recovery = recovery.filter(|_| !args.no_restore);
 
         let mut theme_parent_dirs = vec![loader::config_dir()];
         theme_parent_dirs.extend(loader::runtime_dirs().iter().cloned());
@@ -324,12 +334,18 @@ where
                 let directory = super::program_resume::directory(&loader::state_dir());
                 SessionStore::resume(&directory, id).restore(&mut editor)
             });
-            if !resumed
-                && !session
+            if !resumed {
+                let offer = session
+                    .as_ref()
+                    .and_then(|session| recovery.as_ref()?.offer(session.clone(), &mut editor));
+                if let Some(offer) = offer {
+                    compositor.push(Box::new(offer));
+                } else if !session
                     .as_ref()
                     .is_some_and(|session| session.restore(&mut editor))
-            {
-                editor.new_file_welcome();
+                {
+                    editor.new_file_welcome();
+                }
             }
         } else {
             match editor.new_file_from_stdin(Action::VerticalSplit) {
@@ -378,6 +394,7 @@ where
             _presentation_hooks: presentation_hooks,
             _session_hook: session_hook,
             program_resume: None,
+            recovery,
             theme_mode,
         };
 
@@ -453,6 +470,7 @@ mod tests {
                 |_, _| {},
                 None,
                 Some(SessionStore::new(&state, &root)?),
+                None,
             )
         };
         let shared = root.join("shared.txt");

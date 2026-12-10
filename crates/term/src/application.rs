@@ -13,6 +13,7 @@ mod input;
 mod interactive;
 mod lsp;
 mod program_resume;
+mod recovery;
 mod render;
 mod session;
 #[cfg(not(windows))]
@@ -76,6 +77,7 @@ pub struct App<B: Backend + BackendExt> {
     _presentation_hooks: event::HookRegistration,
     _session_hook: Option<event::HookRegistration>,
     program_resume: Option<program_resume::ProgramResume>,
+    recovery: Option<recovery::Recovery>,
 
     theme_mode: Option<theme::Mode>,
 }
@@ -205,6 +207,17 @@ where
             // Keep callbacks and saves progressing even when terminal input is
             // continuously ready; input priority can fill the callback queue.
             tokio::select! {
+                _ = async {
+                    if let Some(recovery) = &mut self.recovery {
+                        recovery.timer.tick().await;
+                    } else {
+                        std::future::pending::<()>().await;
+                    }
+                } => {
+                    if let Some(recovery) = &mut self.recovery {
+                        recovery.checkpoint(&self.editor);
+                    }
+                }
                 _ = async {
                     if let Some(resume) = &mut self.program_resume {
                         resume.timer.tick().await;
@@ -349,6 +362,11 @@ where
         }
 
         let close_errs = self.close().await;
+        if self.editor.should_close()
+            && let Some(recovery) = self.recovery.take()
+        {
+            recovery.quit();
+        }
 
         self.restore_term()?;
 
