@@ -125,13 +125,8 @@ pub(crate) fn register_hooks(events: &event::EventHub, hooks: crate::handlers::D
     });
 
     register_hook!(events => move |event: &mut LanguageServerInitialized<'_>| {
-        let view_id = event.editor.tree.focus();
-        if let Some(view) = event.editor.tree.try_get(view_id) {
-            let doc_id = view.doc;
+        for doc_id in event.editor.lsp_document_ids(event.server_id) {
             request_document_symbols(event.editor, doc_id);
-            if let Some(doc) = event.editor.document_mut(doc_id) {
-                doc.update_breadcrumbs_for_view(view_id);
-            }
         }
         Ok(())
     });

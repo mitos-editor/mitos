@@ -215,14 +215,7 @@ impl Sidebar {
             }
         }
         self.picker.update(area, cx);
-        if self
-            .picker
-            .editor_data()
-            .tree
-            .as_ref()
-            .unwrap()
-            .search_failed()
-        {
+        if self.picker.take_query_failure() {
             self.clear_pending_input();
         }
         if self.picker.has_pending_render()
