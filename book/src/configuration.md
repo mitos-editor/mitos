@@ -361,10 +361,23 @@ to turn off file history.
 | `editor-config` | boolean | `true` | Apply supported settings from `.editorconfig` files. |
 | `history` | boolean | `true` | Remember recent files and cursor positions across runs. |
 | `persistent-undo` | boolean | `false` | Keep committed undo and redo branches across runs after saving a file. |
+| `recover-unsaved` | boolean | `false` | Keep local drafts of unsaved file edits for crash recovery. |
 
 Persistent undo reloads the history only if the file still matches the saved
 text. Undo files are kept in Mitos's state directory and can include deleted
 text. Mitos skips histories that exceed the size or revision limits.
+
+Set `recover-unsaved = true` before starting Mitos to checkpoint unsaved
+file buffers every two seconds. Mitos keeps up to 32 drafts per editor
+instance, with up to 1 MiB of text per draft. Drafts are stored as plaintext
+in Mitos's state directory. Unnamed buffers are skipped.
+
+After an unexpected exit, run `:recover` from the same workspace to list
+drafts. Select one to compare it with the file on disk. Press `r` to apply
+the draft to an editable buffer, `d` to discard the draft, or `Esc` to
+leave it for later. Use `:write` to save a recovered buffer to disk.
+Quitting normally, including with `:q!`, clears that editor's drafts.
+`ms --no-restore` skips draft recovery and leaves previous drafts available.
 
 Saving, autosave, reloads, and native watching are configured in the
 `save`, `auto-save`, `reload`, and `watch` subsections.

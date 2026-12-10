@@ -1734,6 +1734,8 @@ pub struct FilesConfig {
     pub history: bool,
     /// Keep bounded undo history for files written to disk.
     pub persistent_undo: bool,
+    /// Keep a local draft of unsaved file edits for crash recovery.
+    pub recover_unsaved: bool,
     /// Automatic save on focus lost and/or after delay.
     /// Time delay in milliseconds since last edit after which auto save timer triggers.
     /// Time delay defaults to false with 3000ms delay. Focus lost defaults to false.
@@ -1755,6 +1757,7 @@ impl Default for FilesConfig {
         Self {
             history: true,
             persistent_undo: false,
+            recover_unsaved: false,
             auto_save: AutoSave::default(),
             default_line_ending: LineEndingConfig::default(),
             editor_config: true,

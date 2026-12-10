@@ -65,7 +65,9 @@ impl Application {
             .context("failed to create terminal backend")?;
         #[cfg(windows)]
         let backend = CrosstermBackend::new(std::io::stdout(), terminal_config(&config));
-        let workspace_session = if config.editor.restore_session
+        let restore_layout = config.editor.restore_session;
+        let recover_unsaved = config.editor.files.recover_unsaved;
+        let workspace_session = if (restore_layout || recover_unsaved)
             && !args.no_restore
             && !args.load_tutor
             && stdin().is_terminal()
@@ -78,11 +80,11 @@ impl Application {
             None
         };
         let recovery = workspace_session.as_ref().and_then(|session| {
-            super::recovery::Recovery::new(session)
+            super::recovery::Recovery::new(session, restore_layout, recover_unsaved)
                 .inspect_err(|error| log::warn!("Could not create workspace checkpoint: {error}"))
                 .ok()
         });
-        let session = workspace_session.filter(|_| args.files.is_empty());
+        let session = workspace_session.filter(|_| restore_layout && args.files.is_empty());
         Self::build(
             backend,
             args,
@@ -181,7 +183,7 @@ where
     ) -> Result<Self, Error> {
         use view::editor::Action;
         let session = session.filter(|_| !args.no_restore);
-        let recovery = recovery.filter(|_| !args.no_restore);
+        let mut recovery = recovery.filter(|_| !args.no_restore);
 
         let mut theme_parent_dirs = vec![loader::config_dir()];
         theme_parent_dirs.extend(loader::runtime_dirs().iter().cloned());
@@ -379,12 +381,18 @@ where
         };
 
         let session_hook = session.map(|session| session.bind(&editor));
+        let draft_directory = recovery
+            .as_mut()
+            .and_then(|recovery| recovery.bind_drafts(&editor));
         let app = Self {
             compositor,
             terminal,
             render_state: render::RenderState::default(),
             editor,
-            interaction: Default::default(),
+            interaction: crate::compositor::InteractionState {
+                draft_directory,
+                ..Default::default()
+            },
             image_picker: None,
             config,
             config_updates,

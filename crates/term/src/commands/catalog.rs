@@ -649,6 +649,13 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         args: CommandArgs::new(&[], &[]),
     },
     TypableCommand {
+        name: "recover",
+        aliases: &[],
+        doc: "Review and recover unsaved file edits from a previous editor run.",
+        action: CommandAction::Committed(crate::application::recover),
+        args: CommandArgs::new(&[], &[]),
+    },
+    TypableCommand {
         name: "buffer-close",
         aliases: &["bc", "bclose"],
         doc: "Close the current buffer.",

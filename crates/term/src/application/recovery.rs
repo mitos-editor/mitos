@@ -1,7 +1,10 @@
 //! Per-process recovery checkpoints. An OS lock distinguishes abandoned
 //! checkpoints from files that a live editor is still updating.
 
-use super::session::{Session, SessionStore};
+use super::{
+    drafts::Drafts,
+    session::{Session, SessionStore},
+};
 use crate::ui::{menu, PromptEvent, Select};
 use std::{
     cell::{Cell, RefCell},
@@ -19,13 +22,13 @@ const INTERVAL: Duration = Duration::from_secs(2);
 const OWNER: &str = "owner.lock";
 const LAYOUT: &str = "layout.json";
 
-struct Instance {
-    directory: PathBuf,
+pub(super) struct Instance {
+    pub(super) directory: PathBuf,
     _lock: File,
 }
 
 impl Instance {
-    fn new(root: &Path) -> io::Result<Self> {
+    pub(super) fn new(root: &Path) -> io::Result<Self> {
         let directory = root.join(Uuid::new_v4().to_string());
         let mut builder = fs::DirBuilder::new();
         builder.recursive(true);
@@ -47,7 +50,7 @@ impl Instance {
         })
     }
 
-    fn try_claim(directory: PathBuf) -> io::Result<Option<Self>> {
+    pub(super) fn try_claim(directory: PathBuf) -> io::Result<Option<Self>> {
         let lock = File::options()
             .read(true)
             .write(true)
@@ -62,7 +65,7 @@ impl Instance {
         }
     }
 
-    fn clean_if_empty(self) {
+    pub(super) fn clean_if_empty(self) {
         let empty = fs::read_dir(&self.directory).is_ok_and(|mut entries| {
             entries.all(|entry| entry.is_ok_and(|entry| entry.file_name() == OWNER))
         });
@@ -78,13 +81,19 @@ impl Instance {
 pub(super) struct Recovery {
     instance: Instance,
     store: SessionStore,
+    checkpoint_layout: bool,
+    drafts: Option<Drafts>,
     saved: Option<Session>,
     waiting: Rc<Cell<bool>>,
     pub(super) timer: Interval,
 }
 
 impl Recovery {
-    pub(super) fn new(session: &SessionStore) -> io::Result<Self> {
+    pub(super) fn new(
+        session: &SessionStore,
+        checkpoint_layout: bool,
+        recover_unsaved: bool,
+    ) -> io::Result<Self> {
         let instance = Instance::new(&session.recovery_directory())?;
         let store = session.checkpoint(instance.directory.join(LAYOUT));
         let mut timer = time::interval(INTERVAL);
@@ -92,6 +101,8 @@ impl Recovery {
         Ok(Self {
             instance,
             store,
+            checkpoint_layout,
+            drafts: recover_unsaved.then(Drafts::default),
             saved: None,
             waiting: Rc::new(Cell::new(false)),
             timer,
@@ -99,7 +110,10 @@ impl Recovery {
     }
 
     pub(super) fn checkpoint(&mut self, editor: &Editor) {
-        if self.waiting.get() {
+        if let Some(drafts) = &mut self.drafts {
+            drafts.checkpoint(&self.instance.directory, editor);
+        }
+        if !self.checkpoint_layout || self.waiting.get() {
             return;
         }
         let snapshot = self.store.capture(editor);
@@ -111,7 +125,16 @@ impl Recovery {
         }
     }
 
+    pub(super) fn bind_drafts(&mut self, editor: &Editor) -> Option<PathBuf> {
+        let drafts = self.drafts.as_mut()?;
+        drafts.bind(&self.instance.directory, editor);
+        Some(self.instance.directory.clone())
+    }
+
     pub(super) fn quit(self) {
+        if self.drafts.is_some() {
+            Drafts::clear(&self.instance.directory);
+        }
         if let Err(error) = self.store.remove() {
             log::warn!("Could not remove workspace checkpoint: {error}");
         }
