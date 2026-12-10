@@ -833,6 +833,9 @@ impl Editor {
         if let Some(reservation) = &event.reservation {
             reservation.release();
         }
+        self.events()
+            .dispatch(crate::events::DocumentDidSave { write: event })
+            .report_to(self.status_sender());
     }
 
     /// Debugger sessions and breakpoints owned by this editor.

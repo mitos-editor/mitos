@@ -384,7 +384,7 @@ where
         };
 
         let session_hook = session.map(|session| session.bind(&editor));
-        let draft_directory = recovery
+        let draft_writer = recovery
             .as_mut()
             .and_then(|recovery| recovery.bind_drafts(&editor));
         let app = Self {
@@ -393,7 +393,7 @@ where
             render_state: render::RenderState::default(),
             editor,
             interaction: crate::compositor::InteractionState {
-                draft_directory,
+                draft_writer,
                 ..Default::default()
             },
             image_picker: None,
