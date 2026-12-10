@@ -514,6 +514,51 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn quicklist_survives_without_open_files_and_skips_unavailable_targets(
+    ) -> anyhow::Result<()> {
+        use view::quicklist::{QuicklistEntry, QuicklistPosition, QuicklistTarget};
+
+        let directory = tempfile::tempdir()?;
+        let root = directory.path().join("workspace");
+        fs::create_dir(&root)?;
+        let root = stdx::path::canonicalize(root.canonicalize()?);
+        let missing = root.join("missing.txt");
+        let kept = root.join("kept.txt");
+        let outside = directory.path().join("outside.txt");
+        for path in [&missing, &kept, &outside] {
+            fs::write(path, "example\n")?;
+        }
+        let entry = |path| QuicklistEntry {
+            target: QuicklistTarget::Path(path),
+            position: QuicklistPosition::Selection(Selection::single(5, 1)),
+        };
+        let start = || workspace_app(directory.path(), 80, 24, false);
+        let mut app = start()?;
+        app.editor.replace_quicklist(vec![
+            entry(missing.clone()),
+            entry(outside),
+            entry(kept.clone()),
+        ]);
+        app.editor.quicklist.set_current(Some(2));
+        app.editor.quit();
+        assert!(app.close().await.is_empty());
+
+        fs::remove_file(missing)?;
+        let mut app = start()?;
+        assert!(doc!(app.editor).path().is_none());
+        assert_eq!(app.editor.quicklist.entries(), &[entry(kept)]);
+        assert_eq!(app.editor.quicklist.current(), Some(0));
+        app.editor.replace_quicklist(Vec::new());
+        app.editor.quit();
+        assert!(app.close().await.is_empty());
+
+        let mut app = start()?;
+        assert!(app.editor.quicklist.entries().is_empty());
+        assert!(app.close().await.is_empty());
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn quit_restores_split_proportions_and_positions_in_a_smaller_terminal(
     ) -> anyhow::Result<()> {
         let directory = tempfile::tempdir()?;

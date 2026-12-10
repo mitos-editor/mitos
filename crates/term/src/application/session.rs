@@ -15,6 +15,7 @@ use sha2::{Digest, Sha256};
 use view::{
     editor::{Action, TextPosition, ViewSnapshot},
     events::EditorWillExit,
+    quicklist::{QuicklistEntry, QuicklistPosition, QuicklistTarget},
     tree::LayoutSnapshot,
     Editor,
 };
@@ -28,6 +29,7 @@ pub(super) struct SessionStore {
 
 // Keep versions in separate directories so older binaries cannot replace newer state.
 const SESSION_DIRECTORY: &str = "sessions/v2";
+const MAX_QUICKLIST_ENTRIES: usize = 1024;
 
 #[derive(PartialEq, Serialize, Deserialize)]
 pub(super) struct Session {
@@ -35,6 +37,20 @@ pub(super) struct Session {
     active: Option<usize>,
     #[serde(default)]
     layout: Option<LayoutSnapshot<PaneState>>,
+    #[serde(default, skip_serializing_if = "QuicklistState::is_empty")]
+    quicklist: QuicklistState,
+}
+
+#[derive(Default, PartialEq, Serialize, Deserialize)]
+struct QuicklistState {
+    entries: Vec<(OsString, QuicklistPosition)>,
+    current: Option<usize>,
+}
+
+impl QuicklistState {
+    fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
 }
 
 #[derive(PartialEq, Serialize, Deserialize)]
@@ -115,13 +131,24 @@ impl SessionStore {
     }
 
     pub(super) fn bind(self, editor: &Editor) -> event::HookRegistration {
+        let initial_quicklist = editor.quicklist.revision();
         editor
             .events()
             .register_owned_hook::<EditorWillExit>(Box::new(move |event| {
-                let session = self.capture(event.editor);
-                if session.has_files()
-                    && let Err(error) = self.write(&session)
-                {
+                let mut session = self.capture(event.editor);
+                if session.files.is_empty() {
+                    if session.quicklist.is_empty()
+                        && event.editor.quicklist.revision() == initial_quicklist
+                    {
+                        return Ok(());
+                    }
+                    // A quicklist edit in a scratch pane must not erase the saved layout.
+                    if let Ok(Some(mut previous)) = self.load() {
+                        previous.quicklist = session.quicklist;
+                        session = previous;
+                    }
+                }
+                if let Err(error) = self.write(&session) {
                     log::warn!("Could not save session {:?}: {error}", self.file);
                 }
                 Ok(())
@@ -167,7 +194,7 @@ impl SessionStore {
     }
 
     pub(super) fn write_checkpoint(&self, session: &Session) -> anyhow::Result<()> {
-        if session.has_files() {
+        if session.has_content() {
             self.write(session)
         } else {
             Ok(self.remove()?)
@@ -187,16 +214,8 @@ impl SessionStore {
             let Some(path) = doc.path() else {
                 continue;
             };
-            let path = if let Some(workspace) = &self.workspace {
-                let Some(path) = path.canonicalize().ok().filter(|path| path.is_file()) else {
-                    continue;
-                };
-                let Ok(path) = path.strip_prefix(workspace) else {
-                    continue;
-                };
-                path.as_os_str().to_owned()
-            } else {
-                path.as_os_str().to_owned()
+            let Some(path) = self.capture_path(path) else {
+                continue;
             };
             let selection = editor
                 .tree
@@ -229,10 +248,12 @@ impl SessionStore {
             files,
             active,
             layout,
+            quicklist: self.capture_quicklist(editor),
         }
     }
 
     pub(super) fn open_files(&self, editor: &mut Editor, session: Session) -> bool {
+        let has_quicklist = self.restore_quicklist(editor, session.quicklist);
         let documents: Vec<_> = session
             .files
             .iter()
@@ -245,7 +266,10 @@ impl SessionStore {
             })
             .collect();
         let Some(first) = documents.iter().flatten().next().copied() else {
-            return false;
+            if has_quicklist {
+                editor.new_file_welcome();
+            }
+            return has_quicklist;
         };
         let resolve = |index| documents.get(index).copied().flatten();
         let restored_layout = session.layout.is_some_and(|layout| {
@@ -273,6 +297,67 @@ impl SessionStore {
             view.ensure_cursor_in_view_center(doc, padding);
         }
         true
+    }
+
+    fn capture_path(&self, path: &Path) -> Option<OsString> {
+        let Some(workspace) = &self.workspace else {
+            return Some(path.as_os_str().to_owned());
+        };
+        let path = path.canonicalize().ok().filter(|path| path.is_file())?;
+        Some(path.strip_prefix(workspace).ok()?.as_os_str().to_owned())
+    }
+
+    fn capture_quicklist(&self, editor: &Editor) -> QuicklistState {
+        let mut state = QuicklistState::default();
+        let mut paths = HashMap::new();
+        for (index, entry) in editor.quicklist.entries().iter().enumerate() {
+            let QuicklistTarget::Path(path) = &entry.target else {
+                continue;
+            };
+            let Some(path) = paths.entry(path).or_insert_with(|| self.capture_path(path)) else {
+                continue;
+            };
+            if Some(index) == editor.quicklist.current() {
+                state.current = Some(state.entries.len());
+            }
+            state.entries.push((path.clone(), entry.position.clone()));
+            if state.entries.len() >= MAX_QUICKLIST_ENTRIES {
+                break;
+            }
+        }
+        state
+    }
+
+    fn restore_quicklist(&self, editor: &mut Editor, state: QuicklistState) -> bool {
+        let mut current = None;
+        let mut entries = Vec::new();
+        let mut paths = HashMap::new();
+        for (index, (path, position)) in state
+            .entries
+            .into_iter()
+            .take(MAX_QUICKLIST_ENTRIES)
+            .enumerate()
+        {
+            let Some(path) = paths.entry(path.clone()).or_insert_with(|| {
+                self.existing_file(Path::new(&path))
+                    .map(stdx::path::normalize)
+            }) else {
+                continue;
+            };
+            if Some(index) == state.current {
+                current = Some(entries.len());
+            }
+            entries.push(QuicklistEntry {
+                target: QuicklistTarget::Path(path.clone()),
+                position,
+            });
+        }
+        let has_entries = !entries.is_empty();
+        if has_entries {
+            editor.replace_quicklist(entries);
+            editor.quicklist.set_current(current);
+        }
+        has_entries
     }
 
     fn existing_file(&self, path: &Path) -> Option<PathBuf> {
@@ -313,8 +398,8 @@ pub(super) fn remove_checkpoint(file: &Path) -> io::Result<()> {
 }
 
 impl Session {
-    pub(super) fn has_files(&self) -> bool {
-        !self.files.is_empty()
+    pub(super) fn has_content(&self) -> bool {
+        !self.files.is_empty() || !self.quicklist.is_empty()
     }
 }
 
@@ -338,6 +423,7 @@ mod tests {
             files: Vec::new(),
             active: None,
             layout: None,
+            quicklist: QuicklistState::default(),
         })?;
         assert!(store.load()?.unwrap().files.is_empty());
         assert!(other.load()?.is_none());
@@ -365,6 +451,7 @@ mod tests {
             files: Vec::new(),
             active: None,
             layout: None,
+            quicklist: QuicklistState::default(),
         })?;
         assert!(store.load()?.unwrap().files.is_empty());
         assert_eq!(fs::read_to_string(legacy_file)?, legacy.to_string());
@@ -381,6 +468,7 @@ mod tests {
             files: Vec::new(),
             active: None,
             layout: None,
+            quicklist: QuicklistState::default(),
         })?;
         let old = SystemTime::now() - Duration::from_secs(60 * 60);
         File::options()

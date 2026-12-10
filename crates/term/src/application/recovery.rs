@@ -163,7 +163,7 @@ impl Recovery {
             let previous = Instance::try_claim(path).ok()??;
             let store = self.store.checkpoint(previous.directory.join(LAYOUT));
             let snapshot = store.load().ok()??;
-            snapshot.has_files().then_some((previous, snapshot))
+            snapshot.has_content().then_some((previous, snapshot))
         })
     }
 
