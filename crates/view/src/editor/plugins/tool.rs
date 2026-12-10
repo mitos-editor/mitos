@@ -8,15 +8,16 @@ use std::{
     time::{Duration, SystemTime},
 };
 
+use ::diagnostics::DiagnosticProvider;
 use anyhow::{ensure, Context as _, Result};
-use diagnostics::{Diagnostic, DiagnosticProvider, Severity};
 use editor_core::line_ending::line_end_char_index;
 use event::{cancelable_future, TaskController, TaskHandle};
-use plugins::{Completion, Finding, Invocation, Process, ProcessOutput, ToolReport};
+use plugins::{Completion, FileFinding, Invocation, Process, ProcessOutput, ToolReport};
 use stdx::rope::RopeExt as _;
 use workspace::trust::TrustQuery;
 
-use crate::{events::DiagnosticsDidChange, features::process, Document, DocumentId, Editor};
+use super::diagnostics::new_diagnostic;
+use crate::{features::process, Document, DocumentId, Editor};
 
 const MAX_FILES: usize = 2048;
 const OUTPUT_BYTES: u64 = 512 * 1024;
@@ -47,7 +48,7 @@ impl FileStamp {
 
 struct FileFindings {
     stamp: FileStamp,
-    findings: Vec<Finding>,
+    findings: Vec<FileFinding>,
 }
 
 struct Target {
@@ -218,7 +219,7 @@ impl Editor {
             }
         }
         self.plugin_tools.reports.insert(target.name, files);
-        self.notify_tool_diagnostics(changed);
+        self.notify_plugin_diagnostics(changed);
         self.set_status(report.status);
         Ok(())
     }
@@ -243,35 +244,18 @@ impl Editor {
                 .is_some_and(|(package, _)| package == id)
         };
         self.plugin_tools.jobs.retain(|name, _| !belongs(name));
-        let names: Vec<_> = self
-            .plugin_tools
-            .reports
-            .keys()
-            .filter(|name| belongs(name))
-            .cloned()
-            .collect();
-        for name in names {
-            self.clear_tool_diagnostics(&name);
-        }
+        self.plugin_tools.reports.retain(|name, _| !belongs(name));
     }
 
     pub(super) fn clear_plugin_tools(&mut self) {
         self.plugin_tools.jobs.clear();
-        let names = self
-            .plugin_tools
-            .reports
-            .keys()
-            .cloned()
-            .collect::<Vec<_>>();
-        for name in names {
-            self.clear_tool_diagnostics(&name);
-        }
+        self.plugin_tools.reports.clear();
     }
 
     fn clear_tool_diagnostics(&mut self, name: &str) {
         if self.plugin_tools.reports.remove(name).is_some() {
             let provider = DiagnosticProvider::Plugin(Arc::from(name));
-            let changed = self
+            let changed: Vec<_> = self
                 .documents_mut()
                 .filter(|doc| doc.diagnostics().iter().any(|d| d.provider == provider))
                 .map(|doc| {
@@ -279,16 +263,7 @@ impl Editor {
                     doc.id()
                 })
                 .collect();
-            self.notify_tool_diagnostics(changed);
-        }
-    }
-
-    fn notify_tool_diagnostics(&mut self, docs: Vec<DocumentId>) {
-        let events = self.events().clone();
-        for doc in docs {
-            events
-                .dispatch(DiagnosticsDidChange { editor: self, doc })
-                .report_to(self.status_sender());
+            self.notify_plugin_diagnostics(changed);
         }
     }
 }
@@ -378,23 +353,14 @@ fn apply_findings(doc: &mut Document, file: &FileFindings, provider: &Diagnostic
             } else {
                 end
             };
-            Some(Diagnostic {
-                range: diagnostics::Range { start, end },
-                ends_at_word: false,
-                starts_at_word: false,
-                zero_width: start == end,
+            Some(new_diagnostic(
+                provider,
                 line,
-                message: finding.message.clone().into_boxed_str(),
-                severity: Some(Severity::Error),
-                code: None,
-                provider: provider.clone(),
-                tags: Vec::new(),
-                source: match provider {
-                    DiagnosticProvider::Plugin(name) => Some(name.as_ref().into()),
-                    _ => None,
-                },
-                data: None,
-            })
+                start,
+                end,
+                finding.severity,
+                finding.message.as_str().into(),
+            ))
         })
         .collect::<Vec<_>>();
     doc.replace_diagnostics(diagnostics, &[], Some(provider));

@@ -3779,7 +3779,6 @@ dependencies = [
  "language-config",
  "regex",
  "serde",
- "serde_json",
  "tar",
  "tempfile",
  "tokio",

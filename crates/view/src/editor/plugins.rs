@@ -1,6 +1,7 @@
 //! Adapt WASM command values to the focused document and native editor edits.
 
 mod development;
+mod diagnostics;
 mod tool;
 pub(super) use tool::Tools;
 
@@ -44,11 +45,13 @@ impl Editor {
 
     pub fn set_plugin_package(&mut self, package: plugins::PreparedPackage) {
         self.clear_package_tool_state(package.id());
+        self.clear_plugin_diagnostics(Some(package.id()));
         self.plugins.replace_package(package);
     }
 
     pub fn set_plugins(&mut self, plugins: Plugins) {
         self.clear_plugin_tools();
+        self.clear_plugin_diagnostics(None);
         self.plugins.replace_with(plugins);
     }
 
@@ -77,7 +80,7 @@ impl Editor {
     }
 
     /// Apply a result after the frontend verifies its originating view and document revision.
-    pub fn finish_plugin_command(&mut self, completed: Completion) -> Result<bool> {
+    pub fn finish_plugin_command(&mut self, name: &str, completed: Completion) -> Result<bool> {
         let Some(output) = self.plugins.finish(completed).transpose()? else {
             return Ok(false);
         };
@@ -104,6 +107,10 @@ impl Editor {
         if changed {
             view.sync_changes(doc);
             view.ensure_cursor_in_view(doc, scroll_padding);
+        }
+        let id = doc.id();
+        if let Some(findings) = output.diagnostics {
+            self.publish_buffer_plugin_diagnostics(name, id, findings);
         }
         if let Some(status) = output.status {
             self.set_status(status);
