@@ -219,7 +219,7 @@ impl SessionStore {
             let id = view.document_id();
             Some(PaneState {
                 file: *indexes.get(&id)?,
-                view: ViewSnapshot::capture(editor.document(id)?, view.id),
+                view: ViewSnapshot::capture(editor, view, |id| indexes.get(&id).copied()),
             })
         });
         Session {
@@ -246,7 +246,7 @@ impl SessionStore {
         };
         let resolve = |index| documents.get(index).copied().flatten();
         let restored_layout = session.layout.is_some_and(|layout| {
-            editor.restore_view_layout(layout, |pane| Some((resolve(pane.file)?, pane.view)))
+            editor.restore_view_layout(layout, |pane| (pane.file, pane.view), resolve)
         });
         if !restored_layout {
             let active = session.active.and_then(resolve).unwrap_or(first);

@@ -421,8 +421,44 @@ fn setup_integration_logging() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
+    use editor_core::{Range, Transaction};
+    use std::{fs, path::Path};
     use view::{editor::Action, tree::Dimension, view::ViewPosition};
+
+    fn workspace_app(
+        directory: &Path,
+        width: u16,
+        height: u16,
+        no_restore: bool,
+    ) -> anyhow::Result<TestApplication> {
+        let mut config = Config::default();
+        config.editor.restore_session = true;
+        config.editor.lsp.enable = false;
+        config.editor.files.watch.enable = false;
+        config.editor.files.reload.poll.enable = false;
+        config.editor.scroll.padding = 0;
+        TestApplication::build(
+            TestBackend::new(width, height),
+            Args {
+                no_restore,
+                ..Args::default()
+            },
+            config,
+            syntax::Loader::new(
+                toml::from_str("language = []")?,
+                loader::syntax::Resources::default(),
+            )?,
+            workspace::WorkspaceTrust::fully_trusted(directory.join("trust")),
+            event::EventHub::default(),
+            |_, _| {},
+            None,
+            Some(SessionStore::new(
+                &directory.join("state"),
+                &directory.join("workspace"),
+            )?),
+            None,
+        )
+    }
 
     #[tokio::test]
     async fn supplied_backend_controls_the_frame_without_process_input() -> anyhow::Result<()> {
@@ -454,33 +490,8 @@ mod tests {
         let root = directory.path().join("workspace");
         fs::create_dir(&root)?;
         let root = stdx::path::canonicalize(root.canonicalize()?);
-        let state = directory.path().join("state");
-        let start = |width, height, no_restore| {
-            let mut config = Config::default();
-            config.editor.restore_session = true;
-            config.editor.lsp.enable = false;
-            config.editor.files.watch.enable = false;
-            config.editor.files.reload.poll.enable = false;
-            config.editor.scroll.padding = 0;
-            TestApplication::build(
-                TestBackend::new(width, height),
-                Args {
-                    no_restore,
-                    ..Args::default()
-                },
-                config,
-                syntax::Loader::new(
-                    toml::from_str("language = []")?,
-                    loader::syntax::Resources::default(),
-                )?,
-                workspace::WorkspaceTrust::fully_trusted(directory.path().join("trust")),
-                event::EventHub::default(),
-                |_, _| {},
-                None,
-                Some(SessionStore::new(&state, &root)?),
-                None,
-            )
-        };
+        let start =
+            |width, height, no_restore| workspace_app(directory.path(), width, height, no_restore);
         let shared = root.join("shared.txt");
         let missing = root.join("missing.txt");
         let hidden = root.join("hidden.txt");
@@ -598,6 +609,101 @@ mod tests {
                 fs::remove_file(&missing)?;
             }
         }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn workspace_restore_keeps_each_panes_jumplist_and_navigation_cursor(
+    ) -> anyhow::Result<()> {
+        use super::super::TerminalEvent;
+
+        async fn press(app: &mut TestApplication, keys: &str) -> anyhow::Result<()> {
+            for key in ui_core::input::parse_macro(keys)? {
+                let key = TerminalEvent::Key(tui::backend::native::adapt(key));
+                app.handle_terminal_events(Ok(key)).await;
+            }
+            Ok(())
+        }
+
+        fn cursor(editor: &Editor) -> usize {
+            let (view, doc) = current_ref!(editor);
+            doc.selection(view.id)
+                .primary()
+                .cursor(doc.text().slice(..))
+        }
+
+        let directory = tempfile::tempdir()?;
+        let root = directory.path().join("workspace");
+        fs::create_dir(&root)?;
+        let root = stdx::path::canonicalize(root.canonicalize()?);
+        let first = root.join("first.txt");
+        let missing = root.join("missing.txt");
+        let second = root.join("second.txt");
+        fs::write(&first, "abcdefghijklmnop\n")?;
+        fs::write(&missing, "missing\n")?;
+        fs::write(&second, "0123456789\n")?;
+
+        let start = || workspace_app(directory.path(), 80, 24, false);
+        let mut app = start()?;
+        let editor = &mut app.editor;
+        editor.open(&first, Action::Replace)?;
+        let left = editor.tree.focus();
+        doc_mut!(editor).set_selection(left, Selection::point(3));
+        editor.open(&missing, Action::Replace)?;
+        editor.open(&second, Action::Replace)?;
+        let selection = Selection::new(
+            [Range::new(1, 3), Range::new(8, 6)].into_iter().collect(),
+            1,
+        );
+        doc_mut!(editor).set_selection(left, selection.clone());
+        editor.open(&first, Action::Replace)?;
+        doc_mut!(editor).set_selection(left, Selection::point(13));
+        editor.jump_backward(left, 1);
+        assert_eq!(doc!(editor).selection(left), &selection);
+
+        editor.open(&first, Action::VerticalSplit)?;
+        let right = editor.tree.focus();
+        doc_mut!(editor).set_selection(right, Selection::point(1));
+        editor.open(&second, Action::Replace)?;
+        doc_mut!(editor).set_selection(right, Selection::point(2));
+        editor.quit();
+        assert!(app.close().await.is_empty());
+
+        fs::remove_file(missing)?;
+        fs::write(&first, "abcdefgh\n")?;
+        let mut app = start()?;
+        let left = app
+            .editor
+            .tree
+            .views()
+            .find(|(view, focused)| !focused && view.area.x == 0)
+            .unwrap()
+            .0
+            .id;
+
+        let hidden = app.editor.document_by_path(&first).unwrap();
+        let insert = Transaction::change(hidden.text(), [(0, 0, Some("+".into()))].into_iter());
+        app.editor
+            .apply_document_changes(hidden.id(), hidden.version(), insert.changes())?;
+
+        press(&mut app, "<C-o>").await?;
+        assert_eq!(doc!(app.editor).path(), Some(first.as_path()));
+        assert_eq!(cursor(&app.editor), 2);
+        press(&mut app, "<C-i>").await?;
+        assert_eq!(doc!(app.editor).path(), Some(second.as_path()));
+        assert_eq!(cursor(&app.editor), 2);
+
+        app.editor.focus(left);
+        press(&mut app, "<C-o>").await?;
+        assert_eq!(doc!(app.editor).path(), Some(first.as_path()));
+        assert_eq!(cursor(&app.editor), 4);
+        press(&mut app, "<C-i>").await?;
+        assert_eq!(doc!(app.editor).path(), Some(second.as_path()));
+        assert_eq!(doc!(app.editor).selection(left), &selection);
+        press(&mut app, "<C-i>").await?;
+        assert_eq!(doc!(app.editor).path(), Some(first.as_path()));
+        assert_eq!(cursor(&app.editor), 9);
+        assert!(app.close().await.is_empty());
         Ok(())
     }
 }
