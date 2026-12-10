@@ -35,6 +35,8 @@ jobs:
   test:
     needs: prepare
     uses: ./.github/workflows/build.yml
+    with:
+      full-test-matrix: true
 
   package:
     needs: [prepare, test]
