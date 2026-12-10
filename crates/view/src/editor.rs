@@ -1086,7 +1086,10 @@ impl Editor {
                 }
                 Selection::single(
                     text.line_to_char_idx(*start),
-                    text.line_to_char_idx((*end + 1).min(text.len_lines(stdx::rope::LINE_TYPE))),
+                    text.line_to_char_idx(
+                        end.saturating_add(1)
+                            .min(text.len_lines(stdx::rope::LINE_TYPE)),
+                    ),
                 )
             }
             QuicklistPosition::LineColRange {

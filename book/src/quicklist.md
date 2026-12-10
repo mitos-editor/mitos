@@ -11,7 +11,8 @@ While a picker containing files or locations is open, press `Ctrl-q` to copy its
 The entries keep their current picker order, and the picker remains open.
 For example, you can filter global-search, diagnostics, or symbol results and capture only those matches.
 
-The quicklist is shared across all open files and lasts until you quit Mitos.
+The quicklist is shared across all open files. Workspace sessions restore up
+to 1,024 entries for files in the workspace and remember the active entry.
 Copying picker results replaces the list; copying a picker with no matching
 locations clears it.
 
