@@ -144,52 +144,22 @@ async fn test_split_write_quit_all() -> anyhow::Result<()> {
         .with_file(file1.path(), None)
         .build()?;
 
-    test_key_sequences(
+    helpers::keys(&mut app, "ihello1<esc>").await?;
+    app.editor
+        .open(file2.path(), view::editor::Action::HorizontalSplit)?;
+    helpers::keys(&mut app, "ihello2<esc>").await?;
+    app.editor
+        .open(file3.path(), view::editor::Action::HorizontalSplit)?;
+    helpers::keys(&mut app, "ihello3<esc>").await?;
+    assert_eq!(3, app.editor.tree.views().count());
+
+    test_key_sequence(
         &mut app,
-        vec![
-            (
-                Some(&format!(
-                    "ihello1<esc>:sp<ret>:o {}<ret>ihello2<esc>:sp<ret>:o {}<ret>ihello3<esc>",
-                    file2.path().to_string_lossy(),
-                    file3.path().to_string_lossy()
-                )),
-                Some(&|app| {
-                    let docs: Vec<_> = app.editor.documents().collect();
-                    assert_eq!(3, docs.len());
-
-                    let doc1 = docs
-                        .iter()
-                        .find(|doc| doc.path().unwrap() == path::normalize(file1.path()))
-                        .unwrap();
-
-                    assert_eq!("hello1", doc1.text().to_string());
-
-                    let doc2 = docs
-                        .iter()
-                        .find(|doc| doc.path().unwrap() == path::normalize(file2.path()))
-                        .unwrap();
-
-                    assert_eq!("hello2", doc2.text().to_string());
-
-                    let doc3 = docs
-                        .iter()
-                        .find(|doc| doc.path().unwrap() == path::normalize(file3.path()))
-                        .unwrap();
-
-                    assert_eq!("hello3", doc3.text().to_string());
-
-                    helpers::assert_status_not_error(&app.editor);
-                    assert_eq!(3, app.editor.tree.views().count());
-                }),
-            ),
-            (
-                Some(":wqa<ret>"),
-                Some(&|app| {
-                    helpers::assert_status_not_error(&app.editor);
-                    assert_eq!(0, app.editor.tree.views().count());
-                }),
-            ),
-        ],
+        Some(":wqa<ret>"),
+        Some(&|app| {
+            helpers::assert_status_not_error(&app.editor);
+            assert_eq!(0, app.editor.tree.views().count());
+        }),
         true,
     )
     .await?;

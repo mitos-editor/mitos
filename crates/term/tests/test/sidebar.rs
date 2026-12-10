@@ -767,7 +767,10 @@ async fn failed_search_discards_input_queued_for_its_result() -> anyhow::Result<
     {
         return Ok(());
     }
-    let (mut app, _dir, _root) = sidebar().await?;
+    // Start in browse mode so the search has to read from disk after the rename.
+    let (mut app, _dir, root) = sidebar_fixture(test_config())?;
+    app.editor.open(&root.join("a.txt"), Action::Replace)?;
+    keys(&mut app, "<C-w>e").await?;
     let workspace = workspace::ResolvedWorkspace::current().into_root();
     let moved = workspace.with_file_name("moved-workspace");
     std::fs::rename(&workspace, &moved)?;
@@ -775,7 +778,7 @@ async fn failed_search_discards_input_queued_for_its_result() -> anyhow::Result<
     let result = keys(&mut app, "").await;
     std::fs::rename(&moved, &workspace)?;
     result?;
-    assert!(app.editor.status_msg.is_some());
+    assert!(app.editor.is_err());
 
     // A later successful scan must not dispatch the failed search's Ctrl-e
     // and transfer subsequent typing to the document.

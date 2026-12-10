@@ -29,7 +29,8 @@ env:
 jobs:
   test:
     name: Test Suite
-    runs-on: ${{ matrix.os }}
+    # Keep the required macOS check name while using the Intel runner pool.
+    runs-on: ${{ matrix.os == 'macos-latest' && 'macos-15-intel' || matrix.os }}
     if: github.repository == 'mitos-editor/mitos' || github.event_name != 'schedule'
     timeout-minutes: 60
     env:
@@ -56,14 +57,9 @@ jobs:
           cache-grammars: 'true'
           grammar-cache-version: ${{ env.GRAMMAR_CACHE_VERSION }}
 
-      - name: Run cargo test
-        run: cargo test --workspace --features term/runtime-grammars --profile integration --locked
-
-      - name: Run headless LSP dispatch tests
-        run: cargo test -p view --features integration --test handler_setup lsp_dispatch --profile integration --locked
-
-      - name: Run process integration tests
-        run: cargo integration-test --locked
+      # Use one feature set so Cargo shares builds across the test binaries.
+      - name: Run workspace and integration tests
+        run: cargo test --workspace --features 'term/integration,term/runtime-grammars,view/integration' --profile integration --locked
 
     strategy:
       fail-fast: false
