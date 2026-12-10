@@ -176,6 +176,8 @@
 | `` gk `` | Move up | `` move_line_up `` |
 | `` gj `` | Move down | `` move_line_down `` |
 | `` g. `` | Go to last modification | `` goto_last_modification `` |
+| `` g; `` | Go to an older edit location | `` goto_older_edit `` |
+| `` g, `` | Go to a newer edit location | `` goto_newer_edit `` |
 | `` g<minus> `` | Move backward in history | `` earlier `` |
 | `` g+ `` | Move forward in history | `` later `` |
 | `` gw `` | Jump to a two-character label | `` goto_word `` |

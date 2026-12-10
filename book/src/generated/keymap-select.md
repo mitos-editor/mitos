@@ -176,6 +176,8 @@
 | `` gk `` | Extend up | `` extend_line_up `` |
 | `` gj `` | Extend down | `` extend_line_down `` |
 | `` g. `` | Go to last modification | `` goto_last_modification `` |
+| `` g; `` | Go to an older edit location | `` goto_older_edit `` |
+| `` g, `` | Go to a newer edit location | `` goto_newer_edit `` |
 | `` g<minus> `` | Move backward in history | `` earlier `` |
 | `` g+ `` | Move forward in history | `` later `` |
 | `` gw `` | Extend to a two-character label | `` extend_to_word `` |

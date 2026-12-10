@@ -221,16 +221,36 @@ pub(super) fn goto_last_accessed_file(cx: &mut Context) {
 pub(super) fn goto_last_modification(cx: &mut Context) {
     let mode = cx.editor.mode();
     let (view, doc) = current!(cx.editor);
-    let pos = view::editing::last_edit_pos(doc);
-    let text = doc.text().slice(..);
-    if let Some(pos) = pos {
-        let selection = doc
-            .selection(view.id)
-            .clone()
-            .transform(|range| range.put_cursor(text, pos, mode == Mode::Select));
-        push_jump(view, doc);
-        doc.set_selection(view.id, selection);
+    if let Some(pos) = view::editing::last_edit_pos(doc) {
+        jump_to_edit(view, doc, mode, pos);
     }
+}
+
+pub(super) fn goto_older_edit(cx: &mut Context) {
+    navigate_edit_locations(cx, Direction::Backward);
+}
+
+pub(super) fn goto_newer_edit(cx: &mut Context) {
+    navigate_edit_locations(cx, Direction::Forward);
+}
+
+fn navigate_edit_locations(cx: &mut Context, direction: Direction) {
+    let mode = cx.editor.mode();
+    let count = cx.count();
+    let (view, doc) = current!(cx.editor);
+    if let Some(pos) = doc.edit_location(view.id, direction, count) {
+        jump_to_edit(view, doc, mode, pos);
+    }
+}
+
+fn jump_to_edit(view: &mut View, doc: &mut Document, mode: Mode, pos: usize) {
+    let text = doc.text().slice(..);
+    let selection = doc
+        .selection(view.id)
+        .clone()
+        .transform(|range| range.put_cursor(text, pos, mode == Mode::Select));
+    push_jump(view, doc);
+    doc.set_selection(view.id, selection);
 }
 
 pub(super) fn goto_last_modified_file(cx: &mut Context) {

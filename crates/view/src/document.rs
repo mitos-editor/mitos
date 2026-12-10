@@ -60,7 +60,7 @@ use vcs::{DiffHandle, DiffProviderRegistry};
 
 use serde::de::{self, Deserialize, Deserializer};
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::fmt::Display;
 use std::str::FromStr;
 use std::sync::Arc;
@@ -230,6 +230,7 @@ pub struct Document {
     pub(crate) language: Option<Arc<LanguageConfiguration>>,
 
     pub(crate) selection_history: crate::editing::SelectionHistory,
+    edit_locations: VecDeque<usize>,
     pub config: Arc<dyn DynAccess<Config>>,
 
     pub(crate) modified_since_accessed: bool,
@@ -312,6 +313,7 @@ impl Document {
             syntax_handler: None,
             language: None,
             selection_history: Default::default(),
+            edit_locations: VecDeque::new(),
             diagnostics: Default::default(),
             modified_since_accessed: false,
             language_servers: HashMap::new(),
