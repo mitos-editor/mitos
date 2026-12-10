@@ -3,6 +3,7 @@
 
 use arc_swap::ArcSwap;
 use futures_util::Stream;
+use ratatui_image::picker::{cap_parser::QueryStdioOptions, Picker, ProtocolType};
 use tui::backend::{Backend, BackendExt};
 use view::Editor;
 
@@ -59,7 +60,7 @@ pub struct App<B: Backend + BackendExt> {
     render_state: render::RenderState,
     pub editor: Editor,
     pub interaction: crate::compositor::InteractionState,
-    image_picker: Option<ratatui_image::picker::Picker>,
+    image_picker: Option<Picker>,
 
     config: Arc<ArcSwap<Config>>,
     config_updates: (
@@ -258,6 +259,40 @@ where
         }
     }
 
+    fn detect_image_picker(&mut self) -> Result<Picker, ratatui_image::errors::Errors> {
+        #[cfg(not(windows))]
+        {
+            use std::io::{stdin, stdout, IsTerminal};
+
+            // Termina reads and writes through /dev/tty when stdio is redirected.
+            let stdio = if stdin().is_terminal() && stdout().is_terminal() {
+                None
+            } else {
+                Some(QueryStdioOptions::stdio_dev_tty()?)
+            };
+            let picker = Picker::from_query_stdio_with_options(QueryStdioOptions {
+                stdio,
+                ..Default::default()
+            })?;
+
+            if picker.protocol_type() == ProtocolType::Halfblocks
+                && let Ok(size) = self.terminal.backend_mut().window_size()
+                && let Some(width @ 1..) = size.pixels.width.checked_div(size.columns_rows.width)
+                && let Some(height @ 1..) = size.pixels.height.checked_div(size.columns_rows.height)
+            {
+                #[expect(
+                    deprecated,
+                    reason = "preserve iTerm2 detection with an ioctl cell size"
+                )]
+                return Ok(Picker::from_fontsize((width, height).into()));
+            }
+
+            Ok(picker)
+        }
+        #[cfg(windows)]
+        Picker::from_query_stdio_with_options(QueryStdioOptions::default())
+    }
+
     #[cfg(windows)]
     // no signal handling available on windows
     pub async fn handle_signals(&mut self, _signal: ()) -> bool {
@@ -276,16 +311,14 @@ where
         self.terminal.backend_mut().claim()?;
 
         if self.terminal_input.is_some() {
-            self.image_picker = ratatui_image::picker::Picker::from_query_stdio()
+            self.image_picker = self.detect_image_picker()
                 .map_err(|err| {
                     log::warn!(
                         "failed to detect terminal image capabilities, disabling image previews: {err}"
                     );
                 })
                 .ok()
-                .filter(|picker| {
-                    picker.protocol_type() != ratatui_image::picker::ProtocolType::Halfblocks
-                });
+                .filter(|picker| picker.protocol_type() != ProtocolType::Halfblocks);
             log::debug!(
                 "terminal image protocol: {:?}",
                 self.image_picker
