@@ -36,7 +36,10 @@ fn main() -> Result<()> {
 async fn main_impl(resume_token: Option<OsString>) -> Result<i32> {
     let args = Args::parse_args().context("could not parse arguments")?;
     let resume_token = resume_token.filter(|_| {
-        !args.load_tutor && std::io::stdin().is_terminal() && std::io::stdout().is_terminal()
+        !args.load_tutor
+            && !args.no_restore
+            && std::io::stdin().is_terminal()
+            && std::io::stdout().is_terminal()
     });
 
     // Informational flags must work without a home directory or user configuration.
@@ -78,6 +81,7 @@ FLAGS:
     --hsplit                       Open files one above the other
     -w, --working-dir <path>       Specify an initial working directory
     --resume-session <id>          Restore a terminal resume checkpoint
+    --no-restore                   Start without restoring or saving a session
     +[N]                           Open the first file or piped input at line N, or the last line
                                    if N is not specified.
 ",

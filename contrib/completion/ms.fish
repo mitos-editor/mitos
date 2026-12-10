@@ -4,6 +4,7 @@
 complete -c ms -s h -l help -d "Prints help information"
 complete -c ms -l strict -d "Bail on error for commands that can fail"
 complete -c ms -l tutor -d "Loads the tutorial"
+complete -c ms -l no-restore -d "Start without restoring or saving a session"
 complete -c ms -l summary -n '__fish_contains_opt health' -d "Show compact health results"
 complete -c ms -l no-color -n '__fish_contains_opt health' -d "Disable health output styling"
 complete -c ms -l health -xa "(__ms_langs_ops)" -d "Checks for errors"
