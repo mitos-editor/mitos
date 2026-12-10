@@ -9,13 +9,16 @@ use stdx::rope::LINE_TYPE;
 use crate::{tree::LayoutSnapshot, view::ViewPosition, Document, DocumentId, Editor, View, ViewId};
 
 /// A character boundary expressed as a line and grapheme column.
-#[derive(Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TextPosition {
     row: usize,
     col: usize,
 }
 
 impl TextPosition {
+    pub(super) fn row(&self) -> usize {
+        self.row
+    }
     pub fn capture(text: RopeSlice, position: usize) -> Self {
         let Position { row, col } = coords_at_pos(text, position);
         Self { row, col }
@@ -81,7 +84,7 @@ impl Editor {
                 vertical_offset: snapshot.vertical_offset.min(isize::MAX as usize),
             };
             doc.set_view_offset(id, offset);
-            doc.set_selection(id, Selection::point(cursor));
+            doc.set_open_selection(id, Selection::point(cursor));
             doc.ensure_view_init(id);
         }
         doc_mut!(self).mark_as_focused();

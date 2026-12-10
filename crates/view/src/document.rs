@@ -408,6 +408,12 @@ impl Document {
         self.selection_did_change(view_id);
     }
 
+    /// An explicit location takes precedence over a remembered opening position.
+    pub fn set_open_selection(&mut self, view_id: ViewId, selection: Selection) {
+        self.pending_navigation = None;
+        self.set_selection(view_id, selection);
+    }
+
     fn selection_did_change(&mut self, view_id: ViewId) {
         let errors = self.events().clone().dispatch(SelectionDidChange {
             doc: self,

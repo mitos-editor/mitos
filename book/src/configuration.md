@@ -326,6 +326,11 @@ completion has its own [`[editor.completion.word]`](#editorcompletionword) table
 
 ### `[editor.files]`
 
+Mitos remembers the last position in recently visited files. Open `:recent-files`
+(also available as `:oldfiles`) to find them again. A position supplied on the
+command line takes precedence. Set `history = false` under `[editor.files]`
+to turn off file history.
+
 | Key | Type / accepted values | Default | Description |
 | --- | --- | --- | --- |
 | `auto-save` | table | Disabled | Save on focus loss and/or after a delay. See [`[editor.files.auto-save]`](#editorfilesauto-save). |
@@ -333,6 +338,7 @@ completion has its own [`[editor.completion.word]`](#editorcompletionword) table
 | `watch` | table | See below | Native file watching, traversal, and Git refreshes. See [`[editor.files.watch]`](#editorfileswatch). |
 | `default-line-ending` | `"native"`, `"lf"`, `"crlf"`, `"ff"`, `"cr"`, or `"nel"` | `"native"` | Line ending for new documents. The last three values require the `unicode-lines` build feature. |
 | `editor-config` | boolean | `true` | Apply supported settings from `.editorconfig` files. |
+| `history` | boolean | `true` | Remember recent files and cursor positions across runs. |
 
 Saving, autosave, reloads, and native watching are configured in the
 `save`, `auto-save`, `reload`, and `watch` subsections.

@@ -8,7 +8,7 @@ use super::TerminaBackend;
 use super::TestBackend;
 use super::{render, App, Application, TestApplication};
 use crate::{
-    args::Args,
+    args::{Args, FileSelection},
     compositor::Compositor,
     config::Config,
     handlers,
@@ -204,6 +204,9 @@ where
             handlers,
             workspace_trust,
         );
+        if terminal_input.is_some() {
+            editor.enable_file_history(&loader::state_dir());
+        }
         let presentation_hooks =
             handlers::bind_editor(&editor, jobs.sender(), compositor.prompt_sessions());
         editor
@@ -274,12 +277,17 @@ where
                         let view_id = current_ref!(editor).0.id;
                         first_view.get_or_insert(view_id);
                         let doc = doc_mut!(editor, &doc_id);
-                        let text = doc.text().slice(..);
-                        let selection = selections
-                            .into_iter()
-                            .map(|selection| selection.into_range(text))
-                            .collect();
-                        doc.set_selection(view_id, selection);
+                        if selections
+                            .iter()
+                            .any(|selection| *selection != FileSelection::Unspecified)
+                        {
+                            let text = doc.text().slice(..);
+                            let selection = selections
+                                .into_iter()
+                                .map(|selection| selection.into_range(text))
+                                .collect();
+                            doc.set_open_selection(view_id, selection);
+                        }
                     }
                 }
 
