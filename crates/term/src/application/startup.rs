@@ -205,7 +205,10 @@ where
             workspace_trust,
         );
         if terminal_input.is_some() {
-            editor.enable_file_history(&loader::state_dir());
+            let state_dir = loader::state_dir();
+            editor.enable_file_history(&state_dir);
+            let history = editor.config().history.clone();
+            editor.registers.enable_prompt_history(&state_dir, history);
         }
         let presentation_hooks =
             handlers::bind_editor(&editor, jobs.sender(), compositor.prompt_sessions());

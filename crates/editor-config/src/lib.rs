@@ -392,6 +392,7 @@ pub struct Config {
     pub welcome_screen: bool,
     /// Restore the workspace's file buffers when starting without file arguments. Off by default.
     pub restore_session: bool,
+    pub history: HistoryConfig,
     /// Shell to use for shell commands. Defaults to ["cmd", "/C"] on Windows and ["sh", "-c"] otherwise.
     pub shell: Vec<String>,
     /// Line number mode.
@@ -1395,6 +1396,7 @@ impl Default for Config {
         Self {
             welcome_screen: true,
             restore_session: false,
+            history: HistoryConfig::default(),
             shell: if cfg!(windows) {
                 vec!["cmd".to_owned(), "/C".to_owned()]
             } else {
@@ -1701,6 +1703,25 @@ impl Default for ClipboardConfig {
         Self {
             default_yank_register: '"',
             provider: ClipboardProvider::default(),
+        }
+    }
+}
+
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
+pub struct HistoryConfig {
+    /// Keep recent search patterns across editor runs.
+    pub search: bool,
+    /// Keep recent command lines across editor runs.
+    pub commands: bool,
+}
+
+impl Default for HistoryConfig {
+    fn default() -> Self {
+        Self {
+            search: true,
+            commands: false,
         }
     }
 }

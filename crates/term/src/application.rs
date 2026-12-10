@@ -407,6 +407,7 @@ where
         }
 
         self.editor.flush_file_history();
+        self.editor.registers.flush_prompt_history();
         self.editor.close_language_servers(None).await;
 
         errs
