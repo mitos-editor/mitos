@@ -112,6 +112,10 @@ pub(super) fn read_package(directory: &Path, id: &str) -> Result<Option<PackageM
             !command.description.trim().is_empty(),
             "missing description for '{name}'"
         );
+        ensure!(
+            !command.buffer || (!command.selections && command.process.is_none()),
+            "'{name}' cannot use buffer with selections or process"
+        );
         if let Some(process) = &command.process {
             ensure!(
                 !command.selections,

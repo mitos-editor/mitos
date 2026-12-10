@@ -28,7 +28,9 @@ fn discovery_stays_lazy_and_package_failures_are_independent() -> anyhow::Result
     assert!(errors.is_empty());
     assert_eq!(plugins.commands().len(), 2);
 
-    let invalid = plugins.prepare("broken.wrap", vec![], Some(vec![]))?.run();
+    let invalid = plugins
+        .prepare("broken.wrap", vec![], Some(vec![]), None)?
+        .run();
     assert!(plugins.finish(invalid).unwrap().is_err());
 
     let completed = plugins
@@ -36,6 +38,7 @@ fn discovery_stays_lazy_and_package_failures_are_independent() -> anyhow::Result
             "text-tools.wrap",
             vec!["x y".to_owned()],
             Some(vec!["界".to_owned()]),
+            None,
         )?
         .run();
     let output = plugins.finish(completed).unwrap()?;
@@ -51,14 +54,20 @@ fn reload_invalidates_results_and_keeps_the_worker_budget() -> anyhow::Result<()
     }
     let (mut plugins, errors) = Plugins::discover(temp.path())?;
     assert!(errors.is_empty());
-    let first = plugins.prepare("one.wrap", vec![], Some(vec![]))?;
-    assert!(plugins.prepare("one.wrap", vec![], Some(vec![])).is_err());
-    let second = plugins.prepare("two.wrap", vec![], Some(vec![]))?;
+    let first = plugins.prepare("one.wrap", vec![], Some(vec![]), None)?;
+    assert!(plugins
+        .prepare("one.wrap", vec![], Some(vec![]), None)
+        .is_err());
+    let second = plugins.prepare("two.wrap", vec![], Some(vec![]), None)?;
 
     plugins.replace_with(Plugins::discover(temp.path())?.0);
-    assert!(plugins.prepare("three.wrap", vec![], Some(vec![])).is_err());
+    assert!(plugins
+        .prepare("three.wrap", vec![], Some(vec![]), None)
+        .is_err());
     assert!(plugins.finish(first.run()).is_none());
-    assert!(plugins.prepare("three.wrap", vec![], Some(vec![])).is_ok());
+    assert!(plugins
+        .prepare("three.wrap", vec![], Some(vec![]), None)
+        .is_ok());
     drop(second);
     assert!(!plugins.is_running());
     Ok(())
@@ -115,10 +124,10 @@ fn targeted_reload_validates_before_replacing_only_one_package() -> anyhow::Resu
     assert!(errors.is_empty());
 
     let one = plugins
-        .prepare("one.wrap", vec![], Some(vec!["old".into()]))?
+        .prepare("one.wrap", vec![], Some(vec!["old".into()]), None)?
         .run();
     let two = plugins
-        .prepare("two.wrap", vec![], Some(vec!["other".into()]))?
+        .prepare("two.wrap", vec![], Some(vec!["other".into()]), None)?
         .run();
     let path = temp.path().join("one/plugin.wasm");
     fs::write(&path, b"broken")?;
@@ -139,7 +148,7 @@ fn targeted_reload_validates_before_replacing_only_one_package() -> anyhow::Resu
         ["[other]"]
     );
     let restarted = plugins
-        .prepare("one.wrap", vec![], Some(vec!["new".into()]))?
+        .prepare("one.wrap", vec![], Some(vec!["new".into()]), None)?
         .run();
     assert_eq!(
         plugins
