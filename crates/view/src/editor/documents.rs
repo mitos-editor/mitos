@@ -364,6 +364,17 @@ impl Editor {
         document.replace_language_server_diagnostics(diagnostics);
         document.set_version_control_head(vcs.head_name);
         self.restore_file_position(&mut document);
+        if !document.is_binary()
+            && let Some(store) = &self.undo_store
+            && let Some(path) = document.path()
+            && let Some(history) = store.load(path, document.text())
+        {
+            if document.buffer.restore_undo(history) {
+                document.reset_modified();
+            } else {
+                log::warn!("Ignoring invalid persistent undo for {:?}", document.path());
+            }
+        }
 
         let id = self.new_document(document);
         if let Some(diff_base) = vcs.diff_base {
@@ -380,6 +391,11 @@ impl Editor {
             .report_to(self.status_sender());
         self.switch(id, action);
         id
+    }
+
+    /// Set up persistent undo for a frontend before it opens any documents.
+    pub fn enable_persistent_undo(&mut self, directory: &Path) {
+        self.undo_store = Some(super::persistent_undo::UndoStore::new(directory));
     }
 
     pub fn close(&mut self, id: ViewId) {

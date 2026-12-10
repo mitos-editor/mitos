@@ -355,6 +355,11 @@ to turn off file history.
 | `default-line-ending` | `"native"`, `"lf"`, `"crlf"`, `"ff"`, `"cr"`, or `"nel"` | `"native"` | Line ending for new documents. The last three values require the `unicode-lines` build feature. |
 | `editor-config` | boolean | `true` | Apply supported settings from `.editorconfig` files. |
 | `history` | boolean | `true` | Remember recent files and cursor positions across runs. |
+| `persistent-undo` | boolean | `false` | Keep committed undo and redo branches across runs after saving a file. |
+
+Persistent undo reloads the history only if the file still matches the saved
+text. Undo files are kept in Mitos's state directory and can include deleted
+text. Mitos skips histories that exceed the size or revision limits.
 
 Saving, autosave, reloads, and native watching are configured in the
 `save`, `auto-save`, `reload`, and `watch` subsections.

@@ -21,6 +21,7 @@ mod input;
 mod language_servers;
 mod mode;
 mod persistence;
+mod persistent_undo;
 mod prompt_history;
 pub(crate) use prompt_history::{PromptHistory, PromptInput};
 mod saves;
@@ -97,6 +98,7 @@ pub struct Editor {
     pub tree: Tree,
     pub documents: Documents,
     file_history: Option<file_history::FileHistory>,
+    undo_store: Option<persistent_undo::UndoStore>,
 
     writes: WriteQueue,
     saves: crate::save::Operations,
@@ -247,6 +249,7 @@ impl Editor {
             tree: Tree::new(area, conf.splits.strategy),
             documents: Documents::new(),
             file_history: None,
+            undo_store: None,
             writes: WriteQueue::default(),
             saves: crate::save::Operations::default(),
             activities: crate::activity::Activities::default(),
@@ -508,7 +511,9 @@ impl Editor {
             !target.is_some_and(|path| self.file_writes_blocked(path)),
             "File is being changed by another operation; try saving again when it finishes"
         );
+        let undo_store = self.undo_store.clone();
         let doc = doc_mut!(self, &doc_id);
+        let undo = undo_store.and_then(|store| Some((store, doc.buffer.undo_snapshot()?)));
         // the path that will be written: the override, else the document's own path
         let save_path = path.clone().or_else(|| doc.path().map(ToOwned::to_owned));
         // Save-as completion can change the document's identity too. Reserve
@@ -537,6 +542,14 @@ impl Editor {
         let future = async move {
             let _activity = activity;
             let res = doc_save_future.await;
+            if let (Ok(event), Some((store, history))) = (&res, undo) {
+                let path = event.path.clone();
+                let text = event.text.clone();
+                let time = event.save_time;
+                let _ =
+                    tokio::task::spawn_blocking(move || store.write(&path, &text, time, history))
+                        .await;
+            }
             if !watched && let Ok(event) = &res {
                 handler.file_changed(
                     event.path.clone(),
