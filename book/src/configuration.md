@@ -132,8 +132,10 @@ C-s = ":write"
 
 For common examples, see [Configure Mitos](./editor.md).
 
-Set `restore-session = true` under `[editor]` and run `ms` to resume work
-from your last quit. Mitos reopens workspace files in buffer order and restores
+Run `ms` in a detected workspace to resume work from your last quit.
+Set `restore-session = true` under `[editor]` to enable this in standalone
+directories, or set it to `false` to turn it off.
+Mitos reopens workspace files in buffer order and restores
 the split layout, focused pane, and each pane's cursor and scroll position.
 Splits use the current terminal size. Files that no longer exist are skipped,
 and their split space is reclaimed. Restored buffers read their contents from
@@ -142,7 +144,7 @@ disk.
 Sessions are keyed by workspace root or by the starting directory when there
 is no workspace. Launches with explicit paths, piped input, or `--tutor`
 leave the saved session alone. If several instances use the same session, the
-last one to quit supplies the saved state.
+last one to quit with workspace files supplies the saved state.
 
 With session restore enabled, each interactive editor also checkpoints its
 workspace layout while it runs. If Mitos exits unexpectedly, the next plain
@@ -161,7 +163,7 @@ instance has its own checkpoint and a normal editor quit removes it.
 | Key | Type / accepted values | Default | Description |
 | --- | --- | --- | --- |
 | `welcome-screen` | boolean | `true` | Show the welcome screen when Mitos starts without a file. |
-| `restore-session` | boolean | `false` | Restore the previous workspace session when Mitos starts without file arguments. |
+| `restore-session` | boolean | Detected workspaces | Restore the previous workspace session when Mitos starts without file arguments. |
 | `history` | table | See below | See [`[editor.history]`](#editorhistory). |
 | `shell` | array of strings | Unix: `["sh", "-c"]`; Windows: `["cmd", "/C"]` | Command prefix used to execute shell commands. |
 | `line-number` | `"absolute"` or `"relative"` | `"absolute"` | Line-number display mode. Relative numbers become absolute in insert mode and when the view is unfocused. |

@@ -65,14 +65,17 @@ impl Application {
             .context("failed to create terminal backend")?;
         #[cfg(windows)]
         let backend = CrosstermBackend::new(std::io::stdout(), terminal_config(&config));
-        let restore_layout = config.editor.restore_session;
+        let workspace = workspace::ResolvedWorkspace::current();
+        let restore_layout = config
+            .editor
+            .restore_session
+            .unwrap_or_else(|| workspace.is_workspace());
         let recover_unsaved = config.editor.files.recover_unsaved;
         let workspace_session = if (restore_layout || recover_unsaved)
             && !args.no_restore
             && !args.load_tutor
             && stdin().is_terminal()
         {
-            let workspace = workspace::ResolvedWorkspace::current();
             SessionStore::new(&loader::state_dir(), workspace.root())
                 .inspect_err(|error| log::warn!("Could not locate workspace session: {error}"))
                 .ok()
@@ -432,7 +435,7 @@ mod tests {
         no_restore: bool,
     ) -> anyhow::Result<TestApplication> {
         let mut config = Config::default();
-        config.editor.restore_session = true;
+        config.editor.restore_session = Some(true);
         config.editor.lsp.enable = false;
         config.editor.files.watch.enable = false;
         config.editor.files.reload.poll.enable = false;
@@ -480,6 +483,33 @@ mod tests {
         )?;
         assert_eq!(app.terminal_backend().buffer().area, Rect::new(0, 0, 37, 9));
         assert!(app.terminal_input.is_none());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn quitting_an_empty_session_keeps_the_saved_layout() -> anyhow::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let root = directory.path().join("workspace");
+        fs::create_dir(&root)?;
+        let path = stdx::path::canonicalize(root.canonicalize()?).join("notes.txt");
+        fs::write(&path, "notes\n")?;
+
+        let start = || workspace_app(directory.path(), 80, 24, false);
+        let mut app = start()?;
+        app.editor.open(&path, Action::Replace)?;
+        app.editor.quit();
+        assert!(app.close().await.is_empty());
+
+        fs::remove_file(&path)?;
+        let mut empty = start()?;
+        assert!(doc!(empty.editor).path().is_none());
+        empty.editor.quit();
+        assert!(empty.close().await.is_empty());
+
+        fs::write(&path, "notes\n")?;
+        let mut app = start()?;
+        assert_eq!(doc!(app.editor).path(), Some(path.as_path()));
+        assert!(app.close().await.is_empty());
         Ok(())
     }
 

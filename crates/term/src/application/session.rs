@@ -118,7 +118,10 @@ impl SessionStore {
         editor
             .events()
             .register_owned_hook::<EditorWillExit>(Box::new(move |event| {
-                if let Err(error) = self.write(&self.capture(event.editor)) {
+                let session = self.capture(event.editor);
+                if session.has_files()
+                    && let Err(error) = self.write(&session)
+                {
                     log::warn!("Could not save session {:?}: {error}", self.file);
                 }
                 Ok(())
