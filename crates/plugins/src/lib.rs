@@ -27,7 +27,7 @@ pub use diagnostics::{BufferFinding, FileFinding};
 use package::{Package, Source};
 pub use package::{PackageLoader, PreparedPackage};
 use runtime::{BufferRequest, Request, Runtime};
-pub use runtime::{BufferSnapshot, ProcessOutput, Severity};
+pub use runtime::{BufferSnapshot, DocumentEvent, ProcessOutput, Severity};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use wasmtime::Engine;
 
@@ -46,9 +46,18 @@ pub struct Command {
     pub selections: bool,
     #[serde(default)]
     pub buffer: bool,
+    #[serde(default)]
+    pub on: Vec<CommandEvent>,
     pub process: Option<Process>,
     pub when: Option<CommandContext>,
     pub runnable: Option<Runnable>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CommandEvent {
+    DocumentOpen,
+    PostSave,
 }
 
 #[derive(Clone, serde::Deserialize)]
@@ -294,6 +303,15 @@ impl Plugins {
             .map(|_| completed.result)
     }
 
+    pub fn can_prepare(&self, name: &str) -> bool {
+        self.runner.available.available_permits() > 0
+            && name.split_once('.').is_some_and(|(package, _)| {
+                self.packages
+                    .get(package)
+                    .is_some_and(|package| package.available.available_permits() > 0)
+            })
+    }
+
     pub fn is_running(&self) -> bool {
         self.runner.available.available_permits() != MAX_IN_FLIGHT
             || self.runner.loading.available_permits() == 0
@@ -302,9 +320,20 @@ impl Plugins {
 
 impl Invocation {
     /// Compile and execute this invocation on a blocking worker.
-    pub fn run(mut self) -> Completion {
+    pub fn run(self) -> Completion {
+        self.run_command(None)
+    }
+
+    pub fn run_for_event(self, event: CommandEvent) -> Completion {
+        self.run_command(Some(match event {
+            CommandEvent::DocumentOpen => DocumentEvent::DocumentOpen,
+            CommandEvent::PostSave => DocumentEvent::PostSave,
+        }))
+    }
+
+    fn run_command(mut self, event: Option<DocumentEvent>) -> Completion {
         let result = match self.buffer.take() {
-            Some(buffer) => self.execute_buffer(buffer),
+            Some(buffer) => self.execute_buffer(buffer, event),
             None => self.execute(),
         };
         self.complete(result)
@@ -358,12 +387,17 @@ impl Invocation {
         })
     }
 
-    fn execute_buffer(&mut self, buffer: BufferSnapshot) -> Result<CommandOutput> {
+    fn execute_buffer(
+        &mut self,
+        buffer: BufferSnapshot,
+        event: Option<DocumentEvent>,
+    ) -> Result<CommandOutput> {
         let chars = buffer.text.chars().count();
         let request = BufferRequest {
             name: std::mem::take(&mut self.input.name),
             args: std::mem::take(&mut self.input.args),
             buffer,
+            event,
         };
         let output = self.call(|runtime| runtime.run_buffer(&request))?;
         check_status(output.status.as_deref())?;
@@ -374,6 +408,10 @@ impl Invocation {
         ensure!(
             edits.as_ref().is_none_or(Vec::is_empty) || output.diagnostics.is_none(),
             "a plugin command must report diagnostics against an unedited snapshot"
+        );
+        ensure!(
+            event.is_none() || edits.as_ref().is_none_or(Vec::is_empty),
+            "plugin event handlers cannot edit the document"
         );
         let diagnostics = output
             .diagnostics

@@ -22,7 +22,9 @@ mod tool {
 
 #[cfg(test)]
 pub(crate) use buffer::exports::mitos::plugin::buffer_commands::Edit;
-pub use buffer::exports::mitos::plugin::buffer_commands::Snapshot as BufferSnapshot;
+pub use buffer::exports::mitos::plugin::buffer_commands::{
+    DocumentEvent, Snapshot as BufferSnapshot,
+};
 pub(crate) use buffer::exports::mitos::plugin::buffer_commands::{
     EditBatch, Request as BufferRequest, Response as BufferResponse,
 };

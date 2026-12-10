@@ -81,6 +81,8 @@ world tool-plugin {
 
 interface buffer-commands {
     use diagnostics.{batch};
+
+    enum document-event { document-open, post-save }
     record snapshot {
         text: string,
         language: option<string>,
@@ -91,6 +93,7 @@ interface buffer-commands {
         name: string,
         args: list<string>,
         buffer: snapshot,
+        event: option<document-event>,
     }
 
     /// Half-open Unicode scalar offsets in the supplied snapshot, in ascending order.

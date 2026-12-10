@@ -17,7 +17,7 @@ use stdx::rope::RopeExt as _;
 use workspace::trust::TrustQuery;
 
 use super::diagnostics::new_diagnostic;
-use crate::{features::process, Document, DocumentId, Editor};
+use crate::{features::process, Document, DocumentId, Editor, ViewId};
 
 const MAX_FILES: usize = 2048;
 const OUTPUT_BYTES: u64 = 512 * 1024;
@@ -91,19 +91,34 @@ impl ToolTask {
 
 impl Editor {
     pub fn prepare_plugin_tool(&mut self, name: String) -> Result<ToolTask> {
+        let (view, doc) = current_ref!(self);
+        self.prepare_plugin_tool_for(name, doc.id(), Some(view.id))
+    }
+
+    pub(super) fn prepare_plugin_tool_for(
+        &mut self,
+        name: String,
+        document: DocumentId,
+        view: Option<ViewId>,
+    ) -> Result<ToolTask> {
         let command = self
             .plugin_commands()
             .get(&name)
             .context("unknown plugin command")?;
+        let doc = self
+            .document(document)
+            .context("plugin tool document is closed")?;
         ensure!(
-            self.plugin_command_available(command),
+            command
+                .when
+                .as_ref()
+                .is_none_or(|when| super::matches_context(when, doc)),
             "plugin command is unavailable for this buffer"
         );
         let mut process = command
             .process
             .clone()
             .context("no tool configured for this command")?;
-        let (view, doc) = current_ref!(self);
         let path = doc
             .path()
             .context("open a saved file to run a plugin tool")?;
@@ -124,7 +139,8 @@ impl Editor {
         );
         if let Some(runnable) = &command.runnable {
             let text = doc.text().slice(..);
-            let cursor = doc.selection(view.id).primary().cursor(text);
+            let view = view.context("a runnable tool requires an originating view")?;
+            let cursor = doc.selection(view).primary().cursor(text);
             let byte = text.char_to_byte_idx(cursor) as u32;
             let syntax = doc.syntax().context("buffer syntax is unavailable")?;
             let nearest =
@@ -170,6 +186,14 @@ impl Editor {
     }
 
     pub fn finish_plugin_tool(&mut self, finished: ToolFinished) -> Result<()> {
+        self.finish_plugin_tool_run(finished, true)
+    }
+
+    pub(super) fn finish_plugin_tool_run(
+        &mut self,
+        finished: ToolFinished,
+        show_status: bool,
+    ) -> Result<()> {
         let ToolFinished { target, report } = finished;
         if target.cancel.is_canceled()
             || !self
@@ -220,7 +244,9 @@ impl Editor {
         }
         self.plugin_tools.reports.insert(target.name, files);
         self.notify_plugin_diagnostics(changed);
-        self.set_status(report.status);
+        if show_status {
+            self.set_status(report.status);
+        }
         Ok(())
     }
 

@@ -76,16 +76,6 @@ impl StartupPlugins {
                 .map(|asset| asset.directory.clone()),
         );
     }
-
-    fn install(self, editor: &mut Editor) {
-        editor.set_plugins(self.plugins);
-        if let Some(error) = self.errors.first() {
-            editor.set_error(|| format!("Plugins: {error:#}"));
-        }
-        for error in self.errors {
-            log::warn!("Plugins: {error:#}");
-        }
-    }
 }
 
 impl Application {
@@ -281,6 +271,11 @@ where
             handlers,
             workspace_trust,
         );
+        let StartupPlugins {
+            plugins,
+            errors: plugin_errors,
+        } = startup_plugins;
+        editor.set_plugins(plugins);
         if terminal_input.is_some() {
             let state_dir = loader::state_dir();
             editor.enable_file_history(&state_dir);
@@ -427,7 +422,12 @@ where
             }
         }
 
-        startup_plugins.install(&mut editor);
+        if let Some(error) = plugin_errors.first() {
+            editor.set_error(|| format!("Plugins: {error:#}"));
+        }
+        for error in plugin_errors {
+            log::warn!("Plugins: {error:#}");
+        }
 
         #[cfg(windows)]
         let signals = futures_util::stream::pending().boxed();

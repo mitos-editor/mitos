@@ -1,164 +1,52 @@
-# WASM plugins
+# Plugins
 
-Plugins can add WebAssembly commands and analyze tool results. Packages can
-also contribute themes, language definitions, Tree-sitter queries, and language
-server settings. The plugin API is experimental.
+> [!WARNING]
+> Plugins are experimental. Changes to the plugin API or package format may
+> break existing plugins.
 
-## Write a plugin
+Plugins can add commands, themes, and language support to Mitos. A command
+might change selected text, run a test, or show problems in a file. Some
+plugins check files automatically when you open or save them.
 
-Compile a component that exports the `commands` interface from
-`crates/plugins/wit/plugin.wit`. Use your language's WIT bindings generator.
-For core modules carrying WIT metadata, `cargo xtask plugin-pack` and
-`wasm-tools component new` produce a component.
+## Install a plugin
 
-A command package contains `plugin.wasm` and a `plugin.toml` like this one.
+1. Download the plugin's `.tar.gz` release archive.
+2. Run this in your terminal, using the name of the downloaded file.
 
-```toml
-api-version = 1
+   ```sh
+   ms --install-plugin text-tools.tar.gz
+   ```
 
-[commands.wrap]
-description = "Wrap each selection in delimiters."
-selections = true
-```
+3. If Mitos is open, run `:plugin-reload` to make its commands available.
+   Restart Mitos to pick up themes, language settings, or syntax highlighting.
 
-Install the package in the `plugins` directory under your [user configuration
-directory](./editor.md) and run `:plugin-reload`. For a directory named
-`text-tools`, the command below appears as `:text-tools.wrap` in completion
-and the command palette.
+To update a plugin, install its new archive using the same command.
 
-The directory prefixes every command name. Directory and command names start
-with a lowercase ASCII letter and use lowercase ASCII letters, digits, or
-hyphens. `description` supplies the command's help text.
+## Use a plugin
 
-The component's `run` function receives a request with the command's local name,
-the arguments parsed using Mitos's [command line syntax](./command-line.md),
-and the nonempty selections in document order when `selections = true`.
+Plugin commands start with the package name. For example, a command called
+`wrap` from the `text-tools` package runs as `:text-tools.wrap`. Type the
+package name after `:` to see its available commands, or search for the command
+in the palette (`Space ?`). Some commands appear only in matching files, such as
+Go test files.
 
-| Response field | Effect |
-| --- | --- |
-| `status` | Display a UTF-8 string in the status bar. |
-| `replace-selections` | With `selections = true`, return the replacement strings concatenated in `text`, with one UTF-8 byte length per selection in `byte-lengths`. A zero length deletes that selection. |
+You can [bind a plugin command to a key](./remapping.md) by using its full name,
+including the leading `:`, in your keymap.
 
-All replacements are part of one undo group and use the document's line
-endings. A guest error, invalid result, or a change to the originating view,
-document revision, or selection prevents the edit from being applied.
+To try an installed theme, run `:theme <name>`. To keep it, set `theme` in your
+[configuration](./themes.md). Mitos applies installed language definitions to
+matching files. If the plugin configures a language server, follow the plugin's
+instructions to install the server executable.
 
-## Edit a document
+Commands that run an external tool require a saved file and a
+[trusted workspace](./workspace-trust.md). Check the plugin's instructions for
+any tools it needs.
 
-Set `buffer = true` on a command and export `buffer-commands` from the
-`buffer-plugin` world. The command receives up to 256 KiB of text from the current
-document, plus its language and filename when available. Larger documents return
-an error before the guest runs. A buffer command uses this snapshot in place of
-`selections = true` or a declared process.
+## Remove a plugin
 
-Return an edit batch for insertions, replacements, or deletions anywhere in the
-snapshot. Use ascending, nonoverlapping half-open ranges in Unicode scalar
-offsets. Concatenate the replacement strings and give each edit its UTF-8 byte
-length. Use a zero-width range to insert and a zero byte length to delete.
-Mitos validates the entire batch before applying it as one undo group with the
-document's line endings. Changing the originating view, text, or selection
-invalidates a pending result.
+Delete its folder from `plugins/` in your [Mitos configuration
+directory](./editor.md). Run `:plugin-reload` to remove its commands from an
+open session, or restart Mitos to remove its themes and language settings.
+If you set a theme from the plugin in your configuration, choose another theme.
 
-## Contribute editor assets
-
-An asset package can use the same `plugin.toml` without shipping a Wasm component.
-
-```toml
-api-version = 1
-
-[contributes]
-themes = true
-languages = true
-```
-
-- `themes = true` contributes the TOML themes in `themes/`. Select an installed
-  theme using its filename stem in your editor configuration.
-- `languages = true` contributes `[[language]]` and `[language-server.<name>]`
-  entries from the package's `languages.toml`. Tree-sitter queries go in
-  `queries/<language>/` and can use query inheritance. Set `grammar` to an
-  existing grammar. Mitos uses the usual language server configuration,
-  executable lookup, and workspace trust rules.
-- A package can declare both assets and commands. Restart Mitos after installing,
-  updating, or removing assets. Use `:plugin-reload` to reload commands.
-
-Language settings merge from built-in defaults, packages, user configuration,
-and trusted workspace configuration. The regular theme and query search paths
-take priority over package paths. If packages contribute the same name, the
-alphabetically first package takes precedence.
-
-## Publish and install a plugin
-
-1. Prepare a directory named for your package. Add `plugin.toml`, any declared
-   themes or language files, and `plugin.wasm` if it provides commands.
-2. Run `ms --package-plugin path/to/my-plugin my-plugin.tar.gz` and attach the
-   resulting archive to a GitHub Release. The archive contains runtime files
-   and can be used on any platform supported by the plugin.
-3. Download the release archive and run `ms --install-plugin my-plugin.tar.gz`.
-   Mitos validates the archive and installs it under the user configuration
-   directory. Installing a new archive for the same package updates it.
-4. Restart Mitos to pick up asset contributions. For commands, you can run
-   `:plugin-reload` in an open editor.
-
-## Develop a plugin
-
-Keep the guest's `Cargo.toml`, `plugin.toml`, and WIT bindings in your plugin
-repository. A Rust guest builds as a `cdylib` for `wasm32-unknown-unknown`.
-Run `rustup target add wasm32-unknown-unknown` once.
-
-Trust the source workspace with `:workspace-trust`, then run
-`:plugin-dev <directory> [package-name]`. Mitos builds, packages, and validates
-the guest and loads it into the current session. Run the same command after
-editing the source. A failed build leaves the running package available.
-The directory name is used unless you pass a package name.
-
-For an installed command package, `:plugin-reload <package-name>` validates and
-replaces that package. Other packages keep their instances.
-
-## Context and runnable tools
-
-Use `[commands.<name>.when]` to limit a command to a document language
-(`language`, the name from `languages.toml`) and/or a filename suffix
-(`file-suffix`). Matching commands appear in completion and the command
-palette. Keybindings use the same conditions when invoked.
-
-Tools declare a fixed executable and argument list in
-`[commands.<name>.process]`. Mitos runs the executable without a shell in the
-saved file's directory after checking workspace trust. It passes bounded
-output to the component's `tool-results` interface.
-
-A tool can declare `[commands.<name>.runnable]` with a syntax tag `kind`
-(such as `"function"`) and a `name` regular expression. Mitos selects the
-innermost matching tag enclosing the cursor and replaces `${runnable}` in
-the declared argument list with the tag's name. Mitos expands arguments
-individually and leaves their quoting to the process API. An invocation
-outside a matching tag reports an error.
-
-Tool diagnostics refer to files in the tool's directory. Use one-based lines
-and optional one-based UTF-8 byte columns.
-
-## Report diagnostics
-
-Buffer commands can report diagnostics against their snapshot using half-open
-Unicode scalar offsets. A tool analyzer supplies file locations instead. Both
-use the WIT `diagnostics` interface and can report errors, warnings, information,
-or hints. Use an empty batch to clear that command's previous findings. Omitting
-the optional batch on a buffer command leaves its findings in place. A buffer
-command can return edits or diagnostics for a given snapshot.
-
-For each batch entry append the filename, if present, followed by its message
-to the shared UTF-8 string. Supply the individual byte lengths in the entry.
-
-## Loading and limits
-
-Mitos discovers manifests only in the user configuration directory. At
-startup, it reports malformed manifests and loads the valid ones. When first
-invoked, a worker compiles the component. Subsequent invocations reuse its
-instance. `:plugin-reload` without arguments rescans the installed packages and
-replaces the full catalog, including any session-only development packages. If a manifest is invalid, the command keeps the previous
-catalog and its active instances. A trap resets the affected instance.
-
-The host runs components with Wasmtime and enforces limits on guest memory,
-execution fuel, text sizes, and the number of pending invocations. The command
-interface has no WASI imports. Guest code runs on blocking workers. Native
-compilation can finish in the background after a reload and its result is
-discarded.
+To build and share your own plugin, see [Write a plugin](./writing-plugins.md).

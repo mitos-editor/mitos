@@ -127,6 +127,7 @@ pub struct Editor {
     pub(crate) snippets: crate::features::snippets::SnippetStore,
     plugins: ::plugins::Plugins,
     plugin_tools: plugins::Tools,
+    plugin_events: plugins::PendingEvents,
 
     /// Stays open when the terminal is temporarily too small to display it.
     pub sidebar_open: bool,
@@ -273,6 +274,7 @@ impl Editor {
             sidebar_open: false,
             plugins: Default::default(),
             plugin_tools: Default::default(),
+            plugin_events: Default::default(),
             quicklist: Quicklist::default(),
             registers: Registers::new(crate::clipboard::Clipboard::native(Box::new(
                 arc_swap::access::Map::new(Arc::clone(&config), |config: &Config| {
@@ -834,6 +836,7 @@ impl Editor {
                 .is_some_and(|doc| doc.text() == &event.text)
             {
                 self.debugger_source_saved(&event.path);
+                self.queue_plugin_event(event.doc_id, ::plugins::CommandEvent::PostSave);
             }
         } else {
             self.debugger_closed_source_written(event);
