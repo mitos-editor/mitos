@@ -390,6 +390,8 @@ pub struct SplitsConfig {
 pub struct Config {
     /// Whether to show the welcome screen when Mitos starts without a file. Defaults to true.
     pub welcome_screen: bool,
+    /// Restore the workspace's file buffers when starting without file arguments. Off by default.
+    pub restore_session: bool,
     /// Shell to use for shell commands. Defaults to ["cmd", "/C"] on Windows and ["sh", "-c"] otherwise.
     pub shell: Vec<String>,
     /// Line number mode.
@@ -1392,6 +1394,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             welcome_screen: true,
+            restore_session: false,
             shell: if cfg!(windows) {
                 vec!["cmd".to_owned(), "/C".to_owned()]
             } else {

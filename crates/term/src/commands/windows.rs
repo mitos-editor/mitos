@@ -212,8 +212,7 @@ pub(super) fn wclose(cx: &mut Context) {
         return;
     }
     let view_id = view!(cx.editor).id;
-    // close current split
-    cx.editor.close(view_id);
+    cx.editor.close_view_or_quit(view_id);
 }
 
 pub(super) fn wonly(cx: &mut Context) {

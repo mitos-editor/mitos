@@ -132,9 +132,19 @@ C-s = ":write"
 
 For common examples, see [Configure Mitos](./editor.md).
 
+Set `restore-session = true` under `[editor]` and run `ms` to resume work
+from your last quit. Mitos remembers open files inside the workspace, their order,
+the active file, and one cursor position per file. Sessions are keyed by workspace root
+or by the starting directory when there is no workspace. Files that no longer
+exist are skipped. Launches with explicit paths, piped input, or `--tutor`
+leave the saved session alone. If several instances use the same session, the
+last one to quit supplies the saved state. Buffer contents and split layouts
+are outside the scope of session restore.
+
 | Key | Type / accepted values | Default | Description |
 | --- | --- | --- | --- |
 | `welcome-screen` | boolean | `true` | Show the welcome screen when Mitos starts without a file. |
+| `restore-session` | boolean | `false` | Restore the previous workspace session when Mitos starts without file arguments. |
 | `shell` | array of strings | Unix: `["sh", "-c"]`; Windows: `["cmd", "/C"]` | Command prefix used to execute shell commands. |
 | `line-number` | `"absolute"` or `"relative"` | `"absolute"` | Line-number display mode. Relative numbers become absolute in insert mode and when the view is unfocused. |
 | `gutters` | array or table | `["diagnostics", "spacer", "line-numbers", "spacer", "diff"]` | Gutter layout and options. See [`[editor.gutters]`](#editorgutters). |

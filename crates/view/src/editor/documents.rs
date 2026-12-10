@@ -10,7 +10,7 @@ use workspace::trust::TrustQuery;
 use crate::{
     document::DocumentOpenError,
     editor::{Action, CloseError},
-    events::{DocumentDidClose, DocumentDidOpen, DocumentFocusLost},
+    events::{DocumentDidClose, DocumentDidOpen, DocumentFocusLost, EditorWillExit},
     Document, DocumentId, Editor, View, ViewId,
 };
 
@@ -307,6 +307,24 @@ impl Editor {
         }
         self.tree.remove(id);
         self._refresh();
+    }
+
+    pub fn close_view_or_quit(&mut self, id: ViewId) {
+        if self.tree.views().count() == 1 && self.tree.contains(id) {
+            self.quit();
+        } else {
+            self.close(id);
+        }
+    }
+
+    pub fn quit(&mut self) {
+        self.events()
+            .dispatch(EditorWillExit { editor: self })
+            .report_to(self.status_sender());
+        let views: Vec<_> = self.tree.views().map(|(view, _)| view.id).collect();
+        for id in views {
+            self.close(id);
+        }
     }
 
     pub fn close_document(&mut self, doc_id: DocumentId, force: bool) -> Result<(), CloseError> {
