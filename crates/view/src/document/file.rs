@@ -9,7 +9,7 @@ use super::{
 use crate::{DocumentId, Editor};
 use anyhow::{anyhow, bail, Error};
 use arc_swap::access::DynAccess;
-use editor_config::Config;
+use editor_config::{Config, FilesConfig};
 use editor_core::{encoding, encoding::Encoding, Rope};
 use futures_util::future::BoxFuture;
 use language::syntax;
@@ -63,6 +63,135 @@ pub(super) struct FileState {
     last_saved_revision: usize,
     // External change already surfaced while the document remains modified.
     auto_reload_seen_mtime: Option<SystemTime>,
+}
+
+/// Filesystem data prepared before constructing an editor-owned document.
+pub(crate) struct FileContents {
+    pub(crate) path: PathBuf,
+    data: DecodedFile,
+    editor_config: EditorConfig,
+    readonly: bool,
+    stamp: Option<(u64, Option<SystemTime>)>,
+}
+
+struct CancellableRead<'a> {
+    file: std::fs::File,
+    cancel: Option<&'a event::TaskHandle>,
+}
+
+impl io::Read for CancellableRead<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if self.cancel.is_some_and(event::TaskHandle::is_canceled) {
+            return Err(io::Error::other("File open cancelled"));
+        }
+        self.file.read(buf)
+    }
+}
+
+impl FileContents {
+    pub(crate) fn read(
+        path: &Path,
+        encoding: Option<&'static Encoding>,
+        config: &FilesConfig,
+        initial_line: Option<&str>,
+        cancel: Option<&event::TaskHandle>,
+    ) -> Result<Self, DocumentOpenError> {
+        let metadata = path.metadata().ok();
+        // Opening a FIFO or device can block without any readable file content.
+        if metadata
+            .as_ref()
+            .is_some_and(|metadata| !metadata.is_file())
+        {
+            return Err(DocumentOpenError::IrregularFile);
+        }
+        let editor_config = if config.editor_config {
+            EditorConfig::find(path)
+        } else {
+            EditorConfig::default()
+        };
+        let encoding = encoding.or(editor_config.encoding);
+
+        let (data, stamp) = match std::fs::File::open(path) {
+            Ok(file) => {
+                let metadata = file.metadata()?;
+                if !metadata.is_file() {
+                    return Err(DocumentOpenError::IrregularFile);
+                }
+                let stamp = (metadata.len(), metadata.modified().ok());
+                let data = read_file(&mut CancellableRead { file, cancel }, encoding)?;
+                (data, Some(stamp))
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                let line_ending = editor_config
+                    .line_ending
+                    .unwrap_or_else(|| config.default_line_ending.into());
+                let newline = line_ending.as_str();
+                let text = match initial_line {
+                    Some(line) => Rope::from(format!("{line}{newline}{newline}").as_str()),
+                    None => Rope::from(newline),
+                };
+                (
+                    DecodedFile {
+                        text,
+                        encoding: encoding.unwrap_or(encoding::UTF_8),
+                        has_bom: false,
+                        binary: false,
+                    },
+                    None,
+                )
+            }
+            Err(error) => return Err(error.into()),
+        };
+
+        Ok(Self {
+            path: stdx::path::canonicalize(path),
+            readonly: data.binary || readonly(path),
+            stamp,
+            data,
+            editor_config,
+        })
+    }
+
+    pub(crate) fn is_binary(&self) -> bool {
+        self.data.binary
+    }
+
+    pub(crate) fn into_document(
+        self,
+        config: Arc<dyn DynAccess<Config>>,
+        syntax_loader: Arc<syntax::Loader>,
+        detect_language: bool,
+    ) -> Document {
+        let DecodedFile {
+            text,
+            encoding,
+            has_bom,
+            binary,
+        } = self.data;
+        let mut doc = Document::from(text, Some((encoding, has_bom)), config, syntax_loader);
+        doc.file.path = Some(self.path);
+        doc.file.binary = binary;
+        doc.file.readonly = self.readonly;
+        if let Some((_, Some(modified))) = self.stamp {
+            doc.file.last_saved_time = modified;
+        }
+        if detect_language {
+            // The editor requests syntax after assigning a stable document id.
+            doc.language = doc.detect_language_config(&doc.syntax_loader);
+        }
+        doc.editor_config = self.editor_config;
+        doc.detect_indent_and_line_ending();
+        doc
+    }
+
+    pub(crate) fn is_current(&self) -> bool {
+        match self.path.metadata() {
+            Ok(metadata) => {
+                self.stamp == Some((metadata.len(), metadata.modified().ok())) && metadata.is_file()
+            }
+            Err(error) => self.stamp.is_none() && error.kind() == io::ErrorKind::NotFound,
+        }
+    }
 }
 
 impl FileState {
@@ -140,64 +269,15 @@ impl Document {
 
     pub(crate) fn open_with_initial_line(
         path: &Path,
-        mut encoding: Option<&'static Encoding>,
+        encoding: Option<&'static Encoding>,
         detect_language: bool,
         config: Arc<dyn DynAccess<Config>>,
         syntax_loader: Arc<syntax::Loader>,
         initial_line: Option<&str>,
     ) -> Result<Self, DocumentOpenError> {
-        // If the path is not a regular file (e.g.: /dev/random) it should not be opened.
-        if path.metadata().is_ok_and(|metadata| !metadata.is_file()) {
-            return Err(DocumentOpenError::IrregularFile);
-        }
-
-        let editor_config = if config.load().files.editor_config {
-            EditorConfig::find(path)
-        } else {
-            EditorConfig::default()
-        };
-        encoding = encoding.or(editor_config.encoding);
-
-        let DecodedFile {
-            text,
-            encoding,
-            has_bom,
-            binary,
-        } = match std::fs::File::open(path) {
-            Ok(mut file) => read_file(&mut file, encoding)?,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                let line_ending = editor_config
-                    .line_ending
-                    .unwrap_or_else(|| config.load().files.default_line_ending.into());
-                let newline = line_ending.as_str();
-                let text = match initial_line {
-                    Some(line) => Rope::from(format!("{line}{newline}{newline}").as_str()),
-                    None => Rope::from(newline),
-                };
-                DecodedFile {
-                    text,
-                    encoding: encoding.unwrap_or(encoding::UTF_8),
-                    has_bom: false,
-                    binary: false,
-                }
-            }
-            Err(error) => return Err(error.into()),
-        };
-
-        let mut doc = Self::from(text, Some((encoding, has_bom)), config, syntax_loader);
-
-        doc.file.binary = binary;
-        // set the path and try detecting the language
-        doc.set_path(Some(path));
-        if detect_language {
-            // The editor requests syntax after assigning a stable document id.
-            doc.language = doc.detect_language_config(&doc.syntax_loader);
-        }
-
-        doc.editor_config = editor_config;
-        doc.detect_indent_and_line_ending();
-
-        Ok(doc)
+        let contents =
+            FileContents::read(path, encoding, &config.load().files, initial_line, None)?;
+        Ok(contents.into_document(config, syntax_loader, detect_language))
     }
 
     /// Load a text file as an unregistered document without a filesystem identity.

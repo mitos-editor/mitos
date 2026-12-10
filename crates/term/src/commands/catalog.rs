@@ -468,6 +468,13 @@ pub enum CommandAction {
     CommittedWithCallback(
         fn(&mut compositor::Context, Args) -> anyhow::Result<compositor::Callback>,
     ),
+    Deferred(
+        fn(
+            &mut compositor::Context,
+            Args,
+            compositor::Callback,
+        ) -> anyhow::Result<compositor::Callback>,
+    ),
     Preview(fn(&mut compositor::Context, Args, PromptEvent) -> anyhow::Result<()>),
 }
 
@@ -483,7 +490,7 @@ impl CommandAction {
             Self::CommittedWithCallback(run) if event == PromptEvent::Validate => {
                 run(cx, args).map(Some)
             }
-            Self::Committed(_) | Self::CommittedWithCallback(_) => Ok(None),
+            Self::Committed(_) | Self::CommittedWithCallback(_) | Self::Deferred(_) => Ok(None),
             Self::Preview(run) => run(cx, args, event).map(|()| None),
         }
     }
@@ -630,7 +637,7 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         name: "open",
         aliases: &["o", "edit", "e"],
         doc: "Open a file from disk into the current view.",
-        action: CommandAction::Committed(super::files::typed::open),
+        action: CommandAction::Deferred(super::files::typed::open),
         args: CommandArgs::new(&[completers::filename], &[]).rest(completers::filename),
     },
     TypableCommand {
@@ -1102,7 +1109,7 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         name: "split-right",
         aliases: &["vs", "split-vertical"],
         doc: "Split right, optionally opening a file.",
-        action: CommandAction::Committed(super::windows::typed::vsplit),
+        action: CommandAction::Deferred(super::windows::typed::vsplit),
         args: CommandArgs::new(&[], &[]).rest(completers::filename),
     },
     TypableCommand {
@@ -1116,7 +1123,7 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         name: "split-down",
         aliases: &["hs", "sp", "split-horizontal"],
         doc: "Split down, optionally opening a file.",
-        action: CommandAction::Committed(super::windows::typed::hsplit),
+        action: CommandAction::Deferred(super::windows::typed::hsplit),
         args: CommandArgs::new(&[], &[]).rest(completers::filename),
     },
     TypableCommand {
@@ -1130,7 +1137,7 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         name: "split-left",
         aliases: &[],
         doc: "Split left, optionally opening a file.",
-        action: CommandAction::Committed(super::windows::typed::split_left),
+        action: CommandAction::Deferred(super::windows::typed::split_left),
         args: CommandArgs::new(&[], &[]).rest(completers::filename),
     },
     TypableCommand {
@@ -1144,7 +1151,7 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         name: "split-up",
         aliases: &[],
         doc: "Split up, optionally opening a file.",
-        action: CommandAction::Committed(super::windows::typed::split_up),
+        action: CommandAction::Deferred(super::windows::typed::split_up),
         args: CommandArgs::new(&[], &[]).rest(completers::filename),
     },
     TypableCommand {

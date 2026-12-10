@@ -244,12 +244,13 @@ pub(super) mod typed {
         cx: &mut compositor::Context,
         args: Args,
         action: Action,
-    ) -> anyhow::Result<()> {
+        complete: compositor::Callback,
+    ) -> anyhow::Result<compositor::Callback> {
         if args.is_empty() {
             split(cx.editor, action);
-            Ok(())
+            Ok(complete)
         } else {
-            open_impl(cx, args, action)
+            open_impl(cx, args, action, complete)
         }
     }
 
@@ -257,32 +258,36 @@ pub(super) mod typed {
     pub(in crate::commands) fn vsplit(
         cx: &mut compositor::Context,
         args: Args,
-    ) -> anyhow::Result<()> {
-        split_or_open(cx, args, Action::VerticalSplit)
+        complete: compositor::Callback,
+    ) -> anyhow::Result<compositor::Callback> {
+        split_or_open(cx, args, Action::VerticalSplit, complete)
     }
 
     #[cold]
     pub(in crate::commands) fn hsplit(
         cx: &mut compositor::Context,
         args: Args,
-    ) -> anyhow::Result<()> {
-        split_or_open(cx, args, Action::HorizontalSplit)
+        complete: compositor::Callback,
+    ) -> anyhow::Result<compositor::Callback> {
+        split_or_open(cx, args, Action::HorizontalSplit, complete)
     }
 
     #[cold]
     pub(in crate::commands) fn split_left(
         cx: &mut compositor::Context,
         args: Args,
-    ) -> anyhow::Result<()> {
-        split_or_open(cx, args, Action::Split(Direction::Left))
+        complete: compositor::Callback,
+    ) -> anyhow::Result<compositor::Callback> {
+        split_or_open(cx, args, Action::Split(Direction::Left), complete)
     }
 
     #[cold]
     pub(in crate::commands) fn split_up(
         cx: &mut compositor::Context,
         args: Args,
-    ) -> anyhow::Result<()> {
-        split_or_open(cx, args, Action::Split(Direction::Up))
+        complete: compositor::Callback,
+    ) -> anyhow::Result<compositor::Callback> {
+        split_or_open(cx, args, Action::Split(Direction::Up), complete)
     }
 
     #[cold]

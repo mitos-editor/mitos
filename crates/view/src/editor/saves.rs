@@ -24,6 +24,10 @@ impl Editor {
                         self.saves.retain(progress);
                         return None;
                     }
+                    Err(save::SaveError::Canceled) => {
+                        self.cancel_after_writes();
+                        return None;
+                    }
                     Err(error) => {
                         let message = format!("Async job failed: {error}");
                         Err(anyhow::Error::new(error).context(message))

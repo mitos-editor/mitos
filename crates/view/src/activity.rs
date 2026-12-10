@@ -27,6 +27,10 @@ pub struct ActivityGuard {
 }
 
 impl ActivityGuard {
+    pub fn label(&self) -> &'static str {
+        self.state.activity.label
+    }
+
     pub fn cancel_handle(&self) -> Option<&event::TaskHandle> {
         self.cancel.as_ref()
     }

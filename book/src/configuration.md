@@ -459,7 +459,7 @@ replace `"diagnostics"` with `"workspace-diagnostics"` in `right`. This can be u
 with `global = true`; counts reflect the diagnostics currently reported to Mitos.
 
 The `activity` element shows when a command is taking a while, with a label such
-as `Formatting` or `Renaming`. It is hidden while idle. The separate `spinner`
+as `Opening`, `Writing`, or `Formatting`. It is hidden while idle. The separate `spinner`
 element shows language-server progress, such as indexing.
 
 Available statusline elements:

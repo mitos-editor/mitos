@@ -1,6 +1,13 @@
 //! Document registration, loading, view binding, and closure.
 
-use std::{io::stdin, path::Path};
+use std::{
+    io::{self, stdin},
+    path::Path,
+};
+
+use editor_config::FilesConfig;
+use vcs::{DiffProviderRegistry, DocumentVcs};
+use workspace::WorkspaceTrust;
 
 use anyhow::Error;
 use editor_core::Selection;
@@ -8,11 +15,59 @@ use lsp_client::LanguageServerId;
 use workspace::trust::TrustQuery;
 
 use crate::{
-    document::DocumentOpenError,
+    document::{DocumentOpenError, FileContents},
     editor::{Action, CloseError},
     events::{DocumentDidClose, DocumentDidOpen, DocumentFocusLost},
     Document, DocumentId, Editor, View, ViewId,
 };
+
+/// Filesystem inputs that can be used without holding the editor on a worker thread.
+pub struct FileLoader {
+    config: FilesConfig,
+    trust: WorkspaceTrust,
+    vcs: DiffProviderRegistry,
+}
+
+/// Loaded content and repository decorations awaiting registration in the editor.
+pub struct LoadedFile {
+    contents: FileContents,
+    vcs: DocumentVcs,
+}
+
+impl FileLoader {
+    pub fn load(
+        &self,
+        path: &Path,
+        cancel: &event::TaskHandle,
+    ) -> Result<LoadedFile, DocumentOpenError> {
+        self.load_with_initial_line(path, None, Some(cancel))
+    }
+
+    fn load_with_initial_line(
+        &self,
+        path: &Path,
+        initial_line: Option<&str>,
+        cancel: Option<&event::TaskHandle>,
+    ) -> Result<LoadedFile, DocumentOpenError> {
+        let contents = FileContents::read(path, None, &self.config, initial_line, cancel)?;
+        if cancel.is_some_and(event::TaskHandle::is_canceled) {
+            return Err(io::Error::other("File open cancelled").into());
+        }
+        let workspace = contents
+            .path
+            .parent()
+            .map(workspace::ResolvedWorkspace::resolve)
+            .unwrap_or_else(workspace::ResolvedWorkspace::current);
+        let trusted = self
+            .trust
+            .query(workspace.root(), TrustQuery::Git)
+            .is_trusted();
+        let vcs = self
+            .vcs
+            .inspect_file(&contents.path, trusted, !contents.is_binary());
+        Ok(LoadedFile { contents, vcs })
+    }
+}
 
 impl Editor {
     pub(super) fn replace_document_in_view(&mut self, current_view: ViewId, doc_id: DocumentId) {
@@ -250,54 +305,73 @@ impl Editor {
         initial_line: Option<&str>,
     ) -> Result<DocumentId, DocumentOpenError> {
         let path = stdx::path::canonicalize(path);
-        let id = self.document_id_by_path(&path);
+        if let Some(id) = self.document_id_by_path(&path) {
+            self.switch(id, action);
+            return Ok(id);
+        }
 
-        let id = if let Some(id) = id {
-            id
-        } else {
-            self.ensure_path_not_writing(&path)?;
-            let mut doc = Document::open_with_initial_line(
-                &path,
-                None,
-                true,
-                self.config.clone(),
-                self.syn_loader.load_full(),
-                initial_line,
-            )?;
+        self.ensure_path_not_writing(&path)?;
+        let file = self
+            .file_loader()
+            .load_with_initial_line(&path, initial_line, None)?;
+        Ok(self.register_file(file, action))
+    }
 
-            let diagnostics =
-                Editor::doc_diagnostics(&self.language_servers, &self.diagnostics, &doc);
-            doc.replace_language_server_diagnostics(diagnostics);
+    pub fn file_loader(&self) -> FileLoader {
+        FileLoader {
+            config: self.config().files.clone(),
+            trust: self.workspace_trust.clone(),
+            vcs: self.diff_providers.clone(),
+        }
+    }
 
-            let trust_full = self
-                .workspace_trust
-                .query(doc.workspace_root(), TrustQuery::Git)
-                .is_trusted();
-            let vcs = self
-                .diff_providers
-                .inspect_file(&path, trust_full, !doc.is_binary());
-            doc.set_version_control_head(vcs.head_name);
+    /// Reuse a buffer registered while the disk read was running.
+    pub fn finish_file_open(
+        &mut self,
+        file: LoadedFile,
+        action: Action,
+    ) -> Result<DocumentId, DocumentOpenError> {
+        let path = &file.contents.path;
+        if let Some(id) = self.document_id_by_path(path) {
+            self.switch(id, action);
+            return Ok(id);
+        }
 
-            let id = self.new_document(doc);
-            if let Some(diff_base) = vcs.diff_base {
-                self.document_mut(id).unwrap().set_diff_base(diff_base);
-            }
-            self.launch_language_servers(id);
+        self.ensure_path_not_writing(path)?;
+        if !file.contents.is_current() {
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                format!("{} changed while opening; try again", path.display()),
+            )
+            .into());
+        }
+        Ok(self.register_file(file, action))
+    }
 
-            self.events()
-                .clone()
-                .dispatch(DocumentDidOpen {
-                    editor: self,
-                    doc: id,
-                })
-                .report_to(self.status_sender());
+    fn register_file(&mut self, file: LoadedFile, action: Action) -> DocumentId {
+        let LoadedFile { contents, vcs } = file;
+        let mut document =
+            contents.into_document(self.config.clone(), self.syn_loader.load_full(), true);
+        let diagnostics =
+            Editor::doc_diagnostics(&self.language_servers, &self.diagnostics, &document);
+        document.replace_language_server_diagnostics(diagnostics);
+        document.set_version_control_head(vcs.head_name);
 
-            id
-        };
+        let id = self.new_document(document);
+        if let Some(diff_base) = vcs.diff_base {
+            self.document_mut(id).unwrap().set_diff_base(diff_base);
+        }
+        self.launch_language_servers(id);
 
+        self.events()
+            .clone()
+            .dispatch(DocumentDidOpen {
+                editor: self,
+                doc: id,
+            })
+            .report_to(self.status_sender());
         self.switch(id, action);
-
-        Ok(id)
+        id
     }
 
     pub fn close(&mut self, id: ViewId) {

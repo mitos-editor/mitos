@@ -84,6 +84,7 @@ pub struct Jobs {
     pub(crate) image_cache: crate::ui::image::ImageCache,
     sender: JobSender,
     editor_callbacks: EditorCallbackSender,
+    pub(crate) file_read_slots: std::sync::Arc<tokio::sync::Semaphore>,
     pub(crate) command_expansion: event::TaskController,
     pub(crate) smooth_scroll: crate::smooth_scroll::SmoothScroll,
     /// jobs that need to complete before we exit.
@@ -171,6 +172,7 @@ impl Jobs {
             image_cache: Default::default(),
             sender,
             editor_callbacks,
+            file_read_slots: std::sync::Arc::new(tokio::sync::Semaphore::new(2)),
             command_expansion: event::TaskController::new(),
             smooth_scroll: Default::default(),
             wait_futures: FuturesUnordered::new(),
