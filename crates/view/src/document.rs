@@ -37,6 +37,7 @@ mod settings;
 use editorconfig::EditorConfig;
 
 mod file;
+pub(crate) use file::FileContents;
 pub use file::{
     DocumentOpenError, DocumentSavedEvent, DocumentSavedEventFuture, DocumentSavedEventResult,
 };

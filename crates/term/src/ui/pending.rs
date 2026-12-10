@@ -14,7 +14,7 @@ use crate::{
 
 use super::{Popup, PopupBorder, Text};
 
-type Apply<T> = Box<dyn FnOnce(&mut Compositor, &mut Context, T) -> bool + Send>;
+type Apply<T> = Box<dyn FnOnce(&mut Compositor, &mut Context, T) -> bool>;
 
 pub(crate) struct Pending<T> {
     popup: Popup<Text>,
@@ -23,6 +23,7 @@ pub(crate) struct Pending<T> {
     result: Option<oneshot::Receiver<T>>,
     apply: Option<Apply<T>>,
     input: Vec<DeferredEvent>,
+    activity: Option<view::activity::ActivityGuard>,
 }
 
 impl<T: Send + 'static> Pending<T> {
@@ -32,11 +33,36 @@ impl<T: Send + 'static> Pending<T> {
         message: &'static str,
         redraw: event::Redraw,
         future: impl Future<Output = T> + Send + 'static,
-        apply: impl FnOnce(&mut Compositor, &mut Context, T) -> bool + Send + 'static,
+        apply: impl FnOnce(&mut Compositor, &mut Context, T) -> bool + 'static,
+    ) -> Self {
+        Self::spawn(id, message, redraw, |_| future, apply)
+    }
+
+    /// Keep subsequent input in order while showing the activity in the statusline.
+    pub fn for_activity<F: Future<Output = T> + Send + 'static>(
+        id: &'static str,
+        redraw: event::Redraw,
+        activity: view::activity::ActivityGuard,
+        work: impl FnOnce(TaskHandle) -> F,
+        apply: impl FnOnce(&mut Compositor, &mut Context, T) -> bool + 'static,
+    ) -> Self {
+        let mut pending = Self::spawn(id, "", redraw, work, apply);
+        pending.popup = pending.popup.auto_close(false);
+        pending.activity = Some(activity);
+        pending
+    }
+
+    fn spawn<F: Future<Output = T> + Send + 'static>(
+        id: &'static str,
+        message: &'static str,
+        redraw: event::Redraw,
+        work: impl FnOnce(TaskHandle) -> F,
+        apply: impl FnOnce(&mut Compositor, &mut Context, T) -> bool + 'static,
     ) -> Self {
         let mut task = TaskController::new();
         let load = task.restart();
         let cancel = load.clone();
+        let future = work(cancel.clone());
         let (sender, result) = oneshot::channel();
         tokio::spawn(async move {
             let _redraw = redraw.on_drop();
@@ -51,6 +77,7 @@ impl<T: Send + 'static> Pending<T> {
             result: Some(result),
             apply: Some(Box::new(apply)),
             input: Vec::new(),
+            activity: None,
         }
     }
 
@@ -62,7 +89,9 @@ impl<T: Send + 'static> Pending<T> {
 
 impl<T: Send + 'static> Component for Pending<T> {
     fn update(&mut self, area: Rect, cx: &mut Context) {
-        self.popup.update(area, cx);
+        if self.activity.is_none() {
+            self.popup.update(area, cx);
+        }
         let Some(result) = &mut self.result else {
             return;
         };
@@ -72,7 +101,6 @@ impl<T: Send + 'static> Component for Pending<T> {
             Err(oneshot::error::TryRecvError::Empty) => return,
         };
         self.result = None;
-        let apply = self.apply.take().unwrap();
         let load = self.load.clone();
         let id = self.popup.id().unwrap();
         cx.jobs
@@ -86,6 +114,8 @@ impl<T: Send + 'static> Component for Pending<T> {
                 };
                 // Input can arrive after this callback was queued. Take it only now.
                 let input = std::mem::take(&mut pending.input);
+                let _activity = pending.activity.take();
+                let apply = pending.apply.take().unwrap();
                 compositor.remove(id);
                 if let Some(result) = result
                     && apply(compositor, cx, result)
@@ -95,13 +125,27 @@ impl<T: Send + 'static> Component for Pending<T> {
             }));
     }
 
+    fn has_pending_render(&self) -> bool {
+        // The result may be ready while its editor callback is still queued.
+        self.activity.is_some()
+    }
+
     fn has_pending_keys(&self) -> bool {
         self.popup.has_pending_keys()
     }
 
     fn handle_event(&mut self, event: &Event, cx: &mut Context) -> EventResult {
         match self.popup.handle_event(event, cx) {
-            EventResult::Consumed(Some(callback)) => EventResult::Consumed(Some(callback)),
+            EventResult::Consumed(Some(callback)) => {
+                let Some(activity) = &self.activity else {
+                    return EventResult::Consumed(Some(callback));
+                };
+                let label = activity.label();
+                EventResult::Consumed(Some(Box::new(move |compositor, cx| {
+                    callback(compositor, cx);
+                    cx.editor.set_status(format!("{label} cancelled"));
+                })))
+            }
             EventResult::Consumed(None) | EventResult::Ignored(_)
                 if matches!(event, Event::Key(_) | Event::Paste(_)) =>
             {
@@ -114,11 +158,13 @@ impl<T: Send + 'static> Component for Pending<T> {
     }
 
     fn render(&mut self, area: Rect, surface: &mut Buffer, cx: &mut DrawContext) {
-        self.popup.render(area, surface, cx);
+        if self.activity.is_none() {
+            self.popup.render(area, surface, cx);
+        }
     }
 
     fn owns_cursor(&self) -> bool {
-        true
+        self.activity.is_none()
     }
 
     fn required_size(&mut self, viewport: (u16, u16)) -> Option<(u16, u16)> {
@@ -238,6 +284,31 @@ mod tests {
 
     fn key(key: &str) -> Event {
         Event::Key(key.parse().unwrap())
+    }
+
+    #[tokio::test]
+    async fn interrupting_an_activity_discards_its_ready_result_and_deferred_keys(
+    ) -> anyhow::Result<()> {
+        let mut fixture = Fixture::new()?;
+        let activity = fixture.app.editor.start_activity("Opening", None);
+        fixture.compositor.push(Box::new(Pending::for_activity(
+            ID,
+            fixture.app.editor.redraw().clone(),
+            activity,
+            |_| async {},
+            |_, _, ()| panic!("cancelled open completed"),
+        )));
+        fixture.event(key("i"));
+        let completion = fixture.completion().await;
+        fixture.event(key("C-c"));
+        fixture.apply(completion);
+        assert!(fixture.input.lock().unwrap().is_empty());
+        assert_eq!(fixture.app.editor.activities().count(), 0);
+        assert_eq!(
+            fixture.app.editor.get_status().unwrap().0.as_ref(),
+            "Opening cancelled"
+        );
+        Ok(())
     }
 
     #[tokio::test]

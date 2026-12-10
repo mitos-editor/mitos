@@ -10,6 +10,7 @@ mod document_settings;
 mod document_store;
 mod documents;
 pub use document_store::Documents;
+pub use documents::{FileLoader, LoadedFile};
 pub use text_layout::DisplayPosition;
 mod editing;
 mod filesystem;
@@ -482,7 +483,16 @@ impl Editor {
         path: Option<P>,
         force: bool,
     ) -> anyhow::Result<()> {
-        let path = path.map(|path| path.into());
+        self.save_with_activity(doc_id, path.map(Into::into), force, None)
+    }
+
+    pub(crate) fn save_with_activity(
+        &mut self,
+        doc_id: DocumentId,
+        path: Option<PathBuf>,
+        force: bool,
+        activity: Option<crate::activity::ActivityGuard>,
+    ) -> anyhow::Result<()> {
         let target = path
             .as_deref()
             .or_else(|| self.document(doc_id).and_then(|doc| doc.path()));
@@ -517,6 +527,7 @@ impl Editor {
             .as_deref()
             .is_some_and(|path| self.file_watcher.is_watching(path));
         let future = async move {
+            let _activity = activity;
             let res = doc_save_future.await;
             if !watched && let Ok(event) = &res {
                 handler.file_changed(

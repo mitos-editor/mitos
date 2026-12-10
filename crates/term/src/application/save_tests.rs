@@ -48,6 +48,59 @@ async fn idle(app: &mut TestApplication) -> anyhow::Result<()> {
     Ok(())
 }
 
+#[tokio::test]
+async fn control_c_cancels_pre_save_and_its_close_but_keeps_an_accepted_write() -> anyhow::Result<()>
+{
+    let mut app = application()?;
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("saved.txt");
+    std::fs::write(&path, "original\n")?;
+    let document = app.editor.open(&path, Action::Replace)?;
+    keys(&mut app, "inew <esc>").await?;
+
+    let mut save = view::save::prepare(
+        &mut app.editor,
+        document,
+        None,
+        None,
+        view::save::WriteOptions {
+            force: false,
+            auto_format: true,
+            code_actions: false,
+        },
+    )?;
+    // Exercise the stage between preparation and write admission without a formatter process.
+    save.auto_format = true;
+    app.editor.submit_save(save)?;
+    app.editor
+        .after_writes(Box::new(|_| panic!("cancelled save ran its close barrier")))?;
+    assert_eq!(app.editor.activities().next().unwrap().label, "Writing");
+    keys(&mut app, "<C-c>").await?;
+    idle(&mut app).await?;
+    assert_eq!(std::fs::read_to_string(&path)?, "original\n");
+    assert!(doc!(app.editor).is_modified());
+
+    let save = view::save::prepare(
+        &mut app.editor,
+        document,
+        None,
+        None,
+        view::save::WriteOptions {
+            force: false,
+            auto_format: false,
+            code_actions: false,
+        },
+    )?;
+    app.editor.submit_save(save)?;
+    keys(&mut app, "<C-c>").await?;
+    assert_eq!(app.editor.activities().next().unwrap().label, "Writing");
+    idle(&mut app).await?;
+    assert_eq!(std::fs::read_to_string(&path)?, "new original\n");
+    assert!(app.editor.activities().next().is_none());
+    assert!(app.close().await.is_empty());
+    Ok(())
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn shutdown_reports_followup_failures_and_drains_other_writes() -> anyhow::Result<()> {
     let mut app = application()?;
