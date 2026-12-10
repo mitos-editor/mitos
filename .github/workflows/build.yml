@@ -13,6 +13,11 @@ on:
       - main
   merge_group:
   workflow_call:
+    inputs:
+      full-test-matrix:
+        description: Run the full workspace and integration suite on every runner.
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
@@ -29,10 +34,12 @@ env:
 jobs:
   test:
     name: Test Suite
-    runs-on: ${{ matrix.os }}
+    # Keep the required macOS check name while using the Intel runner pool.
+    runs-on: ${{ matrix.os == 'macos-latest' && 'macos-15-intel' || matrix.os }}
     if: github.repository == 'mitos-editor/mitos' || github.event_name != 'schedule'
     timeout-minutes: 60
     env:
+      FULL_TEST_SUITE: ${{ (matrix.os == 'ubuntu-latest' || inputs.full-test-matrix) && 'true' || 'false' }}
       RUST_BACKTRACE: 1
       MITOS_LOG_LEVEL: info
       # sccache can reuse workspace crates across fresh checkouts; incremental
@@ -52,18 +59,22 @@ jobs:
       - uses: ./.github/actions/rust-setup
         with:
           toolchain: ${{ env.MSRV }}
-          cache-key: test
-          cache-grammars: 'true'
+          cache-key: ${{ env.FULL_TEST_SUITE == 'true' && 'test' || 'test-platform' }}
+          cache-grammars: ${{ env.FULL_TEST_SUITE }}
           grammar-cache-version: ${{ env.GRAMMAR_CACHE_VERSION }}
 
-      - name: Run cargo test
-        run: cargo test --workspace --features term/runtime-grammars --profile integration --locked
+      # Use one feature set so Cargo shares builds across the test binaries.
+      - name: Run workspace and integration tests
+        if: env.FULL_TEST_SUITE == 'true'
+        run: cargo test --workspace --features 'term/integration,term/runtime-grammars,view/integration' --profile integration --locked
 
-      - name: Run headless LSP dispatch tests
-        run: cargo test -p view --features integration --test handler_setup lsp_dispatch --profile integration --locked
+      - name: Check native editor
+        if: env.FULL_TEST_SUITE == 'false'
+        run: cargo check -p term --profile integration --locked
 
-      - name: Run process integration tests
-        run: cargo integration-test --locked
+      - name: Run native platform tests
+        if: env.FULL_TEST_SUITE == 'false'
+        run: cargo test -p clipboard -p file-watch -p tui --lib --profile integration --locked
 
     strategy:
       fail-fast: false

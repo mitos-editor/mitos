@@ -91,3 +91,4 @@ quickcheck.workspace = true
 name = "mitos-view-test-lsp"
 path = "tests/fixtures/lsp.rs"
 required-features = ["integration"]
+test = false
