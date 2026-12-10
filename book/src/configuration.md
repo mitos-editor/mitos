@@ -153,6 +153,7 @@ instance has its own checkpoint and a normal editor quit removes it.
 | --- | --- | --- | --- |
 | `welcome-screen` | boolean | `true` | Show the welcome screen when Mitos starts without a file. |
 | `restore-session` | boolean | `false` | Restore the previous workspace session when Mitos starts without file arguments. |
+| `history` | table | See below | See [`[editor.history]`](#editorhistory). |
 | `shell` | array of strings | Unix: `["sh", "-c"]`; Windows: `["cmd", "/C"]` | Command prefix used to execute shell commands. |
 | `line-number` | `"absolute"` or `"relative"` | `"absolute"` | Line-number display mode. Relative numbers become absolute in insert mode and when the view is unfocused. |
 | `gutters` | array or table | `["diagnostics", "spacer", "line-numbers", "spacer", "diff"]` | Gutter layout and options. See [`[editor.gutters]`](#editorgutters). |
@@ -323,6 +324,17 @@ completion has its own [`[editor.completion.word]`](#editorcompletionword) table
 | --- | --- | --- | --- |
 | `on-save` | boolean | `true` | Format on save when the current language also enables `auto-format`. |
 | `on-type` | boolean | `false` | Ask the language server to format after its trigger characters are typed. Uses a single cursor. |
+
+### `[editor.history]`
+
+Use the existing prompt history keys to recall input from an earlier run.
+Search history retains whether a pattern was entered as literal text or as a
+regular expression. Both histories keep up to 64 entries.
+
+| Key | Type / accepted values | Default | Description |
+| --- | --- | --- | --- |
+| `search` | boolean | `true` | Remember accepted searches in the default search register. |
+| `commands` | boolean | `false` | Remember command lines, which can include shell commands or sensitive arguments. |
 
 ### `[editor.files]`
 

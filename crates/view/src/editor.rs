@@ -21,6 +21,8 @@ mod input;
 mod language_servers;
 mod mode;
 mod persistence;
+mod prompt_history;
+pub(crate) use prompt_history::{PromptHistory, PromptInput};
 mod saves;
 mod search;
 mod snippet;
