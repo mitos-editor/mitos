@@ -96,6 +96,8 @@ enum KittyKeyboardSupport {
 #[derive(Debug)]
 pub struct TerminaBackend {
     hyperlinks: super::output::HyperlinkState,
+    supports_progress: bool,
+    progress_running: bool,
     terminal: PlatformTerminal,
     config: Config,
     capabilities: Capabilities,
@@ -265,6 +267,8 @@ impl TerminaBackend {
 
         Ok(Self {
             hyperlinks: Default::default(),
+            supports_progress: super::output::supports_progress(),
+            progress_running: false,
             terminal,
             config,
             capabilities,
@@ -587,6 +591,16 @@ impl BackendExt for TerminaBackend {
         self.hyperlinks.prepare(links, buffer);
     }
 
+    fn supports_progress(&self) -> bool {
+        self.supports_progress
+    }
+
+    fn set_progress(&mut self, running: bool) -> io::Result<()> {
+        super::output::terminal_progress(&mut self.terminal, running)?;
+        self.progress_running = running;
+        Ok(())
+    }
+
     fn claim(&mut self) -> io::Result<()> {
         self.hyperlinks = Default::default();
         self.terminal.enter_raw_mode()?;
@@ -636,6 +650,9 @@ impl BackendExt for TerminaBackend {
     fn restore(&mut self) -> io::Result<()> {
         if !self.claimed {
             return Ok(());
+        }
+        if self.progress_running {
+            self.set_progress(false)?;
         }
         self.terminal.write_all(b"\x1b]8;;\x1b\\")?;
         self.disable_extensions()?;

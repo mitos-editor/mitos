@@ -12,7 +12,7 @@ pub(super) struct DecodedFile {
 }
 
 pub(super) fn read_file(
-    file: &mut std::fs::File,
+    file: &mut impl io::Read,
     encoding: Option<&'static Encoding>,
 ) -> io::Result<DecodedFile> {
     use std::io::BufRead;

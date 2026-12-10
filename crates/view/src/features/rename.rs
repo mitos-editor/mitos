@@ -227,18 +227,22 @@ impl Editor {
             .rename_symbol(context.identifier.clone(), context.position, name)
             .context("Language server no longer supports renaming")?;
         let callbacks = context.owner.clone();
-        let activity = self.start_activity("Renaming", Some(context.document));
+        let mut activity = self.start_cancellable_activity("Renaming", Some(context.document));
         tokio::spawn(async move {
-            let Some(result) = cancelable_future(future, &context.cancel).await else {
+            let Some(Some(result)) = activity
+                .run(cancelable_future(future, &context.cancel))
+                .await
+            else {
                 return;
             };
             callbacks
                 .send(move |editor| {
-                    if !context.is_current(editor) {
+                    if activity.is_canceled() || !context.is_current(editor) {
                         return;
                     }
                     match result {
                         Ok(Some(edit)) => {
+                            editor.make_activity_committed(&mut activity);
                             editor.request_workspace_edit(
                                 context.server,
                                 edit,
