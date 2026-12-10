@@ -131,7 +131,7 @@ pub(super) mod typed {
             });
             Ok(call)
         };
-        let activity = cx.editor.start_activity("Shell", None);
+        let activity = cx.editor.start_cancellable_activity("Shell", None);
         cx.jobs
             .add(Job::with_callback(callback).with_activity(activity));
 

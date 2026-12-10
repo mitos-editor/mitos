@@ -25,6 +25,10 @@ See [Selections](./usage.md) for building and transforming selections,
 [Shell commands](./shell.md) for filtering text. Search commands use the `/`
 register by default; select another register with `"<char>`.
 
+Ctrl-C dismisses the active prompt, picker, or pending key sequence. In the
+editor it cancels the latest cancellable command for the current buffer or
+workspace. Press `Space c` to toggle comments.
+
 ### Minor modes
 
 Prefix keys open groups of commands. Most return to normal mode after a

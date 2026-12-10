@@ -355,6 +355,36 @@ async fn user_activity_lives_through_job_delivery_and_clears_on_error_or_drop() 
     Ok(())
 }
 
+#[tokio::test]
+async fn control_c_discards_an_activity_result_already_queued() -> anyhow::Result<()> {
+    use crate::job::{Callback, Job};
+    let (mut app, _) = application(Args::default())?;
+    let document = doc!(app.editor).id();
+    let activity = app
+        .editor
+        .start_cancellable_activity("Formatting", Some(document));
+    let callback = Job::with_callback(async {
+        Ok(Callback::editor::<()>(|_| {
+            panic!("cancelled result was applied")
+        }))
+    })
+    .with_activity(activity)
+    .future
+    .await;
+
+    app.handle_terminal_events(Ok(super::super::TerminalEvent::Key(
+        tui::backend::native::adapt(crate::ctrl!('c')),
+    )))
+    .await;
+    assert_eq!(app.editor.activities().count(), 0);
+    app.apply_callback(callback);
+    assert_eq!(
+        app.editor.get_status().unwrap().0.as_ref(),
+        "Formatting cancelled"
+    );
+    Ok(())
+}
+
 fn application(
     args: Args,
 ) -> anyhow::Result<(TestApplication, tokio::sync::mpsc::Receiver<EditorCallback>)> {

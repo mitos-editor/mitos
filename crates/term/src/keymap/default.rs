@@ -295,7 +295,7 @@ pub fn default() -> HashMap<Mode, KeyTrie> {
 
         "A-:" => ensure_selections_forward,
 
-        "esc" => normal_mode,
+        "esc" | "C-c" => normal_mode,
         "C-b" | "pageup" => page_up,
         "C-e" => switch_sidebar_focus,
         "C-f" | "pagedown" => page_down,
@@ -305,9 +305,6 @@ pub fn default() -> HashMap<Mode, KeyTrie> {
         "C-j" => move_lines_down,
 
         "C-w" => (window.clone()),
-
-        // move under <space>c
-        "C-c" => toggle_comments,
 
         // z family for save/restore/combine from/to sels from register
 
@@ -412,7 +409,7 @@ pub fn default() -> HashMap<Mode, KeyTrie> {
         },
     }));
     let insert = keymap!({ "Insert mode"
-        "esc" => normal_mode,
+        "esc" | "C-c" => normal_mode,
 
         "C-s" => commit_undo_checkpoint,
         "C-x" => completion,

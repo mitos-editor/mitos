@@ -170,10 +170,14 @@ impl Sequence {
                         continue;
                     }
                     let target = Target::capture(cx.editor);
+                    let activity = cx
+                        .editor
+                        .start_activity("Expanding command", Some(target.document));
                     let cancel = cx.jobs.command_expansion.restart();
                     cx.jobs.callback(async move {
                         let result = event::cancelable_future(args, &cancel).await;
                         Ok(job::Callback::ui(move |compositor, cx| {
+                            let _activity = activity;
                             if cancel.is_canceled() || !target.is_current(cx.editor) {
                                 return;
                             }
