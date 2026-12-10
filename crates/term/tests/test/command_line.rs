@@ -1249,3 +1249,33 @@ config.settings = "user"
     assert_eq!(theme.name(), "contributed-theme");
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn wasm_document_open_subscribes_before_loading_startup_files() -> anyhow::Result<()> {
+    let Some(root) = isolation::workspace(
+        "test::command_line::wasm_document_open_subscribes_before_loading_startup_files",
+    )?
+    else {
+        return Ok(());
+    };
+    let package = loader::config_dir().join("plugins/demo");
+    std::fs::create_dir_all(&package)?;
+    std::fs::write(
+        package.join("plugin.toml"),
+        r#"
+api-version = 1
+
+[commands.lint]
+description = "Inspect the document on open"
+buffer = true
+on = ["document-open"]
+when.language = "json"
+"#,
+    )?;
+    let file = root.join("workspace/startup.json");
+    std::fs::write(&file, "{}\n")?;
+    let app = AppBuilder::new().with_file(&file, None).build()?;
+    assert_eq!(view::doc!(app.editor).language_name(), Some("json"));
+    assert!(app.editor.plugin_work_pending());
+    Ok(())
+}

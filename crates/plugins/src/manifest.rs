@@ -116,6 +116,19 @@ pub(super) fn read_package(directory: &Path, id: &str) -> Result<Option<PackageM
             !command.buffer || (!command.selections && command.process.is_none()),
             "'{name}' cannot use buffer with selections or process"
         );
+        if !command.on.is_empty() {
+            ensure!(
+                command
+                    .when
+                    .as_ref()
+                    .is_some_and(|when| when.language.is_some()),
+                "'{name}' event handlers must specify when.language"
+            );
+            ensure!(
+                command.buffer || (command.process.is_some() && command.runnable.is_none()),
+                "'{name}' event handlers require a buffer command or a tool without a runnable"
+            );
+        }
         if let Some(process) = &command.process {
             ensure!(
                 !command.selections,
