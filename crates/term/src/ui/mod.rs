@@ -27,7 +27,6 @@ mod select;
 mod sidebar;
 pub(crate) mod spinner;
 mod statusline;
-#[cfg(test)]
 pub(crate) use statusline::ACTIVITY_DELAY;
 mod text;
 mod text_decorations;

@@ -9,6 +9,7 @@ use super::App;
 use crate::{compositor, job::Callback};
 
 const BACKGROUND_FRAME_DELAY: Duration = Duration::from_millis(33);
+const PROGRESS_REFRESH: Duration = Duration::from_secs(1);
 const SYNTAX_GRACE: Duration = Duration::from_millis(16);
 const CALLBACK_BATCH_SIZE: usize = 64;
 
@@ -19,6 +20,7 @@ pub(super) struct RenderState {
     pub(super) requested: Option<Instant>,
     syntax_deadline: Option<Instant>,
     pub(super) animation_deadline: Option<Instant>,
+    pub(super) terminal_progress_sent: Option<Instant>,
 }
 
 impl<B: tui::backend::Backend + tui::backend::BackendExt> App<B>
@@ -74,6 +76,7 @@ where
         if self.editor.should_close() {
             return;
         }
+        let progress_deadline = self.update_terminal_progress();
         self.terminal
             .backend_mut()
             .start_sync()
@@ -111,6 +114,10 @@ where
             is_cursor_owner: false,
         };
 
+        if let Some(due) = progress_deadline {
+            draw.request_animation_at(due);
+        }
+
         tui::terminal::draw_with_hyperlinks(&mut self.terminal, |buffer| {
             let cursor = self.compositor.render(buffer.area, buffer, &mut draw);
             (cursor, std::mem::take(draw.hyperlinks.get_mut()))
@@ -126,6 +133,36 @@ where
         self.render_state
             .visible_documents
             .extend(self.editor.tree.views().map(|(view, _)| view.document_id()));
+    }
+
+    fn update_terminal_progress(&mut self) -> Option<Instant> {
+        let backend = self.terminal.backend_mut();
+        if !backend.supports_progress() {
+            return None;
+        }
+        let visible_at = self
+            .editor
+            .activities()
+            .next()
+            .map(|activity| activity.started + crate::ui::ACTIVITY_DELAY);
+        let sent = &mut self.render_state.terminal_progress_sent;
+        let now = Instant::now();
+        let running = visible_at.is_some_and(|due| due <= now);
+        if !running {
+            if sent.take().is_some()
+                && let Err(error) = backend.set_progress(false)
+            {
+                log::debug!("Could not clear terminal progress: {error}");
+            }
+            return visible_at;
+        }
+        if sent.is_none_or(|last| now >= last + PROGRESS_REFRESH) {
+            if let Err(error) = backend.set_progress(true) {
+                log::debug!("Could not report terminal progress: {error}");
+            }
+            *sent = Some(now);
+        }
+        sent.map(|last| last + PROGRESS_REFRESH)
     }
 
     /// Only newly visible documents may postpone a frame for pending syntax.

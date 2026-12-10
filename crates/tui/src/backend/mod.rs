@@ -39,6 +39,16 @@ pub trait BackendExt {
     ) {
     }
 
+    /// Whether this terminal accepts OSC 9;4 progress reports.
+    fn supports_progress(&self) -> bool {
+        false
+    }
+
+    /// Show indeterminate activity or clear the current progress report.
+    fn set_progress(&mut self, _running: bool) -> io::Result<()> {
+        Ok(())
+    }
+
     /// Claims the terminal for TUI use.
     fn claim(&mut self) -> Result<(), io::Error>;
     /// Updates terminal configuration while the backend owns the terminal.

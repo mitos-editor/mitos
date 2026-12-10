@@ -494,6 +494,8 @@ Available statusline elements:
 | `code-action-hint` | Indicator for when code actions are available |
 | `debug-session` | Selected debugging session, its state, and total session count; hidden when no session exists |
 
+Mitos also reports command activity via OSC 9;4 in supported terminals,
+including Kitty and Ghostty.
 
 ### `[editor.debugger]`
 
