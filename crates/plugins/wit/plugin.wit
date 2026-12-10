@@ -44,3 +44,41 @@ interface tool-results {
 world tool-plugin {
     export tool-results;
 }
+
+interface buffer-commands {
+    record snapshot {
+        text: string,
+        language: option<string>,
+        file-name: option<string>,
+    }
+
+    record request {
+        name: string,
+        args: list<string>,
+        buffer: snapshot,
+    }
+
+    /// Half-open Unicode scalar offsets in the supplied snapshot, in ascending order.
+    record edit {
+        start: u32,
+        end: u32,
+        byte-length: u32,
+    }
+
+    /// Concatenated UTF-8 replacements, one byte length per edit.
+    record edit-batch {
+        text: string,
+        edits: list<edit>,
+    }
+
+    record response {
+        status: option<string>,
+        edits: option<edit-batch>,
+    }
+
+    run: func(input: request) -> result<response, string>;
+}
+
+world buffer-plugin {
+    export buffer-commands;
+}

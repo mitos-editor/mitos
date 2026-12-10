@@ -9,10 +9,20 @@ use wasmtime::{
 use crate::{manifest::PackageManifest, read_component};
 
 wasmtime::component::bindgen!({ path: "wit", world: "plugin" });
+mod buffer {
+    wasmtime::component::bindgen!({ path: "wit", world: "buffer-plugin" });
+}
 mod tool {
     wasmtime::component::bindgen!({ path: "wit", world: "tool-plugin" });
 }
 
+#[cfg(test)]
+pub(crate) use buffer::exports::mitos::plugin::buffer_commands::Edit;
+pub use buffer::exports::mitos::plugin::buffer_commands::Snapshot as BufferSnapshot;
+pub(crate) use buffer::exports::mitos::plugin::buffer_commands::{
+    EditBatch, Request as BufferRequest, Response as BufferResponse,
+};
+use buffer::BufferPlugin;
 pub(crate) use exports::mitos::plugin::commands::{Request, Response};
 pub use tool::exports::mitos::plugin::tool_results::ProcessOutput;
 use tool::{exports::mitos::plugin::tool_results::Report, ToolPlugin};
@@ -65,7 +75,7 @@ impl Runtime {
         if manifest
             .commands
             .values()
-            .any(|command| command.process.is_none())
+            .any(|command| command.process.is_none() && !command.buffer)
         {
             Plugin::new(&mut self.store, &self.instance)
                 .map_err(anyhow::Error::from)
@@ -80,7 +90,22 @@ impl Runtime {
                 .map_err(anyhow::Error::from)
                 .context("missing or invalid tool-results export")?;
         }
+        if manifest.commands.values().any(|command| command.buffer) {
+            BufferPlugin::new(&mut self.store, &self.instance)
+                .map_err(anyhow::Error::from)
+                .context("missing or invalid buffer-commands export")?;
+        }
         Ok(())
+    }
+
+    pub(crate) fn run_buffer(
+        &mut self,
+        input: &BufferRequest,
+    ) -> wasmtime::Result<std::result::Result<BufferResponse, String>> {
+        self.store.set_fuel(FUEL)?;
+        BufferPlugin::new(&mut self.store, &self.instance)?
+            .mitos_plugin_buffer_commands()
+            .call_run(&mut self.store, input)
     }
 
     pub(crate) fn run(

@@ -142,7 +142,7 @@ impl Editor {
                 }
             }
         }
-        let invocation = self.plugins.prepare(&name, Vec::new(), None)?;
+        let invocation = self.plugins.prepare(&name, Vec::new(), None, None)?;
         let documents = self
             .documents()
             .filter_map(|doc| Some((doc.path()?.to_path_buf(), (doc.id(), doc.version()))))
