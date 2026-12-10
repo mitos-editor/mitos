@@ -31,21 +31,18 @@ pub struct Args {
     pub resume_session: Option<uuid::Uuid>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq, Eq)]
 pub enum FileSelection {
+    #[default]
+    Unspecified,
     Point(Position),
     Lines(ops::Range<usize>),
-}
-
-impl Default for FileSelection {
-    fn default() -> Self {
-        Self::Point(Position::default())
-    }
 }
 
 impl FileSelection {
     pub(crate) fn into_range(self, text: RopeSlice<'_>) -> Range {
         match self {
+            Self::Unspecified => Range::point(0),
             Self::Point(position) => Range::point(pos_at_coords(text, position, true)),
             Self::Lines(lines) => {
                 let head = pos_at_coords(text, Position::new(lines.start, 0), true);
@@ -58,7 +55,7 @@ impl FileSelection {
     fn set_row(&mut self, row: usize) {
         match self {
             Self::Point(position) => position.row = row,
-            Self::Lines(_) => *self = Self::Point(Position::new(row, 0)),
+            Self::Lines(_) | Self::Unspecified => *self = Self::Point(Position::new(row, 0)),
         }
     }
 }
@@ -72,7 +69,7 @@ impl Args {
     fn parse_args_from(argv: impl IntoIterator<Item = String>) -> Result<Args> {
         let mut args = Args::default();
         let mut argv = argv.into_iter().peekable();
-        let mut line_number = 0;
+        let mut line_number = None;
 
         let mut insert_file = |arg: &str| {
             let (filename, selection) = parse_file_selection(arg);
@@ -166,10 +163,10 @@ impl Args {
                 arg if args.health && args.health_arg.is_none() => {
                     args.health_arg = Some(arg.to_owned())
                 }
-                "+" => line_number = usize::MAX,
+                "+" => line_number = Some(usize::MAX),
                 arg if arg.starts_with('+') => {
                     match arg[1..].parse::<usize>() {
-                        Ok(n) => line_number = n.saturating_sub(1),
+                        Ok(n) => line_number = Some(n.saturating_sub(1)),
                         _ => insert_file(arg),
                     };
                 }
@@ -182,7 +179,7 @@ impl Args {
             insert_file(&arg);
         }
 
-        if line_number != 0 {
+        if let Some(line_number) = line_number {
             if let Some(first_selection) = args
                 .files
                 .first_mut()
@@ -215,7 +212,10 @@ fn parse_file_selection(s: &str) -> (PathBuf, FileSelection) {
         return (path, selection);
     }
     let (path, position) = parse_file(s);
-    (path, FileSelection::Point(position))
+    (
+        path,
+        position.map_or(FileSelection::Unspecified, FileSelection::Point),
+    )
 }
 
 fn split_path_line_range(s: &str) -> Option<(PathBuf, FileSelection)> {
@@ -228,13 +228,14 @@ fn split_path_line_range(s: &str) -> Option<(PathBuf, FileSelection)> {
 }
 
 /// Parse arg into [`PathBuf`] and position.
-pub(crate) fn parse_file(s: &str) -> (PathBuf, Position) {
-    let def = || (PathBuf::from(s), Position::default());
+pub(crate) fn parse_file(s: &str) -> (PathBuf, Option<Position>) {
+    let def = || (PathBuf::from(s), None);
     if Path::new(s).exists() {
         return def();
     }
     split_path_row_col(s)
         .or_else(|| split_path_row(s))
+        .map(|(path, position)| (path, Some(position)))
         .unwrap_or_else(def)
 }
 
@@ -313,6 +314,24 @@ mod tests {
                 parse_file_selection(path),
                 (PathBuf::from(path), FileSelection::default())
             );
+        }
+    }
+
+    #[test]
+    fn distinguishes_an_explicit_first_line_from_a_file_without_a_position() {
+        for (arguments, expected) in [
+            (vec!["ms", "file.test"], FileSelection::Unspecified),
+            (
+                vec!["ms", "file.test:1"],
+                FileSelection::Point(Position::default()),
+            ),
+            (
+                vec!["ms", "+1", "file.test"],
+                FileSelection::Point(Position::default()),
+            ),
+        ] {
+            let args = Args::parse_args_from(arguments.into_iter().map(str::to_owned)).unwrap();
+            assert_eq!(args.files.first().unwrap().1, &[expected]);
         }
     }
 

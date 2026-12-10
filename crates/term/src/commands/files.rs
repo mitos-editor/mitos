@@ -5,10 +5,50 @@ use crate::{
     job::{self, Callback},
     ui::{self, overlay::overlaid},
 };
-use std::io::Read;
+use std::{io::Read, path::PathBuf};
 use stdx::Url;
 use view::{editor::Action, Editor};
 use workspace::ResolvedWorkspace;
+
+fn recent_files_picker(
+    editor: &mut Editor,
+) -> ui::Picker<(PathBuf, usize), super::picker::PathStyleConfig> {
+    use super::picker::PathStyleConfig;
+
+    let items = editor
+        .recent_files()
+        .into_iter()
+        .filter(|(path, _)| path.is_file());
+    let columns = [ui::PickerColumn::new(
+        "path",
+        |(path, line): &(PathBuf, usize), config: &PathStyleConfig| {
+            config.stylize(Some(path), Some(*line))
+        },
+    )
+    .with_prefix(|(path, _), config| config.icon(Some(path)))];
+    ui::Picker::new(
+        editor.redraw().clone(),
+        columns,
+        0,
+        items,
+        PathStyleConfig::new(editor),
+        |cx, (path, _), action| {
+            if !path.is_file() {
+                cx.editor
+                    .set_error(|| format!("File no longer exists: {}", path.display()));
+            } else if let Err(error) = cx.editor.open(path, action) {
+                cx.editor.set_error(|| error.to_string());
+            }
+        },
+    )
+    .with_title("Recent files")
+    .with_preview(|_, (path, line)| Some((path.as_path().into(), Some((*line, *line)))))
+}
+
+pub(super) fn pick_recent_files(cx: &mut Context) {
+    let picker = recent_files_picker(cx.editor);
+    cx.push_layer(Box::new(overlaid(picker)));
+}
 
 pub(super) fn goto_file(cx: &mut Context) {
     goto_file_impl(cx, Action::Replace);
@@ -229,6 +269,16 @@ pub(super) mod typed {
         open_impl(cx, args, Action::Replace, complete)
     }
 
+    pub(in crate::commands) fn recent_files(
+        cx: &mut compositor::Context,
+        _args: Args,
+    ) -> anyhow::Result<compositor::Callback> {
+        let picker = super::recent_files_picker(cx.editor);
+        Ok(Box::new(move |compositor, _| {
+            compositor.push(Box::new(overlaid(picker)))
+        }))
+    }
+
     pub(in crate::commands) fn open_impl(
         cx: &mut compositor::Context,
         args: Args,
@@ -325,10 +375,12 @@ pub(super) mod typed {
                                 editor.finish_file_open(*file, action)?;
                             }
                         }
-                        let (view, doc) = view::current!(editor);
-                        let position = pos_at_coords(doc.text().slice(..), position, true);
-                        doc.set_selection(view.id, Selection::point(position));
-                        align_view(doc, view, Align::Center);
+                        if let Some(position) = position {
+                            let (view, doc) = view::current!(editor);
+                            let position = pos_at_coords(doc.text().slice(..), position, true);
+                            doc.set_open_selection(view.id, Selection::point(position));
+                            align_view(doc, view, Align::Center);
+                        }
                     }
                     Ok(())
                 })();

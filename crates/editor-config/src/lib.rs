@@ -1709,6 +1709,8 @@ impl Default for ClipboardConfig {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct FilesConfig {
+    /// Remember recent files and their cursor positions across runs.
+    pub history: bool,
     /// Automatic save on focus lost and/or after delay.
     /// Time delay in milliseconds since last edit after which auto save timer triggers.
     /// Time delay defaults to false with 3000ms delay. Focus lost defaults to false.
@@ -1728,6 +1730,7 @@ pub struct FilesConfig {
 impl Default for FilesConfig {
     fn default() -> Self {
         Self {
+            history: true,
             auto_save: AutoSave::default(),
             default_line_ending: LineEndingConfig::default(),
             editor_config: true,

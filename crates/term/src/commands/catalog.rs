@@ -161,6 +161,7 @@ impl MappableCommand {
         append_mode => super::mode::append_mode, "Append after selection"; keep_completion,
         command_mode => super::command_line::command_mode, "Enter command mode",
         file_picker => super::files::file_picker, "Open file picker",
+        recent_file_picker => super::files::pick_recent_files, "Open recent files picker",
         file_picker_in_current_buffer_directory => super::files::file_picker_in_current_buffer_directory, "Open file picker at current buffer's directory",
         file_picker_in_current_working_directory => super::files::file_picker_in_current_directory, "Open file picker at current working directory",
         file_explorer => super::files::file_explorer, "Open file explorer in workspace root",
@@ -639,6 +640,13 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         doc: "Open a file from disk into the current view.",
         action: CommandAction::Deferred(super::files::typed::open),
         args: CommandArgs::new(&[completers::filename], &[]).rest(completers::filename),
+    },
+    TypableCommand {
+        name: "recent-files",
+        aliases: &["oldfiles"],
+        doc: "Open the recent files picker.",
+        action: CommandAction::CommittedWithCallback(super::files::typed::recent_files),
+        args: CommandArgs::new(&[], &[]),
     },
     TypableCommand {
         name: "buffer-close",

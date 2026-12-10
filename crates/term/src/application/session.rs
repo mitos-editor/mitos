@@ -255,7 +255,7 @@ impl SessionStore {
             // and for a session created by an earlier release.
             if !restored_layout || doc.try_selection(focused).is_none() {
                 let position = file.cursor.resolve(doc.text().slice(..));
-                doc.set_selection(focused, Selection::point(position));
+                doc.set_open_selection(focused, Selection::point(position));
             }
         }
         if !restored_layout {

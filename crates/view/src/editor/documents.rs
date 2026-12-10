@@ -71,6 +71,10 @@ impl FileLoader {
 
 impl Editor {
     pub(super) fn replace_document_in_view(&mut self, current_view: ViewId, doc_id: DocumentId) {
+        let previous = self.tree.get(current_view).document_id();
+        if previous != doc_id {
+            self.remember_file_position(previous, current_view);
+        }
         let scrolloff = self.config().scroll.padding;
         let view = self.tree.get_mut(current_view);
 
@@ -169,6 +173,9 @@ impl Editor {
                     .tree
                     .try_get(self.tree.focus())
                     .map(|view| (view.doc, view.id));
+                if let Some((doc, view)) = focus_lost {
+                    self.remember_file_position(doc, view);
+                }
                 // Copy only persistent selection/viewport state. Feature sessions and
                 // transient overlays continue to belong to the originating view.
                 let source = self
@@ -356,6 +363,7 @@ impl Editor {
             Editor::doc_diagnostics(&self.language_servers, &self.diagnostics, &document);
         document.replace_language_server_diagnostics(diagnostics);
         document.set_version_control_head(vcs.head_name);
+        self.restore_file_position(&mut document);
 
         let id = self.new_document(document);
         if let Some(diff_base) = vcs.diff_base {
@@ -375,6 +383,9 @@ impl Editor {
     }
 
     pub fn close(&mut self, id: ViewId) {
+        if let Some(view) = self.tree.try_get(id) {
+            self.remember_file_position(view.document_id(), id);
+        }
         // Remove selections for the closed view on all documents.
         for doc in self.documents_mut() {
             doc.remove_view(id);
@@ -392,6 +403,7 @@ impl Editor {
     }
 
     pub fn quit(&mut self) {
+        self.flush_file_history();
         self.events()
             .dispatch(EditorWillExit { editor: self })
             .report_to(self.status_sender());
@@ -408,6 +420,14 @@ impl Editor {
         };
         if !force && doc.is_modified() {
             return Err(CloseError::BufferModified(doc.display_name().into_owned()));
+        }
+        if let Some((view, _)) = self
+            .tree
+            .views()
+            .filter(|(view, _)| view.doc == doc_id)
+            .max_by_key(|(_, focused)| *focused)
+        {
+            self.remember_file_position(doc_id, view.id);
         }
 
         // This will also disallow any follow-up writes

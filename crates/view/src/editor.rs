@@ -13,12 +13,14 @@ pub use document_store::Documents;
 pub use documents::{FileLoader, LoadedFile};
 pub use text_layout::DisplayPosition;
 mod editing;
+mod file_history;
 mod filesystem;
 pub(crate) use filesystem::ExistingTarget;
 pub use filesystem::FileOperation;
 mod input;
 mod language_servers;
 mod mode;
+mod persistence;
 mod saves;
 mod search;
 mod snippet;
@@ -92,6 +94,7 @@ pub struct Editor {
     mode: Mode,
     pub tree: Tree,
     pub documents: Documents,
+    file_history: Option<file_history::FileHistory>,
 
     writes: WriteQueue,
     saves: crate::save::Operations,
@@ -241,6 +244,7 @@ impl Editor {
             mode: Mode::Normal,
             tree: Tree::new(area, conf.splits.strategy),
             documents: Documents::new(),
+            file_history: None,
             writes: WriteQueue::default(),
             saves: crate::save::Operations::default(),
             activities: crate::activity::Activities::default(),
@@ -585,6 +589,7 @@ impl Editor {
         }
 
         let prev_id = self.tree.focus();
+        self.remember_file_position(self.tree.get(prev_id).document_id(), prev_id);
         self.tree.set_focus(view_id);
         doc_mut!(self).mark_as_focused();
 
