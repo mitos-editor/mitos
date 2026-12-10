@@ -28,6 +28,8 @@ pub use search::{
 pub use snippet::SnippetNavigation;
 mod registers;
 mod reload;
+mod session;
+pub use session::{TextPosition, ViewSnapshot};
 #[cfg(test)]
 pub(crate) mod tests;
 mod viewport;

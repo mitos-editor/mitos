@@ -376,7 +376,7 @@ fn setup_integration_logging() {
 mod tests {
     use super::*;
     use std::fs;
-    use view::editor::Action;
+    use view::{editor::Action, tree::Dimension, view::ViewPosition};
 
     #[tokio::test]
     async fn supplied_backend_controls_the_frame_without_process_input() -> anyhow::Result<()> {
@@ -402,24 +402,26 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn quit_restores_file_order_focus_and_clamped_cursors() -> anyhow::Result<()> {
+    async fn quit_restores_split_proportions_and_positions_in_a_smaller_terminal(
+    ) -> anyhow::Result<()> {
         let directory = tempfile::tempdir()?;
         let root = directory.path().join("workspace");
         fs::create_dir(&root)?;
         let root = stdx::path::canonicalize(root.canonicalize()?);
         let state = directory.path().join("state");
-        let start = || {
+        let start = |width, height| {
             let mut config = Config::default();
             config.editor.restore_session = true;
             config.editor.lsp.enable = false;
             config.editor.files.watch.enable = false;
             config.editor.files.reload.poll.enable = false;
+            config.editor.scroll.padding = 0;
             TestApplication::build(
-                TestBackend::new(80, 24),
+                TestBackend::new(width, height),
                 Args::default(),
                 config,
                 syntax::Loader::new(
-                    toml::from_str("language = []").unwrap(),
+                    toml::from_str("language = []")?,
                     loader::syntax::Resources::default(),
                 )?,
                 workspace::WorkspaceTrust::fully_trusted(directory.path().join("trust")),
@@ -429,26 +431,48 @@ mod tests {
                 Some(SessionStore::new(&state, &root)?),
             )
         };
-        let first = root.join("first.txt");
+        let shared = root.join("shared.txt");
         let missing = root.join("missing.txt");
-        let active = root.join("active.txt");
+        let hidden = root.join("hidden.txt");
         let outside = directory.path().join("outside.txt");
-        fs::write(&first, "abcdef\n")?;
+        let line = format!("{}\n", "abcdefghij".repeat(7));
+        fs::write(&shared, line.repeat(70))?;
         fs::write(&missing, "")?;
-        fs::write(&active, "one\r\né界x\r\n")?;
+        fs::write(&hidden, "abcdef\n")?;
         fs::write(&outside, "outside\n")?;
 
-        let mut app = start()?;
-        app.editor.open(&first, Action::Replace)?;
-        let (first_view, first_doc) = current!(app.editor);
-        first_doc.set_selection(first_view.id, Selection::point(5));
-        app.editor.open(&missing, Action::Load)?;
-        app.editor.open(&active, Action::HorizontalSplit)?;
-        let (active_view, active_doc) = current!(app.editor);
-        let active_cursor = 7; // x, after the CRLF and two multibyte graphemes
-        active_doc.set_selection(active_view.id, Selection::point(active_cursor));
+        let mut app = start(100, 36)?;
+        let shared_id = app.editor.open(&shared, Action::Replace)?;
+        let left = app.editor.tree.focus();
+        app.editor.open(&shared, Action::VerticalSplit)?;
+        let right = app.editor.tree.focus();
+        app.editor.open(&missing, Action::HorizontalSplit)?;
+        let hidden_id = app.editor.open(&hidden, Action::Load)?;
         app.editor.open(&outside, Action::Load)?;
         app.editor.new_file(Action::Load);
+        app.editor.resize_view(Dimension::Width, -10);
+        app.editor.focus(right);
+        doc_mut!(app.editor, &hidden_id).set_selection(right, Selection::point(5));
+
+        let left_offset = ViewPosition {
+            anchor: 10 * line.len(),
+            horizontal_offset: 7,
+            ..ViewPosition::default()
+        };
+        let right_offset = ViewPosition {
+            anchor: 27 * line.len(),
+            horizontal_offset: 8,
+            ..ViewPosition::default()
+        };
+        let left_cursor = left_offset.anchor + line.len() + 14;
+        let right_cursor = right_offset.anchor + line.len() + 16;
+        let doc = doc_mut!(app.editor, &shared_id);
+        doc.set_view_offset(left, left_offset);
+        doc.set_selection(left, Selection::point(left_cursor));
+        doc.set_view_offset(right, right_offset);
+        doc.set_selection(right, Selection::point(right_cursor));
+        let original_left_width = app.editor.tree.get(left).area.width;
+        assert!(original_left_width > 50);
 
         use super::super::TerminalEvent;
         let events = ui_core::input::parse_macro(":qa<ret>")?
@@ -458,33 +482,67 @@ mod tests {
         assert!(!app.event_loop_until_idle(&mut events).await);
         assert!(app.close().await.is_empty());
 
-        fs::remove_file(missing)?;
-        fs::write(&first, "ab\n")?;
-        let mut app = start()?;
-        let paths: Vec<_> = app
-            .editor
-            .documents()
-            .filter_map(|doc| doc.path())
-            .collect();
-        assert_eq!(paths, [first.as_path(), active.as_path()]);
-        assert_eq!(app.editor.tree.views().count(), 1);
-        let (view, doc) = current_ref!(app.editor);
-        assert_eq!(doc.path(), Some(active.as_path()));
-        assert_eq!(
-            doc.selection(view.id)
-                .primary()
-                .cursor(doc.text().slice(..)),
-            active_cursor
-        );
-        let first = app.editor.document_by_path(&first).unwrap();
-        assert_eq!(
-            first
-                .selection(view.id)
-                .primary()
-                .cursor(first.text().slice(..)),
-            2
-        );
-        assert!(app.close().await.is_empty());
+        fs::write(&hidden, "ab\n")?;
+        for missing_exists in [true, false] {
+            let mut app = start(70, 20)?;
+            let paths: Vec<_> = app
+                .editor
+                .documents()
+                .filter_map(|doc| doc.path())
+                .collect();
+            let expected = if missing_exists {
+                vec![shared.as_path(), missing.as_path(), hidden.as_path()]
+            } else {
+                vec![shared.as_path(), hidden.as_path()]
+            };
+            assert_eq!(paths, expected);
+            assert_eq!(
+                app.editor.tree.views().count(),
+                if missing_exists { 3 } else { 2 }
+            );
+            let (right, doc) = current_ref!(app.editor);
+            let left = app
+                .editor
+                .tree
+                .views()
+                .find(|(view, _)| view.area.x == 0)
+                .unwrap()
+                .0;
+            assert_eq!(right.document_id(), left.document_id());
+            assert_eq!(doc.path(), Some(shared.as_path()));
+            let expected_width = (u32::from(original_left_width) * 70 / 100) as u16;
+            assert_eq!(left.area.width, expected_width);
+            if missing_exists {
+                let below = app
+                    .editor
+                    .tree
+                    .views()
+                    .find(|(view, _)| view.area.y > 0)
+                    .unwrap()
+                    .0;
+                assert_eq!(below.area.x, right.area.x);
+                assert_eq!(below.area.y, right.area.bottom());
+            } else {
+                assert_eq!(left.area.height, right.area.height);
+            }
+            let text = doc.text().slice(..);
+            assert_eq!(doc.selection(left.id).primary().cursor(text), left_cursor);
+            assert_eq!(doc.selection(right.id).primary().cursor(text), right_cursor);
+            assert_eq!(doc.view_offset(left.id), left_offset);
+            assert_eq!(doc.view_offset(right.id), right_offset);
+            let hidden_doc = app.editor.document_by_path(&hidden).unwrap();
+            assert_eq!(
+                hidden_doc
+                    .selection(right.id)
+                    .primary()
+                    .cursor(hidden_doc.text().slice(..)),
+                2
+            );
+            assert!(app.close().await.is_empty());
+            if missing_exists {
+                fs::remove_file(&missing)?;
+            }
+        }
         Ok(())
     }
 }

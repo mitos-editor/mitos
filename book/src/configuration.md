@@ -133,13 +133,16 @@ C-s = ":write"
 For common examples, see [Configure Mitos](./editor.md).
 
 Set `restore-session = true` under `[editor]` and run `ms` to resume work
-from your last quit. Mitos remembers open files inside the workspace, their order,
-the active file, and one cursor position per file. Sessions are keyed by workspace root
-or by the starting directory when there is no workspace. Files that no longer
-exist are skipped. Launches with explicit paths, piped input, or `--tutor`
+from your last quit. Mitos reopens workspace files in buffer order and restores
+the split layout, focused pane, and each pane's cursor and scroll position.
+Splits use the current terminal size. Files that no longer exist are skipped,
+and their split space is reclaimed. Restored buffers read their contents from
+disk.
+
+Sessions are keyed by workspace root or by the starting directory when there
+is no workspace. Launches with explicit paths, piped input, or `--tutor`
 leave the saved session alone. If several instances use the same session, the
-last one to quit supplies the saved state. Buffer contents and split layouts
-are outside the scope of session restore.
+last one to quit supplies the saved state.
 
 | Key | Type / accepted values | Default | Description |
 | --- | --- | --- | --- |
