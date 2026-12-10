@@ -185,6 +185,8 @@
 | `goto_last_accessed_file` | Go to last accessed file | normal: `` ga ``, select: `` ga `` |
 | `goto_last_modified_file` | Go to last modified file | normal: `` gm ``, select: `` gm `` |
 | `goto_last_modification` | Go to last modification | normal: `` g. ``, select: `` g. `` |
+| `goto_older_edit` | Go to an older edit location | normal: `` g; ``, select: `` g; `` |
+| `goto_newer_edit` | Go to a newer edit location | normal: `` g, ``, select: `` g, `` |
 | `goto_line` | Go to line | normal: `` G ``, select: `` G `` |
 | `goto_last_line` | Go to last line | normal: `` ge `` |
 | `extend_to_last_line` | Extend to last line | select: `` ge `` |

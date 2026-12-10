@@ -11,6 +11,9 @@ To jump backward in the jumplist, use `Ctrl-o`; to go forward, use `Ctrl-i`. To 
 
 If you want to keep a picker's current matched locations as a separate navigation list, use the [quicklist](./quicklist.md) instead.
 
+Use `g;` and `g,` to move backward and forward through recent edit locations
+in the current file. File history remembers these locations across restarts.
+
 ### What makes a jump
 The following is a non-exhaustive list of which actions add a jump to the jumplist:
 - Switching buffers

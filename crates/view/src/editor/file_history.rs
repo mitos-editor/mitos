@@ -22,6 +22,8 @@ struct Entry {
     path: OsString,
     position: TextPosition,
     visited: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    edits: Vec<TextPosition>,
 }
 
 pub(super) struct FileHistory {
@@ -44,7 +46,7 @@ impl FileHistory {
         }
     }
 
-    fn remember(&mut self, path: &Path, position: TextPosition) {
+    fn remember(&mut self, path: &Path, position: TextPosition, edits: Vec<TextPosition>) {
         let path = path.as_os_str();
         if path.as_encoded_bytes().len() > MAX_PATH_BYTES {
             return;
@@ -55,6 +57,7 @@ impl FileHistory {
                 path: path.to_owned(),
                 position,
                 visited: timestamp(),
+                edits,
             }],
         );
     }
@@ -124,6 +127,7 @@ impl Editor {
         if let Some(entry) = entry {
             let position = entry.position.resolve(document.text().slice(..));
             document.pending_navigation = Some(Selection::point(position));
+            document.restore_edit_locations(&entry.edits);
         }
     }
 
@@ -142,6 +146,7 @@ impl Editor {
             history.remember(
                 path,
                 TextPosition::capture(text, selection.primary().cursor(text)),
+                document.saved_edit_locations(),
             );
         }
     }
@@ -173,6 +178,7 @@ impl Editor {
 mod tests {
     use super::*;
     use crate::editor::{tests::editor, Action};
+    use editor_core::{movement::Direction, Transaction};
 
     #[tokio::test]
     async fn remembers_closed_files_without_overwriting_newer_visits_from_another_editor(
@@ -222,6 +228,38 @@ mod tests {
                 .cursor(doc.text().slice(..)),
             6
         );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn remembers_recent_edit_locations_when_reopening_a_saved_file() -> anyhow::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("notes.txt");
+        std::fs::write(&path, "abc\ndef\n")?;
+
+        let (mut original, _store) = editor("#[|x]#\n");
+        original.enable_file_history(directory.path());
+        let id = original.open(&path, Action::Replace)?;
+        for (position, text) in [(1, "X"), (0, "Y")] {
+            let doc = doc!(original);
+            let edit = Transaction::change(
+                doc.text(),
+                [(position, position, Some(text.into()))].into_iter(),
+            );
+            original.apply_document_changes(id, doc.version(), edit.changes())?;
+        }
+        original.save(id, None::<PathBuf>, false)?;
+        original.flush_writes().await?;
+        original.quit();
+
+        let (mut reopened, _store) = editor("#[|x]#\n");
+        reopened.enable_file_history(directory.path());
+        reopened.open(&path, Action::Replace)?;
+        let (view, doc) = current!(reopened);
+        assert_eq!(doc.edit_location(view.id, Direction::Backward, 1), Some(1));
+        assert_eq!(doc.edit_location(view.id, Direction::Backward, 1), Some(3));
+        assert_eq!(doc.edit_location(view.id, Direction::Backward, 1), None);
+        assert_eq!(doc.edit_location(view.id, Direction::Forward, 1), Some(1));
         Ok(())
     }
 }

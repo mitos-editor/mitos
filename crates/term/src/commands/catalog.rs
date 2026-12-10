@@ -226,6 +226,8 @@ impl MappableCommand {
         goto_last_accessed_file => super::navigation::goto_last_accessed_file, "Go to last accessed file",
         goto_last_modified_file => super::navigation::goto_last_modified_file, "Go to last modified file",
         goto_last_modification => super::navigation::goto_last_modification, "Go to last modification",
+        goto_older_edit => super::navigation::goto_older_edit, "Go to an older edit location",
+        goto_newer_edit => super::navigation::goto_newer_edit, "Go to a newer edit location",
         goto_line => super::navigation::goto_line, "Go to line",
         goto_last_line => super::navigation::goto_last_line, "Go to last line",
         extend_to_last_line => super::navigation::extend_to_last_line, "Extend to last line",

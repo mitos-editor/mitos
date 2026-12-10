@@ -13,6 +13,7 @@ pub(crate) struct DocumentViewState {
     pub restore_append_cursor: bool,
     pub expansion_history: Vec<Selection>,
     pub(super) selection_undo: super::selection_undo::SelectionUndo,
+    pub(super) edit_location: Option<usize>,
     /// False while `selection` is a placeholder from `Document::view_state_mut`,
     /// which the view's first real selection replaces without recording it.
     pub(super) selection_shown: bool,
@@ -41,6 +42,7 @@ impl DocumentViewState {
             restore_append_cursor: false,
             expansion_history: Vec::new(),
             selection_undo: Default::default(),
+            edit_location: None,
             selection_shown: true,
             hover: Default::default(),
             navigation: Default::default(),

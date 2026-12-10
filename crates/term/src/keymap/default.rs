@@ -156,6 +156,8 @@ pub fn default() -> HashMap<Mode, KeyTrie> {
             "k" => move_line_up,
             "j" => move_line_down,
             "." => goto_last_modification,
+            ";" => goto_older_edit,
+            "," => goto_newer_edit,
             "-" => earlier,
             "+" => later,
             "w" => goto_word,
