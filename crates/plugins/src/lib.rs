@@ -3,6 +3,7 @@
 mod archive;
 mod assets;
 mod buffer;
+mod diagnostics;
 mod manifest;
 mod package;
 mod runtime;
@@ -22,10 +23,11 @@ use anyhow::{ensure, Context as _, Result};
 pub use archive::{build_archive, install_archive};
 pub use assets::Assets;
 pub use buffer::BufferEdit;
+pub use diagnostics::{BufferFinding, FileFinding};
 use package::{Package, Source};
 pub use package::{PackageLoader, PreparedPackage};
 use runtime::{BufferRequest, Request, Runtime};
-pub use runtime::{BufferSnapshot, ProcessOutput};
+pub use runtime::{BufferSnapshot, ProcessOutput, Severity};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use wasmtime::Engine;
 
@@ -79,18 +81,9 @@ pub struct Process {
     pub args: Vec<String>,
 }
 
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Finding {
-    pub file: String,
-    pub line: usize,
-    pub column: Option<usize>,
-    pub message: String,
-}
-
 pub struct ToolReport {
     pub status: String,
-    pub diagnostics: Vec<Finding>,
+    pub diagnostics: Vec<FileFinding>,
 }
 
 /// Metadata can be shared with a prompt without retaining a loaded component.
@@ -122,6 +115,7 @@ pub struct CommandOutput {
     pub status: Option<String>,
     pub replace_selections: Option<Vec<String>>,
     pub edits: Vec<BufferEdit>,
+    pub diagnostics: Option<Vec<BufferFinding>>,
 }
 
 pub struct Invocation {
@@ -319,27 +313,10 @@ impl Invocation {
     pub fn run_tool(self, output: &ProcessOutput) -> Completion<ToolReport> {
         let result = (|| {
             let report = self.call(|runtime| runtime.analyze(&self.input.name, output))?;
-            ensure!(
-                report.status.len() <= MAX_STATUS_BYTES,
-                "plugin status exceeds its byte limit"
-            );
-            ensure!(
-                report.diagnostics.len() <= MAX_TEXT_BYTES,
-                "plugin diagnostics exceed their byte limit"
-            );
-            let diagnostics: Vec<Finding> =
-                serde_json::from_str(&report.diagnostics).context("invalid plugin diagnostics")?;
-            ensure!(diagnostics.len() <= 256, "too many plugin diagnostics");
-            ensure!(
-                diagnostics.iter().all(|finding| finding.line > 0
-                    && finding.column != Some(0)
-                    && !finding.message.is_empty()
-                    && finding.message.len() <= 4096),
-                "invalid plugin diagnostic location or message"
-            );
+            check_status(Some(&report.status))?;
             Ok(ToolReport {
                 status: report.status,
-                diagnostics,
+                diagnostics: diagnostics::files(report.diagnostics)?,
             })
         })();
         self.complete(result)
@@ -394,10 +371,19 @@ impl Invocation {
             .edits
             .map(|batch| buffer::edits(batch, chars))
             .transpose()?;
+        ensure!(
+            edits.as_ref().is_none_or(Vec::is_empty) || output.diagnostics.is_none(),
+            "a plugin command must report diagnostics against an unedited snapshot"
+        );
+        let diagnostics = output
+            .diagnostics
+            .map(|batch| diagnostics::buffer(batch, chars))
+            .transpose()?;
         Ok(CommandOutput {
             status: output.status,
             replace_selections: None,
             edits: edits.unwrap_or_default(),
+            diagnostics,
         })
     }
 
@@ -439,6 +425,7 @@ impl Invocation {
             status: output.status,
             replace_selections,
             edits: Vec::new(),
+            diagnostics: None,
         })
     }
 }

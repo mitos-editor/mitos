@@ -13,7 +13,11 @@ mod buffer {
     wasmtime::component::bindgen!({ path: "wit", world: "buffer-plugin" });
 }
 mod tool {
-    wasmtime::component::bindgen!({ path: "wit", world: "tool-plugin" });
+    wasmtime::component::bindgen!({
+        path: "wit",
+        world: "tool-plugin",
+        with: { "mitos:plugin/diagnostics": super::buffer::mitos::plugin::diagnostics },
+    });
 }
 
 #[cfg(test)]
@@ -22,6 +26,8 @@ pub use buffer::exports::mitos::plugin::buffer_commands::Snapshot as BufferSnaps
 pub(crate) use buffer::exports::mitos::plugin::buffer_commands::{
     EditBatch, Request as BufferRequest, Response as BufferResponse,
 };
+pub use buffer::mitos::plugin::diagnostics::Severity;
+pub(crate) use buffer::mitos::plugin::diagnostics::{Batch, Location};
 use buffer::BufferPlugin;
 pub(crate) use exports::mitos::plugin::commands::{Request, Response};
 pub use tool::exports::mitos::plugin::tool_results::ProcessOutput;
