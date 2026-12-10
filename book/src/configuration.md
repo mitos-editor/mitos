@@ -144,6 +144,11 @@ is no workspace. Launches with explicit paths, piped input, or `--tutor`
 leave the saved session alone. If several instances use the same session, the
 last one to quit supplies the saved state.
 
+Terminals that support [OSC 7577](https://www.superlogical.com/rex/docs/build/program-resume),
+such as Rex, can also reopen an editor instance after the terminal restarts.
+Mitos checkpoints open files and panes while the terminal is running. Each
+instance has its own checkpoint and a normal editor quit removes it.
+
 | Key | Type / accepted values | Default | Description |
 | --- | --- | --- | --- |
 | `welcome-screen` | boolean | `true` | Show the welcome screen when Mitos starts without a file. |

@@ -305,9 +305,14 @@ where
                 editor.new_file(Action::VerticalSplit);
             }
         } else if stdin().is_terminal() || terminal_input.is_none() {
-            if !session
-                .as_ref()
-                .is_some_and(|session| session.restore(&mut editor))
+            let resumed = args.resume_session.is_some_and(|id| {
+                let directory = super::program_resume::directory(&loader::state_dir());
+                SessionStore::resume(&directory, id).restore(&mut editor)
+            });
+            if !resumed
+                && !session
+                    .as_ref()
+                    .is_some_and(|session| session.restore(&mut editor))
             {
                 editor.new_file_welcome();
             }
@@ -357,6 +362,7 @@ where
             terminal_input,
             _presentation_hooks: presentation_hooks,
             _session_hook: session_hook,
+            program_resume: None,
             theme_mode,
         };
 

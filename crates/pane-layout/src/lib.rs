@@ -28,14 +28,14 @@ struct SplitSize<K: Key> {
 }
 
 /// A split tree that can be rebuilt in a new terminal with fresh pane keys.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
 pub struct LayoutSnapshot<T> {
     layout: Layout,
     manually_sized: bool,
     children: Vec<(u32, LayoutNode<T>)>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 enum LayoutNode<T> {
     Pane { state: T, focused: bool },

@@ -163,6 +163,7 @@ regex-cursor = { git = "https://github.com/mitos-editor/regex-cursor", rev = "4d
 tree-house = { git = "https://github.com/mitos-editor/tree-house", rev = "f1d7c411808a0f45b9bbb60c8033ac0b64c0d290", default-features = false }
 
 # Serialization and configuration
+base64 = "0.22.1"
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.150"
 schemars = "1.2.3"

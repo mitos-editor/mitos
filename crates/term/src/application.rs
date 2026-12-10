@@ -11,6 +11,7 @@ mod events;
 mod input;
 mod interactive;
 mod lsp;
+mod program_resume;
 mod render;
 mod session;
 #[cfg(not(windows))]
@@ -73,6 +74,7 @@ pub struct App<B: Backend + BackendExt> {
     terminal_input: Option<input::Control>,
     _presentation_hooks: event::HookRegistration,
     _session_hook: Option<event::HookRegistration>,
+    program_resume: Option<program_resume::ProgramResume>,
 
     theme_mode: Option<theme::Mode>,
 }
@@ -203,6 +205,13 @@ where
             // continuously ready; input priority can fill the callback queue.
             tokio::select! {
                 _ = async {
+                    if let Some(resume) = &mut self.program_resume {
+                        resume.timer.tick().await;
+                    } else {
+                        std::future::pending::<()>().await;
+                    }
+                } => self.checkpoint_program_resume(false),
+                _ = async {
                     if let Some(due) = frame_deadline { tokio::time::sleep_until(due).await; }
                     else { std::future::pending::<()>().await; }
                 } => {},
@@ -297,7 +306,14 @@ where
             );
         }
 
+        self.checkpoint_program_resume(true);
         self.event_loop(input_stream).await;
+
+        if self.editor.should_close()
+            && let Some(resume) = self.program_resume.take()
+        {
+            resume.quit(self.terminal.backend_mut());
+        }
 
         let close_errs = self.close().await;
 
@@ -309,6 +325,12 @@ where
         }
 
         Ok(self.editor.exit_code)
+    }
+
+    fn checkpoint_program_resume(&mut self, force: bool) {
+        if let Some(resume) = &mut self.program_resume {
+            resume.checkpoint(&self.editor, self.terminal.backend_mut(), force);
+        }
     }
 
     pub async fn close(&mut self) -> Vec<anyhow::Error> {
@@ -361,6 +383,18 @@ where
 mod save_tests;
 
 impl Application {
+    /// Enable native terminal resume with the token taken at process entry.
+    pub fn enable_program_resume(
+        &mut self,
+        token: std::ffi::OsString,
+        config: Option<&std::path::Path>,
+    ) {
+        match program_resume::ProgramResume::new(token, &loader::state_dir(), config) {
+            Ok(resume) => self.program_resume = resume,
+            Err(error) => log::warn!("Could not enable terminal resume: {error}"),
+        }
+    }
+
     #[cfg(not(windows))]
     pub fn event_stream(
         &self,

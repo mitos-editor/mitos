@@ -9,7 +9,7 @@ use stdx::rope::LINE_TYPE;
 use crate::{tree::LayoutSnapshot, view::ViewPosition, Document, DocumentId, Editor, View, ViewId};
 
 /// A character boundary expressed as a line and grapheme column.
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TextPosition {
     row: usize,
     col: usize,
@@ -29,7 +29,7 @@ impl TextPosition {
 }
 
 /// The primary cursor and viewport of a single pane.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ViewSnapshot {
     cursor: TextPosition,
     anchor: TextPosition,
