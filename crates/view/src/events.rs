@@ -8,6 +8,8 @@ events! {
     // Required session invalidation has finished; observers see the final mode.
     InputApplied<'a> { editor: &'a mut Editor, kind: crate::editor::InputKind }
     ModeDidChange<'a> { editor: &'a mut Editor, old: Mode, new: Mode }
+    // The quit command has been accepted and the views are still available.
+    EditorWillExit<'a> { editor: &'a Editor }
     DocumentDidOpen<'a> {
         editor: &'a mut Editor,
         doc: DocumentId

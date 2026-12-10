@@ -1,5 +1,6 @@
 //! Construct the frontend, bind editor services, and open initial documents.
 use super::configuration::terminal_config;
+use super::session::SessionStore;
 #[cfg(windows)]
 use super::CrosstermBackend;
 #[cfg(not(windows))]
@@ -64,6 +65,18 @@ impl Application {
             .context("failed to create terminal backend")?;
         #[cfg(windows)]
         let backend = CrosstermBackend::new(std::io::stdout(), terminal_config(&config));
+        let session = if config.editor.restore_session
+            && args.files.is_empty()
+            && !args.load_tutor
+            && stdin().is_terminal()
+        {
+            let workspace = workspace::ResolvedWorkspace::current();
+            SessionStore::new(&loader::state_dir(), workspace.root())
+                .inspect_err(|error| log::warn!("Could not locate workspace session: {error}"))
+                .ok()
+        } else {
+            None
+        };
         Self::build(
             backend,
             args,
@@ -73,6 +86,7 @@ impl Application {
             events,
             setup,
             Some(super::input::Control::default()),
+            session,
         )
     }
 }
@@ -140,6 +154,7 @@ where
             events,
             setup,
             None,
+            None,
         )
     }
 
@@ -153,6 +168,7 @@ where
         events: event::EventHub,
         setup: impl FnOnce(&mut view::handlers::Handlers, &editor_config::Config),
         terminal_input: Option<super::input::Control>,
+        session: Option<SessionStore>,
     ) -> Result<Self, Error> {
         use view::editor::Action;
 
@@ -289,7 +305,12 @@ where
                 editor.new_file(Action::VerticalSplit);
             }
         } else if stdin().is_terminal() || terminal_input.is_none() {
-            editor.new_file_welcome();
+            if !session
+                .as_ref()
+                .is_some_and(|session| session.restore(&mut editor))
+            {
+                editor.new_file_welcome();
+            }
         } else {
             match editor.new_file_from_stdin(Action::VerticalSplit) {
                 Ok(_) => {
@@ -321,6 +342,7 @@ where
             futures_util::stream::pending().boxed()
         };
 
+        let session_hook = session.map(|session| session.bind(&editor));
         let app = Self {
             compositor,
             terminal,
@@ -334,6 +356,7 @@ where
             jobs,
             terminal_input,
             _presentation_hooks: presentation_hooks,
+            _session_hook: session_hook,
             theme_mode,
         };
 
@@ -352,6 +375,8 @@ fn setup_integration_logging() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
+    use view::editor::Action;
 
     #[tokio::test]
     async fn supplied_backend_controls_the_frame_without_process_input() -> anyhow::Result<()> {
@@ -373,6 +398,93 @@ mod tests {
         )?;
         assert_eq!(app.terminal_backend().buffer().area, Rect::new(0, 0, 37, 9));
         assert!(app.terminal_input.is_none());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn quit_restores_file_order_focus_and_clamped_cursors() -> anyhow::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let root = directory.path().join("workspace");
+        fs::create_dir(&root)?;
+        let root = stdx::path::canonicalize(root.canonicalize()?);
+        let state = directory.path().join("state");
+        let start = || {
+            let mut config = Config::default();
+            config.editor.restore_session = true;
+            config.editor.lsp.enable = false;
+            config.editor.files.watch.enable = false;
+            config.editor.files.reload.poll.enable = false;
+            TestApplication::build(
+                TestBackend::new(80, 24),
+                Args::default(),
+                config,
+                syntax::Loader::new(
+                    toml::from_str("language = []").unwrap(),
+                    loader::syntax::Resources::default(),
+                )?,
+                workspace::WorkspaceTrust::fully_trusted(directory.path().join("trust")),
+                event::EventHub::default(),
+                |_, _| {},
+                None,
+                Some(SessionStore::new(&state, &root)?),
+            )
+        };
+        let first = root.join("first.txt");
+        let missing = root.join("missing.txt");
+        let active = root.join("active.txt");
+        let outside = directory.path().join("outside.txt");
+        fs::write(&first, "abcdef\n")?;
+        fs::write(&missing, "")?;
+        fs::write(&active, "one\r\né界x\r\n")?;
+        fs::write(&outside, "outside\n")?;
+
+        let mut app = start()?;
+        app.editor.open(&first, Action::Replace)?;
+        let (first_view, first_doc) = current!(app.editor);
+        first_doc.set_selection(first_view.id, Selection::point(5));
+        app.editor.open(&missing, Action::Load)?;
+        app.editor.open(&active, Action::HorizontalSplit)?;
+        let (active_view, active_doc) = current!(app.editor);
+        let active_cursor = 7; // x, after the CRLF and two multibyte graphemes
+        active_doc.set_selection(active_view.id, Selection::point(active_cursor));
+        app.editor.open(&outside, Action::Load)?;
+        app.editor.new_file(Action::Load);
+
+        use super::super::TerminalEvent;
+        let events = ui_core::input::parse_macro(":qa<ret>")?
+            .into_iter()
+            .map(|key| Ok(TerminalEvent::Key(tui::backend::native::adapt(key))));
+        let mut events = futures_util::stream::iter(events);
+        assert!(!app.event_loop_until_idle(&mut events).await);
+        assert!(app.close().await.is_empty());
+
+        fs::remove_file(missing)?;
+        fs::write(&first, "ab\n")?;
+        let mut app = start()?;
+        let paths: Vec<_> = app
+            .editor
+            .documents()
+            .filter_map(|doc| doc.path())
+            .collect();
+        assert_eq!(paths, [first.as_path(), active.as_path()]);
+        assert_eq!(app.editor.tree.views().count(), 1);
+        let (view, doc) = current_ref!(app.editor);
+        assert_eq!(doc.path(), Some(active.as_path()));
+        assert_eq!(
+            doc.selection(view.id)
+                .primary()
+                .cursor(doc.text().slice(..)),
+            active_cursor
+        );
+        let first = app.editor.document_by_path(&first).unwrap();
+        assert_eq!(
+            first
+                .selection(view.id)
+                .primary()
+                .cursor(first.text().slice(..)),
+            2
+        );
+        assert!(app.close().await.is_empty());
         Ok(())
     }
 }

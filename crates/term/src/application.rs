@@ -12,6 +12,7 @@ mod input;
 mod interactive;
 mod lsp;
 mod render;
+mod session;
 #[cfg(not(windows))]
 mod signals;
 mod startup;
@@ -71,6 +72,7 @@ pub struct App<B: Backend + BackendExt> {
     jobs: Jobs,
     terminal_input: Option<input::Control>,
     _presentation_hooks: event::HookRegistration,
+    _session_hook: Option<event::HookRegistration>,
 
     theme_mode: Option<theme::Mode>,
 }
