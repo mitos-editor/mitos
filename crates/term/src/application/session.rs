@@ -89,10 +89,7 @@ impl SessionStore {
     }
 
     pub(super) fn remove(&self) -> io::Result<()> {
-        match fs::remove_file(&self.file) {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-            result => result,
-        }
+        remove_checkpoint(&self.file)
     }
 
     pub(super) fn restore(&self, editor: &mut Editor) -> bool {
@@ -163,19 +160,7 @@ impl SessionStore {
     }
 
     pub(super) fn write(&self, session: &Session) -> anyhow::Result<()> {
-        let directory = self
-            .file
-            .parent()
-            .expect("session file has a state directory");
-        fs::create_dir_all(directory)?;
-        let mut temporary = tempfile::NamedTempFile::new_in(directory)?;
-        let mut writer = BufWriter::new(temporary.as_file_mut());
-        serde_json::to_writer(&mut writer, session)?;
-        writer.flush()?;
-        drop(writer);
-        temporary.as_file().sync_all()?;
-        temporary.persist(&self.file)?;
-        Ok(())
+        write_checkpoint(&self.file, session)
     }
 
     pub(super) fn write_checkpoint(&self, session: &Session) -> anyhow::Result<()> {
@@ -301,6 +286,26 @@ impl SessionStore {
         } else {
             (path.is_absolute() && path.is_file()).then(|| path.to_owned())
         }
+    }
+}
+
+pub(super) fn write_checkpoint(file: &Path, value: &impl Serialize) -> anyhow::Result<()> {
+    let directory = file.parent().expect("checkpoint has a state directory");
+    fs::create_dir_all(directory)?;
+    let mut temporary = tempfile::NamedTempFile::new_in(directory)?;
+    let mut writer = BufWriter::new(temporary.as_file_mut());
+    serde_json::to_writer(&mut writer, value)?;
+    writer.flush()?;
+    drop(writer);
+    temporary.as_file().sync_all()?;
+    temporary.persist(file)?;
+    Ok(())
+}
+
+pub(super) fn remove_checkpoint(file: &Path) -> io::Result<()> {
+    match fs::remove_file(file) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        result => result,
     }
 }
 

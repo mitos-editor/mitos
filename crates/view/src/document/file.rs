@@ -156,6 +156,10 @@ impl FileContents {
         self.data.binary
     }
 
+    pub(crate) fn text(&self) -> Option<&Rope> {
+        (!self.is_binary()).then_some(&self.data.text)
+    }
+
     pub(crate) fn into_document(
         self,
         config: Arc<dyn DynAccess<Config>>,

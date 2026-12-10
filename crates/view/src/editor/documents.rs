@@ -34,6 +34,13 @@ pub struct LoadedFile {
     vcs: DocumentVcs,
 }
 
+impl LoadedFile {
+    /// Decoded content for text files.
+    pub fn text(&self) -> Option<&editor_core::Rope> {
+        self.contents.text()
+    }
+}
+
 impl FileLoader {
     pub fn load(
         &self,
