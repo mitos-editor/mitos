@@ -29,6 +29,7 @@ pub struct Args {
     pub stdin_position: Position,
     pub working_directory: Option<PathBuf>,
     pub resume_session: Option<uuid::Uuid>,
+    pub no_restore: bool,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -91,6 +92,7 @@ impl Args {
                 "--summary" => args.health_options.summary = true,
                 "--no-color" => args.health_options.no_color = true,
                 "--tutor" => args.load_tutor = true,
+                "--no-restore" => args.no_restore = true,
                 "--vsplit" => match args.split {
                     Some(_) => anyhow::bail!("can only set a split once of a specific type"),
                     None => args.split = Some(Layout::Vertical),
@@ -202,6 +204,10 @@ impl Args {
         anyhow::ensure!(
             args.resume_session.is_none() || (args.files.is_empty() && !args.load_tutor),
             "--resume-session cannot be combined with file arguments or --tutor"
+        );
+        anyhow::ensure!(
+            !args.no_restore || args.resume_session.is_none(),
+            "--no-restore cannot be combined with --resume-session"
         );
         Ok(args)
     }

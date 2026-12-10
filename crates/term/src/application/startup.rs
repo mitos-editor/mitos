@@ -171,6 +171,7 @@ where
         session: Option<SessionStore>,
     ) -> Result<Self, Error> {
         use view::editor::Action;
+        let session = session.filter(|_| !args.no_restore);
 
         let mut theme_parent_dirs = vec![loader::config_dir()];
         theme_parent_dirs.extend(loader::runtime_dirs().iter().cloned());
@@ -426,7 +427,7 @@ mod tests {
         fs::create_dir(&root)?;
         let root = stdx::path::canonicalize(root.canonicalize()?);
         let state = directory.path().join("state");
-        let start = |width, height| {
+        let start = |width, height, no_restore| {
             let mut config = Config::default();
             config.editor.restore_session = true;
             config.editor.lsp.enable = false;
@@ -435,7 +436,10 @@ mod tests {
             config.editor.scroll.padding = 0;
             TestApplication::build(
                 TestBackend::new(width, height),
-                Args::default(),
+                Args {
+                    no_restore,
+                    ..Args::default()
+                },
                 config,
                 syntax::Loader::new(
                     toml::from_str("language = []")?,
@@ -458,7 +462,7 @@ mod tests {
         fs::write(&hidden, "abcdef\n")?;
         fs::write(&outside, "outside\n")?;
 
-        let mut app = start(100, 36)?;
+        let mut app = start(100, 36, false)?;
         let shared_id = app.editor.open(&shared, Action::Replace)?;
         let left = app.editor.tree.focus();
         app.editor.open(&shared, Action::VerticalSplit)?;
@@ -499,9 +503,14 @@ mod tests {
         assert!(!app.event_loop_until_idle(&mut events).await);
         assert!(app.close().await.is_empty());
 
+        let mut clean = start(70, 20, true)?;
+        assert!(doc!(clean.editor).path().is_none());
+        clean.editor.quit();
+        assert!(clean.close().await.is_empty());
+
         fs::write(&hidden, "ab\n")?;
         for missing_exists in [true, false] {
-            let mut app = start(70, 20)?;
+            let mut app = start(70, 20, false)?;
             let paths: Vec<_> = app
                 .editor
                 .documents()
