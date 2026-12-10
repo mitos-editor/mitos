@@ -7,6 +7,7 @@
 | `:open`, `:o`, `:edit`, `:e` | Open a file from disk into the current view. |
 | `:recent-files`, `:oldfiles` | Open the recent files picker. |
 | `:recover` | Review and recover unsaved file edits from a previous editor run. |
+| `:recover-policy` | Choose whether to keep recovery drafts for this workspace. |
 | `:buffer-close`, `:bc`, `:bclose` | Close the current buffer. |
 | `:buffer-close!`, `:bc!`, `:bclose!` | Close the current buffer forcefully, ignoring unsaved changes. |
 | `:buffer-close-others`, `:bco`, `:bcloseother` | Close all buffers but the currently focused one. |

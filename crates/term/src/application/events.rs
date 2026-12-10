@@ -10,6 +10,16 @@ where
     B::Error: std::error::Error + Send + Sync + 'static,
 {
     pub async fn handle_idle_timeout(&mut self) {
+        if let Some(access) = &self.interaction.draft_access {
+            if self.compositor.layer_count() == 1
+                && let Some(prompt) = access.offer(&self.editor)
+            {
+                self.compositor.push(Box::new(prompt));
+                self.request_redraw();
+                return;
+            }
+            access.hint(&mut self.jobs);
+        }
         let config = self.config.load();
         let (compositor, mut cx) = self.compositor_with_context(&config);
         if compositor.handle_event(&Event::IdleTimeout, &mut cx) {

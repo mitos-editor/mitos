@@ -34,10 +34,18 @@ pub(super) fn parse_source(source: &str) -> Result<ConfigRaw, ConfigLoadError> {
 fn settings_from_sources(
     global_editor: Option<toml::Value>,
     global_terminal: Option<toml::Value>,
-    local_editor: Option<toml::Value>,
+    mut local_editor: Option<toml::Value>,
     local_terminal: Option<toml::Value>,
 ) -> Result<EditorSettings, ConfigLoadError> {
     let table = || toml::Value::Table(Default::default());
+    // Permission to keep plaintext drafts belongs to the user configuration.
+    if let Some(files) = local_editor
+        .as_mut()
+        .and_then(|editor| editor.get_mut("files"))
+        .and_then(toml::Value::as_table_mut)
+    {
+        files.remove("recover-unsaved");
+    }
     let mut editor = migration::merge(
         global_editor.unwrap_or_else(table),
         local_editor.unwrap_or_else(table),

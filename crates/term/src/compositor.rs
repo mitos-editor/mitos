@@ -27,7 +27,7 @@ pub use ui_core::input::Event;
 /// Terminal input continuations belong to their application, not the shared editor.
 #[derive(Default)]
 pub struct InteractionState {
-    pub(crate) draft_writer: Option<crate::application::DraftWriter>,
+    pub(crate) draft_access: Option<crate::application::DraftAccess>,
     /// Whether the current application layout offers the sidebar as a focus target.
     pub sidebar_visible: bool,
     pub count: Option<std::num::NonZeroUsize>,

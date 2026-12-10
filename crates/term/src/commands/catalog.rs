@@ -658,6 +658,13 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         args: CommandArgs::new(&[], &[]),
     },
     TypableCommand {
+        name: "recover-policy",
+        aliases: &[],
+        doc: "Choose whether to keep recovery drafts for this workspace.",
+        action: CommandAction::CommittedWithCallback(crate::application::recover_policy),
+        args: CommandArgs::new(&[], &[]),
+    },
+    TypableCommand {
         name: "buffer-close",
         aliases: &["bc", "bclose"],
         doc: "Close the current buffer.",
