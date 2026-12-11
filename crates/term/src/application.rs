@@ -22,6 +22,7 @@ mod signals;
 mod startup;
 
 pub(crate) use drafts::recover;
+pub(crate) use drafts::DraftWriter;
 
 use crate::{
     compositor::{self, Compositor},
@@ -368,7 +369,7 @@ where
         if self.editor.should_close()
             && let Some(recovery) = self.recovery.take()
         {
-            recovery.quit();
+            recovery.quit().await;
         }
 
         self.restore_term()?;

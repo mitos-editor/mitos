@@ -2,7 +2,7 @@
 //! checkpoints from files that a live editor is still updating.
 
 use super::{
-    drafts::Drafts,
+    drafts::{DraftWriter, Drafts},
     session::{Session, SessionStore},
 };
 use crate::ui::{menu, PromptEvent, Select};
@@ -79,10 +79,11 @@ impl Instance {
 }
 
 pub(super) struct Recovery {
+    // Invalidate queued writes before the instance lock is released on drop.
+    drafts: Option<Drafts>,
     instance: Instance,
     store: SessionStore,
     checkpoint_layout: bool,
-    drafts: Option<Drafts>,
     saved: Option<Session>,
     waiting: Rc<Cell<bool>>,
     pub(super) timer: Interval,
@@ -98,11 +99,12 @@ impl Recovery {
         let store = session.checkpoint(instance.directory.join(LAYOUT));
         let mut timer = time::interval(INTERVAL);
         timer.set_missed_tick_behavior(MissedTickBehavior::Skip);
+        let drafts = recover_unsaved.then(|| Drafts::new(instance.directory.clone()));
         Ok(Self {
+            drafts,
             instance,
             store,
             checkpoint_layout,
-            drafts: recover_unsaved.then(Drafts::default),
             saved: None,
             waiting: Rc::new(Cell::new(false)),
             timer,
@@ -111,7 +113,7 @@ impl Recovery {
 
     pub(super) fn checkpoint(&mut self, editor: &Editor) {
         if let Some(drafts) = &mut self.drafts {
-            drafts.checkpoint(&self.instance.directory, editor);
+            drafts.checkpoint(editor);
         }
         if !self.checkpoint_layout || self.waiting.get() {
             return;
@@ -125,15 +127,14 @@ impl Recovery {
         }
     }
 
-    pub(super) fn bind_drafts(&mut self, editor: &Editor) -> Option<PathBuf> {
+    pub(super) fn bind_drafts(&mut self, editor: &Editor) -> Option<DraftWriter> {
         let drafts = self.drafts.as_mut()?;
-        drafts.bind(&self.instance.directory, editor);
-        Some(self.instance.directory.clone())
+        Some(drafts.bind(editor))
     }
 
-    pub(super) fn quit(self) {
-        if self.drafts.is_some() {
-            Drafts::clear(&self.instance.directory);
+    pub(super) async fn quit(mut self) {
+        if let Some(drafts) = self.drafts.take() {
+            drafts.quit().await;
         }
         if let Err(error) = self.store.remove() {
             log::warn!("Could not remove workspace checkpoint: {error}");

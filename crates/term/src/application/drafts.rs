@@ -2,7 +2,7 @@
 
 use super::{
     recovery::Instance,
-    session::{remove_checkpoint, write_checkpoint},
+    session::{prepare_checkpoint, remove_checkpoint},
 };
 use crate::{
     compositor::{Component, Context, DrawContext, Event, EventResult},
@@ -15,17 +15,18 @@ use command_line::Args;
 use editor_core::{Rope, Transaction};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     ffi::OsString,
     fs::{self, File},
-    io::{BufReader, Read},
+    io::{self, BufReader, Read},
     path::{Path, PathBuf},
+    sync::{Arc, Mutex},
     time::SystemTime,
 };
 use tui::{buffer::Buffer, widgets::Cell};
 use view::{
     editor::{Action, FileLoader, LoadedFile},
-    events::DocumentDidClose,
+    events::{DocumentDidClose, DocumentDidSave},
     features::change_review::Review,
     graphics::Rect,
     Document, DocumentId, Editor,
@@ -36,80 +37,221 @@ const MAX_RECORD_BYTES: u64 = 8 * MAX_BYTES as u64;
 const MAX_DRAFTS: usize = 32;
 const PREVIEW_ID: &str = "draft-recovery";
 
-#[derive(Default)]
 pub(super) struct Drafts {
-    saved: HashMap<DocumentId, (i32, PathBuf)>,
-    close_hook: Option<event::HookRegistration>,
+    writer: DraftWriter,
+    task: Option<tokio::task::JoinHandle<()>>,
+    hooks: Option<[event::HookRegistration; 2]>,
+}
+
+#[derive(Clone)]
+pub(crate) struct DraftWriter(Arc<Writer>);
+
+struct Writer {
+    directory: PathBuf,
+    state: Mutex<WriteState>,
+}
+
+#[derive(Default)]
+struct WriteState {
+    closed: bool,
+    slots: HashMap<DocumentId, Slot>,
+}
+
+#[derive(Default)]
+struct Slot {
+    requested: Option<Version>,
+    written: Option<Version>,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct Version {
+    change: i32,
+    path: PathBuf,
+}
+
+struct Capture {
+    id: DocumentId,
+    version: Version,
+    text: Rope,
+}
+
+impl Capture {
+    fn new(doc: &Document, path: &Path) -> Self {
+        Self {
+            id: doc.id(),
+            version: Version {
+                change: doc.version(),
+                path: path.to_owned(),
+            },
+            text: doc.text().clone(),
+        }
+    }
 }
 
 impl Drafts {
-    pub(super) fn bind(&mut self, directory: &Path, editor: &Editor) {
-        let directory = directory.to_owned();
-        self.close_hook = Some(
+    pub(super) fn new(directory: PathBuf) -> Self {
+        Self {
+            writer: DraftWriter(Arc::new(Writer {
+                directory,
+                state: Mutex::new(WriteState::default()),
+            })),
+            task: None,
+            hooks: None,
+        }
+    }
+
+    pub(super) fn bind(&mut self, editor: &Editor) -> DraftWriter {
+        let closed = self.writer.clone();
+        let saved = self.writer.clone();
+        self.hooks = Some([
             editor
                 .events()
                 .register_owned_hook::<DocumentDidClose>(Box::new(move |event| {
-                    remove_checkpoint(&checkpoint_path(&directory, event.doc.id()))?;
-                    Ok(())
+                    Ok(closed.expire(event.doc.id(), None)?)
                 })),
-        );
+            editor
+                .events()
+                .register_owned_hook::<DocumentDidSave>(Box::new(move |event| {
+                    Ok(saved.expire(event.write.doc_id, Some(event.write.version))?)
+                })),
+        ]);
+        self.writer.clone()
     }
 
-    pub(super) fn checkpoint(&mut self, directory: &Path, editor: &Editor) {
-        let dirty: Vec<_> = editor
+    pub(super) fn checkpoint(&mut self, editor: &Editor) {
+        if self.task.as_ref().is_some_and(|task| !task.is_finished()) {
+            return;
+        }
+        let writer = self.writer.clone();
+        let mut state = writer.0.state.lock().unwrap();
+        // Keep eligible drafts when buffer order changes or the limit is reached.
+        state.slots.retain(|&id, _| {
+            if editor.document(id).and_then(draft_path).is_some() {
+                return true;
+            }
+            remove_checkpoint(&checkpoint_path(writer.directory(), id))
+                .inspect_err(|error| log::warn!("Could not remove buffer draft: {error}"))
+                .is_err()
+        });
+        let pending: Vec<_> = editor
             .documents()
-            .filter_map(|doc| Some((doc, draft_path(doc)?, checkpoint_name(doc.id()))))
+            .filter_map(|doc| {
+                let capture = Capture::new(doc, draft_path(doc)?);
+                state.request(&capture).then_some(capture)
+            })
             .collect();
-        let names: HashSet<_> = dirty.iter().map(|(_, _, name)| name).collect();
-        self.saved
-            .retain(|&id, _| editor.document(id).and_then(draft_path).is_some());
-        let mut count = 0;
-        // Include drafts written directly by the recovery picker in cleanup and limits.
-        for entry in draft_files(directory) {
-            if names.contains(&entry.file_name()) {
-                count += 1;
-            } else if let Err(error) = remove_checkpoint(&entry.path()) {
-                log::warn!("Could not remove buffer draft: {error}");
-                count += 1;
-            }
-        }
-        for (doc, path, name) in dirty {
-            if self
-                .saved
-                .get(&doc.id())
-                .is_some_and(|(version, saved_path)| {
-                    *version == doc.version() && saved_path == path
-                })
-            {
-                continue;
-            }
-            let file = directory.join(name);
-            let existing = file.is_file();
-            if count >= MAX_DRAFTS && !existing {
-                continue;
-            }
-            let record = Draft {
-                path: path.as_os_str().to_owned(),
-                text: doc.text().to_string(),
-            };
-            match record.write(&file) {
-                Ok(()) => {
-                    if !existing {
-                        count += 1;
+        drop(state);
+        if !pending.is_empty() {
+            self.task = Some(tokio::task::spawn_blocking(move || {
+                for capture in pending {
+                    if let Err(error) = writer.write(capture) {
+                        log::warn!("Could not checkpoint buffer draft: {error:#}");
                     }
-                    self.saved
-                        .insert(doc.id(), (doc.version(), path.to_owned()));
                 }
-                Err(error) => log::warn!("Could not checkpoint buffer draft: {error:#}"),
-            }
+            }));
         }
     }
 
-    pub(super) fn clear(directory: &Path) {
-        for entry in draft_files(directory) {
+    pub(super) async fn quit(mut self) {
+        self.writer.invalidate();
+        if let Some(task) = self.task.take() {
+            let _ = task.await;
+        }
+        for entry in draft_files(self.writer.directory()) {
             if let Err(error) = remove_checkpoint(&entry.path()) {
                 log::warn!("Could not remove buffer draft: {error}");
             }
+        }
+    }
+}
+
+impl Drop for Drafts {
+    fn drop(&mut self) {
+        self.writer.invalidate();
+    }
+}
+
+impl WriteState {
+    fn request(&mut self, capture: &Capture) -> bool {
+        if self.closed || (self.slots.len() >= MAX_DRAFTS && !self.slots.contains_key(&capture.id))
+        {
+            return false;
+        }
+        let slot = self.slots.entry(capture.id).or_default();
+        slot.requested = Some(capture.version.clone());
+        slot.written.as_ref() != Some(&capture.version)
+    }
+}
+
+impl DraftWriter {
+    fn directory(&self) -> &Path {
+        &self.0.directory
+    }
+
+    fn invalidate(&self) {
+        self.0.state.lock().unwrap().closed = true;
+    }
+
+    fn expire(&self, id: DocumentId, saved: Option<i32>) -> io::Result<()> {
+        let mut state = self.0.state.lock().unwrap();
+        let Some(slot) = state.slots.get_mut(&id) else {
+            return Ok(());
+        };
+        let obsolete =
+            |version: &Version| saved.is_none_or(|change| change.wrapping_sub(version.change) >= 0);
+        if slot.requested.as_ref().is_some_and(obsolete) {
+            slot.requested = None;
+        }
+        if slot.written.as_ref().is_some_and(obsolete) {
+            remove_checkpoint(&checkpoint_path(self.directory(), id))?;
+            slot.written = None;
+        }
+        if slot.requested.is_none() && slot.written.is_none() {
+            state.slots.remove(&id);
+        }
+        Ok(())
+    }
+
+    fn write(&self, capture: Capture) -> anyhow::Result<bool> {
+        let path = checkpoint_path(self.directory(), capture.id);
+        let record = Draft {
+            path: capture.version.path.as_os_str().to_owned(),
+            text: capture.text.to_string(),
+        };
+        let temporary = prepare_checkpoint(&path, &record)?;
+        self.publish(&capture, temporary, &path)
+    }
+
+    fn publish(
+        &self,
+        capture: &Capture,
+        temporary: tempfile::NamedTempFile,
+        path: &Path,
+    ) -> anyhow::Result<bool> {
+        // Serialize the final rename with save and close cleanup. The expensive
+        // serialization and fsync happen before taking this lock.
+        let mut state = self.0.state.lock().unwrap();
+        if state.closed {
+            return Ok(false);
+        }
+        let Some(slot) = state
+            .slots
+            .get_mut(&capture.id)
+            .filter(|slot| slot.requested.as_ref() == Some(&capture.version))
+        else {
+            return Ok(false);
+        };
+        temporary.persist(path)?;
+        slot.written = Some(capture.version.clone());
+        Ok(true)
+    }
+
+    fn checkpoint_recovered(&self, doc: &Document, path: &Path) -> anyhow::Result<bool> {
+        let capture = Capture::new(doc, path);
+        if self.0.state.lock().unwrap().request(&capture) {
+            self.write(capture)
+        } else {
+            Ok(false)
         }
     }
 }
@@ -162,10 +304,6 @@ impl Draft {
         }
         Ok(draft)
     }
-
-    fn write(&self, file: &Path) -> anyhow::Result<()> {
-        write_checkpoint(file, self)
-    }
 }
 
 #[derive(Clone)]
@@ -217,9 +355,9 @@ impl Candidate {
 }
 
 pub(crate) fn recover(cx: &mut Context, _args: Args) -> anyhow::Result<()> {
-    let directory = cx.interaction.draft_directory.clone().context(
+    let directory = cx.interaction.draft_writer.as_ref().context(
         "Unsaved recovery requires editor.files.recover-unsaved and a launch without --no-restore",
-    )?;
+    )?.directory().to_owned();
     cx.jobs.callback(async move {
         let candidates = tokio::task::spawn_blocking(move || Candidate::list(&directory)).await?;
         Ok(Callback::ui(move |compositor, cx| {
@@ -334,20 +472,24 @@ impl RecoveryPreview {
         let version = doc.version();
         let text = Rope::from(draft.text.as_str());
         if &text != base {
-            let directory = cx
+            let writer = cx
                 .interaction
-                .draft_directory
-                .as_deref()
+                .draft_writer
+                .as_ref()
                 .context("Recovery is disabled")?;
-            let checkpoint = checkpoint_path(directory, id);
             let changes = Transaction::change(
                 base,
                 [(0, base.len_chars(), Some(draft.text.as_str().into()))].into_iter(),
             );
             editor.apply_document_changes(id, version, changes.changes())?;
             // Transfer ownership only after the newly recovered buffer is checkpointed.
-            if (!checkpoint.is_file() && draft_files(directory).count() >= MAX_DRAFTS)
-                || draft.write(&checkpoint).is_err()
+            let doc = editor.document(id).expect("recovered buffer is still open");
+            if !writer
+                .checkpoint_recovered(doc, path)
+                .unwrap_or_else(|error| {
+                    log::warn!("Could not transfer recovery draft: {error:#}");
+                    false
+                })
             {
                 editor.set_status(
                     "Draft recovered into the buffer. The original checkpoint was retained",
@@ -410,6 +552,98 @@ impl Component for RecoveryPreview {
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn a_newly_dirty_buffer_keeps_existing_drafts_at_capacity() -> anyhow::Result<()> {
+        let root = tempfile::tempdir()?;
+        let mut config = crate::config::Config::default();
+        config.editor.lsp.enable = false;
+        config.editor.files.watch.enable = false;
+        let mut app = crate::application::App::with_backend(
+            tui::backend::TestBackend::new(80, 24),
+            crate::args::Args::default(),
+            config,
+            language::syntax::Loader::new(
+                toml::from_str("language = []")?,
+                loader::syntax::Resources::default(),
+            )?,
+            workspace::WorkspaceTrust::fully_trusted(root.path().join("trust")),
+            event::EventHub::default(),
+            |_, _| {},
+        )?;
+        let mut drafts = Drafts::new(root.path().to_owned());
+        let editor = &mut app.editor;
+        let first = editor.open(&root.path().join("first.txt"), Action::Replace)?;
+        let edit = |editor: &mut Editor, id| -> anyhow::Result<()> {
+            let doc = editor.document(id).unwrap();
+            let changes =
+                Transaction::change(doc.text(), [(0, 0, Some("draft".into()))].into_iter());
+            editor.apply_document_changes(id, doc.version(), changes.changes())?;
+            Ok(())
+        };
+        let mut last = first;
+        for index in 0..MAX_DRAFTS {
+            last = editor.open(&root.path().join(format!("{index}.txt")), Action::Replace)?;
+            edit(editor, last)?;
+        }
+        drafts.checkpoint(editor);
+        drafts.task.take().unwrap().await?;
+        let last_file = checkpoint_path(root.path(), last);
+        assert!(last_file.is_file());
+
+        edit(editor, first)?;
+        drafts.checkpoint(editor);
+        if let Some(task) = drafts.task.take() {
+            task.await?;
+        }
+        assert!(last_file.is_file());
+        let first_file = checkpoint_path(root.path(), first);
+        assert!(!first_file.exists());
+        assert_eq!(draft_files(root.path()).count(), MAX_DRAFTS);
+
+        assert!(editor.close_document(last, true).is_ok());
+        drafts.checkpoint(editor);
+        drafts.task.take().unwrap().await?;
+        assert!(first_file.is_file());
+        assert!(!last_file.exists());
+        assert!(app.close().await.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn a_save_expires_old_drafts_without_cancelling_a_newer_write() -> anyhow::Result<()> {
+        let root = tempfile::tempdir()?;
+        let drafts = Drafts::new(root.path().to_owned());
+        let writer = &drafts.writer;
+        let id = DocumentId::default();
+        let capture = |change, text| Capture {
+            id,
+            version: Version {
+                change,
+                path: root.path().join("notes.txt"),
+            },
+            text: Rope::from(text),
+        };
+        let previous = capture(1, "saved");
+        let next = capture(2, "still editing");
+        let file = checkpoint_path(root.path(), id);
+        assert!(writer.0.state.lock().unwrap().request(&previous));
+        assert!(writer.write(capture(1, "saved"))?);
+        assert!(writer.0.state.lock().unwrap().request(&next));
+
+        writer.expire(id, Some(1))?;
+        assert!(!file.exists());
+        assert!(!writer.write(previous)?);
+        assert!(writer.write(next)?);
+        assert_eq!(Draft::read(&file)?.text, "still editing");
+
+        writer.expire(id, Some(1))?;
+        assert!(file.exists());
+        writer.expire(id, None)?;
+        assert!(!writer.write(capture(2, "still editing"))?);
+        assert!(!file.exists());
+        Ok(())
+    }
+
     #[test]
     fn picker_skips_live_and_invalid_drafts() -> anyhow::Result<()> {
         let root = tempfile::tempdir()?;
@@ -421,7 +655,7 @@ mod tests {
             text: "unsaved".into(),
         };
         let file = previous.directory.join("draft-1.json");
-        draft.write(&file)?;
+        super::super::session::write_checkpoint(&file, &draft)?;
         assert!(Candidate::list(&current.directory).is_empty());
 
         fs::write(previous.directory.join("draft-2.json"), b"bad JSON")?;

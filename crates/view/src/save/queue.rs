@@ -277,6 +277,7 @@ mod tests {
     fn completed(document: DocumentId, revision: usize) -> DocumentSavedEventResult {
         Ok(DocumentSavedEvent {
             revision,
+            version: 0,
             save_time: SystemTime::now(),
             doc_id: document,
             path: "document.txt".into(),

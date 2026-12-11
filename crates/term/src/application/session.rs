@@ -378,6 +378,14 @@ impl SessionStore {
 }
 
 pub(super) fn write_checkpoint(file: &Path, value: &impl Serialize) -> anyhow::Result<()> {
+    prepare_checkpoint(file, value)?.persist(file)?;
+    Ok(())
+}
+
+pub(super) fn prepare_checkpoint(
+    file: &Path,
+    value: &impl Serialize,
+) -> anyhow::Result<tempfile::NamedTempFile> {
     let directory = file.parent().expect("checkpoint has a state directory");
     fs::create_dir_all(directory)?;
     let mut temporary = tempfile::NamedTempFile::new_in(directory)?;
@@ -386,8 +394,7 @@ pub(super) fn write_checkpoint(file: &Path, value: &impl Serialize) -> anyhow::R
     writer.flush()?;
     drop(writer);
     temporary.as_file().sync_all()?;
-    temporary.persist(file)?;
-    Ok(())
+    Ok(temporary)
 }
 
 pub(super) fn remove_checkpoint(file: &Path) -> io::Result<()> {
