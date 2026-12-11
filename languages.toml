@@ -3639,7 +3639,10 @@ file-types = [
   "properties",
   "cfg",
   "directory",
-  { glob = ".wslconfig" },
+  { glob = ".wslconfig" }, # https://learn.microsoft.com/en-us/windows/wsl/wsl-config#wslconfig
+  { glob = ".wslgconfig" }, # https://github.com/microsoft/wslg/wiki/WSLg-Configuration-Options-for-Debugging
+  { glob = "/etc/wsl-distribution.conf" }, # https://greengorych.io/reference/wsl-distribution-conf/
+  { glob = "/etc/wsl.conf" }, # https://learn.microsoft.com/en-us/windows/wsl/wsl-config#wslconf
   { glob = ".buckconfig" },
   { glob = ".buckconfig.local" },
   { glob = ".buckconfig.d/*" },
