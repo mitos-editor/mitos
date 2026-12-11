@@ -407,7 +407,7 @@ where
             jobs,
             terminal_input,
             _presentation_hooks: presentation_hooks,
-            _session_hook: session_hook,
+            session_hook,
             program_resume: None,
             recovery,
             theme_mode,
@@ -487,6 +487,48 @@ mod tests {
         )?;
         assert_eq!(app.terminal_backend().buffer().area, Rect::new(0, 0, 37, 9));
         assert!(app.terminal_input.is_none());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn quitting_retains_the_checkpoint_if_the_session_save_fails() -> anyhow::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let workspace = directory.path().join("workspace");
+        fs::create_dir(&workspace)?;
+        let path = workspace.join("notes.txt");
+        fs::write(&path, "notes\n")?;
+        let session = SessionStore::new(&directory.path().join("state"), &workspace)?;
+        let mut app = workspace_app(directory.path(), 80, 24, false)?;
+        app.editor.open(&path, Action::Replace)?;
+
+        let mut recovery = super::super::recovery::Recovery::new(&session, true, None)?;
+        recovery.checkpoint(&app.editor);
+        let recovery_root = session.recovery_directory();
+        let instance = fs::read_dir(&recovery_root)?.next().unwrap()?.path();
+        let checkpoint = session.checkpoint(instance.join("layout.json"));
+        assert!(checkpoint.load()?.is_some());
+
+        let session_path = recovery_root.with_extension("json");
+        // A directory at the destination makes atomic replacement fail on every platform.
+        fs::create_dir(&session_path)?;
+        app.recovery = Some(recovery);
+        app.editor.quit();
+        assert!(app.close().await.is_empty());
+        app.finish_workspace_recovery().await;
+        assert!(checkpoint.load()?.is_some());
+
+        fs::remove_dir(session_path)?;
+        let mut app = workspace_app(directory.path(), 80, 24, false)?;
+        app.editor.open(&path, Action::Replace)?;
+        let mut recovery = super::super::recovery::Recovery::new(&session, true, None)?;
+        recovery.checkpoint(&app.editor);
+        assert_eq!(fs::read_dir(&recovery_root)?.count(), 2);
+        app.recovery = Some(recovery);
+        app.editor.quit();
+        assert!(app.close().await.is_empty());
+        app.finish_workspace_recovery().await;
+        assert!(session.load()?.is_some());
+        assert_eq!(fs::read_dir(recovery_root)?.count(), 1);
         Ok(())
     }
 

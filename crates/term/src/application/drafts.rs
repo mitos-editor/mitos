@@ -330,7 +330,7 @@ fn checkpoint_name(id: DocumentId) -> OsString {
     format!("draft-{id}.json").into()
 }
 
-fn draft_files(directory: &Path) -> impl Iterator<Item = fs::DirEntry> {
+fn draft_files(directory: &Path) -> impl Iterator<Item = fs::DirEntry> + use<> {
     fs::read_dir(directory)
         .into_iter()
         .flatten()
@@ -380,18 +380,15 @@ impl Candidate {
         let Some(root) = current.parent() else {
             return candidates;
         };
-        for entry in fs::read_dir(root).into_iter().flatten().flatten() {
-            let directory = entry.path();
-            if directory == current
-                || !entry.file_type().is_ok_and(|kind| kind.is_dir())
-                || uuid::Uuid::try_parse_ascii(entry.file_name().as_encoded_bytes()).is_err()
-            {
+        for directory in Instance::directories(root).filter(|directory| directory != current) {
+            let mut files = draft_files(&directory).peekable();
+            if files.peek().is_none() {
                 continue;
             }
-            let Ok(Some(instance)) = Instance::try_claim(directory) else {
+            let Ok(Some(_instance)) = Instance::try_claim(directory) else {
                 continue;
             };
-            candidates.extend(draft_files(&instance.directory).filter_map(|entry| {
+            candidates.extend(files.filter_map(|entry| {
                 let file = entry.path();
                 let modified = entry.metadata().ok()?.modified().ok()?;
                 let draft = Draft::read(&file).ok()?;
