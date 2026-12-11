@@ -1000,3 +1000,10 @@ fn separators_are_runtime_strings() {
     assert_eq!(config.editor.breadcrumb.separator, "");
     assert_eq!(config.editor.bufferline.separator, " 界· ");
 }
+#[test]
+fn workspace_config_cannot_authorize_plaintext_recovery_drafts() {
+    let user = "[editor.files]\nrecover-unsaved = false\n".to_owned();
+    let project = "[editor.files]\nrecover-unsaved = true\n".to_owned();
+    let config = Config::load(Ok(&user), Ok(project)).unwrap();
+    assert_eq!(config.editor.files.recover_unsaved, Some(false));
+}

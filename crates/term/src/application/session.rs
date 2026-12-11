@@ -71,6 +71,14 @@ impl SessionStore {
         self.file.with_extension("recovery")
     }
 
+    pub(super) fn draft_policy_file(&self) -> PathBuf {
+        self.file.with_extension("draft-policy.json")
+    }
+
+    pub(super) fn workspace(&self) -> Option<&Path> {
+        self.workspace.as_deref()
+    }
+
     pub(super) fn checkpoint(&self, file: PathBuf) -> Self {
         Self {
             workspace: self.workspace.clone(),

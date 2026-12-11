@@ -2,7 +2,8 @@
 //! checkpoints from files that a live editor is still updating.
 
 use super::{
-    drafts::{DraftWriter, Drafts},
+    draft_policy::DraftAccess,
+    drafts::Drafts,
     session::{Session, SessionStore},
 };
 use crate::ui::{menu, PromptEvent, Select};
@@ -93,13 +94,22 @@ impl Recovery {
     pub(super) fn new(
         session: &SessionStore,
         checkpoint_layout: bool,
-        recover_unsaved: bool,
+        draft_default: Option<bool>,
     ) -> io::Result<Self> {
         let instance = Instance::new(&session.recovery_directory())?;
         let store = session.checkpoint(instance.directory.join(LAYOUT));
         let mut timer = time::interval(INTERVAL);
         timer.set_missed_tick_behavior(MissedTickBehavior::Skip);
-        let drafts = recover_unsaved.then(|| Drafts::new(instance.directory.clone()));
+        let drafts = draft_default
+            .zip(session.workspace())
+            .map(|(default_allow, workspace)| {
+                Drafts::new(
+                    instance.directory.clone(),
+                    workspace.to_owned(),
+                    session.draft_policy_file(),
+                    default_allow,
+                )
+            });
         Ok(Self {
             drafts,
             instance,
@@ -127,7 +137,7 @@ impl Recovery {
         }
     }
 
-    pub(super) fn bind_drafts(&mut self, editor: &Editor) -> Option<DraftWriter> {
+    pub(super) fn bind_drafts(&mut self, editor: &Editor) -> Option<DraftAccess> {
         let drafts = self.drafts.as_mut()?;
         Some(drafts.bind(editor))
     }

@@ -70,8 +70,12 @@ impl Application {
             .editor
             .restore_session
             .unwrap_or_else(|| workspace.is_workspace());
-        let recover_unsaved = config.editor.files.recover_unsaved;
-        let workspace_session = if (restore_layout || recover_unsaved)
+        let draft_default = match config.editor.files.recover_unsaved {
+            Some(false) => None,
+            Some(true) => Some(true),
+            None => workspace.is_workspace().then_some(false),
+        };
+        let workspace_session = if (restore_layout || draft_default.is_some())
             && !args.no_restore
             && !args.load_tutor
             && stdin().is_terminal()
@@ -83,7 +87,7 @@ impl Application {
             None
         };
         let recovery = workspace_session.as_ref().and_then(|session| {
-            super::recovery::Recovery::new(session, restore_layout, recover_unsaved)
+            super::recovery::Recovery::new(session, restore_layout, draft_default)
                 .inspect_err(|error| log::warn!("Could not create workspace checkpoint: {error}"))
                 .ok()
         });
@@ -384,7 +388,7 @@ where
         };
 
         let session_hook = session.map(|session| session.bind(&editor));
-        let draft_writer = recovery
+        let draft_access = recovery
             .as_mut()
             .and_then(|recovery| recovery.bind_drafts(&editor));
         let app = Self {
@@ -393,7 +397,7 @@ where
             render_state: render::RenderState::default(),
             editor,
             interaction: crate::compositor::InteractionState {
-                draft_writer,
+                draft_access,
                 ..Default::default()
             },
             image_picker: None,

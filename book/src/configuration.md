@@ -363,18 +363,30 @@ to turn off file history.
 | `editor-config` | boolean | `true` | Apply supported settings from `.editorconfig` files. |
 | `history` | boolean | `true` | Remember recent files and cursor positions across runs. |
 | `persistent-undo` | boolean | `false` | Keep committed undo and redo branches across runs after saving a file. |
-| `recover-unsaved` | boolean | `false` | Keep local drafts of unsaved file edits for crash recovery. |
+| `recover-unsaved` | boolean | Ask in detected workspaces | Keep local drafts of unsaved file edits for crash recovery. |
 
 Persistent undo reloads the history only if the file still matches the saved
 text. Undo files are kept in Mitos's state directory and can include deleted
 text. Mitos skips histories that exceed the size or revision limits.
 
-Set `recover-unsaved = true` before starting Mitos to checkpoint unsaved
-file buffers every two seconds. Mitos keeps up to 32 drafts per editor
-instance, with up to 1 MiB of text per draft. Drafts are stored as plaintext
-in Mitos's state directory. Unnamed buffers are skipped.
+By default, Mitos asks once you edit a file in a detected workspace. You
+can allow recovery drafts for that workspace, skip this run, or remember a
+decision to disable drafts. Run `:recover-policy` to change this choice.
+The decision is separate from workspace trust. Disabling drafts also stops
+other open editors in that workspace from writing drafts. They clear their
+active drafts on the next checkpoint.
 
-After an unexpected exit, run `:recover` from the same workspace to list
+Before launching Mitos, set `recover-unsaved = true` in your user configuration to allow drafts
+by default, including in standalone directories. A saved workspace
+decision still applies. Set `recover-unsaved = false` to turn draft
+recovery off for all workspaces.
+
+Mitos checkpoints unsaved workspace files every two seconds. It keeps up to
+32 drafts per editor instance, with up to 1 MiB of text per draft. Drafts
+are stored as plaintext in Mitos's state directory.
+
+After an unexpected exit, Mitos points out available drafts. Run `:recover`
+from the same workspace to list
 drafts. Select one to compare it with the file on disk. Press `r` to apply
 the draft to an editable buffer, `d` to discard the draft, or `Esc` to
 leave it for later. Use `:write` to save a recovered buffer to disk.

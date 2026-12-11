@@ -8,6 +8,7 @@ use tui::backend::{Backend, BackendExt};
 use view::Editor;
 
 mod configuration;
+mod draft_policy;
 mod drafts;
 mod events;
 mod input;
@@ -21,8 +22,8 @@ mod session;
 mod signals;
 mod startup;
 
+pub(crate) use draft_policy::{recover_policy, DraftAccess};
 pub(crate) use drafts::recover;
-pub(crate) use drafts::DraftWriter;
 
 use crate::{
     compositor::{self, Compositor},
