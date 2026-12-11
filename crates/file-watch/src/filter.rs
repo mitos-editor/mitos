@@ -175,13 +175,11 @@ impl WatchFilter {
     }
 
     pub(super) fn with_extra_files(mut self, files: impl Iterator<Item = PathBuf>) -> Self {
-        if self.config.watch_vcs {
-            self.extra_files = files.collect();
-        }
+        self.extra_files = files.collect();
         self
     }
 
-    /// Include explicit VCS paths without excluding source files beside watched files.
+    /// Include explicit VCS paths and source files without watching unrelated siblings.
     fn extra_path(&self, path: &Path, is_dir: Option<bool>) -> Option<bool> {
         if self
             .extra_paths

@@ -144,6 +144,9 @@ impl Watcher {
             union.roots.extend(demand.roots.iter().cloned());
             union.metadata.extend(demand.metadata.iter().cloned());
             union.files.extend(demand.files.iter().cloned());
+            union
+                .source_files
+                .extend(demand.source_files.iter().cloned());
         }
         self.native.set_paths(union);
         self.start_delivery();

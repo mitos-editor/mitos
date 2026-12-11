@@ -55,11 +55,16 @@ pub struct Demand {
     pub roots: Vec<PathBuf>,
     pub metadata: Vec<PathBuf>,
     pub files: Vec<PathBuf>,
+    /// Explicit non-VCS inputs, eligible even when VCS watches are disabled.
+    pub source_files: Vec<PathBuf>,
 }
 
 impl Demand {
     pub fn is_empty(&self) -> bool {
-        self.roots.is_empty() && self.metadata.is_empty() && self.files.is_empty()
+        self.roots.is_empty()
+            && self.metadata.is_empty()
+            && self.files.is_empty()
+            && self.source_files.is_empty()
     }
 }
 
@@ -94,6 +99,7 @@ pub struct Watcher {
     is_workspace: bool,
     extra_watched_paths: BTreeMap<PathBuf, Option<SystemTime>>,
     extra_watched_files: Vec<PathBuf>,
+    source_files: Vec<PathBuf>,
 }
 
 /// Keep metadata symlinks available for polling alongside their native-watched targets.
@@ -133,6 +139,7 @@ impl Watcher {
             is_workspace,
             extra_watched_paths: BTreeMap::new(),
             extra_watched_files: Vec::new(),
+            source_files: Vec::new(),
         };
         watcher.reload(config, &workspace, is_workspace);
         (watcher, receiver)
@@ -159,7 +166,11 @@ impl Watcher {
         self.filter = self.build_filter();
         let has_metadata = config.watch_vcs && !self.extra_watched_paths.is_empty();
         if !config.enable
-            || (config.require_workspace && no_workspace && self.roots.is_empty() && !has_metadata)
+            || (config.require_workspace
+                && no_workspace
+                && self.roots.is_empty()
+                && !has_metadata
+                && self.source_files.is_empty())
         {
             return;
         }
@@ -188,22 +199,27 @@ impl Watcher {
         for root in self.roots.clone() {
             self.watch_root(&watcher, root);
         }
-        if config.watch_vcs {
-            for (path, _) in self.extra_watched_paths.clone() {
-                // Watch an existing ancestor so index creation and atomic replacement work too.
-                let Some(root) = path
-                    .parent()
-                    .and_then(|parent| parent.ancestors().find(|path| path.is_dir()))
-                else {
-                    continue;
-                };
-                if !self
-                    .active_roots
-                    .iter()
-                    .any(|(watched, _)| root.starts_with(watched))
-                {
-                    self.watch_root(&watcher, root.to_owned());
-                }
+        let paths: Vec<_> = self
+            .extra_watched_paths
+            .keys()
+            .filter(|_| config.watch_vcs)
+            .chain(&self.source_files)
+            .cloned()
+            .collect();
+        for path in paths {
+            // Watch an existing ancestor so creation and atomic replacement work too.
+            let Some(root) = path
+                .parent()
+                .and_then(|parent| parent.ancestors().find(|path| path.is_dir()))
+            else {
+                continue;
+            };
+            if !self
+                .active_roots
+                .iter()
+                .any(|(watched, _)| root.starts_with(watched))
+            {
+                self.watch_root(&watcher, root.to_owned());
             }
         }
         let shutdown = watcher.shutdown_guard();
@@ -244,7 +260,13 @@ impl Watcher {
                     .filter(|(path, _)| !self.extra_watched_files.contains(path))
                     .map(|(path, _)| path.clone()),
             )
-            .with_extra_files(self.extra_watched_files.iter().cloned()),
+            .with_extra_files(
+                self.extra_watched_files
+                    .iter()
+                    .filter(|_| self.config.watch_vcs)
+                    .chain(&self.source_files)
+                    .cloned(),
+            ),
         )
     }
 
@@ -267,13 +289,17 @@ impl Watcher {
             .collect();
         roots.sort();
         roots.dedup();
-        let mut files: Vec<_> = demand
-            .files
-            .into_iter()
-            .map(|file| canonicalize_existing(&file))
-            .collect();
-        files.sort();
-        files.dedup();
+        let canonical_files = |files: Vec<PathBuf>| {
+            let mut files: Vec<_> = files
+                .iter()
+                .map(|file| canonicalize_existing(file))
+                .collect();
+            files.sort();
+            files.dedup();
+            files
+        };
+        let files = canonical_files(demand.files);
+        let source_files = canonical_files(demand.source_files);
         let mut paths: Vec<_> = demand
             .metadata
             .into_iter()
@@ -282,12 +308,13 @@ impl Watcher {
             .collect();
         paths.sort();
         paths.dedup();
-        let same_metadata =
-            self.extra_watched_files == files && self.extra_watched_paths.keys().eq(paths.iter());
-        if self.roots == roots && same_metadata {
+        let same_files = self.source_files == source_files
+            && self.extra_watched_files == files
+            && self.extra_watched_paths.keys().eq(paths.iter());
+        if self.roots == roots && same_files {
             return;
         }
-        if same_metadata
+        if same_files
             && self.watcher.is_some()
             && self
                 .roots
@@ -309,6 +336,7 @@ impl Watcher {
         }
         self.roots = roots;
         self.extra_watched_files = files;
+        self.source_files = source_files;
         let mut old = std::mem::take(&mut self.extra_watched_paths);
         self.extra_watched_paths = paths
             .into_iter()
@@ -346,6 +374,33 @@ impl Watcher {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn explicit_sources_are_filtered_independently_of_vcs_paths() {
+        use super::*;
+        let workspace = tempfile::tempdir().unwrap();
+        let inputs = tempfile::tempdir().unwrap();
+        let inputs = inputs.path().canonicalize().unwrap();
+        let source = inputs.join("reference.conf");
+        let metadata = inputs.join("index");
+        let (mut watcher, _) = Watcher::new(
+            &Options {
+                enable: false,
+                watch_vcs: false,
+                ..Options::default()
+            },
+            workspace.path(),
+            false,
+        );
+        watcher.set_paths(Demand {
+            source_files: vec![source.clone()],
+            metadata: vec![metadata.clone()],
+            ..Demand::default()
+        });
+        assert!(!watcher.filter.ignore_path_rec(&source, Some(false)));
+        assert!(!watcher.is_vcs_path(&source));
+        assert!(watcher.filter.ignore_path_rec(&metadata, Some(false)));
+    }
+
     #[test]
     fn queued_batches_are_bound_to_their_watcher_and_configuration() {
         use super::*;

@@ -852,7 +852,7 @@ impl Editor {
         self.debugger.current_stack_frame()
     }
 
-    /// Include the workspace and repositories for every open document, including linked worktrees.
+    /// Include the workspace, repositories of open documents, and active comparison inputs.
     pub fn refresh_vcs_watches(&mut self) {
         use crate::file_watcher::Demand;
         let watch_vcs = self.config().files.watch.watch_vcs;
@@ -871,13 +871,21 @@ impl Editor {
             .map(|doc| {
                 let review = doc.review().filter(|review| review.is_live());
                 let mut demand = Demand::default();
-                if let Some(parent) = review.and_then(|review| review.path().parent()) {
-                    demand.roots.push(parent.to_owned());
+                if let Some(review) = review {
+                    if let Some(paths) = review.comparison_source_paths() {
+                        demand.source_files.extend(paths.map(Path::to_owned));
+                    } else if let Some(parent) = review.path().parent() {
+                        demand.roots.push(parent.to_owned());
+                    }
                 }
                 if watch_vcs
                     && let Some(path) = doc
                         .path()
-                        .or_else(|| review.map(|review| review.path()))
+                        .or_else(|| {
+                            review
+                                .filter(|review| review.file_base().is_none())
+                                .map(|review| review.path())
+                        })
                         .and_then(|path| path.parent())
                 {
                     let root = doc
