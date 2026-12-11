@@ -129,13 +129,15 @@ jobs:
         run: cargo run --locked --package grammar-build --bin grammar-build -- --target ${{ matrix.target }}
 
       - name: Build release binary
+        env:
+          MITOS_SCHEMA_RELEASE_TAG: ${{ inputs.publish-stable && inputs.tag || '' }}
         run: cargo build --profile opt --locked --target ${{ matrix.target }}
 
       - name: Install cargo-deb
         id: cargo-deb
         if: matrix.build == 'x86_64-linux'
         continue-on-error: true
-        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
         with:
           tool: cargo-deb@3.7.0
 
@@ -264,6 +266,16 @@ jobs:
           cp -a "$source/runtime/grammars/sources" "$source_package/runtime/grammars/"
           tar cJf "dist/mitos-$tag-source.tar.xz" --exclude=.git -C "$source_package" .
           mv dist "$source/"
+
+      - name: Install release toolchain
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: '1.97.1'
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Generate configuration schemas
+        run: cargo run --locked -p xtask -- config-schema dist
 
       - name: Generate release checksums
         working-directory: dist

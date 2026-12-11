@@ -63,6 +63,7 @@ where
             if let Some(signal) = signal {
                 return Ok(self.handle_signals(signal).await);
             }
+            self.checkpoint_program_resume(true);
             self.request_frame();
             Ok(true)
         }

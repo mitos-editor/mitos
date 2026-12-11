@@ -5,10 +5,50 @@ use crate::{
     job::{self, Callback},
     ui::{self, overlay::overlaid},
 };
-use std::io::Read;
+use std::{io::Read, path::PathBuf};
 use stdx::Url;
 use view::{editor::Action, Editor};
 use workspace::ResolvedWorkspace;
+
+fn recent_files_picker(
+    editor: &mut Editor,
+) -> ui::Picker<(PathBuf, usize), super::picker::PathStyleConfig> {
+    use super::picker::PathStyleConfig;
+
+    let items = editor
+        .recent_files()
+        .into_iter()
+        .filter(|(path, _)| path.is_file());
+    let columns = [ui::PickerColumn::new(
+        "path",
+        |(path, line): &(PathBuf, usize), config: &PathStyleConfig| {
+            config.stylize(Some(path), Some(*line))
+        },
+    )
+    .with_prefix(|(path, _), config| config.icon(Some(path)))];
+    ui::Picker::new(
+        editor.redraw().clone(),
+        columns,
+        0,
+        items,
+        PathStyleConfig::new(editor),
+        |cx, (path, _), action| {
+            if !path.is_file() {
+                cx.editor
+                    .set_error(|| format!("File no longer exists: {}", path.display()));
+            } else if let Err(error) = cx.editor.open(path, action) {
+                cx.editor.set_error(|| error.to_string());
+            }
+        },
+    )
+    .with_title("Recent files")
+    .with_preview(|_, (path, line)| Some((path.as_path().into(), Some((*line, *line)))))
+}
+
+pub(super) fn pick_recent_files(cx: &mut Context) {
+    let picker = recent_files_picker(cx.editor);
+    cx.push_layer(Box::new(overlaid(picker)));
+}
 
 pub(super) fn goto_file(cx: &mut Context) {
     goto_file_impl(cx, Action::Replace);
@@ -202,7 +242,7 @@ pub(super) mod typed {
             buffers::typed::{buffer_close_by_ids_impl, buffer_gather_paths_impl},
             catalog::{WRITE_NO_CODE_ACTIONS_FLAG, WRITE_NO_FORMAT_FLAG},
         },
-        compositor, job,
+        compositor,
         ui::{self, overlay::overlaid},
     };
     use ::command_line::Args;
@@ -224,40 +264,137 @@ pub(super) mod typed {
     pub(in crate::commands) fn open(
         cx: &mut compositor::Context,
         args: Args,
-    ) -> anyhow::Result<()> {
-        open_impl(cx, args, Action::Replace)
+        complete: compositor::Callback,
+    ) -> anyhow::Result<compositor::Callback> {
+        open_impl(cx, args, Action::Replace, complete)
+    }
+
+    pub(in crate::commands) fn recent_files(
+        cx: &mut compositor::Context,
+        _args: Args,
+    ) -> anyhow::Result<compositor::Callback> {
+        let picker = super::recent_files_picker(cx.editor);
+        Ok(Box::new(move |compositor, _| {
+            compositor.push(Box::new(overlaid(picker)))
+        }))
     }
 
     pub(in crate::commands) fn open_impl(
         cx: &mut compositor::Context,
         args: Args,
         action: Action,
-    ) -> anyhow::Result<()> {
-        for arg in args {
-            let (path, pos) = crate::args::parse_file(&arg);
-            let path = stdx::path::expand_tilde(path);
-            // If the path is a directory, open a file picker on that directory and update the status
-            // message
-            if let Ok(true) = std::fs::canonicalize(&path).map(|p| p.is_dir()) {
-                cx.jobs
-                    .sender()
-                    .enqueue(job::Callback::ui(move |compositor, cx| {
-                        let editor = &mut *cx.editor;
-                        let picker =
-                            ui::file_picker(editor, path.into_owned()).with_default_action(action);
-                        compositor.push(Box::new(overlaid(picker)));
-                    }));
-            } else {
-                // Otherwise, just open the file
-                let _ = cx.editor.open(&path, action)?;
-                let (view, doc) = current!(cx.editor);
-                let pos = Selection::point(pos_at_coords(doc.text().slice(..), pos, true));
-                doc.set_selection(view.id, pos);
-                // does not affect opening a buffer without pos
-                align_view(doc, view, Align::Center);
-            }
+        complete: compositor::Callback,
+    ) -> anyhow::Result<compositor::Callback> {
+        let paths: Vec<_> = args
+            .into_iter()
+            .map(|arg| {
+                let (path, position) = crate::args::parse_file(&arg);
+                let path = stdx::path::canonicalize(path);
+                let open = cx.editor.document_id_by_path(&path).is_some();
+                (path, position, open)
+            })
+            .collect();
+        if paths.is_empty() {
+            return Ok(complete);
         }
-        Ok(())
+
+        enum Target {
+            Directory(PathBuf),
+            OpenBuffer(PathBuf),
+            File(Box<view::editor::LoadedFile>),
+        }
+
+        let (origin, document) = view::current_ref!(cx.editor);
+        let (origin, binding, document) = (origin.id, origin.binding_revision(), document.id());
+        let loader = cx.editor.file_loader();
+        let slots = cx.jobs.file_read_slots.clone();
+        let activity = cx.editor.start_activity("Opening", Some(document));
+        let pending = ui::Pending::for_activity(
+            "file-open",
+            cx.editor.redraw().clone(),
+            activity,
+            move |cancel| async move {
+                let slot = slots.acquire_owned().await?;
+                let (send, receive) = tokio::sync::oneshot::channel();
+                // A filesystem call can remain blocked after cancellation. A
+                // detached reader lets the event loop and process still exit.
+                std::thread::Builder::new()
+                    .name("file-open".into())
+                    .spawn(move || {
+                        let _slot = slot;
+                        let mut loaded = Vec::new();
+                        for (path, position, open) in paths {
+                            if cancel.is_canceled() {
+                                break;
+                            }
+                            let target = if open {
+                                Ok(Target::OpenBuffer(path))
+                            } else if path.is_dir() {
+                                Ok(Target::Directory(path))
+                            } else {
+                                loader
+                                    .load(&path, &cancel)
+                                    .map(|file| Target::File(Box::new(file)))
+                            };
+                            let stop = target.is_err();
+                            loaded.push((position, target));
+                            if stop {
+                                break;
+                            }
+                        }
+                        let _ = send.send(loaded);
+                    })?;
+                Ok::<_, anyhow::Error>(receive.await?)
+            },
+            move |compositor, cx, loaded| {
+                let editor = &mut *cx.editor;
+                if editor.tree.focus() != origin
+                    || editor
+                        .tree
+                        .try_get(origin)
+                        .is_none_or(|view| view.binding_revision() != binding)
+                {
+                    return false;
+                }
+                let result = (|| -> anyhow::Result<()> {
+                    for (position, target) in loaded? {
+                        match target? {
+                            Target::Directory(path) => {
+                                let picker =
+                                    ui::file_picker(editor, path).with_default_action(action);
+                                compositor.push(Box::new(overlaid(picker)));
+                                continue;
+                            }
+                            Target::OpenBuffer(path) => {
+                                let id = editor.document_id_by_path(&path).ok_or_else(|| {
+                                    anyhow!("The requested buffer was closed while opening files")
+                                })?;
+                                editor.switch(id, action);
+                            }
+                            Target::File(file) => {
+                                editor.finish_file_open(*file, action)?;
+                            }
+                        }
+                        if let Some(position) = position {
+                            let (view, doc) = view::current!(editor);
+                            let position = pos_at_coords(doc.text().slice(..), position, true);
+                            doc.set_open_selection(view.id, Selection::point(position));
+                            align_view(doc, view, Align::Center);
+                        }
+                    }
+                    Ok(())
+                })();
+                if let Err(error) = result {
+                    editor.set_error(|| error.to_string());
+                    return false;
+                }
+                complete(compositor, cx);
+                true
+            },
+        );
+        Ok(Box::new(move |compositor, _| {
+            compositor.replace_or_push("file-open", pending);
+        }))
     }
 
     pub(in crate::commands) fn write_options(args: &Args, force: bool) -> WriteOptions {

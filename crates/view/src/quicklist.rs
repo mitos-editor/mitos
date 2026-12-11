@@ -37,10 +37,10 @@ pub enum QuicklistTarget {
 }
 
 /// The position to restore when activating a quicklist entry.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum QuicklistPosition {
     /// Exact selection.
-    Selection(Selection),
+    Selection(#[serde(with = "stored_selection")] Selection),
     /// Coarse zero-based line range.
     LineRange { start: usize, end: usize },
     /// Zero-based line/column range.
@@ -62,6 +62,42 @@ pub enum QuicklistPosition {
     },
     /// Do not override the document's existing restored selection.
     None,
+}
+
+mod stored_selection {
+    use editor_core::{Range, Selection};
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    const MAX_RANGES: usize = 64;
+
+    pub fn serialize<S: Serializer>(
+        selection: &Selection,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        let primary_range = selection.primary();
+        let (ranges, primary) = if selection.len() > MAX_RANGES {
+            (std::slice::from_ref(&primary_range), 0)
+        } else {
+            (selection.ranges(), selection.primary_index())
+        };
+        let ranges: Vec<_> = ranges
+            .iter()
+            .map(|range| (range.anchor, range.head))
+            .collect();
+        (ranges, primary).serialize(serializer)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Selection, D::Error> {
+        let (ranges, primary) = <(Vec<(usize, usize)>, usize)>::deserialize(deserializer)?;
+        if ranges.len() > MAX_RANGES || primary >= ranges.len() {
+            return Err(serde::de::Error::custom("invalid quicklist selection"));
+        }
+        let ranges = ranges
+            .into_iter()
+            .map(|(anchor, head)| Range::new(anchor, head))
+            .collect();
+        Ok(Selection::new(ranges, primary))
+    }
 }
 
 impl QuicklistPosition {

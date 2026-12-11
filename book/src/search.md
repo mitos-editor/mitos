@@ -31,10 +31,16 @@ at the end of a file by default. Change either behavior in
 [`editor.search`](./configuration.md#editorsearch).
 
 Buffer search matches use the theme's `ui.cursor.match` style. The active
-selection keeps its selection style. Highlights remain after confirming a search
-and clear when the document changes. Canceling restores the previous highlights;
-empty or invalid input clears the preview. Confirming an empty prompt repeats
-the previous search.
+match keeps its selection style. By default, other matches are highlighted only
+while typing in the search prompt. Empty or invalid input clears the preview.
+Confirming an empty prompt repeats the previous search.
+
+Set `editor.search.highlight` to `"persistent"` to keep highlights after
+confirming a search, or `"off"` to show only the selected match. Persistent
+highlights clear when the document changes. Run `:clear-search-highlights` to
+dismiss them in the focused split. You can still use `n` and `N` to find matches,
+and the next search shows highlights again. Canceling the search prompt
+restores the previous highlights.
 
 Highlighting covers complete visible source lines, including horizontally
 scrolled text. Multiline matches crossing the viewport boundary or a fold may

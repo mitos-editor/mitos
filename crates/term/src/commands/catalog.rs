@@ -161,6 +161,7 @@ impl MappableCommand {
         append_mode => super::mode::append_mode, "Append after selection"; keep_completion,
         command_mode => super::command_line::command_mode, "Enter command mode",
         file_picker => super::files::file_picker, "Open file picker",
+        recent_file_picker => super::files::pick_recent_files, "Open recent files picker",
         file_picker_in_current_buffer_directory => super::files::file_picker_in_current_buffer_directory, "Open file picker at current buffer's directory",
         file_picker_in_current_working_directory => super::files::file_picker_in_current_directory, "Open file picker at current working directory",
         file_explorer => super::files::file_explorer, "Open file explorer in workspace root",
@@ -225,6 +226,8 @@ impl MappableCommand {
         goto_last_accessed_file => super::navigation::goto_last_accessed_file, "Go to last accessed file",
         goto_last_modified_file => super::navigation::goto_last_modified_file, "Go to last modified file",
         goto_last_modification => super::navigation::goto_last_modification, "Go to last modification",
+        goto_older_edit => super::navigation::goto_older_edit, "Go to an older edit location",
+        goto_newer_edit => super::navigation::goto_newer_edit, "Go to a newer edit location",
         goto_line => super::navigation::goto_line, "Go to line",
         goto_last_line => super::navigation::goto_last_line, "Go to last line",
         extend_to_last_line => super::navigation::extend_to_last_line, "Extend to last line",
@@ -472,6 +475,13 @@ pub enum CommandAction {
     CommittedWithCallback(
         fn(&mut compositor::Context, Args) -> anyhow::Result<compositor::Callback>,
     ),
+    Deferred(
+        fn(
+            &mut compositor::Context,
+            Args,
+            compositor::Callback,
+        ) -> anyhow::Result<compositor::Callback>,
+    ),
     Preview(fn(&mut compositor::Context, Args, PromptEvent) -> anyhow::Result<()>),
 }
 
@@ -487,7 +497,7 @@ impl CommandAction {
             Self::CommittedWithCallback(run) if event == PromptEvent::Validate => {
                 run(cx, args).map(Some)
             }
-            Self::Committed(_) | Self::CommittedWithCallback(_) => Ok(None),
+            Self::Committed(_) | Self::CommittedWithCallback(_) | Self::Deferred(_) => Ok(None),
             Self::Preview(run) => run(cx, args, event).map(|()| None),
         }
     }
@@ -634,8 +644,22 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         name: "open",
         aliases: &["o", "edit", "e"],
         doc: "Open a file from disk into the current view.",
-        action: CommandAction::Committed(super::files::typed::open),
+        action: CommandAction::Deferred(super::files::typed::open),
         args: CommandArgs::new(&[completers::filename], &[]).rest(completers::filename),
+    },
+    TypableCommand {
+        name: "recent-files",
+        aliases: &["oldfiles"],
+        doc: "Open the recent files picker.",
+        action: CommandAction::CommittedWithCallback(super::files::typed::recent_files),
+        args: CommandArgs::new(&[], &[]),
+    },
+    TypableCommand {
+        name: "recover",
+        aliases: &[],
+        doc: "Review and recover unsaved file edits from a previous editor run.",
+        action: CommandAction::Committed(crate::application::recover),
+        args: CommandArgs::new(&[], &[]),
     },
     TypableCommand {
         name: "buffer-close",
@@ -1106,7 +1130,7 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         name: "split-right",
         aliases: &["vs", "split-vertical"],
         doc: "Split right, optionally opening a file.",
-        action: CommandAction::Committed(super::windows::typed::vsplit),
+        action: CommandAction::Deferred(super::windows::typed::vsplit),
         args: CommandArgs::new(&[], &[]).rest(completers::filename),
     },
     TypableCommand {
@@ -1120,7 +1144,7 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         name: "split-down",
         aliases: &["hs", "sp", "split-horizontal"],
         doc: "Split down, optionally opening a file.",
-        action: CommandAction::Committed(super::windows::typed::hsplit),
+        action: CommandAction::Deferred(super::windows::typed::hsplit),
         args: CommandArgs::new(&[], &[]).rest(completers::filename),
     },
     TypableCommand {
@@ -1134,7 +1158,7 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         name: "split-left",
         aliases: &[],
         doc: "Split left, optionally opening a file.",
-        action: CommandAction::Committed(super::windows::typed::split_left),
+        action: CommandAction::Deferred(super::windows::typed::split_left),
         args: CommandArgs::new(&[], &[]).rest(completers::filename),
     },
     TypableCommand {
@@ -1148,7 +1172,7 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         name: "split-up",
         aliases: &[],
         doc: "Split up, optionally opening a file.",
-        action: CommandAction::Committed(super::windows::typed::split_up),
+        action: CommandAction::Deferred(super::windows::typed::split_up),
         args: CommandArgs::new(&[], &[]).rest(completers::filename),
     },
     TypableCommand {
@@ -1207,6 +1231,13 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         doc: "Get the current value of a config option.",
         action: CommandAction::Committed(super::config::get_option),
         args: CommandArgs::new(&[completers::setting], &[]),
+    },
+    TypableCommand {
+        name: "clear-search-highlights",
+        aliases: &[],
+        doc: "Clear search highlights in the focused split.",
+        action: CommandAction::Committed(super::search::clear_search_highlights),
+        args: CommandArgs::new(&[], &[]),
     },
     TypableCommand {
         name: "sort",

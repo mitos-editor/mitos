@@ -18,3 +18,6 @@
 (payload (identifier) @local.definition.variable.parameter)
 
 (identifier) @local.reference
+
+; Only the object of a field expression can refer to a local binding.
+(field_expression member: (identifier) @_)

@@ -189,7 +189,7 @@ impl<'a> PresentedDocument<'a> {
     pub fn search_highlight(
         self,
         view: ViewId,
-    ) -> Option<&'a crate::features::buffer_search::Query> {
+    ) -> Option<&'a crate::features::buffer_search::Highlight> {
         self.is_live()
             .then(|| self.source.search_highlight(view))
             .flatten()

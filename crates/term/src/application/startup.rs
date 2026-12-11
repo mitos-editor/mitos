@@ -1,5 +1,6 @@
 //! Construct the frontend, bind editor services, and open initial documents.
 use super::configuration::terminal_config;
+use super::session::SessionStore;
 #[cfg(windows)]
 use super::CrosstermBackend;
 #[cfg(not(windows))]
@@ -7,7 +8,7 @@ use super::TerminaBackend;
 use super::TestBackend;
 use super::{render, App, Application, TestApplication};
 use crate::{
-    args::Args,
+    args::{Args, FileSelection},
     compositor::Compositor,
     config::Config,
     handlers,
@@ -64,6 +65,29 @@ impl Application {
             .context("failed to create terminal backend")?;
         #[cfg(windows)]
         let backend = CrosstermBackend::new(std::io::stdout(), terminal_config(&config));
+        let workspace = workspace::ResolvedWorkspace::current();
+        let restore_layout = config
+            .editor
+            .restore_session
+            .unwrap_or_else(|| workspace.is_workspace());
+        let recover_unsaved = config.editor.files.recover_unsaved;
+        let workspace_session = if (restore_layout || recover_unsaved)
+            && !args.no_restore
+            && !args.load_tutor
+            && stdin().is_terminal()
+        {
+            SessionStore::new(&loader::state_dir(), workspace.root())
+                .inspect_err(|error| log::warn!("Could not locate workspace session: {error}"))
+                .ok()
+        } else {
+            None
+        };
+        let recovery = workspace_session.as_ref().and_then(|session| {
+            super::recovery::Recovery::new(session, restore_layout, recover_unsaved)
+                .inspect_err(|error| log::warn!("Could not create workspace checkpoint: {error}"))
+                .ok()
+        });
+        let session = workspace_session.filter(|_| restore_layout && args.files.is_empty());
         Self::build(
             backend,
             args,
@@ -73,6 +97,8 @@ impl Application {
             events,
             setup,
             Some(super::input::Control::default()),
+            session,
+            recovery,
         )
     }
 }
@@ -140,6 +166,8 @@ where
             events,
             setup,
             None,
+            None,
+            None,
         )
     }
 
@@ -153,8 +181,12 @@ where
         events: event::EventHub,
         setup: impl FnOnce(&mut view::handlers::Handlers, &editor_config::Config),
         terminal_input: Option<super::input::Control>,
+        session: Option<SessionStore>,
+        recovery: Option<super::recovery::Recovery>,
     ) -> Result<Self, Error> {
         use view::editor::Action;
+        let session = session.filter(|_| !args.no_restore);
+        let mut recovery = recovery.filter(|_| !args.no_restore);
 
         let mut theme_parent_dirs = vec![loader::config_dir()];
         theme_parent_dirs.extend(loader::runtime_dirs().iter().cloned());
@@ -188,6 +220,15 @@ where
             handlers,
             workspace_trust,
         );
+        if terminal_input.is_some() {
+            let state_dir = loader::state_dir();
+            editor.enable_file_history(&state_dir);
+            if editor.config().files.persistent_undo {
+                editor.enable_persistent_undo(&state_dir);
+            }
+            let history = editor.config().history.clone();
+            editor.registers.enable_prompt_history(&state_dir, history);
+        }
         let presentation_hooks =
             handlers::bind_editor(&editor, jobs.sender(), compositor.prompt_sessions());
         editor
@@ -258,12 +299,17 @@ where
                         let view_id = current_ref!(editor).0.id;
                         first_view.get_or_insert(view_id);
                         let doc = doc_mut!(editor, &doc_id);
-                        let text = doc.text().slice(..);
-                        let selection = selections
-                            .into_iter()
-                            .map(|selection| selection.into_range(text))
-                            .collect();
-                        doc.set_selection(view_id, selection);
+                        if selections
+                            .iter()
+                            .any(|selection| *selection != FileSelection::Unspecified)
+                        {
+                            let text = doc.text().slice(..);
+                            let selection = selections
+                                .into_iter()
+                                .map(|selection| selection.into_range(text))
+                                .collect();
+                            doc.set_open_selection(view_id, selection);
+                        }
                     }
                 }
 
@@ -289,7 +335,23 @@ where
                 editor.new_file(Action::VerticalSplit);
             }
         } else if stdin().is_terminal() || terminal_input.is_none() {
-            editor.new_file_welcome();
+            let resumed = args.resume_session.is_some_and(|id| {
+                let directory = super::program_resume::directory(&loader::state_dir());
+                SessionStore::resume(&directory, id).restore(&mut editor)
+            });
+            if !resumed {
+                let offer = session
+                    .as_ref()
+                    .and_then(|session| recovery.as_ref()?.offer(session.clone(), &mut editor));
+                if let Some(offer) = offer {
+                    compositor.push(Box::new(offer));
+                } else if !session
+                    .as_ref()
+                    .is_some_and(|session| session.restore(&mut editor))
+                {
+                    editor.new_file_welcome();
+                }
+            }
         } else {
             match editor.new_file_from_stdin(Action::VerticalSplit) {
                 Ok(_) => {
@@ -321,12 +383,19 @@ where
             futures_util::stream::pending().boxed()
         };
 
+        let session_hook = session.map(|session| session.bind(&editor));
+        let draft_directory = recovery
+            .as_mut()
+            .and_then(|recovery| recovery.bind_drafts(&editor));
         let app = Self {
             compositor,
             terminal,
             render_state: render::RenderState::default(),
             editor,
-            interaction: Default::default(),
+            interaction: crate::compositor::InteractionState {
+                draft_directory,
+                ..Default::default()
+            },
             image_picker: None,
             config,
             config_updates,
@@ -334,6 +403,9 @@ where
             jobs,
             terminal_input,
             _presentation_hooks: presentation_hooks,
+            _session_hook: session_hook,
+            program_resume: None,
+            recovery,
             theme_mode,
         };
 
@@ -352,6 +424,44 @@ fn setup_integration_logging() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use editor_core::{Range, Transaction};
+    use std::{fs, path::Path};
+    use view::{editor::Action, tree::Dimension, view::ViewPosition};
+
+    fn workspace_app(
+        directory: &Path,
+        width: u16,
+        height: u16,
+        no_restore: bool,
+    ) -> anyhow::Result<TestApplication> {
+        let mut config = Config::default();
+        config.editor.restore_session = Some(true);
+        config.editor.lsp.enable = false;
+        config.editor.files.watch.enable = false;
+        config.editor.files.reload.poll.enable = false;
+        config.editor.scroll.padding = 0;
+        TestApplication::build(
+            TestBackend::new(width, height),
+            Args {
+                no_restore,
+                ..Args::default()
+            },
+            config,
+            syntax::Loader::new(
+                toml::from_str("language = []")?,
+                loader::syntax::Resources::default(),
+            )?,
+            workspace::WorkspaceTrust::fully_trusted(directory.join("trust")),
+            event::EventHub::default(),
+            |_, _| {},
+            None,
+            Some(SessionStore::new(
+                &directory.join("state"),
+                &directory.join("workspace"),
+            )?),
+            None,
+        )
+    }
 
     #[tokio::test]
     async fn supplied_backend_controls_the_frame_without_process_input() -> anyhow::Result<()> {
@@ -373,6 +483,302 @@ mod tests {
         )?;
         assert_eq!(app.terminal_backend().buffer().area, Rect::new(0, 0, 37, 9));
         assert!(app.terminal_input.is_none());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn quitting_an_empty_session_keeps_the_saved_layout() -> anyhow::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let root = directory.path().join("workspace");
+        fs::create_dir(&root)?;
+        let path = stdx::path::canonicalize(root.canonicalize()?).join("notes.txt");
+        fs::write(&path, "notes\n")?;
+
+        let start = || workspace_app(directory.path(), 80, 24, false);
+        let mut app = start()?;
+        app.editor.open(&path, Action::Replace)?;
+        app.editor.quit();
+        assert!(app.close().await.is_empty());
+
+        fs::remove_file(&path)?;
+        let mut empty = start()?;
+        assert!(doc!(empty.editor).path().is_none());
+        empty.editor.quit();
+        assert!(empty.close().await.is_empty());
+
+        fs::write(&path, "notes\n")?;
+        let mut app = start()?;
+        assert_eq!(doc!(app.editor).path(), Some(path.as_path()));
+        assert!(app.close().await.is_empty());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn quicklist_survives_without_open_files_and_skips_unavailable_targets(
+    ) -> anyhow::Result<()> {
+        use view::quicklist::{QuicklistEntry, QuicklistPosition, QuicklistTarget};
+
+        let directory = tempfile::tempdir()?;
+        let root = directory.path().join("workspace");
+        fs::create_dir(&root)?;
+        let root = stdx::path::canonicalize(root.canonicalize()?);
+        let missing = root.join("missing.txt");
+        let kept = root.join("kept.txt");
+        let outside = directory.path().join("outside.txt");
+        for path in [&missing, &kept, &outside] {
+            fs::write(path, "example\n")?;
+        }
+        let entry = |path| QuicklistEntry {
+            target: QuicklistTarget::Path(path),
+            position: QuicklistPosition::Selection(Selection::single(5, 1)),
+        };
+        let start = || workspace_app(directory.path(), 80, 24, false);
+        let mut app = start()?;
+        app.editor.replace_quicklist(vec![
+            entry(missing.clone()),
+            entry(outside),
+            entry(kept.clone()),
+        ]);
+        app.editor.quicklist.set_current(Some(2));
+        app.editor.quit();
+        assert!(app.close().await.is_empty());
+
+        fs::remove_file(missing)?;
+        let mut app = start()?;
+        assert!(doc!(app.editor).path().is_none());
+        assert_eq!(app.editor.quicklist.entries(), &[entry(kept)]);
+        assert_eq!(app.editor.quicklist.current(), Some(0));
+        app.editor.replace_quicklist(Vec::new());
+        app.editor.quit();
+        assert!(app.close().await.is_empty());
+
+        let mut app = start()?;
+        assert!(app.editor.quicklist.entries().is_empty());
+        assert!(app.close().await.is_empty());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn quit_restores_split_proportions_and_positions_in_a_smaller_terminal(
+    ) -> anyhow::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let root = directory.path().join("workspace");
+        fs::create_dir(&root)?;
+        let root = stdx::path::canonicalize(root.canonicalize()?);
+        let start =
+            |width, height, no_restore| workspace_app(directory.path(), width, height, no_restore);
+        let shared = root.join("shared.txt");
+        let missing = root.join("missing.txt");
+        let hidden = root.join("hidden.txt");
+        let outside = directory.path().join("outside.txt");
+        let line = format!("{}\n", "abcdefghij".repeat(7));
+        fs::write(&shared, line.repeat(70))?;
+        fs::write(&missing, "")?;
+        fs::write(&hidden, "abcdef\n")?;
+        fs::write(&outside, "outside\n")?;
+
+        let mut app = start(100, 36, false)?;
+        let shared_id = app.editor.open(&shared, Action::Replace)?;
+        let left = app.editor.tree.focus();
+        app.editor.open(&shared, Action::VerticalSplit)?;
+        let right = app.editor.tree.focus();
+        app.editor.open(&missing, Action::HorizontalSplit)?;
+        let hidden_id = app.editor.open(&hidden, Action::Load)?;
+        app.editor.open(&outside, Action::Load)?;
+        app.editor.new_file(Action::Load);
+        app.editor.resize_view(Dimension::Width, -10);
+        app.editor.focus(right);
+        doc_mut!(app.editor, &hidden_id).set_selection(right, Selection::point(5));
+
+        let left_offset = ViewPosition {
+            anchor: 10 * line.len(),
+            horizontal_offset: 7,
+            ..ViewPosition::default()
+        };
+        let right_offset = ViewPosition {
+            anchor: 27 * line.len(),
+            horizontal_offset: 8,
+            ..ViewPosition::default()
+        };
+        let left_cursor = left_offset.anchor + line.len() + 14;
+        let right_cursor = right_offset.anchor + line.len() + 16;
+        let doc = doc_mut!(app.editor, &shared_id);
+        doc.set_view_offset(left, left_offset);
+        doc.set_selection(left, Selection::point(left_cursor));
+        doc.set_view_offset(right, right_offset);
+        doc.set_selection(right, Selection::point(right_cursor));
+        let original_left_width = app.editor.tree.get(left).area.width;
+        assert!(original_left_width > 50);
+
+        use super::super::TerminalEvent;
+        let events = ui_core::input::parse_macro(":qa<ret>")?
+            .into_iter()
+            .map(|key| Ok(TerminalEvent::Key(tui::backend::native::adapt(key))));
+        let mut events = futures_util::stream::iter(events);
+        assert!(!app.event_loop_until_idle(&mut events).await);
+        assert!(app.close().await.is_empty());
+
+        let mut clean = start(70, 20, true)?;
+        assert!(doc!(clean.editor).path().is_none());
+        clean.editor.quit();
+        assert!(clean.close().await.is_empty());
+
+        fs::write(&hidden, "ab\n")?;
+        for missing_exists in [true, false] {
+            let mut app = start(70, 20, false)?;
+            let paths: Vec<_> = app
+                .editor
+                .documents()
+                .filter_map(|doc| doc.path())
+                .collect();
+            let expected = if missing_exists {
+                vec![shared.as_path(), missing.as_path(), hidden.as_path()]
+            } else {
+                vec![shared.as_path(), hidden.as_path()]
+            };
+            assert_eq!(paths, expected);
+            assert_eq!(
+                app.editor.tree.views().count(),
+                if missing_exists { 3 } else { 2 }
+            );
+            let (right, doc) = current_ref!(app.editor);
+            let left = app
+                .editor
+                .tree
+                .views()
+                .find(|(view, _)| view.area.x == 0)
+                .unwrap()
+                .0;
+            assert_eq!(right.document_id(), left.document_id());
+            assert_eq!(doc.path(), Some(shared.as_path()));
+            let expected_width = (u32::from(original_left_width) * 70 / 100) as u16;
+            assert_eq!(left.area.width, expected_width);
+            if missing_exists {
+                let below = app
+                    .editor
+                    .tree
+                    .views()
+                    .find(|(view, _)| view.area.y > 0)
+                    .unwrap()
+                    .0;
+                assert_eq!(below.area.x, right.area.x);
+                assert_eq!(below.area.y, right.area.bottom());
+            } else {
+                assert_eq!(left.area.height, right.area.height);
+            }
+            let text = doc.text().slice(..);
+            assert_eq!(doc.selection(left.id).primary().cursor(text), left_cursor);
+            assert_eq!(doc.selection(right.id).primary().cursor(text), right_cursor);
+            assert_eq!(doc.view_offset(left.id), left_offset);
+            assert_eq!(doc.view_offset(right.id), right_offset);
+            let hidden_doc = app.editor.document_by_path(&hidden).unwrap();
+            assert_eq!(
+                hidden_doc
+                    .selection(right.id)
+                    .primary()
+                    .cursor(hidden_doc.text().slice(..)),
+                2
+            );
+            assert!(app.close().await.is_empty());
+            if missing_exists {
+                fs::remove_file(&missing)?;
+            }
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn workspace_restore_keeps_each_panes_jumplist_and_navigation_cursor(
+    ) -> anyhow::Result<()> {
+        use super::super::TerminalEvent;
+
+        async fn press(app: &mut TestApplication, keys: &str) -> anyhow::Result<()> {
+            for key in ui_core::input::parse_macro(keys)? {
+                let key = TerminalEvent::Key(tui::backend::native::adapt(key));
+                app.handle_terminal_events(Ok(key)).await;
+            }
+            Ok(())
+        }
+
+        fn cursor(editor: &Editor) -> usize {
+            let (view, doc) = current_ref!(editor);
+            doc.selection(view.id)
+                .primary()
+                .cursor(doc.text().slice(..))
+        }
+
+        let directory = tempfile::tempdir()?;
+        let root = directory.path().join("workspace");
+        fs::create_dir(&root)?;
+        let root = stdx::path::canonicalize(root.canonicalize()?);
+        let first = root.join("first.txt");
+        let missing = root.join("missing.txt");
+        let second = root.join("second.txt");
+        fs::write(&first, "abcdefghijklmnop\n")?;
+        fs::write(&missing, "missing\n")?;
+        fs::write(&second, "0123456789\n")?;
+
+        let start = || workspace_app(directory.path(), 80, 24, false);
+        let mut app = start()?;
+        let editor = &mut app.editor;
+        editor.open(&first, Action::Replace)?;
+        let left = editor.tree.focus();
+        doc_mut!(editor).set_selection(left, Selection::point(3));
+        editor.open(&missing, Action::Replace)?;
+        editor.open(&second, Action::Replace)?;
+        let selection = Selection::new(
+            [Range::new(1, 3), Range::new(8, 6)].into_iter().collect(),
+            1,
+        );
+        doc_mut!(editor).set_selection(left, selection.clone());
+        editor.open(&first, Action::Replace)?;
+        doc_mut!(editor).set_selection(left, Selection::point(13));
+        editor.jump_backward(left, 1);
+        assert_eq!(doc!(editor).selection(left), &selection);
+
+        editor.open(&first, Action::VerticalSplit)?;
+        let right = editor.tree.focus();
+        doc_mut!(editor).set_selection(right, Selection::point(1));
+        editor.open(&second, Action::Replace)?;
+        doc_mut!(editor).set_selection(right, Selection::point(2));
+        editor.quit();
+        assert!(app.close().await.is_empty());
+
+        fs::remove_file(missing)?;
+        fs::write(&first, "abcdefgh\n")?;
+        let mut app = start()?;
+        let left = app
+            .editor
+            .tree
+            .views()
+            .find(|(view, focused)| !focused && view.area.x == 0)
+            .unwrap()
+            .0
+            .id;
+
+        let hidden = app.editor.document_by_path(&first).unwrap();
+        let insert = Transaction::change(hidden.text(), [(0, 0, Some("+".into()))].into_iter());
+        app.editor
+            .apply_document_changes(hidden.id(), hidden.version(), insert.changes())?;
+
+        press(&mut app, "<C-o>").await?;
+        assert_eq!(doc!(app.editor).path(), Some(first.as_path()));
+        assert_eq!(cursor(&app.editor), 2);
+        press(&mut app, "<C-i>").await?;
+        assert_eq!(doc!(app.editor).path(), Some(second.as_path()));
+        assert_eq!(cursor(&app.editor), 2);
+
+        app.editor.focus(left);
+        press(&mut app, "<C-o>").await?;
+        assert_eq!(doc!(app.editor).path(), Some(first.as_path()));
+        assert_eq!(cursor(&app.editor), 4);
+        press(&mut app, "<C-i>").await?;
+        assert_eq!(doc!(app.editor).path(), Some(second.as_path()));
+        assert_eq!(doc!(app.editor).selection(left), &selection);
+        press(&mut app, "<C-i>").await?;
+        assert_eq!(doc!(app.editor).path(), Some(first.as_path()));
+        assert_eq!(cursor(&app.editor), 9);
+        assert!(app.close().await.is_empty());
         Ok(())
     }
 }

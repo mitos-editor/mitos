@@ -1,7 +1,7 @@
 //! Editor split layout adapter. Structural changes remain owned by `Editor`.
 use crate::{graphics::Rect, View, ViewId};
 use pane_layout::SplitStrategy;
-pub use pane_layout::{Dimension, Direction, Layout};
+pub use pane_layout::{Dimension, Direction, Layout, LayoutSnapshot};
 pub type SplitSizes = pane_layout::SplitSizes<ViewId>;
 pub type Traverse<'a> = pane_layout::Traverse<'a, ViewId, View>;
 
@@ -109,6 +109,19 @@ impl Tree {
     }
     pub fn split_sizes(&self) -> SplitSizes {
         self.layout.split_sizes()
+    }
+    pub fn snapshot<T>(
+        &self,
+        capture: impl FnMut(&View) -> Option<T>,
+    ) -> Option<LayoutSnapshot<T>> {
+        self.layout.snapshot(capture)
+    }
+    pub(crate) fn restore_snapshot<T, U>(
+        &mut self,
+        snapshot: LayoutSnapshot<T>,
+        restore: impl FnMut(T) -> Option<(View, U)>,
+    ) -> Vec<(ViewId, U)> {
+        self.layout.restore_snapshot(snapshot, restore)
     }
     pub(crate) fn restore_split_sizes(&mut self, sizes: SplitSizes) {
         self.layout.restore_split_sizes(sizes);

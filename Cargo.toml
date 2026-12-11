@@ -163,8 +163,10 @@ regex-cursor = { git = "https://github.com/mitos-editor/regex-cursor", rev = "4d
 tree-house = { git = "https://github.com/mitos-editor/tree-house", rev = "f1d7c411808a0f45b9bbb60c8033ac0b64c0d290", default-features = false }
 
 # Serialization and configuration
+base64 = "0.22.1"
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.150"
+schemars = "1.2.3"
 sonic-rs = "0.5"
 toml = "1.1"
 toml_edit = "0.25"
@@ -174,7 +176,7 @@ clipboard-win = "5.4"
 crossterm = "0.29"
 ratatui = { version = "0.30.2", default-features = false, features = ["layout-cache", "std", "underline-color", "unstable-rendered-line-info"] }
 ratatui-core = { version = "0.1.2", default-features = false, features = ["std", "underline-color"] }
-ratatui-image = { version = "11.0.6", default-features = false, features = ["tokio"] }
+ratatui-image = { version = "12.0.0", default-features = false, features = ["tokio"] }
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 termina = "0.4"
 termini = "1"
@@ -192,7 +194,7 @@ signal-hook-tokio = "0.4"
 uuid = { version = "1.18.1", features = ["v4"] }
 tempfile = "3.27.0"
 which = "8.0"
-windows-sys = "0.61"
+windows-sys = "0.101"
 
 # Version control
 gix = { version = "0.91.0", default-features = false }

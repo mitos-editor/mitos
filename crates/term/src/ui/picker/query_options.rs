@@ -16,6 +16,7 @@ pub(super) struct QueryOptionsState<T, D> {
     pub(super) pending: Option<PendingQuery<T, D>>,
     pub(super) task: event::TaskController,
     pub(super) needs_refresh: bool,
+    failed: bool,
 }
 
 impl<T, D> Default for QueryOptionsState<T, D> {
@@ -26,6 +27,7 @@ impl<T, D> Default for QueryOptionsState<T, D> {
             pending: None,
             task: event::TaskController::new(),
             needs_refresh: false,
+            failed: false,
         }
     }
 }
@@ -44,6 +46,11 @@ pub(super) struct PendingQuery<T, D> {
 }
 
 impl<T: Send + Sync + 'static, D: Send + Sync + 'static> Picker<T, D> {
+    /// Report a failure of the queued query independently of file-source refreshes.
+    pub(in crate::ui) fn take_query_failure(&mut self) -> bool {
+        std::mem::take(&mut self.query_options.failed)
+    }
+
     /// Nonempty hierarchical queries may scan an entire workspace. Prepare the
     /// owned request here, then do that work outside the application thread.
     pub(in crate::ui) fn with_async_query_options(
@@ -155,7 +162,10 @@ impl<T: Send + Sync + 'static, D: Send + Sync + 'static> Picker<T, D> {
                             drop(injector);
                         });
                     }
-                    Err(error) => editor.status_sender().report_blocking(error),
+                    Err(error) => {
+                        self.query_options.failed = true;
+                        editor.status_sender().report_blocking(error);
+                    }
                 }
             }
             Err(oneshot::error::TryRecvError::Closed) => self.query_options.pending = None,

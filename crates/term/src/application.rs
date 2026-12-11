@@ -3,18 +3,25 @@
 
 use arc_swap::ArcSwap;
 use futures_util::Stream;
+use ratatui_image::picker::{cap_parser::QueryStdioOptions, Picker, ProtocolType};
 use tui::backend::{Backend, BackendExt};
 use view::Editor;
 
 mod configuration;
+mod drafts;
 mod events;
 mod input;
 mod interactive;
 mod lsp;
+mod program_resume;
+mod recovery;
 mod render;
+mod session;
 #[cfg(not(windows))]
 mod signals;
 mod startup;
+
+pub(crate) use drafts::recover;
 
 use crate::{
     compositor::{self, Compositor},
@@ -59,7 +66,7 @@ pub struct App<B: Backend + BackendExt> {
     render_state: render::RenderState,
     pub editor: Editor,
     pub interaction: crate::compositor::InteractionState,
-    image_picker: Option<ratatui_image::picker::Picker>,
+    image_picker: Option<Picker>,
 
     config: Arc<ArcSwap<Config>>,
     config_updates: (
@@ -71,6 +78,9 @@ pub struct App<B: Backend + BackendExt> {
     jobs: Jobs,
     terminal_input: Option<input::Control>,
     _presentation_hooks: event::HookRegistration,
+    _session_hook: Option<event::HookRegistration>,
+    program_resume: Option<program_resume::ProgramResume>,
+    recovery: Option<recovery::Recovery>,
 
     theme_mode: Option<theme::Mode>,
 }
@@ -201,6 +211,24 @@ where
             // continuously ready; input priority can fill the callback queue.
             tokio::select! {
                 _ = async {
+                    if let Some(recovery) = &mut self.recovery {
+                        recovery.timer.tick().await;
+                    } else {
+                        std::future::pending::<()>().await;
+                    }
+                } => {
+                    if let Some(recovery) = &mut self.recovery {
+                        recovery.checkpoint(&self.editor);
+                    }
+                }
+                _ = async {
+                    if let Some(resume) = &mut self.program_resume {
+                        resume.timer.tick().await;
+                    } else {
+                        std::future::pending::<()>().await;
+                    }
+                } => self.checkpoint_program_resume(false),
+                _ = async {
                     if let Some(due) = frame_deadline { tokio::time::sleep_until(due).await; }
                     else { std::future::pending::<()>().await; }
                 } => {},
@@ -258,6 +286,40 @@ where
         }
     }
 
+    fn detect_image_picker(&mut self) -> Result<Picker, ratatui_image::errors::Errors> {
+        #[cfg(not(windows))]
+        {
+            use std::io::{stdin, stdout, IsTerminal};
+
+            // Termina reads and writes through /dev/tty when stdio is redirected.
+            let stdio = if stdin().is_terminal() && stdout().is_terminal() {
+                None
+            } else {
+                Some(QueryStdioOptions::stdio_dev_tty()?)
+            };
+            let picker = Picker::from_query_stdio_with_options(QueryStdioOptions {
+                stdio,
+                ..Default::default()
+            })?;
+
+            if picker.protocol_type() == ProtocolType::Halfblocks
+                && let Ok(size) = self.terminal.backend_mut().window_size()
+                && let Some(width @ 1..) = size.pixels.width.checked_div(size.columns_rows.width)
+                && let Some(height @ 1..) = size.pixels.height.checked_div(size.columns_rows.height)
+            {
+                #[expect(
+                    deprecated,
+                    reason = "preserve iTerm2 detection with an ioctl cell size"
+                )]
+                return Ok(Picker::from_fontsize((width, height).into()));
+            }
+
+            Ok(picker)
+        }
+        #[cfg(windows)]
+        Picker::from_query_stdio_with_options(QueryStdioOptions::default())
+    }
+
     #[cfg(windows)]
     // no signal handling available on windows
     pub async fn handle_signals(&mut self, _signal: ()) -> bool {
@@ -265,6 +327,7 @@ where
     }
 
     fn restore_term(&mut self) -> std::io::Result<()> {
+        self.render_state.terminal_progress_sent = None;
         self.terminal.show_cursor().ok();
         self.terminal.backend_mut().restore()
     }
@@ -276,16 +339,14 @@ where
         self.terminal.backend_mut().claim()?;
 
         if self.terminal_input.is_some() {
-            self.image_picker = ratatui_image::picker::Picker::from_query_stdio()
+            self.image_picker = self.detect_image_picker()
                 .map_err(|err| {
                     log::warn!(
                         "failed to detect terminal image capabilities, disabling image previews: {err}"
                     );
                 })
                 .ok()
-                .filter(|picker| {
-                    picker.protocol_type() != ratatui_image::picker::ProtocolType::Halfblocks
-                });
+                .filter(|picker| picker.protocol_type() != ProtocolType::Halfblocks);
             log::debug!(
                 "terminal image protocol: {:?}",
                 self.image_picker
@@ -294,9 +355,21 @@ where
             );
         }
 
+        self.checkpoint_program_resume(true);
         self.event_loop(input_stream).await;
 
+        if self.editor.should_close()
+            && let Some(resume) = self.program_resume.take()
+        {
+            resume.quit(self.terminal.backend_mut());
+        }
+
         let close_errs = self.close().await;
+        if self.editor.should_close()
+            && let Some(recovery) = self.recovery.take()
+        {
+            recovery.quit();
+        }
 
         self.restore_term()?;
 
@@ -306,6 +379,12 @@ where
         }
 
         Ok(self.editor.exit_code)
+    }
+
+    fn checkpoint_program_resume(&mut self, force: bool) {
+        if let Some(resume) = &mut self.program_resume {
+            resume.checkpoint(&self.editor, self.terminal.backend_mut(), force);
+        }
     }
 
     pub async fn close(&mut self) -> Vec<anyhow::Error> {
@@ -348,6 +427,8 @@ where
             }
         }
 
+        self.editor.flush_file_history();
+        self.editor.registers.flush_prompt_history();
         self.editor.close_language_servers(None).await;
 
         errs
@@ -358,6 +439,18 @@ where
 mod save_tests;
 
 impl Application {
+    /// Enable native terminal resume with the token taken at process entry.
+    pub fn enable_program_resume(
+        &mut self,
+        token: std::ffi::OsString,
+        config: Option<&std::path::Path>,
+    ) {
+        match program_resume::ProgramResume::new(token, &loader::state_dir(), config) {
+            Ok(resume) => self.program_resume = resume,
+            Err(error) => log::warn!("Could not enable terminal resume: {error}"),
+        }
+    }
+
     #[cfg(not(windows))]
     pub fn event_stream(
         &self,

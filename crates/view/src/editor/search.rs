@@ -1,6 +1,6 @@
 //! Buffer search coordination without prompts or status messages.
 
-use crate::features::buffer_search::Query;
+use crate::features::buffer_search::Highlight;
 use crate::Editor;
 use editor_core::{
     movement::{Direction, Movement},
@@ -18,7 +18,7 @@ impl Editor {
     /// at the first missing match and center the final cursor once.
     pub fn search_buffer(
         &mut self,
-        query: &Query,
+        highlight: Highlight,
         movement: Movement,
         direction: Direction,
         count: usize,
@@ -28,7 +28,7 @@ impl Editor {
         let padding = config.scroll.padding;
         let handler = self.handlers.buffer_search.clone();
         let (view, doc) = current!(self);
-        doc.set_search_highlight(view.id, Some(query.clone()));
+        let query = highlight.query();
         let mut outcome = SearchOutcome::NotFound;
         let mut wrapped = false;
         let mut changed = false;
@@ -64,6 +64,7 @@ impl Editor {
         } else if let Some(state) = doc.search_state_mut(view.id) {
             state.clear_position();
         }
+        doc.set_search_highlight(view.id, Some(highlight));
         outcome
     }
 }

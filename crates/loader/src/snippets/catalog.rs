@@ -25,6 +25,7 @@ pub struct Catalog {
     entries: Vec<Arc<UserSnippet>>,
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 struct Definitions {
@@ -32,6 +33,7 @@ struct Definitions {
     snippet: Vec<Definition>,
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Definition {
@@ -45,6 +47,7 @@ struct Definition {
     scope: Strings,
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum Strings {
@@ -64,6 +67,11 @@ impl Strings {
             Self::Many(values) => values,
         }
     }
+}
+
+#[cfg(feature = "json-schema")]
+pub fn schema() -> schemars::Schema {
+    schemars::schema_for!(Definitions)
 }
 
 impl Catalog {

@@ -689,6 +689,30 @@ impl Component for EditorView {
                     return EventResult::Consumed(None);
                 }
 
+                if key == crate::ctrl!('c') {
+                    if self.on_next_key.take().is_some()
+                        || !self.keymaps.pending().is_empty()
+                        || self.keymaps.sticky().is_some()
+                        || cx.interaction.count.is_some()
+                        || cx.interaction.selected_register.is_some()
+                    {
+                        self.keymaps.reset();
+                        self.pseudo_pending.clear();
+                        self.pending_auto_info_since = None;
+                        cx.editor.autoinfo = None;
+                        cx.interaction.count = None;
+                        cx.interaction.selected_register = None;
+                        return EventResult::Consumed(None);
+                    }
+                    if self.completion.is_some() {
+                        self.clear_completion(cx.editor);
+                        return EventResult::Consumed(None);
+                    }
+                    if cx.editor.cancel_activity(view::doc!(cx.editor).id()) {
+                        return EventResult::Consumed(None);
+                    }
+                }
+
                 // clear status
                 cx.editor.status_msg = None;
 

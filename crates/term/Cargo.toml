@@ -34,6 +34,7 @@ assets = [
 ]
 
 [features]
+json-schema = ["dep:schemars", "editor-config/json-schema", "theme/json-schema", "ui-core/json-schema"]
 default = ["git", "jj"]
 unicode-lines = ["core/unicode-lines", "view/unicode-lines"]
 # Enables process fixture binaries; application behavior is chosen at construction.
@@ -55,18 +56,22 @@ harness = false
 name = "mitos-test-lsp"
 path = "tests/fixtures/document_features_lsp.rs"
 required-features = ["integration"]
+test = false
 
 [[bin]]
 name = "mitos-test-dap"
 path = "tests/fixtures/debug_adapter.rs"
 required-features = ["integration"]
+test = false
 
 [[bin]]
 name = "mitos-test-debuggee"
 path = "tests/fixtures/debuggee.rs"
 required-features = ["integration"]
+test = false
 
 [dependencies]
+schemars = { workspace = true, optional = true }
 diagnostics.workspace = true
 editor-config.workspace = true
 language-config.workspace = true
@@ -94,6 +99,8 @@ vcs.workspace = true
 loader.workspace = true
 
 anyhow.workspace = true
+base64.workspace = true
+uuid.workspace = true
 tokio = { workspace = true, features = ["rt", "rt-multi-thread", "io-util", "io-std", "time", "process", "macros", "fs", "parking_lot"] }
 tui = { workspace = true, default-features = false, features = ["native"] }
 ui-core.workspace = true
@@ -126,6 +133,7 @@ toml.workspace = true
 
 serde_json.workspace = true
 serde.workspace = true
+sha2.workspace = true
 
 
 [target.'cfg(windows)'.dependencies]

@@ -1,6 +1,6 @@
 //! State belonging to one document/view relationship.
 
-use crate::view::ViewPosition;
+use crate::{features::buffer_search, view::ViewPosition};
 use editor_core::Selection;
 use text_layout::text_annotations::Overlay;
 
@@ -13,6 +13,7 @@ pub(crate) struct DocumentViewState {
     pub restore_append_cursor: bool,
     pub expansion_history: Vec<Selection>,
     pub(super) selection_undo: super::selection_undo::SelectionUndo,
+    pub(super) edit_location: Option<usize>,
     /// False while `selection` is a placeholder from `Document::view_state_mut`,
     /// which the view's first real selection replaces without recording it.
     pub(super) selection_shown: bool,
@@ -27,8 +28,8 @@ pub(crate) struct DocumentViewState {
     pub document_highlights: crate::features::document_highlight::DocumentHighlightsState,
     pub code_action_hints: crate::features::code_action_hint::CodeActionHints,
     pub breadcrumbs: Option<Vec<crate::features::document_symbols::Crumb>>,
-    pub search: crate::features::buffer_search::State,
-    pub search_highlight: Option<(crate::features::buffer_search::Query, buffer::Snapshot)>,
+    pub search: buffer_search::State,
+    pub search_highlight: Option<(buffer_search::Highlight, buffer::Snapshot)>,
 }
 
 impl DocumentViewState {
@@ -41,6 +42,7 @@ impl DocumentViewState {
             restore_append_cursor: false,
             expansion_history: Vec::new(),
             selection_undo: Default::default(),
+            edit_location: None,
             selection_shown: true,
             hover: Default::default(),
             navigation: Default::default(),
@@ -69,27 +71,24 @@ impl DocumentViewState {
 
 impl super::Document {
     /// Active search highlighting belongs to a view and expires when its buffer changes.
-    pub fn search_highlight(
-        &self,
-        view: crate::ViewId,
-    ) -> Option<&crate::features::buffer_search::Query> {
-        let (query, snapshot) = self.view_states.get(&view)?.search_highlight.as_ref()?;
-        snapshot.is_current(&self.buffer).then_some(query)
+    pub fn search_highlight(&self, view: crate::ViewId) -> Option<&buffer_search::Highlight> {
+        let (highlight, snapshot) = self.view_states.get(&view)?.search_highlight.as_ref()?;
+        snapshot.is_current(&self.buffer).then_some(highlight)
     }
 
     pub fn set_search_highlight(
         &mut self,
         view: crate::ViewId,
-        query: Option<crate::features::buffer_search::Query>,
+        highlight: Option<buffer_search::Highlight>,
     ) {
-        let snapshot = self.snapshot();
-        self.view_state_mut(view).search_highlight = query.map(|query| (query, snapshot));
+        let stored = highlight.map(|highlight| (highlight, self.snapshot()));
+        self.view_state_mut(view).search_highlight = stored;
     }
 
     pub(crate) fn search_state_mut(
         &mut self,
         view: crate::ViewId,
-    ) -> Option<&mut crate::features::buffer_search::State> {
+    ) -> Option<&mut buffer_search::State> {
         Some(&mut self.view_states.get_mut(&view)?.search)
     }
 

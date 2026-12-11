@@ -145,8 +145,9 @@ async fn search_highlights_restore_on_cancel_and_clear_on_invalid_or_empty_input
     let query_matches_one = |app: &term::application::TestApplication| {
         use stdx::rope::RopeSliceExt as _;
         let (view, doc) = current_ref!(app.editor);
-        doc.search_highlight(view.id).is_some_and(|query| {
-            query
+        doc.search_highlight(view.id).is_some_and(|highlight| {
+            highlight
+                .query()
                 .regex()
                 .is_match(editor_core::Rope::from("one").slice(..).regex_input())
         })

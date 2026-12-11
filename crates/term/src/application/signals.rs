@@ -79,6 +79,7 @@ where
         let area = Rect::from(self.terminal.size().expect("failed to read terminal size"));
         self.compositor.resize(area);
         self.compositor.need_full_redraw();
+        self.checkpoint_program_resume(true);
     }
 }
 

@@ -1,0 +1,259 @@
+//! Per-process recovery checkpoints. An OS lock distinguishes abandoned
+//! checkpoints from files that a live editor is still updating.
+
+use super::{
+    drafts::Drafts,
+    session::{Session, SessionStore},
+};
+use crate::ui::{menu, PromptEvent, Select};
+use std::{
+    cell::{Cell, RefCell},
+    fs::{self, File, TryLockError},
+    io,
+    path::{Path, PathBuf},
+    rc::Rc,
+    time::Duration,
+};
+use tokio::time::{self, Interval, MissedTickBehavior};
+use uuid::Uuid;
+use view::Editor;
+
+const INTERVAL: Duration = Duration::from_secs(2);
+const OWNER: &str = "owner.lock";
+const LAYOUT: &str = "layout.json";
+
+pub(super) struct Instance {
+    pub(super) directory: PathBuf,
+    _lock: File,
+}
+
+impl Instance {
+    pub(super) fn new(root: &Path) -> io::Result<Self> {
+        let directory = root.join(Uuid::new_v4().to_string());
+        let mut builder = fs::DirBuilder::new();
+        builder.recursive(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        builder.create(&directory)?;
+        let lock = File::options()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .open(directory.join(OWNER))?;
+        lock.try_lock().map_err(io::Error::from)?;
+        Ok(Self {
+            directory,
+            _lock: lock,
+        })
+    }
+
+    pub(super) fn try_claim(directory: PathBuf) -> io::Result<Option<Self>> {
+        let lock = File::options()
+            .read(true)
+            .write(true)
+            .open(directory.join(OWNER))?;
+        match lock.try_lock() {
+            Ok(()) => Ok(Some(Self {
+                directory,
+                _lock: lock,
+            })),
+            Err(TryLockError::WouldBlock) => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    pub(super) fn clean_if_empty(self) {
+        let empty = fs::read_dir(&self.directory).is_ok_and(|mut entries| {
+            entries.all(|entry| entry.is_ok_and(|entry| entry.file_name() == OWNER))
+        });
+        if empty {
+            let directory = self.directory.clone();
+            drop(self);
+            let _ = fs::remove_file(directory.join(OWNER));
+            let _ = fs::remove_dir(directory);
+        }
+    }
+}
+
+pub(super) struct Recovery {
+    instance: Instance,
+    store: SessionStore,
+    checkpoint_layout: bool,
+    drafts: Option<Drafts>,
+    saved: Option<Session>,
+    waiting: Rc<Cell<bool>>,
+    pub(super) timer: Interval,
+}
+
+impl Recovery {
+    pub(super) fn new(
+        session: &SessionStore,
+        checkpoint_layout: bool,
+        recover_unsaved: bool,
+    ) -> io::Result<Self> {
+        let instance = Instance::new(&session.recovery_directory())?;
+        let store = session.checkpoint(instance.directory.join(LAYOUT));
+        let mut timer = time::interval(INTERVAL);
+        timer.set_missed_tick_behavior(MissedTickBehavior::Skip);
+        Ok(Self {
+            instance,
+            store,
+            checkpoint_layout,
+            drafts: recover_unsaved.then(Drafts::default),
+            saved: None,
+            waiting: Rc::new(Cell::new(false)),
+            timer,
+        })
+    }
+
+    pub(super) fn checkpoint(&mut self, editor: &Editor) {
+        if let Some(drafts) = &mut self.drafts {
+            drafts.checkpoint(&self.instance.directory, editor);
+        }
+        if !self.checkpoint_layout || self.waiting.get() {
+            return;
+        }
+        let snapshot = self.store.capture(editor);
+        if self.saved.as_ref() != Some(&snapshot) {
+            match self.store.write_checkpoint(&snapshot) {
+                Ok(()) => self.saved = Some(snapshot),
+                Err(error) => log::warn!("Could not checkpoint workspace: {error}"),
+            }
+        }
+    }
+
+    pub(super) fn bind_drafts(&mut self, editor: &Editor) -> Option<PathBuf> {
+        let drafts = self.drafts.as_mut()?;
+        drafts.bind(&self.instance.directory, editor);
+        Some(self.instance.directory.clone())
+    }
+
+    pub(super) fn quit(self) {
+        if self.drafts.is_some() {
+            Drafts::clear(&self.instance.directory);
+        }
+        if let Err(error) = self.store.remove() {
+            log::warn!("Could not remove workspace checkpoint: {error}");
+        }
+        self.instance.clean_if_empty();
+    }
+
+    fn latest(&self) -> Option<(Instance, Session)> {
+        let parent = self.instance.directory.parent()?;
+        let mut candidates: Vec<_> = fs::read_dir(parent)
+            .ok()?
+            .flatten()
+            .filter_map(|entry| {
+                let path = entry.path();
+                if path == self.instance.directory
+                    || Uuid::parse_str(entry.file_name().to_str()?).is_err()
+                    || !entry.file_type().ok()?.is_dir()
+                {
+                    return None;
+                }
+                let modified = path.join(LAYOUT).metadata().ok()?.modified().ok()?;
+                Some((modified, path))
+            })
+            .collect();
+        candidates.sort_unstable_by_key(|(modified, _)| std::cmp::Reverse(*modified));
+        candidates.into_iter().find_map(|(_, path)| {
+            let previous = Instance::try_claim(path).ok()??;
+            let store = self.store.checkpoint(previous.directory.join(LAYOUT));
+            let snapshot = store.load().ok()??;
+            snapshot.has_content().then_some((previous, snapshot))
+        })
+    }
+
+    pub(super) fn offer(
+        &self,
+        fallback: SessionStore,
+        editor: &mut Editor,
+    ) -> Option<Select<Choice>> {
+        let previous = RefCell::new(Some(self.latest()?));
+        let scratch_doc = editor.new_file_welcome();
+        let scratch = editor.tree.focus();
+        let target = self.store.checkpoint(self.instance.directory.join(LAYOUT));
+        let waiting = self.waiting.clone();
+        waiting.set(true);
+        Some(Select::new(
+            "Mitos found a workspace checkpoint from an unexpected exit.",
+            [Choice::Restore, Choice::UseSaved],
+            (),
+            move |editor, choice, event| {
+                if !matches!(event, PromptEvent::Validate | PromptEvent::Abort) {
+                    return;
+                }
+                waiting.set(false);
+                let Some((previous, snapshot)) = previous.take() else {
+                    return;
+                };
+                if editor
+                    .tree
+                    .try_get(scratch)
+                    .is_none_or(|view| view.document_id() != scratch_doc)
+                    || editor.tree.views().count() != 1
+                {
+                    return;
+                }
+                editor.close(scratch);
+                let restored = event == PromptEvent::Validate
+                    && matches!(choice, Choice::Restore)
+                    && target.open_files(editor, snapshot);
+                if !restored && !fallback.restore(editor) {
+                    editor.switch(scratch_doc, view::editor::Action::VerticalSplit);
+                } else {
+                    let _ = editor.close_document(scratch_doc, true);
+                }
+                if event == PromptEvent::Validate
+                    && (matches!(choice, Choice::UseSaved)
+                        || (restored && target.write_checkpoint(&target.capture(editor)).is_ok()))
+                {
+                    let old = target.checkpoint(previous.directory.join(LAYOUT));
+                    if let Err(error) = old.remove() {
+                        log::warn!("Could not remove previous workspace checkpoint: {error}");
+                    }
+                    previous.clean_if_empty();
+                }
+            },
+        ))
+    }
+}
+
+pub(super) enum Choice {
+    Restore,
+    UseSaved,
+}
+
+impl menu::Item for Choice {
+    type Data = ();
+
+    fn format(&self, _: &()) -> menu::Row<'_> {
+        menu::Row::new([match self {
+            Self::Restore => "Restore checkpoint",
+            Self::UseSaved => "Use last saved session",
+        }])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_active_editor_owns_its_checkpoint_until_it_exits() -> io::Result<()> {
+        let root = tempfile::tempdir()?;
+        let instance = Instance::new(root.path())?;
+        let directory = instance.directory.clone();
+        assert!(Instance::try_claim(directory.clone())?.is_none());
+        drop(instance);
+
+        let claimed = Instance::try_claim(directory.clone())?.unwrap();
+        assert!(Instance::try_claim(directory.clone())?.is_none());
+        claimed.clean_if_empty();
+        assert!(!directory.exists());
+        Ok(())
+    }
+}

@@ -76,11 +76,13 @@ impl<'de> serde::Deserialize<'de> for SpellingLanguage {
 /// Spell-checking configuration. The same shape is used globally (`[editor.spelling]`) and
 /// per-language in `languages.toml`; a language's settings layer over the global ones (see
 /// [`SpellingConfig::merged`]).
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct SpellingConfig {
     /// The dictionaries to check a document against; unset inherits (and the global default is
     /// none, i.e. spell checking off). A word is flagged only when every dictionary rejects it.
+    #[cfg_attr(feature = "json-schema", schemars(with = "Option<Vec<String>>"))]
     pub languages: Option<Vec<SpellingLanguage>>,
     /// Extra accepted words, checked case-insensitively. A language's `words` are *added* to the
     /// global ones rather than replacing them.

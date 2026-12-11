@@ -102,6 +102,7 @@ picker_actions!(FileExplorerAction, { "create_path" => CreatePath, "move_path" =
 picker_actions!(StashPickerAction, { "apply_stash" => ApplyStash, "apply_stash_with_index" => ApplyStashWithIndex, "actions" => Actions });
 
 /// User-facing `[keys]` table keeps editor and component schemas separate.
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct Keys {

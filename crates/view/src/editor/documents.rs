@@ -1,6 +1,13 @@
 //! Document registration, loading, view binding, and closure.
 
-use std::{io::stdin, path::Path};
+use std::{
+    io::{self, stdin},
+    path::Path,
+};
+
+use editor_config::FilesConfig;
+use vcs::{DiffProviderRegistry, DocumentVcs};
+use workspace::WorkspaceTrust;
 
 use anyhow::Error;
 use editor_core::Selection;
@@ -8,14 +15,73 @@ use lsp_client::LanguageServerId;
 use workspace::trust::TrustQuery;
 
 use crate::{
-    document::DocumentOpenError,
+    document::{DocumentOpenError, FileContents},
     editor::{Action, CloseError},
-    events::{DocumentDidClose, DocumentDidOpen, DocumentFocusLost},
+    events::{DocumentDidClose, DocumentDidOpen, DocumentFocusLost, EditorWillExit},
     Document, DocumentId, Editor, View, ViewId,
 };
 
+/// Filesystem inputs that can be used without holding the editor on a worker thread.
+pub struct FileLoader {
+    config: FilesConfig,
+    trust: WorkspaceTrust,
+    vcs: DiffProviderRegistry,
+}
+
+/// Loaded content and repository decorations awaiting registration in the editor.
+pub struct LoadedFile {
+    contents: FileContents,
+    vcs: DocumentVcs,
+}
+
+impl LoadedFile {
+    /// Decoded content for text files.
+    pub fn text(&self) -> Option<&editor_core::Rope> {
+        self.contents.text()
+    }
+}
+
+impl FileLoader {
+    pub fn load(
+        &self,
+        path: &Path,
+        cancel: &event::TaskHandle,
+    ) -> Result<LoadedFile, DocumentOpenError> {
+        self.load_with_initial_line(path, None, Some(cancel))
+    }
+
+    fn load_with_initial_line(
+        &self,
+        path: &Path,
+        initial_line: Option<&str>,
+        cancel: Option<&event::TaskHandle>,
+    ) -> Result<LoadedFile, DocumentOpenError> {
+        let contents = FileContents::read(path, None, &self.config, initial_line, cancel)?;
+        if cancel.is_some_and(event::TaskHandle::is_canceled) {
+            return Err(io::Error::other("File open cancelled").into());
+        }
+        let workspace = contents
+            .path
+            .parent()
+            .map(workspace::ResolvedWorkspace::resolve)
+            .unwrap_or_else(workspace::ResolvedWorkspace::current);
+        let trusted = self
+            .trust
+            .query(workspace.root(), TrustQuery::Git)
+            .is_trusted();
+        let vcs = self
+            .vcs
+            .inspect_file(&contents.path, trusted, !contents.is_binary());
+        Ok(LoadedFile { contents, vcs })
+    }
+}
+
 impl Editor {
     pub(super) fn replace_document_in_view(&mut self, current_view: ViewId, doc_id: DocumentId) {
+        let previous = self.tree.get(current_view).document_id();
+        if previous != doc_id {
+            self.remember_file_position(previous, current_view);
+        }
         let scrolloff = self.config().scroll.padding;
         let view = self.tree.get_mut(current_view);
 
@@ -114,6 +180,9 @@ impl Editor {
                     .tree
                     .try_get(self.tree.focus())
                     .map(|view| (view.doc, view.id));
+                if let Some((doc, view)) = focus_lost {
+                    self.remember_file_position(doc, view);
+                }
                 // Copy only persistent selection/viewport state. Feature sessions and
                 // transient overlays continue to belong to the originating view.
                 let source = self
@@ -239,63 +308,132 @@ impl Editor {
 
     // ??? possible use for integration tests
     pub fn open(&mut self, path: &Path, action: Action) -> Result<DocumentId, DocumentOpenError> {
+        self.open_with_initial_line(path, action, None)
+    }
+
+    /// Supply the first line for a new file without changing existing files or buffers.
+    pub fn open_with_initial_line(
+        &mut self,
+        path: &Path,
+        action: Action,
+        initial_line: Option<&str>,
+    ) -> Result<DocumentId, DocumentOpenError> {
         let path = stdx::path::canonicalize(path);
-        let id = self.document_id_by_path(&path);
+        if let Some(id) = self.document_id_by_path(&path) {
+            self.switch(id, action);
+            return Ok(id);
+        }
 
-        let id = if let Some(id) = id {
-            id
-        } else {
-            self.ensure_path_not_writing(&path)?;
-            let mut doc = Document::open(
-                &path,
-                None,
-                true,
-                self.config.clone(),
-                self.syn_loader.load_full(),
-            )?;
+        self.ensure_path_not_writing(&path)?;
+        let file = self
+            .file_loader()
+            .load_with_initial_line(&path, initial_line, None)?;
+        Ok(self.register_file(file, action))
+    }
 
-            let diagnostics =
-                Editor::doc_diagnostics(&self.language_servers, &self.diagnostics, &doc);
-            doc.replace_language_server_diagnostics(diagnostics);
+    pub fn file_loader(&self) -> FileLoader {
+        FileLoader {
+            config: self.config().files.clone(),
+            trust: self.workspace_trust.clone(),
+            vcs: self.diff_providers.clone(),
+        }
+    }
 
-            let trust_full = self
-                .workspace_trust
-                .query(doc.workspace_root(), TrustQuery::Git)
-                .is_trusted();
-            let vcs = self
-                .diff_providers
-                .inspect_file(&path, trust_full, !doc.is_binary());
-            doc.set_version_control_head(vcs.head_name);
+    /// Reuse a buffer registered while the disk read was running.
+    pub fn finish_file_open(
+        &mut self,
+        file: LoadedFile,
+        action: Action,
+    ) -> Result<DocumentId, DocumentOpenError> {
+        let path = &file.contents.path;
+        if let Some(id) = self.document_id_by_path(path) {
+            self.switch(id, action);
+            return Ok(id);
+        }
 
-            let id = self.new_document(doc);
-            if let Some(diff_base) = vcs.diff_base {
-                self.document_mut(id).unwrap().set_diff_base(diff_base);
+        self.ensure_path_not_writing(path)?;
+        if !file.contents.is_current() {
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                format!("{} changed while opening; try again", path.display()),
+            )
+            .into());
+        }
+        Ok(self.register_file(file, action))
+    }
+
+    fn register_file(&mut self, file: LoadedFile, action: Action) -> DocumentId {
+        let LoadedFile { contents, vcs } = file;
+        let mut document =
+            contents.into_document(self.config.clone(), self.syn_loader.load_full(), true);
+        let diagnostics =
+            Editor::doc_diagnostics(&self.language_servers, &self.diagnostics, &document);
+        document.replace_language_server_diagnostics(diagnostics);
+        document.set_version_control_head(vcs.head_name);
+        self.restore_file_position(&mut document);
+        if !document.is_binary()
+            && let Some(store) = &self.undo_store
+            && let Some(path) = document.path()
+            && let Some(history) = store.load(path, document.text())
+        {
+            if document.buffer.restore_undo(history) {
+                document.reset_modified();
+            } else {
+                log::warn!("Ignoring invalid persistent undo for {:?}", document.path());
             }
-            self.launch_language_servers(id);
+        }
 
-            self.events()
-                .clone()
-                .dispatch(DocumentDidOpen {
-                    editor: self,
-                    doc: id,
-                })
-                .report_to(self.status_sender());
+        let id = self.new_document(document);
+        if let Some(diff_base) = vcs.diff_base {
+            self.document_mut(id).unwrap().set_diff_base(diff_base);
+        }
+        self.launch_language_servers(id);
 
-            id
-        };
-
+        self.events()
+            .clone()
+            .dispatch(DocumentDidOpen {
+                editor: self,
+                doc: id,
+            })
+            .report_to(self.status_sender());
         self.switch(id, action);
+        id
+    }
 
-        Ok(id)
+    /// Set up persistent undo for a frontend before it opens any documents.
+    pub fn enable_persistent_undo(&mut self, directory: &Path) {
+        self.undo_store = Some(super::persistent_undo::UndoStore::new(directory));
     }
 
     pub fn close(&mut self, id: ViewId) {
+        if let Some(view) = self.tree.try_get(id) {
+            self.remember_file_position(view.document_id(), id);
+        }
         // Remove selections for the closed view on all documents.
         for doc in self.documents_mut() {
             doc.remove_view(id);
         }
         self.tree.remove(id);
         self._refresh();
+    }
+
+    pub fn close_view_or_quit(&mut self, id: ViewId) {
+        if self.tree.views().count() == 1 && self.tree.contains(id) {
+            self.quit();
+        } else {
+            self.close(id);
+        }
+    }
+
+    pub fn quit(&mut self) {
+        self.flush_file_history();
+        self.events()
+            .dispatch(EditorWillExit { editor: self })
+            .report_to(self.status_sender());
+        let views: Vec<_> = self.tree.views().map(|(view, _)| view.id).collect();
+        for id in views {
+            self.close(id);
+        }
     }
 
     pub fn close_document(&mut self, doc_id: DocumentId, force: bool) -> Result<(), CloseError> {
@@ -305,6 +443,14 @@ impl Editor {
         };
         if !force && doc.is_modified() {
             return Err(CloseError::BufferModified(doc.display_name().into_owned()));
+        }
+        if let Some((view, _)) = self
+            .tree
+            .views()
+            .filter(|(view, _)| view.doc == doc_id)
+            .max_by_key(|(_, focused)| *focused)
+        {
+            self.remember_file_position(doc_id, view.id);
         }
 
         // This will also disallow any follow-up writes

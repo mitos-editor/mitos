@@ -26,7 +26,7 @@ use std::{
     fmt,
 };
 
-const JUMP_LIST_CAPACITY: usize = 30;
+pub(crate) const JUMP_LIST_CAPACITY: usize = 30;
 
 type Jump = (DocumentId, Selection);
 
@@ -47,6 +47,25 @@ impl JumpList {
             current: 0,
             revisions: HashMap::new(),
         }
+    }
+
+    pub(crate) fn from_restored_entries(
+        jumps: VecDeque<Jump>,
+        current: usize,
+        documents: &crate::editor::Documents,
+    ) -> Option<Self> {
+        (!jumps.is_empty()).then(|| Self {
+            current: current.min(jumps.len()),
+            revisions: jumps
+                .iter()
+                .filter_map(|(id, _)| Some((*id, documents.get(id)?.get_current_revision())))
+                .collect(),
+            jumps,
+        })
+    }
+
+    pub(crate) fn current_index(&self) -> usize {
+        self.current
     }
 
     fn push_impl(&mut self, jump: Jump) -> usize {
@@ -166,13 +185,19 @@ impl JumpList {
     /// Keep committed-history mapping at edit boundaries. Deferring all mapping
     /// until navigation would change anchors after deletion followed by undo.
     fn sync(&mut self, doc: &Document) {
-        let latest = doc.get_current_revision();
-        let previous = *self.revisions.entry(doc.id()).or_insert(latest);
-        if previous != latest
-            && let Some(transaction) = doc.buffer.changes_since(previous)
-        {
+        if let Some(transaction) = self.changes_since_sync(doc) {
             self.apply(transaction.changes(), doc);
+        } else {
+            self.revisions.insert(doc.id(), doc.get_current_revision());
         }
+    }
+
+    pub(crate) fn changes_since_sync(&self, doc: &Document) -> Option<editor_core::Transaction> {
+        let previous = *self.revisions.get(&doc.id())?;
+        if previous == doc.get_current_revision() {
+            return None;
+        }
+        doc.buffer.changes_since(previous)
     }
 
     /// Map an explicit delta for a derived document without editable history.

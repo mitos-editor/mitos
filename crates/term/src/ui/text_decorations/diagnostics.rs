@@ -26,11 +26,13 @@ struct Styles {
 
 impl Styles {
     fn new(theme: &Theme) -> Styles {
+        let inline_style =
+            |scope, severity| theme.try_get(scope).unwrap_or_else(|| theme.get(severity));
         Styles {
-            hint: theme.get("ui.diagnostic.inline.hint"),
-            info: theme.get("ui.diagnostic.inline.info"),
-            warning: theme.get("ui.diagnostic.inline.warning"),
-            error: theme.get("ui.diagnostic.inline.error"),
+            hint: inline_style("ui.diagnostic.inline.hint", "hint"),
+            info: inline_style("ui.diagnostic.inline.info", "info"),
+            warning: inline_style("ui.diagnostic.inline.warning", "warning"),
+            error: inline_style("ui.diagnostic.inline.error", "error"),
         }
     }
 
@@ -182,6 +184,46 @@ mod tests {
     use diagnostics::DiagnosticProvider;
     use editor_core::Rope;
     use std::sync::Arc;
+
+    #[test]
+    fn inline_diagnostics_fall_back_to_severity_styles() {
+        let theme = Theme::from(
+            toml::from_str::<toml::Value>(
+                r#"
+                hint = "blue"
+                info = "cyan"
+                warning = "yellow"
+                error = "red"
+                "ui.diagnostic.inline.error" = "magenta"
+                "#,
+            )
+            .unwrap(),
+        );
+        let styles = Styles::new(&theme);
+
+        assert_eq!(
+            styles.severity_style(Severity::Hint).fg,
+            Some(theme::Color::Blue)
+        );
+        assert_eq!(
+            styles.severity_style(Severity::Info).fg,
+            Some(theme::Color::Cyan)
+        );
+        assert_eq!(
+            styles.severity_style(Severity::Warning).fg,
+            Some(theme::Color::Yellow)
+        );
+        assert_eq!(
+            styles.severity_style(Severity::Error).fg,
+            Some(theme::Color::Magenta)
+        );
+        assert_eq!(
+            Styles::new(&theme::BASE16_DEFAULT_THEME)
+                .severity_style(Severity::Error)
+                .fg,
+            Some(theme::Color::Red)
+        );
+    }
 
     #[tokio::test]
     async fn reserved_diagnostic_rows_match_the_painted_block() {

@@ -350,3 +350,11 @@
 
 ((identifier) @namespace
  (#any-of? @namespace "Array" "Async" "Directory" "File" "List" "Option" "Path" "Map" "Set" "Lazy" "Seq" "Task" "String" "Result" ))
+
+; A top-level colon in an interpolation hole starts a format specifier.
+(format_string_eval
+  (typecast_expression
+    ":" @string
+    (simple_type
+      (long_identifier
+        (identifier) @string))))

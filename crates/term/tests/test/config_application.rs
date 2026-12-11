@@ -616,3 +616,37 @@ async fn config_reload_reads_read_only_symlinks_without_writes() -> anyhow::Resu
     assert!(app.close().await.is_empty());
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn config_open_only_seeds_a_schema_directive_for_new_files() -> anyhow::Result<()> {
+    use super::helpers::keys;
+
+    let Some(_) = super::helpers::isolation::workspace(
+        "test::config_application::config_open_only_seeds_a_schema_directive_for_new_files",
+    )?
+    else {
+        return Ok(());
+    };
+
+    let path = loader::config_file();
+    let mut app = AppBuilder::new().build()?;
+    keys(&mut app, ":config-open<ret>").await?;
+    let contents = view::doc!(app.editor).text().to_string();
+    let mut lines = contents.lines();
+    if let Some(directive) = loader::config::schema_directive("config.toml") {
+        assert_eq!(lines.next(), Some(directive.as_str()));
+    }
+    assert_eq!(lines.next(), Some(""));
+    assert_eq!(lines.next(), None);
+    assert!(!path.exists());
+
+    keys(&mut app, ":buffer-close<ret>").await?;
+    std::fs::write(&path, "[editor]\nicons = true\n")?;
+    keys(&mut app, ":config-open<ret>").await?;
+    assert_eq!(
+        view::doc!(app.editor).text().to_string(),
+        "[editor]\nicons = true\n",
+    );
+    assert!(app.close().await.is_empty());
+    Ok(())
+}

@@ -649,6 +649,25 @@ async fn custom_commands_resume_in_order_after_shell_expansion() -> anyhow::Resu
     .await
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn file_open_resumes_custom_commands_before_deferred_input() -> anyhow::Result<()> {
+    let file = helpers::temp_file_with_contents("first\nsecond\n")?;
+    let config = config_with_custom_command("open-line", &[":open %arg{0}", ":goto 2", "@iX<esc>"]);
+    let mut app = AppBuilder::new().with_config(config).build()?;
+    // Escape would cancel an open that is still pending.
+    let input = format!(":open-line \"{}\"<ret>iY", file.path().display());
+    test_key_sequence(
+        &mut app,
+        Some(&input),
+        Some(&|app| {
+            let (_, doc) = view::current_ref!(app.editor);
+            assert_eq!(doc.text().to_string(), "first\nXYsecond\n");
+        }),
+        false,
+    )
+    .await
+}
+
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn shell_expansions_allow_cancellation_and_new_submissions() -> anyhow::Result<()> {

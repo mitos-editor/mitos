@@ -242,10 +242,15 @@ language-servers = {entries}
             ("/project/docs/page.mdx", "mdx"),
             ("/project/docs/page.md", "markdown"),
             ("/project/config.yaml", "yaml"),
+            ("/project/shard.lock", "yaml"),
+            ("/project/tools/mise.lock", "toml"),
+            ("/project/tools/mise.local.lock", "toml"),
+            ("/project/contracts/Forc.lock", "toml"),
             ("/project/build/image.pkr.hcl", "packer"),
             ("/project/build/values.pkrvars.hcl", "packer"),
             ("/project/build/main.hcl", "hcl"),
             ("/project/infra/main.tofu", "hcl"),
+            ("/project/tools/build.sky", "starlark"),
             ("/project/editor.code-workspace", "jsonc"),
             ("/project/widget.tsrx", "ripple"),
             ("/home/user/.config/litecli/config", "ini"),
@@ -258,17 +263,16 @@ language-servers = {entries}
             ("/project/source/app.js.map", "json"),
             ("/project/source/library.edoc.in", "edoc"),
             ("/project/application.csproj.user", "xml"),
+            ("/project/application.slnx", "xml"),
             ("/project/playbooks/deploy.yml", "ansible"),
             ("/project/roles/web/tasks/main.yaml", "ansible"),
             ("/project/roles/web/tasks/nested/install.yml", "ansible"),
             ("/project/.github/workflows/ci.yml", "github-action"),
         ] {
-            let language = loader.language_for_filename(Path::new(path)).unwrap();
-            assert_eq!(
-                loader.language(language).config().language_id,
-                expected,
-                "{path}"
-            );
+            let actual = loader
+                .language_for_filename(Path::new(path))
+                .map(|language| loader.language(language).config().language_id.as_str());
+            assert_eq!(actual, Some(expected), "{path}");
         }
     }
 }

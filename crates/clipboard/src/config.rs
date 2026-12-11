@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Command {
     pub(super) command: Cow<'static, str>,
@@ -10,6 +11,7 @@ pub struct Command {
     pub(super) args: Cow<'static, [Cow<'static, str>]>,
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub struct CommandProvider {
@@ -19,10 +21,15 @@ pub struct CommandProvider {
     pub(super) paste_primary: Option<Command>,
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 #[allow(clippy::large_enum_variant)]
 /// Configured provider choice; execution belongs to a `ClipboardBackend`.
+#[cfg_attr(
+    all(feature = "json-schema", not(windows)),
+    schemars(transform = include_windows_provider)
+)]
 pub enum ClipboardProvider {
     Pasteboard,
     Wayland,
@@ -36,6 +43,14 @@ pub enum ClipboardProvider {
     Termcode,
     Custom(CommandProvider),
     None,
+}
+
+// Release schemas describe the settings used on every supported platform.
+#[cfg(all(feature = "json-schema", not(windows)))]
+fn include_windows_provider(schema: &mut schemars::Schema) {
+    *schema = schemars::json_schema!({
+        "anyOf": [std::mem::take(schema), {"const": "windows"}],
+    });
 }
 
 impl Default for ClipboardProvider {

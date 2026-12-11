@@ -3,7 +3,10 @@ use std::{borrow::Cow, collections::HashMap, iter};
 use anyhow::Result;
 use editor_core::{search::SearchSyntax, NATIVE_LINE_ENDING};
 
-use crate::clipboard::Clipboard;
+use crate::{
+    clipboard::Clipboard,
+    editor::{PromptHistory, PromptInput},
+};
 use ::clipboard::{ClipboardBackend, ClipboardError, ClipboardType};
 
 /// Search history retains the entered text as well as its interpretation.
@@ -71,6 +74,7 @@ pub struct Registers {
     inner: HashMap<char, Vec<RegisterValue>>,
     clipboard: Clipboard,
     pub last_search_register: char,
+    prompt_history: Option<PromptHistory>,
 }
 
 impl Registers {
@@ -79,12 +83,46 @@ impl Registers {
             inner: Default::default(),
             clipboard,
             last_search_register: '/',
+            prompt_history: None,
         }
     }
 
     /// Supply frontend clipboard access without replacing saved register values.
     pub fn set_clipboard_backend(&mut self, backend: Box<dyn ClipboardBackend>) {
         self.clipboard.set_backend(backend);
+    }
+
+    pub fn enable_prompt_history(
+        &mut self,
+        directory: &std::path::Path,
+        config: editor_config::HistoryConfig,
+    ) {
+        if !config.search && !config.commands {
+            return;
+        }
+        let history = PromptHistory::new(directory, config);
+        for input in history.load() {
+            match input {
+                PromptInput::Search { text, literal } => {
+                    let syntax = if literal {
+                        SearchSyntax::Literal
+                    } else {
+                        SearchSyntax::Regex
+                    };
+                    let _ = self.push_search('/', SearchHistoryEntry { text, syntax });
+                }
+                PromptInput::Command(text) => {
+                    let _ = self.push_unique(':', text);
+                }
+            }
+        }
+        self.prompt_history = Some(history);
+    }
+
+    pub fn flush_prompt_history(&mut self) {
+        if let Some(history) = &mut self.prompt_history {
+            history.flush();
+        }
     }
 
     /// Read saved values or clipboard contents. The editor resolves contextual registers.
@@ -124,6 +162,11 @@ impl Registers {
     }
 
     pub fn push(&mut self, name: char, value: String) -> Result<()> {
+        if name == '/'
+            && let Some(history) = &mut self.prompt_history
+        {
+            history.remember(SearchHistoryEntry::regex(value.clone()).into());
+        }
         self.push_value(name, value.into())
     }
 
@@ -163,6 +206,11 @@ impl Registers {
         if matches!(name, '_' | '#' | '.' | '%' | '*' | '+') {
             return self.push(name, value);
         }
+        if name == ':'
+            && let Some(history) = &mut self.prompt_history
+        {
+            history.remember(PromptInput::Command(value.clone()));
+        }
         let values = self.inner.entry(name).or_default();
         values.retain(|entry| entry.value != value);
         values.push(value.into());
@@ -171,6 +219,11 @@ impl Registers {
 
     /// Store search input while retaining a regex-compatible register value.
     pub fn push_search(&mut self, name: char, entry: SearchHistoryEntry) -> Result<()> {
+        if name == '/'
+            && let Some(history) = &mut self.prompt_history
+        {
+            history.remember(entry.clone().into());
+        }
         let value = RegisterValue {
             value: entry.syntax.pattern(&entry.text).into_owned(),
             literal: (entry.syntax == SearchSyntax::Literal).then_some(entry.text),

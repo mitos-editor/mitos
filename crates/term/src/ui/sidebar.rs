@@ -215,14 +215,7 @@ impl Sidebar {
             }
         }
         self.picker.update(area, cx);
-        if self
-            .picker
-            .editor_data()
-            .tree
-            .as_ref()
-            .unwrap()
-            .search_failed()
-        {
+        if self.picker.take_query_failure() {
             self.clear_pending_input();
         }
         if self.picker.has_pending_render()
@@ -344,6 +337,11 @@ impl Sidebar {
                     self.clear_pending_input();
                     self.picker.clear_filter(cx.editor);
                     self.focus();
+                }
+                SidebarAction::Picker(PickerAction::Cancel) if *key == crate::ctrl!('c') => {
+                    if !cx.editor.cancel_activity(view::doc!(cx.editor).id()) {
+                        self.focus_buffer();
+                    }
                 }
                 SidebarAction::Picker(PickerAction::Accept) if self.state == State::Filtering => {
                     self.state = State::Navigating;

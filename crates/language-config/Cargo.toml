@@ -7,7 +7,11 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
+[features]
+json-schema = ["dep:schemars", "core/json-schema", "diagnostics/json-schema", "dap-types/json-schema"]
+
 [dependencies]
+schemars = { workspace = true, optional = true }
 anyhow.workspace = true
 diagnostics.workspace = true
 core.workspace = true

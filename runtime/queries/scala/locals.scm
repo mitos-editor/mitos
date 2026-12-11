@@ -4,6 +4,7 @@
   (template_body)
   (function_definition)
   (lambda_expression)
+  (colon_argument)
   (for_expression)
   (block)
   (case_clause)

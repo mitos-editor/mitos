@@ -120,6 +120,7 @@
 | `append_mode` | Append after selection | normal: `` a ``, select: `` a `` |
 | `command_mode` | Enter command mode | normal: `` : ``, select: `` : `` |
 | `file_picker` | Open file picker | normal: `` <space>f ``, select: `` <space>f `` |
+| `recent_file_picker` | Open recent files picker |  |
 | `file_picker_in_current_buffer_directory` | Open file picker at current buffer's directory | normal: `` <space>F ``, select: `` <space>F `` |
 | `file_picker_in_current_working_directory` | Open file picker at current working directory |  |
 | `file_explorer` | Open file explorer in workspace root | normal: `` <space>e ``, select: `` <space>e `` |
@@ -158,7 +159,7 @@
 | `insert_at_line_end` | Insert at end of line | normal: `` A ``, select: `` A `` |
 | `open_below` | Open new line below selection | normal: `` o ``, select: `` o `` |
 | `open_above` | Open new line above selection | normal: `` O ``, select: `` O `` |
-| `normal_mode` | Enter normal mode | normal: `` <esc> ``, select: `` v ``, insert: `` <esc> `` |
+| `normal_mode` | Enter normal mode | normal: `` <C-c> ``, `` <esc> ``, select: `` v ``, `` <C-c> ``, insert: `` <C-c> ``, `` <esc> `` |
 | `select_mode` | Enter selection extend mode | normal: `` v `` |
 | `exit_select_mode` | Exit selection mode | select: `` <esc> `` |
 | `goto_definition` | Go to definition | normal: `` gd ``, select: `` gd `` |
@@ -184,6 +185,8 @@
 | `goto_last_accessed_file` | Go to last accessed file | normal: `` ga ``, select: `` ga `` |
 | `goto_last_modified_file` | Go to last modified file | normal: `` gm ``, select: `` gm `` |
 | `goto_last_modification` | Go to last modification | normal: `` g. ``, select: `` g. `` |
+| `goto_older_edit` | Go to an older edit location | normal: `` g; ``, select: `` g; `` |
+| `goto_newer_edit` | Go to a newer edit location | normal: `` g, ``, select: `` g, `` |
 | `goto_line` | Go to line | normal: `` G ``, select: `` G `` |
 | `goto_last_line` | Go to last line | normal: `` ge `` |
 | `extend_to_last_line` | Extend to last line | select: `` ge `` |
@@ -286,7 +289,7 @@
 | `inline_completion_trigger` | Trigger inline completion |  |
 | `hover` | Show docs for item under cursor | normal: `` <space>k ``, select: `` <space>k `` |
 | `goto_hover` | Show docs for item under cursor in a new buffer | normal: `` <space>K ``, select: `` <space>K `` |
-| `toggle_comments` | Comment/uncomment selections | normal: `` <C-c> ``, `` <space>c ``, select: `` <C-c> ``, `` <space>c `` |
+| `toggle_comments` | Comment/uncomment selections | normal: `` <space>c ``, select: `` <space>c `` |
 | `toggle_line_comments` | Line comment/uncomment selections | normal: `` <space><A-c> ``, select: `` <space><A-c> `` |
 | `toggle_block_comments` | Block comment/uncomment selections | normal: `` <space>C ``, select: `` <space>C `` |
 | `cycle_primary_selection_forward` | Make the next selection primary | normal: `` ) ``, select: `` ) `` |
