@@ -3575,6 +3575,9 @@ file-types = [
   { glob = "_environment.required" }, # https://quarto.org/docs/projects/environment.html#required-variables
   { glob = ".bazeliskrc" }, # https://github.com/bazelbuild/bazelisk#bazeliskrc-configuration-file
   { glob = ".gitlab-ci-local-env" }, # https://github.com/firecow/gitlab-ci-local#via-environment-variables
+  # https://www.man7.org/linux/man-pages/man5/environment.d.5.html
+  { glob = "environment.d/*.conf" },
+  { glob = "/etc/environment" },
 ]
 injection-regex = "env"
 comment-token = "#"
