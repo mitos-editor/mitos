@@ -2,11 +2,15 @@
 
 use std::{
     collections::HashMap,
-    ffi::OsString,
+    ffi::{OsStr, OsString},
     fmt::Write,
     fs::{self, File},
     io::{self, BufReader, BufWriter, Write as _},
     path::{Component, Path, PathBuf},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
 };
 
 use editor_core::Selection;
@@ -27,9 +31,22 @@ pub(super) struct SessionStore {
     legacy_file: Option<PathBuf>,
 }
 
+pub(super) struct SessionHook {
+    _registration: event::HookRegistration,
+    save_failed: Arc<AtomicBool>,
+}
+
+impl SessionHook {
+    pub(super) fn save_failed(&self) -> bool {
+        self.save_failed.load(Ordering::Relaxed)
+    }
+}
+
 // Keep versions in separate directories so older binaries cannot replace newer state.
 const SESSION_DIRECTORY: &str = "sessions/v2";
 const MAX_QUICKLIST_ENTRIES: usize = 1024;
+const CHECKPOINT_TEMP_PREFIX: &str = ".mitos-checkpoint-";
+const CHECKPOINT_TEMP_RANDOM_LEN: usize = 6;
 
 #[derive(PartialEq, Serialize, Deserialize)]
 pub(super) struct Session {
@@ -138,9 +155,11 @@ impl SessionStore {
         }
     }
 
-    pub(super) fn bind(self, editor: &Editor) -> event::HookRegistration {
+    pub(super) fn bind(self, editor: &Editor) -> SessionHook {
         let initial_quicklist = editor.quicklist.revision();
-        editor
+        let save_failed = Arc::new(AtomicBool::new(false));
+        let failed = save_failed.clone();
+        let registration = editor
             .events()
             .register_owned_hook::<EditorWillExit>(Box::new(move |event| {
                 let mut session = self.capture(event.editor);
@@ -156,11 +175,17 @@ impl SessionStore {
                         session = previous;
                     }
                 }
-                if let Err(error) = self.write(&session) {
+                let result = self.write(&session);
+                failed.store(result.is_err(), Ordering::Relaxed);
+                if let Err(error) = result {
                     log::warn!("Could not save session {:?}: {error}", self.file);
                 }
                 Ok(())
-            }))
+            }));
+        SessionHook {
+            _registration: registration,
+            save_failed,
+        }
     }
 
     pub(super) fn load(&self) -> anyhow::Result<Option<Session>> {
@@ -396,13 +421,29 @@ pub(super) fn prepare_checkpoint(
 ) -> anyhow::Result<tempfile::NamedTempFile> {
     let directory = file.parent().expect("checkpoint has a state directory");
     fs::create_dir_all(directory)?;
-    let mut temporary = tempfile::NamedTempFile::new_in(directory)?;
+    let mut temporary = tempfile::Builder::new()
+        .prefix(CHECKPOINT_TEMP_PREFIX)
+        .rand_bytes(CHECKPOINT_TEMP_RANDOM_LEN)
+        .tempfile_in(directory)?;
     let mut writer = BufWriter::new(temporary.as_file_mut());
     serde_json::to_writer(&mut writer, value)?;
     writer.flush()?;
     drop(writer);
     temporary.as_file().sync_all()?;
     Ok(temporary)
+}
+
+pub(super) fn is_temporary_checkpoint(name: &OsStr) -> bool {
+    let Some(name) = name.to_str() else {
+        return false;
+    };
+    // Older releases used tempfile's default prefix and six random characters.
+    name.strip_prefix(CHECKPOINT_TEMP_PREFIX)
+        .or_else(|| name.strip_prefix(".tmp"))
+        .is_some_and(|suffix| {
+            suffix.len() == CHECKPOINT_TEMP_RANDOM_LEN
+                && suffix.bytes().all(|byte| byte.is_ascii_alphanumeric())
+        })
 }
 
 pub(super) fn remove_checkpoint(file: &Path) -> io::Result<()> {
