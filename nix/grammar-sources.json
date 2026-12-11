@@ -1337,6 +1337,12 @@
     "url": "https://github.com/opa-oz/tree-sitter-robots-txt/archive/0c066107e3548de79316a6a4ec771e2f7cf7c468.tar.gz",
     "hash": "sha256-xqoVZpLvPleLwqbsDd/RJOqcdnqwRfMObAoKnL0O14g="
   },
+  "roc": {
+    "git": "https://github.com/faldor20/tree-sitter-roc",
+    "rev": "19cc6243c82b2f706810ea71fb8d89000b68b335",
+    "url": "https://github.com/faldor20/tree-sitter-roc/archive/19cc6243c82b2f706810ea71fb8d89000b68b335.tar.gz",
+    "hash": "sha256-ISyooejT2+nS1y0IXUcHMihxWaC9ZFJXQ4C8RSiQMdg="
+  },
   "ron": {
     "git": "https://github.com/tree-sitter-grammars/tree-sitter-ron",
     "rev": "78938553b93075e638035f624973083451b29055",

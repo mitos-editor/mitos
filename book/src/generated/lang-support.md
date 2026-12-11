@@ -256,6 +256,7 @@
 | rmarkdown | ✓ |  | ✓ |  |  | ✓ | `R` |
 | robot | ✓ |  | ✓ |  |  |  | first available: `robotcode` → `robotframework_ls` |
 | robots.txt | ✓ | ✓ |  | ✓ |  |  |  |
+| roc | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | `roc` |
 | ron | ✓ |  | ✓ | ✓ | ✓ |  | `ron-lsp` |
 | rpmspec | ✓ |  |  |  |  |  |  |
 | rshtml | ✓ | ✓ |  |  |  |  | `rshtml-analyzer`, first available: `vscode-html-language-server` → `superhtml` |
