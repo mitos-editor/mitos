@@ -758,6 +758,17 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
             .map(|item| item.data)
     }
 
+    /// Move the cursor to the first row matching `predicate`.
+    pub(super) fn select_where(&mut self, predicate: impl Fn(&T) -> bool) {
+        let snapshot = self.results.matcher.snapshot();
+        if let Some(cursor) = snapshot
+            .matched_items(0..snapshot.matched_item_count())
+            .position(|item| predicate(item.data))
+        {
+            self.results.cursor = cursor as u32;
+        }
+    }
+
     fn apply_callback_result(
         &mut self,
         result: PickerCallbackResult<T, D>,
