@@ -3652,7 +3652,7 @@ file-types = [
   { glob = "pgcli/config" }, # https://www.pgcli.com/config
 ]
 injection-regex = "ini"
-comment-token = "#"
+comment-tokens = ["#", ";"]
 indent = { tab-width = 4, unit = "\t" }
 
 [[grammar]]
