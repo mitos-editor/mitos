@@ -1,5 +1,6 @@
 //! Adapt WASM command values to the focused document and native editor edits.
 
+mod development;
 mod tool;
 pub(super) use tool::Tools;
 
@@ -11,6 +12,37 @@ use crate::{editing, Editor};
 impl Editor {
     pub fn plugin_commands(&self) -> &Commands {
         self.plugins.commands()
+    }
+
+    pub fn plugin_command_available(&self, command: &plugins::Command) -> bool {
+        let Some(when) = &command.when else {
+            return true;
+        };
+        let Some(doc) = self
+            .tree
+            .try_get(self.tree.focus())
+            .and_then(|view| self.document(view.document_id()))
+        else {
+            return false;
+        };
+        when.language
+            .as_deref()
+            .is_none_or(|language| doc.language_name() == Some(language))
+            && when.file_suffix.as_deref().is_none_or(|suffix| {
+                doc.path()
+                    .and_then(|path| path.file_name())
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.ends_with(suffix))
+            })
+    }
+
+    pub fn plugin_package_loader(&self) -> Result<plugins::PackageLoader> {
+        self.plugins.package_loader()
+    }
+
+    pub fn set_plugin_package(&mut self, package: plugins::PreparedPackage) {
+        self.clear_package_tool_state(package.id());
+        self.plugins.replace_package(package);
     }
 
     pub fn set_plugins(&mut self, plugins: Plugins) {
@@ -27,6 +59,10 @@ impl Editor {
             .plugin_commands()
             .get(name)
             .context("unknown plugin command")?;
+        ensure!(
+            self.plugin_command_available(command),
+            "plugin command is unavailable for this buffer"
+        );
         let selections = command
             .selections
             .then(|| selection_text(self))

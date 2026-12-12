@@ -3777,6 +3777,7 @@ dependencies = [
  "anyhow",
  "flate2",
  "language-config",
+ "regex",
  "serde",
  "serde_json",
  "tar",
@@ -3784,6 +3785,7 @@ dependencies = [
  "tokio",
  "toml",
  "wasmtime",
+ "wit-component 0.263.0",
 ]
 
 [[package]]
@@ -6956,6 +6958,7 @@ dependencies = [
  "language",
  "language-config",
  "loader",
+ "plugins",
  "ropey",
  "schemars",
  "serde",
@@ -6968,7 +6971,6 @@ dependencies = [
  "toml_edit",
  "ui-core",
  "view",
- "wit-component 0.263.0",
  "workspace",
 ]
 

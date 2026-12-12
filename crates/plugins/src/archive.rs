@@ -148,12 +148,15 @@ fn unpack(file: File, staging: &Path) -> Result<String> {
 }
 
 fn package_files(directory: &Path) -> Result<(manifest::PackageManifest, Vec<PathBuf>)> {
-    let manifest_path = directory.join("plugin.toml");
-    let package =
-        manifest::read_package(directory, &manifest_path)?.context("missing plugin.toml")?;
+    let id = directory
+        .file_name()
+        .and_then(|name| name.to_str())
+        .context("invalid plugin directory name")?;
+    let package = manifest::read_package(directory, id)?.context("missing plugin.toml")?;
     let mut files = vec![PathBuf::from("plugin.toml")];
     if !package.commands.is_empty() {
-        runtime::Runtime::load(&runtime::engine()?, &package.entrypoint)?.validate(&package)?;
+        runtime::Runtime::load(&runtime::engine()?, &directory.join("plugin.wasm"))?
+            .validate(&package)?;
         files.push(PathBuf::from("plugin.wasm"));
     }
     if let Some(assets) = &package.assets {

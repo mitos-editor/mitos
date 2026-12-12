@@ -151,12 +151,16 @@ impl Command {
             .map_err(|error| anyhow::anyhow!("'{}': {error}", command.name)),
             Invocation::Plugin(name) => {
                 sequence.preview.abort(cx.editor);
-                if cx
+                let command = cx
                     .editor
                     .plugin_commands()
                     .get(&name)
-                    .is_some_and(|command| command.process.is_some())
-                {
+                    .ok_or_else(|| anyhow::anyhow!("unknown plugin command '{name}'"))?;
+                anyhow::ensure!(
+                    cx.editor.plugin_command_available(command),
+                    "'{name}' is unavailable for this buffer"
+                );
+                if command.process.is_some() {
                     anyhow::ensure!(
                         args.is_empty(),
                         "'{name}' uses the tool arguments from plugin.toml"
