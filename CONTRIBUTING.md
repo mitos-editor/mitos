@@ -96,12 +96,21 @@ the PR triggers normal CI without GitHub Actions token approval requirements.
 grammars. Tests that assert syntax highlighting are marked ignored unless the
 `runtime-grammars` feature is enabled.
 
-Prepare the pinned runtime grammars before running the full workspace suite:
+Build the pinned runtime grammars from the repository root before running the
+full workspace suite. The `ts_query_ls` language server included in `nix develop`
+also uses these grammars to check query nodes and fields in `runtime/queries`.
 
 ```shell
 cargo run --locked --package grammar-build --bin grammar-fetch
 cargo run --locked --package grammar-build --bin grammar-build
 ```
+
+From the repository root, run `ts_query_ls check runtime/queries/toml` to check
+the TOML queries with the project configuration.
+
+Run `cargo xtask generate-ts-query-config` after changing query captures,
+grammar aliases, or the [language server settings](xtask/ts-query-config.json).
+The Grammar workflow checks that `.tsqueryrc.json` matches the generator output.
 
 Run `cargo test --workspace --features term/runtime-grammars` to run unit tests
 and documentation tests in all packages, including the terminal syntax tests.

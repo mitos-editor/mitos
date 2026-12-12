@@ -1,2 +1,1 @@
-; inherits: typescript
-; inherits: jsx
+; inherits: typescript,jsx
