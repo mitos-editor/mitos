@@ -163,7 +163,7 @@ impl Command {
                 if command.process.is_some() {
                     anyhow::ensure!(
                         args.is_empty(),
-                        "'{name}' uses the tool arguments from plugin.toml"
+                        "'{name}' has arguments defined by the plugin"
                     );
                     super::super::plugins::run_tool(cx, name)?;
                     return Ok(Applied::Complete(None));

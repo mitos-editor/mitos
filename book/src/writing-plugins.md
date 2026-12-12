@@ -11,43 +11,58 @@ manifest and those files.
 ## Add a command
 
 Start with a directory named for your plugin. In a directory called
-`text-tools`, this `plugin.toml` registers `:text-tools.wrap`.
+`text-tools`, create a `plugin.toml` with `api-version = 1`.
 
-```toml
-api-version = 1
+Generate bindings from the [plugin WIT interface](https://github.com/mitos-editor/mitos/blob/main/crates/plugins/wit/plugin.wit)
+and build a WebAssembly component. For a text command, use the `plugin` world.
 
-[commands.wrap]
-description = "Wrap each selection in delimiters."
-selections = true
+Implement the component's `registration.register` hook. Mitos calls it when
+preparing the package. Call `register-command` once for each command you
+want to add. This Rust example registers `:text-tools.wrap`.
+
+```rust,ignore
+use exports::mitos::plugin::registration;
+use mitos::plugin::command_registry::{register_command, Action, Command};
+
+impl registration::Guest for TextTools {
+    fn register() {
+        register_command(&Command {
+            name: "wrap".into(),
+            description: "Wrap each selection in delimiters.".into(),
+            action: Action::Selections,
+            when: None,
+            on: vec![],
+        });
+    }
+}
 ```
 
-Package and command names start with a lowercase ASCII letter and can also
-contain digits and hyphens. The description appears in command help. To show a
-command only in certain files, set `language`, `file-suffix`, or both in its
-`[commands.<name>.when]` table.
+Use `plain` for a command that needs no text. Package and command names start
+with a lowercase ASCII letter and can also contain digits and hyphens.
 
-Use the [plugin WIT interface](https://github.com/mitos-editor/mitos/blob/main/crates/plugins/wit/plugin.wit)
-to generate bindings and build a WebAssembly component. This example exports
-`commands` from the `plugin` world. The component receives the command name,
-its arguments, and, with `selections = true`, the nonempty selections in
-document order. It can return a status message and one replacement per
-selection. Mitos applies the replacements together so the user can undo them
-in one step.
+Use the command's `when` field to control where it appears. Supply a language,
+a filename suffix, or both. Mitos uses the description and these conditions
+for command help and completion.
+
+Implement the `commands.run` callback to handle the command. It receives the
+command name, its arguments, and, for the `selections` action, the nonempty
+selections in document order. It can return a status message and one
+replacement per selection. Mitos applies the replacements together so the
+user can undo them in one step.
 
 ## Try it locally
 
 For a Rust plugin, define a `cdylib` target in `Cargo.toml` and install the
 build target with `rustup target add wasm32-unknown-unknown`. Open Mitos in the
 plugin's workspace, approve it with `:workspace-trust`, then run
-`:plugin-dev .`. This builds and loads the command for the current session.
-Run it again after editing the source. If the build fails, you can still use
-the previous build.
+`:plugin-dev .`. Mitos builds the component and loads the commands it
+registers into the current session. Run it again after editing the source. If
+the build fails, you can still use the previous build.
 
-If you already have a component, put it in the package as `plugin.wasm` and
-place the package in the `plugins/` folder in your
-[Mitos configuration directory](./editor.md). Run `:plugin-reload text-tools`
-to load just that package. If your compiler produces a core WebAssembly module
-with WIT metadata, turn it into a component with `wasm-tools component new`.
+If you build the component yourself, save it as `plugin.wasm` and
+[package and install it](#share-your-plugin). If your compiler produces a core
+WebAssembly module with WIT metadata, turn it into a component with
+`wasm-tools component new`.
 
 ## Add themes or language support
 
@@ -73,31 +88,30 @@ asset changes.
 
 ## Edit or check a document
 
-Set `buffer = true` and export `buffer-commands` to work with the whole
+Use the `buffer` action and export `buffer-commands` to work with the whole
 document. Mitos passes up to 256 KiB of text plus the language and filename
 when available. A buffer command can return text edits or diagnostics for
 that text. Mitos applies edits as one undo step if the same view, text, and
 selection are still active.
 
-To check a document automatically, add `on = ["document-open", "post-save"]`
-to the command and set `when.language` to the language to check. You can
-subscribe to either event on its own. Automatic runs can report diagnostics.
-A user must invoke a command explicitly for it to edit text. To clear findings
-from an earlier run, return an empty diagnostics batch.
+To check a document automatically, list `document-open`, `post-save`, or both
+in the command's `on` field and set its language in `when`. Automatic runs can
+report diagnostics. A user must invoke a command explicitly for it to edit
+text. To clear findings from an earlier run, return an empty diagnostics batch.
 
 ## Run a tool
 
-Declare the executable and arguments in `[commands.<name>.process]`. Mitos
-runs the tool from the saved file's directory in a trusted workspace. Export
+Use the `tool` action to supply an executable and its arguments. Mitos runs
+the tool from the saved file's directory in a trusted workspace. Export
 `tool-results` to turn the tool's output into a status message and diagnostics
 for files. File paths in those diagnostics are relative to the tool's working
 directory.
 
-For a command like “run the test under the cursor,” add a
-`[commands.<name>.runnable]` table with a syntax tag `kind` and a `name`
-regular expression. Use `${runnable}` as a placeholder in the arguments.
-Mitos substitutes the name of the innermost matching tag around the cursor.
-A tool without a runnable can also run on document-open or post-save.
+For a command like “run the test under the cursor,” add a runnable to the tool
+with a syntax tag `kind` and a `name` regular expression. Use `${runnable}` as
+a placeholder in the arguments. Mitos substitutes the name of the innermost
+matching tag around the cursor. A tool without a runnable can also run on
+document-open or post-save.
 
 ## Share your plugin
 
@@ -111,4 +125,6 @@ ms --package-plugin path/to/text-tools text-tools.tar.gz
 Attach the archive to a release and link to it from your plugin's README.
 Include the commands or themes it adds and any programs users need to
 install. Users can follow the [installation guide](./plugins.md) to add or
-update it.
+update it. The installer runs the registration hook and validates the commands
+once, so Mitos can show the commands at startup and load the component when
+it has work to do.
