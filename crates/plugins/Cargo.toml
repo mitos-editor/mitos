@@ -1,0 +1,21 @@
+[package]
+name = "plugins"
+description = "Mitos plugin discovery and WebAssembly command runtime"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+categories.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+tokio = { workspace = true, features = ["sync"] }
+toml.workspace = true
+wasmtime.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

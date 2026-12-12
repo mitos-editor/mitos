@@ -14,8 +14,17 @@ use super::super::{
 use crate::{compositor, job, ui::PromptEvent};
 
 enum Invocation {
-    Typable(TypableCommand),
+    Typable(&'static TypableCommand),
+    Plugin(String),
     Shell(ShellBehavior),
+}
+
+enum Applied {
+    Complete(Option<compositor::Callback>),
+    Plugin {
+        name: String,
+        invocation: plugins::Invocation,
+    },
 }
 
 struct Command {
@@ -81,13 +90,12 @@ impl Command {
             .with_interactive_shell(interactive_shell);
         let input = self.input.clone();
         let positional = self.positional.clone();
-        let signature = match &self.invocation {
-            Invocation::Typable(command) => command.args.signature(),
-            Invocation::Shell(_) => SHELL_ARGS.signature(),
-        };
-        let name = match &self.invocation {
-            Invocation::Typable(command) => Some(command.name),
-            Invocation::Shell(_) => None,
+        let (signature, name) = match &self.invocation {
+            Invocation::Typable(command) => {
+                (command.args.signature(), Some(Cow::Borrowed(command.name)))
+            }
+            Invocation::Plugin(name) => (Signature::DEFAULT, Some(Cow::Owned(name.clone()))),
+            Invocation::Shell(_) => (SHELL_ARGS.signature(), None),
         };
         async move {
             let mut parser = Tokenizer::new(&input, true);
@@ -117,7 +125,7 @@ impl Command {
         cx: &mut compositor::Context,
         args: Args,
         sequence: &mut Sequence,
-    ) -> anyhow::Result<Option<compositor::Callback>> {
+    ) -> anyhow::Result<Applied> {
         match self.invocation {
             Invocation::Typable(command) => if command.name == "goto" {
                 sequence
@@ -139,11 +147,20 @@ impl Command {
                     action => action.execute(cx, args, PromptEvent::Validate),
                 }
             }
+            .map(Applied::Complete)
             .map_err(|error| anyhow::anyhow!("'{}': {error}", command.name)),
+            Invocation::Plugin(name) => {
+                sequence.preview.abort(cx.editor);
+                let invocation = cx
+                    .editor
+                    .prepare_plugin_command(&name, args.into_iter().map(Cow::into_owned).collect())
+                    .map_err(|error| anyhow::anyhow!("'{name}': {error:#}"))?;
+                Ok(Applied::Plugin { name, invocation })
+            }
             Invocation::Shell(behavior) => {
                 cx.editor
                     .request_shell_filter(cx.editor.tree.focus(), &args.join(" "), behavior);
-                Ok(None)
+                Ok(Applied::Complete(None))
             }
         }
     }
@@ -178,7 +195,11 @@ impl Sequence {
                     let mut args = command.arguments(cx.editor, cx.jobs.interactive_shell());
                     if let Some(result) = args.as_mut().now_or_never() {
                         match result.and_then(|args| command.apply(cx, args, &mut self)) {
-                            Ok(callback) => callbacks.extend(callback),
+                            Ok(Applied::Complete(callback)) => callbacks.extend(callback),
+                            Ok(Applied::Plugin { name, invocation }) => {
+                                self.start_plugin(cx, name, invocation);
+                                return Ok(callbacks);
+                            }
                             Err(error) => {
                                 self.preview.abort(cx.editor);
                                 return Err(error);
@@ -203,11 +224,15 @@ impl Sequence {
                             };
                             let result =
                                 match result.and_then(|args| command.apply(cx, args, &mut self)) {
-                                    Ok(callback) => {
+                                    Ok(Applied::Complete(callback)) => {
                                         if let Some(callback) = callback {
                                             callback(compositor, cx);
                                         }
                                         self.run(cx)
+                                    }
+                                    Ok(Applied::Plugin { name, invocation }) => {
+                                        self.start_plugin(cx, name, invocation);
+                                        return;
                                     }
                                     Err(error) => {
                                         self.preview.abort(cx.editor);
@@ -231,11 +256,47 @@ impl Sequence {
         self.preview.abort(cx.editor);
         Ok(callbacks)
     }
+
+    fn start_plugin(
+        self,
+        cx: &mut compositor::Context,
+        name: String,
+        invocation: plugins::Invocation,
+    ) {
+        let target = Target::capture(cx.editor);
+        let activity = cx
+            .editor
+            .start_activity("Plugin command", Some(target.document));
+        cx.jobs.callback(async move {
+            let result = tokio::task::spawn_blocking(move || invocation.run()).await;
+            Ok(job::Callback::ui(move |compositor, cx| {
+                let _activity = activity;
+                if !target.is_current(cx.editor) {
+                    return;
+                }
+                let result = result
+                    .map_err(anyhow::Error::from)
+                    .and_then(|completed| cx.editor.finish_plugin_command(completed));
+                match result {
+                    Ok(true) => match self.run(cx) {
+                        Ok(callbacks) => {
+                            for callback in callbacks {
+                                callback(compositor, cx);
+                            }
+                        }
+                        Err(error) => cx.editor.set_error(|| error.to_string()),
+                    },
+                    Ok(false) => (),
+                    Err(error) => cx.editor.set_error(|| format!("'{name}': {error:#}")),
+                }
+            }))
+        });
+    }
 }
 
-fn command(command: &TypableCommand, input: &str, positional: &[Cow<'_, str>]) -> Step {
+fn command(invocation: Invocation, input: &str, positional: &[Cow<'_, str>]) -> Step {
     Step::Command(Command {
-        invocation: Invocation::Typable(command.clone()),
+        invocation,
         input: input.to_owned(),
         positional: positional
             .iter()
@@ -286,7 +347,7 @@ impl Session {
             let Invocation::Typable(cmd) = command.invocation else {
                 continue;
             };
-            let args = preview_arguments(&cmd, &command.input, &command.positional)?;
+            let args = preview_arguments(cmd, &command.input, &command.positional)?;
             if cmd.name == "goto" {
                 preview_updated = true;
                 self.preview.handle(cx.editor, args, event)?;
@@ -330,8 +391,7 @@ fn resolve(editor: &Editor, input: &str, validate: bool) -> anyhow::Result<VecDe
         for configured in &custom.commands {
             if let Some(typable) = configured.strip_prefix(':') {
                 let (name, args, _) = command_line::split(typable);
-                let cmd = TYPABLE_COMMAND_MAP
-                    .get(name)
+                let cmd = find_invocation(editor, name, true)
                     .ok_or_else(|| anyhow::anyhow!("no such command: '{name}'"))?;
                 steps.push_back(command(cmd, args, positional.as_slice()));
             } else {
@@ -344,7 +404,7 @@ fn resolve(editor: &Editor, input: &str, validate: bool) -> anyhow::Result<VecDe
         } else {
             (name, args)
         };
-        let Some(cmd) = TYPABLE_COMMAND_MAP.get(name) else {
+        let Some(cmd) = find_invocation(editor, name, !escaped) else {
             if validate {
                 anyhow::bail!("no such command: '{name}'");
             }
@@ -353,6 +413,17 @@ fn resolve(editor: &Editor, input: &str, validate: bool) -> anyhow::Result<VecDe
         steps.push_back(command(cmd, args, &[]));
     }
     Ok(steps)
+}
+
+fn find_invocation(editor: &Editor, name: &str, allow_plugins: bool) -> Option<Invocation> {
+    TYPABLE_COMMAND_MAP
+        .get(name)
+        .copied()
+        .map(Invocation::Typable)
+        .or_else(|| {
+            (allow_plugins && editor.plugin_commands().contains_key(name))
+                .then(|| Invocation::Plugin(name.to_owned()))
+        })
 }
 
 pub(in crate::commands) fn execute_keybinding(
