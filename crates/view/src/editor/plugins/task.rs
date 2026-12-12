@@ -2,7 +2,7 @@
 
 use std::{path::Path, sync::Arc};
 
-use anyhow::{ensure, Context as _, Result};
+use anyhow::{Context as _, Result};
 use event::cancelable_future;
 use plugins::{
     CommandOutput, Completion, DiagnosticUpdate, DocumentContext, ExecutionContext, Invocation,
@@ -55,14 +55,6 @@ impl Editor {
         name: String,
         args: Vec<String>,
     ) -> Result<PluginTask> {
-        let command = self
-            .plugin_commands()
-            .get(&name)
-            .context("unknown plugin command")?;
-        ensure!(
-            self.plugin_command_available(command),
-            "plugin command is unavailable for this buffer"
-        );
         let invocation = self.plugins.prepare(&name, args)?;
         let (view, doc) = current_ref!(self);
         self.prepare_plugin_task(name, invocation, doc.id(), Some(view.id))

@@ -44,13 +44,13 @@ mitos_plugin::export!(init);
 ```
 
 Package and command names start with a lowercase ASCII letter and can also
-contain digits and hyphens. Use `command_when` to limit where a command
-appears by language or filename suffix.
+contain digits and hyphens.
 
 The callback receives the command arguments and can ask Mitos for the current
-selections or a snapshot of the document. Mitos applies replacements together
-as one undo step if the command succeeds and the original view, text, and
-selections are still current.
+selections or a snapshot of the document. If a command requires a particular
+language or filename, check it in the callback. Mitos applies replacements
+together as one undo step if the command succeeds and the original view, text,
+and selections are still current.
 
 Mitos runs `init` when it prepares your package and when it creates a new live
 instance. Register the same commands and hooks each time. The editor uses
@@ -97,28 +97,29 @@ asset changes.
 
 ## React to editor events
 
-Add event callbacks in `init` with `editor.on`. For document events, use
-`on_when` to limit the callback to matching files.
+Add event callbacks in `init` with `editor.on`. Check the document in the
+callback if a hook applies to a particular language.
 
 ```rust,ignore
-use mitos_plugin::{Diagnostic, Event, Filter, Location, Plugin, Range, Severity};
+use mitos_plugin::{Diagnostic, Event, Location, Plugin, Range, Severity};
 
 fn init(editor: &mut Plugin) {
-    editor.on_when(
-        [Event::DocumentOpen, Event::PostSave],
-        Filter { language: Some("json".into()), file_suffix: None },
-        |ctx, _event| {
-            let buffer = ctx.buffer()?;
-            if !buffer.text.is_empty() && buffer.text.trim().is_empty() {
-                return ctx.report_diagnostic(&Diagnostic {
-                    location: Location::Document(Range { start: 0, end: 0 }),
-                    severity: Severity::Warning,
-                    message: "Expected a JSON value".into(),
-                });
-            }
-            ctx.clear_diagnostics()
-        },
-    );
+    editor.on([Event::DocumentOpen, Event::PostSave], |ctx, _event| {
+        let Ok(buffer) = ctx.buffer() else {
+            return Ok(());
+        };
+        if buffer.language.as_deref() != Some("json") {
+            return Ok(());
+        }
+        if !buffer.text.is_empty() && buffer.text.trim().is_empty() {
+            return ctx.report_diagnostic(&Diagnostic {
+                location: Location::Document(Range { start: 0, end: 0 }),
+                severity: Severity::Warning,
+                message: "Expected a JSON value".into(),
+            });
+        }
+        ctx.clear_diagnostics()
+    });
 }
 
 mitos_plugin::export!(init);

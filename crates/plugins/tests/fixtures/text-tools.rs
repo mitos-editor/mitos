@@ -1,4 +1,4 @@
-use mitos_plugin::{Context, Diagnostic, Event, Filter, Location, Plugin, Range, Result, Severity};
+use mitos_plugin::{Context, Diagnostic, Event, Location, Plugin, Range, Result, Severity};
 
 fn init(editor: &mut Plugin) {
     editor.command(
@@ -10,7 +10,6 @@ fn init(editor: &mut Plugin) {
             registry::register_command(&registry::Command {
                 name: "unexpected".into(),
                 description: "Register outside the registration call.".into(),
-                when: None,
             });
             Ok(())
         },
@@ -37,23 +36,8 @@ fn init(editor: &mut Plugin) {
             Err("invalid command".into())
         },
     );
-    editor.command_when(
-        "run",
-        "Run a matching function.",
-        Filter {
-            language: Some("go".into()),
-            file_suffix: Some("_test.go".into()),
-        },
-        run_test,
-    );
-    editor.on_when(
-        [Event::DocumentOpen, Event::PostSave],
-        Filter {
-            language: Some("json".into()),
-            file_suffix: None,
-        },
-        check_json,
-    );
+    editor.command("run", "Run a matching function.", run_test);
+    editor.on([Event::DocumentOpen, Event::PostSave], check_json);
 }
 
 fn run_test(ctx: &Context, args: &[String]) -> Result {
@@ -75,7 +59,8 @@ fn check_json(ctx: &Context, event: Event) -> Result {
         Event::PostSave => "Saved JSON object",
         Event::WorkspaceOpen => return Err("unexpected workspace event".into()),
     };
-    if ctx.buffer()?.text.starts_with('{') {
+    let buffer = ctx.buffer()?;
+    if buffer.language.as_deref() == Some("json") && buffer.text.starts_with('{') {
         ctx.report_diagnostic(&Diagnostic {
             location: Location::Document(Range { start: 0, end: 1 }),
             severity: Severity::Warning,

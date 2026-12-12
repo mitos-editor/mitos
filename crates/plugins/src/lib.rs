@@ -45,14 +45,12 @@ const MAX_IN_FLIGHT: usize = 2;
 #[serde(deny_unknown_fields)]
 pub struct Command {
     pub description: String,
-    pub when: Option<PluginFilter>,
 }
 
 #[derive(Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Hook {
     pub events: Vec<PluginEvent>,
-    pub when: Option<PluginFilter>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
@@ -61,13 +59,6 @@ pub enum PluginEvent {
     DocumentOpen,
     PostSave,
     WorkspaceOpen,
-}
-
-#[derive(Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
-#[serde(rename_all = "kebab-case", deny_unknown_fields)]
-pub struct PluginFilter {
-    pub language: Option<String>,
-    pub file_suffix: Option<String>,
 }
 
 /// Metadata can be shared with a prompt without retaining a loaded component.
