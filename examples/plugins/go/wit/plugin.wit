@@ -1,0 +1,123 @@
+package mitos:plugin@0.1.0;
+
+interface commands {
+    record request {
+        name: string,
+        args: list<string>,
+        selections: option<list<string>>,
+    }
+
+    /// Packed UTF-8 keeps canonical lifting linear in the guest memory size.
+    record replacements {
+        text: string,
+        byte-lengths: list<u32>,
+    }
+
+    record response {
+        status: option<string>,
+        replace-selections: option<replacements>,
+    }
+
+    run: func(input: request) -> result<response, string>;
+}
+
+world plugin {
+    export commands;
+}
+
+interface diagnostics {
+    enum severity { error, warning, info, hint }
+
+    record range {
+        start: u32,
+        end: u32,
+    }
+
+    /// One-based line and optional one-based UTF-8 byte column.
+    record file-position {
+        file-byte-length: u32,
+        line: u32,
+        column: option<u32>,
+    }
+
+    variant location {
+        document(range),
+        file(file-position),
+    }
+
+    record entry {
+        location: location,
+        severity: severity,
+        message-byte-length: u32,
+    }
+
+    /// Concatenated UTF-8. For each entry, append the filename (file locations
+    /// only), then the message. Lengths count bytes, not Unicode scalars.
+    record batch {
+        text: string,
+        entries: list<entry>,
+    }
+}
+
+interface tool-results {
+    use diagnostics.{batch};
+    record process-output {
+        exit-code: option<s32>,
+        stdout: string,
+        stderr: string,
+    }
+
+    record report {
+        status: string,
+        diagnostics: batch,
+    }
+
+    analyze: func(name: string, output: process-output) -> result<report, string>;
+}
+
+world tool-plugin {
+    export tool-results;
+}
+
+interface buffer-commands {
+    use diagnostics.{batch};
+
+    enum document-event { document-open, post-save }
+    record snapshot {
+        text: string,
+        language: option<string>,
+        file-name: option<string>,
+    }
+
+    record request {
+        name: string,
+        args: list<string>,
+        buffer: snapshot,
+        event: option<document-event>,
+    }
+
+    /// Half-open Unicode scalar offsets in the supplied snapshot, in ascending order.
+    record edit {
+        start: u32,
+        end: u32,
+        byte-length: u32,
+    }
+
+    /// Concatenated UTF-8 replacements, one byte length per edit.
+    record edit-batch {
+        text: string,
+        edits: list<edit>,
+    }
+
+    record response {
+        status: option<string>,
+        edits: option<edit-batch>,
+        diagnostics: option<batch>,
+    }
+
+    run: func(input: request) -> result<response, string>;
+}
+
+world buffer-plugin {
+    export buffer-commands;
+}
