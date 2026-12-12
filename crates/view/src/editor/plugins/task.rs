@@ -216,7 +216,7 @@ async fn execute(
     let context = ExecutionContext {
         document,
         workspace: target.workspace.to_str().map(str::to_owned),
-        background_allowed: target.is_trusted(),
+        workspace_trusted: target.is_trusted(),
         tools: ToolContext {
             find_runnable: Box::new(move |kind, pattern| {
                 let ctx = syntax.as_ref()?;

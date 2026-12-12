@@ -237,7 +237,7 @@ impl Runtime {
         context: ExecutionContext,
     ) -> wasmtime::Result<Result<CommandOutput, String>> {
         self.store.set_fuel(FUEL)?;
-        self.store.data_mut().execution = Some(Execution::new(context));
+        self.store.data_mut().execution = Some(Execution::new(context, event));
         let result = if let Some(event) = event {
             let event = match event {
                 PluginEvent::DocumentOpen => catalog_bindings::Event::DocumentOpen,
