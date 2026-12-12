@@ -12,6 +12,7 @@ homepage.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+core.workspace = true
 flate2 = "1"
 language-config.workspace = true
 regex.workspace = true

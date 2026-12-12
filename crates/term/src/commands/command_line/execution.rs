@@ -4,7 +4,7 @@ use command_line::{Args, Signature, Tokenizer};
 use editor_config::CustomCommand;
 use futures_util::{future::BoxFuture, FutureExt};
 use std::{borrow::Cow, collections::VecDeque};
-use view::{expansion, features::shell::ShellBehavior, Editor};
+use view::{editor::PluginTask, expansion, features::shell::ShellBehavior, Editor};
 
 use super::super::{
     catalog::{CommandAction, TypableCommand, SHELL_ARGS, TYPABLE_COMMAND_MAP},
@@ -23,7 +23,7 @@ enum Applied {
     Complete(Option<compositor::Callback>),
     Plugin {
         name: String,
-        invocation: plugins::Invocation,
+        invocation: Box<PluginTask>,
     },
 }
 
@@ -151,25 +151,15 @@ impl Command {
             .map_err(|error| anyhow::anyhow!("'{}': {error}", command.name)),
             Invocation::Plugin(name) => {
                 sequence.preview.abort(cx.editor);
-                let command = cx
-                    .editor
-                    .plugin_commands()
-                    .get(&name)
-                    .ok_or_else(|| anyhow::anyhow!("unknown plugin command '{name}'"))?;
-                anyhow::ensure!(
-                    cx.editor.plugin_command_available(command),
-                    "'{name}' is unavailable for this buffer"
-                );
                 let args = args.into_iter().map(Cow::into_owned).collect();
-                if command.tool {
-                    super::super::plugins::run_tool(cx, name, args)?;
-                    return Ok(Applied::Complete(None));
-                }
                 let invocation = cx
                     .editor
-                    .prepare_plugin_command(&name, args)
+                    .prepare_plugin_command(name.clone(), args)
                     .map_err(|error| anyhow::anyhow!("'{name}': {error:#}"))?;
-                Ok(Applied::Plugin { name, invocation })
+                Ok(Applied::Plugin {
+                    name,
+                    invocation: Box::new(invocation),
+                })
             }
             Invocation::Shell(behavior) => {
                 cx.editor
@@ -211,7 +201,7 @@ impl Sequence {
                         match result.and_then(|args| command.apply(cx, args, &mut self)) {
                             Ok(Applied::Complete(callback)) => callbacks.extend(callback),
                             Ok(Applied::Plugin { name, invocation }) => {
-                                self.start_plugin(cx, name, invocation);
+                                self.start_plugin(cx, name, *invocation);
                                 return Ok(callbacks);
                             }
                             Err(error) => {
@@ -245,7 +235,7 @@ impl Sequence {
                                         self.run(cx)
                                     }
                                     Ok(Applied::Plugin { name, invocation }) => {
-                                        self.start_plugin(cx, name, invocation);
+                                        self.start_plugin(cx, name, *invocation);
                                         return;
                                     }
                                     Err(error) => {
@@ -271,28 +261,18 @@ impl Sequence {
         Ok(callbacks)
     }
 
-    fn start_plugin(
-        self,
-        cx: &mut compositor::Context,
-        name: String,
-        invocation: plugins::Invocation,
-    ) {
+    fn start_plugin(self, cx: &mut compositor::Context, name: String, invocation: PluginTask) {
         let target = Target::capture(cx.editor);
         let activity = cx
             .editor
             .start_activity("Plugin command", Some(target.document));
         cx.jobs.callback(async move {
-            let result = tokio::task::spawn_blocking(move || invocation.run()).await;
+            let finished = invocation.run().await;
             Ok(job::Callback::ui(move |compositor, cx| {
                 let _activity = activity;
-                if !target.is_current(cx.editor) {
-                    return;
-                }
-                let result = result
-                    .map_err(anyhow::Error::from)
-                    .and_then(|completed| cx.editor.finish_plugin_command(&name, completed));
-                match result {
-                    Ok(true) => match self.run(cx) {
+                let current = target.is_current(cx.editor);
+                match cx.editor.finish_plugin_command(finished, current) {
+                    Ok(true) if current => match self.run(cx) {
                         Ok(callbacks) => {
                             for callback in callbacks {
                                 callback(compositor, cx);
@@ -300,8 +280,8 @@ impl Sequence {
                         }
                         Err(error) => cx.editor.set_error(|| error.to_string()),
                     },
-                    Ok(false) => (),
-                    Err(error) => cx.editor.set_error(|| format!("'{name}': {error:#}")),
+                    Err(error) if current => cx.editor.set_error(|| format!("'{name}': {error:#}")),
+                    _ => (),
                 }
             }))
         });

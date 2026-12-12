@@ -2,8 +2,8 @@
 
 mod archive;
 mod assets;
-mod buffer;
 mod catalog;
+mod context;
 mod diagnostics;
 mod manifest;
 mod package;
@@ -24,14 +24,14 @@ use anyhow::{ensure, Context as _, Result};
 
 pub use archive::{build_archive, install_archive};
 pub use assets::Assets;
-pub use buffer::BufferEdit;
+pub use context::{DocumentContext, ExecutionContext};
 pub use diagnostics::{BufferFinding, FileFinding};
 use package::{Package, Source};
 pub use package::{PackageLoader, PreparedPackage};
-use runtime::{BufferRequest, Request, Runtime};
-pub use runtime::{BufferSnapshot, DocumentEvent, ProcessOutput, Severity};
+use runtime::Runtime;
+pub use runtime::{ProcessOutput, Severity};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
-pub use tool::{RunnableCandidate, ToolContext};
+pub use tool::{RunProcess, ToolContext};
 use wasmtime::Engine;
 
 pub const MAX_SELECTIONS: usize = 1_024;
@@ -45,41 +45,37 @@ const MAX_IN_FLIGHT: usize = 2;
 #[serde(deny_unknown_fields)]
 pub struct Command {
     pub description: String,
-    #[serde(default)]
-    pub selections: bool,
-    #[serde(default)]
-    pub buffer: bool,
-    #[serde(default)]
-    pub on: Vec<CommandEvent>,
-    #[serde(default)]
-    pub tool: bool,
-    pub when: Option<CommandContext>,
+    pub when: Option<PluginFilter>,
+}
+
+#[derive(Clone, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Hook {
+    pub events: Vec<PluginEvent>,
+    pub when: Option<PluginFilter>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "kebab-case")]
-pub enum CommandEvent {
+pub enum PluginEvent {
     DocumentOpen,
     PostSave,
 }
 
 #[derive(Clone, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
-pub struct CommandContext {
+pub struct PluginFilter {
     pub language: Option<String>,
     pub file_suffix: Option<String>,
 }
 
-pub struct ToolReport {
-    pub status: String,
-    pub diagnostics: Vec<FileFinding>,
-}
-
 /// Metadata can be shared with a prompt without retaining a loaded component.
 pub type Commands = Arc<BTreeMap<String, Arc<Command>>>;
+pub type Hooks = Arc<BTreeMap<String, Arc<Hook>>>;
 
 pub struct Plugins {
     commands: Commands,
+    hooks: Hooks,
     packages: BTreeMap<String, Arc<Package>>,
     assets: Vec<Assets>,
     runner: Arc<Runner>,
@@ -100,18 +96,25 @@ impl Runner {
     }
 }
 
+#[derive(Default)]
 pub struct CommandOutput {
     pub status: Option<String>,
     pub replace_selections: Option<Vec<String>>,
-    pub edits: Vec<BufferEdit>,
-    pub diagnostics: Option<Vec<BufferFinding>>,
+    pub diagnostics: Option<DiagnosticUpdate>,
+}
+
+pub enum DiagnosticUpdate {
+    Clear,
+    Buffer(Vec<BufferFinding>),
+    Files(Vec<FileFinding>),
 }
 
 pub struct Invocation {
     package: Arc<Package>,
     runner: Arc<Runner>,
-    input: Request,
-    buffer: Option<BufferSnapshot>,
+    name: String,
+    args: Vec<String>,
+    event: Option<PluginEvent>,
     permits: Permits,
 }
 
@@ -130,6 +133,7 @@ impl Default for Plugins {
     fn default() -> Self {
         Self {
             commands: Default::default(),
+            hooks: Default::default(),
             packages: Default::default(),
             assets: Vec::new(),
             runner: Arc::new(Runner {
@@ -174,7 +178,7 @@ impl Plugins {
                     digest: catalog.digest,
                 };
                 let package = Package::new(manifest.id, source, None);
-                plugins.insert(catalog.commands, package);
+                plugins.insert(catalog.registrations, package);
             }
         }
         Ok((plugins, errors))
@@ -188,30 +192,45 @@ impl Plugins {
         &self.commands
     }
 
+    pub fn hooks(&self) -> &Hooks {
+        &self.hooks
+    }
+
     pub fn package_loader(&self) -> Result<PackageLoader> {
         PackageLoader::new(self.runner.clone())
     }
 
     pub fn replace_package(&mut self, prepared: PreparedPackage) {
         let PreparedPackage {
-            commands,
+            registrations,
             package,
             _permit,
         } = prepared;
-        let id = &package.id;
-        Arc::make_mut(&mut self.commands).retain(|name, _| {
+        let belongs_to_package = |name: &String, _: &mut _| {
             name.split_once('.')
-                .is_none_or(|(package, _)| package != id)
+                .is_none_or(|(prefix, _)| prefix != package.id)
+        };
+        Arc::make_mut(&mut self.commands).retain(belongs_to_package);
+        Arc::make_mut(&mut self.hooks).retain(|name, _| {
+            name.split_once('.')
+                .is_none_or(|(prefix, _)| prefix != package.id)
         });
-        self.insert(commands, package);
+        self.insert(registrations, package);
     }
 
-    fn insert(&mut self, commands: BTreeMap<String, Command>, package: Package) {
+    fn insert(&mut self, registrations: catalog::Registrations, package: Package) {
         let id = &package.id;
         Arc::make_mut(&mut self.commands).extend(
-            commands
+            registrations
+                .commands
                 .into_iter()
                 .map(|(name, command)| (format!("{id}.{name}"), Arc::new(command))),
+        );
+        Arc::make_mut(&mut self.hooks).extend(
+            registrations
+                .hooks
+                .into_iter()
+                .map(|(name, hook)| (format!("{id}.{name}"), Arc::new(hook))),
         );
         self.packages.insert(id.clone(), Arc::new(package));
     }
@@ -219,37 +238,36 @@ impl Plugins {
     /// Keep a single execution budget across reloads while invalidating old results.
     pub fn replace_with(&mut self, replacement: Self) {
         self.commands = replacement.commands;
+        self.hooks = replacement.hooks;
         self.packages = replacement.packages;
     }
 
-    pub fn prepare(
+    pub fn prepare(&self, name: &str, args: Vec<String>) -> Result<Invocation> {
+        ensure!(self.commands.contains_key(name), "unknown plugin command");
+        self.prepare_invocation(name, args, None)
+    }
+
+    pub fn prepare_hook(&self, name: &str, event: PluginEvent) -> Result<Invocation> {
+        let hook = self.hooks.get(name).context("unknown plugin hook")?;
+        ensure!(
+            hook.events.contains(&event),
+            "plugin hook does not subscribe to this event"
+        );
+        self.prepare_invocation(name, Vec::new(), Some(event))
+    }
+
+    fn prepare_invocation(
         &self,
         name: &str,
         args: Vec<String>,
-        selections: Option<Vec<String>>,
-        buffer: Option<BufferSnapshot>,
+        event: Option<PluginEvent>,
     ) -> Result<Invocation> {
-        let command = self.commands.get(name).context("unknown plugin command")?;
-        ensure!(
-            command.selections == selections.is_some(),
-            "plugin command received the wrong selection context"
-        );
-        ensure!(
-            command.buffer == buffer.is_some(),
-            "plugin command received the wrong buffer context"
-        );
-        check_strings(&args, MAX_ARGUMENTS, "plugin arguments")?;
-        if let Some(snapshot) = &buffer {
-            ensure!(
-                snapshot.text.len() <= MAX_TEXT_BYTES,
-                "plugin buffer exceeds its byte limit"
-            );
-        }
-        if let Some(selections) = &selections {
-            check_strings(selections, MAX_SELECTIONS, "plugin selections")?;
-        }
-        let (id, handler) = name.split_once('.').unwrap();
-        let package = &self.packages[id];
+        check_strings(&args, MAX_ARGUMENTS, "command arguments")?;
+        let (package, handler) = name.split_once('.').context("invalid plugin name")?;
+        let package = self
+            .packages
+            .get(package)
+            .context("unknown plugin package")?;
         let package_permit = package
             .available
             .clone()
@@ -264,12 +282,9 @@ impl Plugins {
         Ok(Invocation {
             package: package.clone(),
             runner: self.runner.clone(),
-            input: Request {
-                name: handler.to_owned(),
-                args,
-                selections,
-            },
-            buffer,
+            name: handler.to_owned(),
+            args,
+            event,
             permits: Permits {
                 _editor: editor_permit,
                 _package: package_permit,
@@ -301,36 +316,10 @@ impl Plugins {
 
 impl Invocation {
     /// Compile and execute this invocation on a blocking worker.
-    pub fn run(self) -> Completion {
-        self.run_command(None)
-    }
-
-    pub fn run_for_event(self, event: CommandEvent) -> Completion {
-        self.run_command(Some(match event {
-            CommandEvent::DocumentOpen => DocumentEvent::DocumentOpen,
-            CommandEvent::PostSave => DocumentEvent::PostSave,
-        }))
-    }
-
-    fn run_command(mut self, event: Option<DocumentEvent>) -> Completion {
-        let result = match self.buffer.take() {
-            Some(buffer) => self.execute_buffer(buffer, event),
-            None => self.execute(),
-        };
-        self.complete(result)
-    }
-
-    pub fn run_tool(self, context: ToolContext) -> Completion<ToolReport> {
-        let result = (|| {
-            let report =
-                self.call(|runtime| runtime.run_tool(&self.input.name, &self.input.args, context))?;
-            check_status(Some(&report.status))?;
-            Ok(ToolReport {
-                status: report.status,
-                diagnostics: diagnostics::files(report.diagnostics)?,
-            })
-        })();
-        self.complete(result)
+    pub fn run(self, context: ExecutionContext) -> Completion {
+        let output =
+            self.call(|runtime| runtime.execute(&self.name, &self.args, self.event, context));
+        self.complete(output)
     }
 
     fn complete<T>(self, result: Result<T>) -> Completion<T> {
@@ -373,94 +362,6 @@ impl Invocation {
             }
         })
     }
-
-    fn execute_buffer(
-        &mut self,
-        buffer: BufferSnapshot,
-        event: Option<DocumentEvent>,
-    ) -> Result<CommandOutput> {
-        let chars = buffer.text.chars().count();
-        let request = BufferRequest {
-            name: std::mem::take(&mut self.input.name),
-            args: std::mem::take(&mut self.input.args),
-            buffer,
-            event,
-        };
-        let output = self.call(|runtime| runtime.run_buffer(&request))?;
-        check_status(output.status.as_deref())?;
-        let edits = output
-            .edits
-            .map(|batch| buffer::edits(batch, chars))
-            .transpose()?;
-        ensure!(
-            edits.as_ref().is_none_or(Vec::is_empty) || output.diagnostics.is_none(),
-            "a plugin command must report diagnostics against an unedited snapshot"
-        );
-        ensure!(
-            event.is_none() || edits.as_ref().is_none_or(Vec::is_empty),
-            "plugin event handlers cannot edit the document"
-        );
-        let diagnostics = output
-            .diagnostics
-            .map(|batch| diagnostics::buffer(batch, chars))
-            .transpose()?;
-        Ok(CommandOutput {
-            status: output.status,
-            replace_selections: None,
-            edits: edits.unwrap_or_default(),
-            diagnostics,
-        })
-    }
-
-    fn execute(&self) -> Result<CommandOutput> {
-        let output = self.call(|runtime| runtime.run(&self.input))?;
-        check_status(output.status.as_deref())?;
-        let replace_selections = output
-            .replace_selections
-            .map(|replacements| {
-                let count = replacements.byte_lengths.len();
-                ensure!(
-                    self.input
-                        .selections
-                        .as_ref()
-                        .is_some_and(|selections| selections.len() == count),
-                    "expected one replacement per nonempty selection"
-                );
-                ensure!(
-                    replacements.text.len() <= MAX_TEXT_BYTES,
-                    "plugin replacements exceed their byte limit"
-                );
-                let mut remaining = replacements.text.as_str();
-                let mut values = Vec::with_capacity(count);
-                for bytes in replacements.byte_lengths {
-                    let (value, rest) = remaining
-                        .split_at_checked(bytes as usize)
-                        .context("invalid replacement length")?;
-                    values.push(value.to_owned());
-                    remaining = rest;
-                }
-                ensure!(
-                    remaining.is_empty(),
-                    "replacement lengths do not cover the returned text"
-                );
-                Ok(values)
-            })
-            .transpose()?;
-        Ok(CommandOutput {
-            status: output.status,
-            replace_selections,
-            edits: Vec::new(),
-            diagnostics: None,
-        })
-    }
-}
-
-fn check_status(status: Option<&str>) -> Result<()> {
-    ensure!(
-        status.is_none_or(|status| status.len() <= MAX_STATUS_BYTES),
-        "plugin status exceeds its byte limit"
-    );
-    Ok(())
 }
 
 fn check_strings(values: &[String], max_items: usize, label: &str) -> Result<()> {

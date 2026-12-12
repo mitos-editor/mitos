@@ -1,10 +1,10 @@
-//! Run configured tools against saved files and publish their plugin-owned findings.
+//! Run tools for plugins and track diagnostics against saved files.
 
 use std::{
     collections::BTreeMap,
     fs::Metadata,
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, OnceLock},
     time::{Duration, SystemTime},
 };
 
@@ -12,19 +12,19 @@ use ::diagnostics::DiagnosticProvider;
 use anyhow::{ensure, Context as _, Result};
 use editor_core::line_ending::line_end_char_index;
 use event::{cancelable_future, TaskController, TaskHandle};
-use plugins::{
-    Completion, FileFinding, Invocation, ProcessOutput, RunnableCandidate, ToolContext, ToolReport,
-};
+use plugins::{FileFinding, ProcessOutput};
 use stdx::rope::RopeExt as _;
 use tokio::time::Instant;
 use workspace::trust::{TrustQuery, WorkspaceTrust};
 
 use super::diagnostics::new_diagnostic;
-use crate::{features::process, Document, DocumentId, Editor, ViewId};
+use crate::{features::process, Document, DocumentId, Editor};
 
 const MAX_FILES: usize = 2048;
 const OUTPUT_BYTES: u64 = 512 * 1024;
 const PROCESS_TIMEOUT: Duration = Duration::from_secs(120);
+
+pub(super) type FileStamps = BTreeMap<PathBuf, FileStamp>;
 
 type Files = BTreeMap<PathBuf, FileFindings>;
 
@@ -35,7 +35,7 @@ pub(in crate::editor) struct Tools {
 }
 
 #[derive(PartialEq, Eq, Clone, Copy)]
-struct FileStamp {
+pub(super) struct FileStamp {
     modified: SystemTime,
     len: u64,
 }
@@ -54,148 +54,70 @@ struct FileFindings {
     findings: Vec<FileFinding>,
 }
 
-struct Target {
-    name: String,
-    directory: PathBuf,
+pub(super) struct ToolTarget {
+    pub name: String,
+    directory: Option<PathBuf>,
     workspace: PathBuf,
     trust: WorkspaceTrust,
     documents: BTreeMap<PathBuf, (DocumentId, i32)>,
-    cancel: TaskHandle,
-}
-
-pub struct ToolTask {
-    target: Target,
-    runnables: Vec<RunnableCandidate>,
-    invocation: Invocation,
-}
-
-struct Report {
-    stamps: BTreeMap<PathBuf, FileStamp>,
-    completion: Completion<ToolReport>,
-}
-
-pub struct ToolFinished {
-    target: Target,
-    report: Option<Result<Report>>,
-}
-
-impl ToolTask {
-    pub async fn run(self) -> ToolFinished {
-        let report = cancelable_future(
-            run_tool(&self.target, self.runnables, self.invocation),
-            &self.target.cancel,
-        )
-        .await;
-        ToolFinished {
-            target: self.target,
-            report,
-        }
-    }
+    pub cancel: TaskHandle,
 }
 
 impl Editor {
-    pub fn prepare_plugin_tool(&mut self, name: String, args: Vec<String>) -> Result<ToolTask> {
-        let (view, doc) = current_ref!(self);
-        self.prepare_plugin_tool_for(name, args, doc.id(), Some(view.id))
-    }
-
-    pub(super) fn prepare_plugin_tool_for(
+    pub(super) fn prepare_plugin_tool_target(
         &mut self,
         name: String,
-        args: Vec<String>,
         document: DocumentId,
-        view: Option<ViewId>,
-    ) -> Result<ToolTask> {
-        let command = self
-            .plugin_commands()
-            .get(&name)
-            .context("unknown plugin command")?;
-        let doc = self
-            .document(document)
-            .context("plugin tool document is closed")?;
-        ensure!(
-            command
-                .when
-                .as_ref()
-                .is_none_or(|when| super::matches_context(when, doc)),
-            "plugin command is unavailable for this buffer"
-        );
-        ensure!(command.tool, "not a plugin tool command");
-        let path = doc
+    ) -> ToolTarget {
+        let doc = self.document(document).expect("plugin document is open");
+        let directory = doc
             .path()
-            .context("open a saved file to run a plugin tool")?;
-        ensure!(
-            !doc.is_modified(),
-            "save the current buffer before running the plugin tool"
-        );
-        let directory = path
-            .parent()
-            .context("file has no parent directory")?
-            .to_path_buf();
+            .filter(|_| !doc.is_modified())
+            .and_then(Path::parent)
+            .map(Path::to_path_buf);
         let workspace = doc.workspace_root().to_path_buf();
-        ensure!(
-            self.workspace_trust
-                .query(&workspace, TrustQuery::PluginProcess)
-                .is_trusted(),
-            "trust this workspace with :workspace-trust before running a plugin tool"
-        );
-        let runnables = view.map_or_else(Vec::new, |view| runnables_at_cursor(doc, view));
-        let invocation = self.plugins.prepare(&name, args, None, None)?;
-        let documents = self
-            .documents()
-            .filter_map(|doc| Some((doc.path()?.to_path_buf(), (doc.id(), doc.version()))))
-            .filter(|(path, _)| path.parent() == Some(directory.as_path()))
-            .collect();
-        self.clear_tool_diagnostics(&name);
+        let documents = directory
+            .as_ref()
+            .map(|directory| {
+                self.documents()
+                    .filter_map(|doc| {
+                        let path = doc.path()?;
+                        (path.parent() == Some(directory.as_path()))
+                            .then(|| (path.to_path_buf(), (doc.id(), doc.version())))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         let cancel = self
             .plugin_tools
             .jobs
             .entry(name.clone())
             .or_default()
             .restart();
-        Ok(ToolTask {
-            target: Target {
-                name,
-                directory,
-                workspace,
-                trust: self.workspace_trust.clone(),
-                documents,
-                cancel,
-            },
-            runnables,
-            invocation,
-        })
-    }
-
-    pub fn finish_plugin_tool(&mut self, finished: ToolFinished) -> Result<()> {
-        self.finish_plugin_tool_run(finished, true)
-    }
-
-    pub(super) fn finish_plugin_tool_run(
-        &mut self,
-        finished: ToolFinished,
-        show_status: bool,
-    ) -> Result<()> {
-        let ToolFinished { target, report } = finished;
-        if target.cancel.is_canceled()
-            || !self
-                .workspace_trust
-                .query(&target.workspace, TrustQuery::PluginProcess)
-                .is_trusted()
-        {
-            return Ok(());
+        ToolTarget {
+            name,
+            directory,
+            workspace,
+            trust: self.workspace_trust.clone(),
+            documents,
+            cancel,
         }
-        let Some(report) = report else {
-            return Ok(());
-        };
-        let Report { stamps, completion } = report?;
-        let Some(report) = self.plugins.finish(completion).transpose()? else {
-            return Ok(());
+    }
+
+    pub(super) fn publish_plugin_file_findings(
+        &mut self,
+        target: ToolTarget,
+        stamps: FileStamps,
+        findings: Vec<FileFinding>,
+    ) {
+        self.clear_tool_diagnostics(&target.name);
+        let Some(directory) = target.directory else {
+            return;
         };
         let provider = DiagnosticProvider::Plugin(Arc::from(target.name.as_str()));
         let mut files = Files::new();
-        for finding in report.diagnostics {
-            let path = stdx::path::normalize(target.directory.join(&finding.file));
+        for finding in findings {
+            let path = stdx::path::normalize(directory.join(&finding.file));
             if let Some(&stamp) = stamps.get(&path) {
                 files
                     .entry(path)
@@ -209,9 +131,7 @@ impl Editor {
         }
         let mut changed = Vec::new();
         for doc in self.documents_mut().filter(|doc| !doc.is_modified()) {
-            let Some(path) = doc.path() else {
-                continue;
-            };
+            let Some(path) = doc.path() else { continue };
             if target
                 .documents
                 .get(path)
@@ -226,10 +146,6 @@ impl Editor {
         }
         self.plugin_tools.reports.insert(target.name, files);
         self.notify_plugin_diagnostics(changed);
-        if show_status {
-            self.set_status(report.status);
-        }
-        Ok(())
     }
 
     pub(in crate::editor) fn restore_tool_diagnostics(&self, doc: &mut Document) {
@@ -260,7 +176,7 @@ impl Editor {
         self.plugin_tools.reports.clear();
     }
 
-    fn clear_tool_diagnostics(&mut self, name: &str) {
+    pub(super) fn clear_tool_diagnostics(&mut self, name: &str) {
         if self.plugin_tools.reports.remove(name).is_some() {
             let provider = DiagnosticProvider::Plugin(Arc::from(name));
             let changed: Vec<_> = self
@@ -276,42 +192,46 @@ impl Editor {
     }
 }
 
-fn runnables_at_cursor(doc: &Document, view: ViewId) -> Vec<RunnableCandidate> {
-    let Some(syntax) = doc.syntax() else {
-        return Vec::new();
-    };
-    let text = doc.text().slice(..);
-    let cursor = doc.selection(view).primary().cursor(text);
-    let byte = text.char_to_byte_idx(cursor) as u32;
-    let mut tags =
-        language::tags::tags_in_range(syntax, doc.syntax_loader(), text, None, byte..=byte)
-            .filter(|tag| tag.start <= cursor && cursor < tag.end)
-            .take(plugins::MAX_SELECTIONS)
-            .collect::<Vec<_>>();
-    tags.sort_by_key(|tag| tag.end - tag.start);
-    tags.into_iter()
-        .map(|tag| RunnableCandidate {
-            kind: tag.kind.as_str().to_owned(),
-            name: tag.name,
-        })
-        .collect()
+pub(super) struct ProcessCapture {
+    directory: Option<PathBuf>,
+    before: Arc<OnceLock<FileStamps>>,
 }
 
-async fn run_tool(
-    target: &Target,
-    runnables: Vec<RunnableCandidate>,
-    invocation: Invocation,
-) -> Result<Report> {
-    let before = file_stamps(&target.directory).await?;
-    let directory = target.directory.clone();
-    let cancel = target.cancel.clone();
-    let workspace = target.workspace.clone();
-    let trust = target.trust.clone();
-    let deadline = Instant::now() + PROCESS_TIMEOUT;
-    let runtime = tokio::runtime::Handle::current();
-    let context = ToolContext {
-        runnables,
-        run_process: Box::new(move |program, args| {
+impl ProcessCapture {
+    pub async fn unchanged_files(self) -> Result<FileStamps> {
+        if let (Some(directory), Some(before)) = (&self.directory, self.before.get()) {
+            let mut stamps = file_stamps(directory).await?;
+            stamps.retain(|path, after| before.get(path) == Some(after));
+            Ok(stamps)
+        } else {
+            Ok(FileStamps::new())
+        }
+    }
+}
+
+impl ToolTarget {
+    pub fn is_trusted(&self) -> bool {
+        self.trust
+            .query(&self.workspace, TrustQuery::PluginProcess)
+            .is_trusted()
+    }
+
+    pub fn process_runner(&self) -> (Box<plugins::RunProcess>, ProcessCapture) {
+        let directory = self.directory.clone();
+        let capture = ProcessCapture {
+            directory: directory.clone(),
+            before: Arc::default(),
+        };
+        let before = capture.before.clone();
+        let cancel = self.cancel.clone();
+        let workspace = self.workspace.clone();
+        let trust = self.trust.clone();
+        let deadline = Instant::now() + PROCESS_TIMEOUT;
+        let runtime = tokio::runtime::Handle::current();
+        let run = move |program, args| {
+            let directory = directory
+                .as_ref()
+                .context("open a saved file and save changes before running a plugin tool")?;
             ensure!(
                 trust
                     .query(&workspace, TrustQuery::PluginProcess)
@@ -320,16 +240,19 @@ async fn run_tool(
             );
             runtime
                 .block_on(cancelable_future(
-                    run_process(&directory, program, args, deadline),
+                    async {
+                        if before.get().is_none() {
+                            let stamps = file_stamps(directory).await?;
+                            let _ = before.set(stamps);
+                        }
+                        run_process(directory, program, args, deadline).await
+                    },
                     &cancel,
                 ))
                 .context("plugin tool was cancelled")?
-        }),
-    };
-    let completion = tokio::task::spawn_blocking(move || invocation.run_tool(context)).await?;
-    let mut stamps = file_stamps(&target.directory).await?;
-    stamps.retain(|path, after| before.get(path) == Some(after));
-    Ok(Report { stamps, completion })
+        };
+        (Box::new(run), capture)
+    }
 }
 
 async fn run_process(
@@ -352,7 +275,7 @@ async fn run_process(
     })
 }
 
-async fn file_stamps(directory: &Path) -> Result<BTreeMap<PathBuf, FileStamp>> {
+async fn file_stamps(directory: &Path) -> Result<FileStamps> {
     let mut stamps = BTreeMap::new();
     let mut entries = tokio::fs::read_dir(directory).await?;
     let mut count = 0;

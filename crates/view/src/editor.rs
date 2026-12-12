@@ -23,6 +23,7 @@ mod mode;
 mod persistence;
 mod persistent_undo;
 mod plugins;
+pub use plugins::{FinishedPlugin, PluginTask};
 mod prompt_history;
 pub(crate) use prompt_history::{PromptHistory, PromptInput};
 mod saves;
@@ -833,7 +834,7 @@ impl Editor {
                 .is_some_and(|doc| doc.text() == &event.text)
             {
                 self.debugger_source_saved(&event.path);
-                self.queue_plugin_event(event.doc_id, ::plugins::CommandEvent::PostSave);
+                self.queue_plugin_event(event.doc_id, ::plugins::PluginEvent::PostSave);
             }
         } else {
             self.debugger_closed_source_written(event);
