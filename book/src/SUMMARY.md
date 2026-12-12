@@ -28,6 +28,7 @@
 
 # Working with projects
 
+- [Sessions and recovery](./sessions.md)
 - [Pickers](./pickers.md)
 - [Quicklist](./quicklist.md)
 - [Jumplist](./jumplist.md)

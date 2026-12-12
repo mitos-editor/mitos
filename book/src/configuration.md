@@ -132,39 +132,13 @@ C-s = ":write"
 
 For common examples, see [Configure Mitos](./editor.md).
 
-Run `ms` in a detected workspace to resume work from your last quit.
-Set `restore-session = true` under `[editor]` to enable this in standalone
-directories, or set it to `false` to turn it off.
-Mitos reopens workspace files in buffer order and restores
-the split layout, focused pane, and each pane's cursor and scroll position.
-Splits use the current terminal size. Files that no longer exist are skipped,
-and their split space is reclaimed. Restored buffers read their contents from
-disk.
-
-Sessions are keyed by workspace root or by the starting directory when there
-is no workspace. Launches with explicit paths, piped input, or `--tutor`
-leave the saved session alone. If several instances use the same session, the
-last one to quit with workspace files supplies the saved state.
-
-With session restore enabled, each interactive editor also checkpoints its
-workspace layout while it runs. If Mitos exits unexpectedly or cannot save the
-session on quit, the next plain `ms` launch offers any available checkpoint
-alongside the last saved session. These layout checkpoints contain file paths
-and pane positions.
-
-Run `ms --no-restore` to skip session restore for one launch and keep the
-saved workspace session available for later. This run also skips terminal
-resume checkpoints. Recent files and prompt history use their own settings.
-
-Terminals that support [OSC 7577](https://www.superlogical.com/rex/docs/build/program-resume),
-such as Rex, can also reopen an editor instance after the terminal restarts.
-Mitos checkpoints open files and panes while the terminal is running. Each
-instance has its own checkpoint and a normal editor quit removes it.
+See [Sessions and recovery](./sessions.md) for what Mitos reopens and how to
+start fresh for one run.
 
 | Key | Type / accepted values | Default | Description |
 | --- | --- | --- | --- |
 | `welcome-screen` | boolean | `true` | Show the welcome screen when Mitos starts without a file. |
-| `restore-session` | boolean | Detected workspaces | Restore the previous workspace session when Mitos starts without file arguments. |
+| `restore-session` | boolean | On in detected workspaces, off elsewhere | Restore the session when Mitos starts without file or directory arguments. Set to `true` to remember a session for each standalone directory. |
 | `history` | table | See below | See [`[editor.history]`](#editorhistory). |
 | `shell` | array of strings | Unix: `["sh", "-c"]`; Windows: `["cmd", "/C"]` | Command prefix used to execute shell commands. |
 | `line-number` | `"absolute"` or `"relative"` | `"absolute"` | Line-number display mode. Relative numbers become absolute in insert mode and when the view is unfocused. |
@@ -339,9 +313,8 @@ completion has its own [`[editor.completion.word]`](#editorcompletionword) table
 
 ### `[editor.history]`
 
-Use the existing prompt history keys to recall input from an earlier run.
-Search history retains whether a pattern was entered as literal text or as a
-regular expression. Both histories keep up to 64 entries.
+Each history keeps up to 64 entries. See [search history](./search.md#find-text-in-a-file)
+and [command history](./command-line.md#command-history) for the keys to recall them.
 
 | Key | Type / accepted values | Default | Description |
 | --- | --- | --- | --- |
@@ -350,11 +323,6 @@ regular expression. Both histories keep up to 64 entries.
 
 ### `[editor.files]`
 
-Mitos remembers the last position in recently visited files. Open `:recent-files`
-(also available as `:oldfiles`) to find them again. A position supplied on the
-command line takes precedence. Set `history = false` under `[editor.files]`
-to turn off file history.
-
 | Key | Type / accepted values | Default | Description |
 | --- | --- | --- | --- |
 | `auto-save` | table | Disabled | Save on focus loss and/or after a delay. See [`[editor.files.auto-save]`](#editorfilesauto-save). |
@@ -362,37 +330,13 @@ to turn off file history.
 | `watch` | table | See below | Native file watching, traversal, and Git refreshes. See [`[editor.files.watch]`](#editorfileswatch). |
 | `default-line-ending` | `"native"`, `"lf"`, `"crlf"`, `"ff"`, `"cr"`, or `"nel"` | `"native"` | Line ending for new documents. The last three values require the `unicode-lines` build feature. |
 | `editor-config` | boolean | `true` | Apply supported settings from `.editorconfig` files. |
-| `history` | boolean | `true` | Remember recent files and cursor positions across runs. |
-| `persistent-undo` | boolean | `false` | Keep committed undo and redo branches across runs after saving a file. |
-| `recover-unsaved` | boolean | Ask in detected workspaces | Keep local drafts of unsaved file edits for crash recovery. |
+| `history` | boolean | `true` | Remember [recent files and cursor positions](./files.md#reopen-a-recent-file) and [edit locations](./jumplist.md#return-to-recent-edits) across runs. |
+| `persistent-undo` | boolean | `false` | Keep [undo and redo history](./macros.md#keep-undo-history-between-runs) for saved files between runs. |
+| `recover-unsaved` | boolean | Ask in detected workspaces, off elsewhere | Keep local drafts for [crash recovery](./sessions.md#choose-when-to-keep-drafts). Set in your user configuration before starting Mitos. |
 
-Persistent undo reloads the history only if the file still matches the saved
-text. Undo files are kept in Mitos's state directory and can include deleted
-text. Mitos skips histories that exceed the size or revision limits.
-
-By default, Mitos asks once you edit a file in a detected workspace. You
-can allow recovery drafts for that workspace, skip this run, or remember a
-decision to disable drafts. Run `:recover-policy` to change this choice.
-The decision is separate from workspace trust. Disabling drafts also stops
-other open editors in that workspace from writing drafts. They clear their
-active drafts on the next checkpoint.
-
-Before launching Mitos, set `recover-unsaved = true` in your user configuration to allow drafts
-by default, including in standalone directories. A saved workspace
-decision still applies. Set `recover-unsaved = false` to turn draft
-recovery off for all workspaces.
-
-Mitos checkpoints unsaved workspace files every two seconds. It keeps up to
-32 drafts per editor instance, with up to 1 MiB of text per draft. Drafts
-are stored as plaintext in Mitos's state directory.
-
-After an unexpected exit, Mitos points out available drafts. Run `:recover`
-from the same workspace to list
-drafts. Select one to compare it with the file on disk. Press `r` to apply
-the draft to an editable buffer, `d` to discard the draft, or `Esc` to
-leave it for later. Use `:write` to save a recovered buffer to disk.
-Quitting normally, including with `:q!`, clears that editor's drafts.
-`ms --no-restore` skips draft recovery and leaves previous drafts available.
+For `recover-unsaved`, `true` allows drafts by default in both workspaces and
+standalone directories. A saved choice from `:recover-policy` still applies.
+`false` turns draft recovery off everywhere.
 
 Saving, autosave, reloads, and native watching are configured in the
 `save`, `auto-save`, `reload`, and `watch` subsections.

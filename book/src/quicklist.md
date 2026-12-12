@@ -11,10 +11,8 @@ While a picker containing files or locations is open, press `Ctrl-q` to copy its
 The entries keep their current picker order, and the picker remains open.
 For example, you can filter global-search, diagnostics, or symbol results and capture only those matches.
 
-The quicklist is shared across all open files. Workspace sessions restore up
-to 1,024 entries for files in the workspace and remember the active entry.
-Copying picker results replaces the list; copying a picker with no matching
-locations clears it.
+The quicklist is shared across all open files. Copying picker results replaces
+the list. Copying a picker with no matching locations clears it.
 
 ## Adding selections
 
@@ -42,6 +40,12 @@ Quicklist jumps are added to the jumplist, allowing `Ctrl-o` to return to the lo
 
 The quicklist picker shows every captured entry and marks the current one with `*`.
 Selecting an entry opens it and makes it the current quicklist position.
+
+## Reopen a quicklist
+
+When you [reopen a workspace](./sessions.md#reopen-a-workspace), press `Space q`
+to see your previous list or use `]q` to continue from where you left off.
+Mitos remembers the current entry and up to 1,024 locations in workspace files.
 
 ## Removing entries
 
