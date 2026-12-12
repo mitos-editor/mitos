@@ -18,7 +18,7 @@ fn context(text: &str) -> ExecutionContext {
             binary: false,
         }),
         workspace: None,
-        background_allowed: false,
+        workspace_trusted: false,
         tools: ToolContext {
             find_runnable: Box::new(|_, _| None),
             run_process: Box::new(|_, _| anyhow::bail!("unexpected process")),
@@ -254,5 +254,38 @@ fn tool_command_requests_a_process_at_runtime() -> anyhow::Result<()> {
         plugins.finish(completed).unwrap()?.status.as_deref(),
         Some("tool output")
     );
+    Ok(())
+}
+
+#[test]
+fn background_processes_require_workspace_open_and_trust() -> anyhow::Result<()> {
+    use crate::{context::Execution, PluginEvent};
+
+    let workspace = |trusted| {
+        let mut context = context("");
+        context.document = None;
+        context.workspace_trusted = trusted;
+        context
+    };
+
+    let mut other_hook = Execution::new(workspace(true), Some(PluginEvent::PostSave));
+    assert!(other_hook
+        .spawn("tool".into(), vec![])
+        .unwrap_err()
+        .to_string()
+        .contains("workspace-open"));
+    assert!(other_hook.finish().background_processes.is_empty());
+
+    let mut untrusted = Execution::new(workspace(false), Some(PluginEvent::WorkspaceOpen));
+    assert!(untrusted
+        .spawn("tool".into(), vec![])
+        .unwrap_err()
+        .to_string()
+        .contains("trust this workspace"));
+    assert!(untrusted.finish().background_processes.is_empty());
+
+    let mut trusted = Execution::new(workspace(true), Some(PluginEvent::WorkspaceOpen));
+    trusted.spawn("tool".into(), vec![])?;
+    assert_eq!(trusted.finish().background_processes[0].program, "tool");
     Ok(())
 }
