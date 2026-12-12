@@ -19,10 +19,16 @@ Command flags are optional switches that can be used to alter the behavior of a 
 
 The `--` flag specifies the end of flags. All arguments after `--` are treated as positional arguments: `:open -- -a.txt` opens a file called `-a.txt`.
 
-Use Up and Down to browse history matching the text already entered. Moving past
-the newest match restores that input. When the prompt is empty, Right accepts the
-history suggestion so you can edit it before running it. Repeated commands keep
-their most recent position in command history.
+## Command history
+
+Press `Up` or `Down` to browse previous commands that match what you have typed.
+Moving past the newest match brings back your input. When the prompt is empty,
+press `Right` to insert the latest suggestion for editing.
+
+To recall commands after restarting Mitos, set
+[`commands = true`](./configuration.md#editorhistory) under `[editor.history]`.
+This setting stores command text locally, including any shell commands and
+arguments you entered.
 
 ## Expansions
 

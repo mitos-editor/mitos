@@ -18,6 +18,7 @@ Choose the picker based on what you know:
 | --- | --- |
 | Part of a filename or path | `Space f`, then type part of the path |
 | A file is already open | `Space b` to choose its buffer |
+| A file you visited before | [`:recent-files`](../files.md#reopen-a-recent-file) |
 | Some text, but not its file | `Space /`, then type a regular expression |
 | A function or type in the current file | `Space s` for file symbols |
 | A symbol elsewhere in the project | `Space S` for workspace symbols |
