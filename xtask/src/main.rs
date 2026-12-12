@@ -11,6 +11,7 @@ mod grammar_updates;
 mod install;
 mod path;
 mod scopes;
+mod ts_query_config;
 
 use std::{env, error::Error};
 
@@ -507,6 +508,8 @@ Usage: Run with `cargo xtask <task>`, eg. `cargo xtask docgen`.
                                    Defaults to the Cargo home and the release profile.
         docgen                     Generate files to be included in the mdbook output.
         config-schema <directory>  Generate JSON schemas for the TOML configuration files.
+        generate-ts-query-config [--check]
+                                   Generate .tsqueryrc.json or check that it is up to date.
         query-check [languages]    Check that tree-sitter queries are valid for the given
                                    languages, or all languages if none are specified.
         indent-check [languages]   Check indentation for the corpus files in tests/indent/
@@ -558,6 +561,7 @@ fn main() -> Result<(), DynError> {
             }
             config_schema::generate(std::path::Path::new(&output))?;
         }
+        Some("generate-ts-query-config") => ts_query_config::run(args)?,
         Some("query-check") => tasks::querycheck(args)?,
         Some("indent-check") => tasks::indentcheck(args)?,
         Some("highlight-check") => tasks::highlightcheck(args)?,

@@ -13,6 +13,7 @@ on:
       - 'Cargo.lock'
       - 'rust-toolchain.toml'
       - 'languages.toml'
+      - '.tsqueryrc.json'
       - 'base16_theme.toml'
   push:
     branches:
@@ -52,6 +53,9 @@ jobs:
       - name: Validate scope vocabulary
         if: always()
         run: cargo xtask scope-check
+
+      - name: Check Tree-sitter query language server config
+        run: cargo xtask generate-ts-query-config --check
 
       - name: Validate queries
         if: always()

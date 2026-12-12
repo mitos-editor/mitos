@@ -35,14 +35,7 @@ fn captures(source: &str) -> BTreeSet<String> {
                     name.push(byte as char);
                     bytes.next();
                 }
-                if let Some(class) = name.strip_prefix("local.definition.") {
-                    result.insert(class.to_owned());
-                } else if !name.is_empty()
-                    && !name.starts_with('_')
-                    && name != "none"
-                    && name != "local"
-                    && !name.starts_with("local.")
-                {
+                if !name.is_empty() && !name.starts_with('_') {
                     result.insert(name);
                 }
             }
@@ -52,8 +45,21 @@ fn captures(source: &str) -> BTreeSet<String> {
     result
 }
 
-pub fn inventory() -> Result<BTreeSet<String>, DynError> {
-    let mut all = BTreeSet::new();
+fn highlight_scope(capture: &str) -> Option<&str> {
+    capture.strip_prefix("local.definition.").or_else(|| {
+        (capture != "none" && capture != "local" && !capture.starts_with("local."))
+            .then_some(capture)
+    })
+}
+
+#[derive(Default)]
+pub struct QueryScopes {
+    pub highlights: BTreeSet<String>,
+    pub local_definitions: BTreeSet<String>,
+}
+
+pub fn query_scopes() -> Result<QueryScopes, DynError> {
+    let mut scopes = QueryScopes::default();
     for entry in fs::read_dir(crate::path::ts_queries())? {
         let path = entry?.path();
         if !path.is_dir() {
@@ -65,14 +71,24 @@ pub fn inventory() -> Result<BTreeSet<String>, DynError> {
                 continue;
             }
             for capture in captures(&fs::read_to_string(&file)?) {
-                if !theme::scopes::is_syntax_selector(&capture) {
-                    return Err(format!("{}: unknown highlight capture @{capture}; use a documented scope or prefix a helper with '_'", file.display()).into());
+                let Some(scope) = highlight_scope(&capture) else {
+                    continue;
+                };
+                if !theme::scopes::is_syntax_selector(scope) {
+                    return Err(format!("{}: unknown highlight capture @{scope}; use a documented scope or prefix a helper with '_'", file.display()).into());
                 }
-                all.insert(capture);
+                scopes.highlights.insert(scope.to_owned());
+                if capture.starts_with("local.definition.") {
+                    scopes.local_definitions.insert(capture);
+                }
             }
         }
     }
-    Ok(all)
+    Ok(scopes)
+}
+
+pub fn inventory() -> Result<BTreeSet<String>, DynError> {
+    Ok(query_scopes()?.highlights)
 }
 
 fn generated(captures: &BTreeSet<String>) -> String {
@@ -155,8 +171,20 @@ mod tests {
         "#,
         );
         assert_eq!(
-            found,
-            BTreeSet::from(["variable.parameter".into(), "variable.mutable".into()])
+            found.iter().map(String::as_str).collect::<BTreeSet<_>>(),
+            BTreeSet::from([
+                "local.definition.variable.mutable",
+                "local.scope",
+                "none",
+                "variable.parameter",
+            ])
+        );
+        assert_eq!(
+            found
+                .iter()
+                .filter_map(|capture| highlight_scope(capture))
+                .collect::<BTreeSet<_>>(),
+            BTreeSet::from(["variable.parameter", "variable.mutable"])
         );
     }
 }
