@@ -6,22 +6,11 @@ interface command-registry {
         file-suffix: option<string>,
     }
 
-    record runnable {
-        kind: string,
-        name: string,
-    }
-
-    record process {
-        program: string,
-        args: list<string>,
-        runnable: option<runnable>,
-    }
-
     variant action {
         plain,
         selections,
         buffer,
-        tool(process),
+        tool,
     }
 
     enum event { document-open, post-save }
@@ -108,25 +97,35 @@ interface diagnostics {
     }
 }
 
-interface tool-results {
-    use diagnostics.{batch};
+interface tool-host {
     record process-output {
         exit-code: option<s32>,
         stdout: string,
         stderr: string,
     }
 
+    /// Run an executable on PATH from the saved file's directory.
+    run-process: func(program: string, args: list<string>) -> result<process-output, string>;
+
+    /// Find the innermost matching syntax tag containing the cursor, if any.
+    find-runnable: func(kind: string, name-pattern: string) -> result<option<string>, string>;
+}
+
+interface tool-commands {
+    use diagnostics.{batch};
+
     record report {
         status: string,
         diagnostics: batch,
     }
 
-    analyze: func(name: string, output: process-output) -> result<report, string>;
+    run: func(name: string, args: list<string>) -> result<report, string>;
 }
 
 world tool-plugin {
     include registration-plugin;
-    export tool-results;
+    import tool-host;
+    export tool-commands;
 }
 
 interface buffer-commands {

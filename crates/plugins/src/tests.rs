@@ -222,3 +222,33 @@ fn commands_cannot_register_more_commands_during_execution() -> anyhow::Result<(
     );
     Ok(())
 }
+
+#[test]
+fn tool_command_requests_a_process_at_runtime() -> anyhow::Result<()> {
+    use crate::{ProcessOutput, RunnableCandidate, ToolContext};
+
+    let temp = tempfile::tempdir()?;
+    install(temp.path(), "text-tools")?;
+    let (plugins, errors) = Plugins::discover(temp.path())?;
+    assert!(errors.is_empty());
+
+    let completed = plugins
+        .prepare("text-tools.run", vec![], None, None)?
+        .run_tool(ToolContext {
+            runnables: vec![RunnableCandidate {
+                kind: "function".into(),
+                name: "TestOne".into(),
+            }],
+            run_process: Box::new(|program, args| {
+                assert_eq!(program, "go");
+                assert_eq!(args, ["test", "-run=^TestOne$"]);
+                Ok(ProcessOutput {
+                    exit_code: Some(0),
+                    stdout: "tool output".into(),
+                    stderr: String::new(),
+                })
+            }),
+        });
+    assert_eq!(plugins.finish(completed).unwrap()?.status, "tool output");
+    Ok(())
+}

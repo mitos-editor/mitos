@@ -10,6 +10,7 @@ mod package;
 mod runtime;
 #[cfg(test)]
 mod tests;
+mod tool;
 
 use std::{
     collections::BTreeMap,
@@ -30,6 +31,7 @@ pub use package::{PackageLoader, PreparedPackage};
 use runtime::{BufferRequest, Request, Runtime};
 pub use runtime::{BufferSnapshot, DocumentEvent, ProcessOutput, Severity};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+pub use tool::{RunnableCandidate, ToolContext};
 use wasmtime::Engine;
 
 pub const MAX_SELECTIONS: usize = 1_024;
@@ -49,9 +51,9 @@ pub struct Command {
     pub buffer: bool,
     #[serde(default)]
     pub on: Vec<CommandEvent>,
-    pub process: Option<Process>,
+    #[serde(default)]
+    pub tool: bool,
     pub when: Option<CommandContext>,
-    pub runnable: Option<Runnable>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
@@ -66,39 +68,6 @@ pub enum CommandEvent {
 pub struct CommandContext {
     pub language: Option<String>,
     pub file_suffix: Option<String>,
-}
-
-#[derive(Clone, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct Runnable {
-    pub kind: String,
-    #[serde(
-        deserialize_with = "runnable_pattern",
-        serialize_with = "serialize_runnable_pattern"
-    )]
-    pub name: regex::Regex,
-}
-
-fn runnable_pattern<'de, D: serde::Deserializer<'de>>(input: D) -> Result<regex::Regex, D::Error> {
-    let source = <String as serde::Deserialize>::deserialize(input)?;
-    regex::Regex::new(&source).map_err(serde::de::Error::custom)
-}
-
-fn serialize_runnable_pattern<S: serde::Serializer>(
-    pattern: &regex::Regex,
-    serializer: S,
-) -> Result<S::Ok, S::Error> {
-    serializer.serialize_str(pattern.as_str())
-}
-
-pub const RUNNABLE_ARG: &str = "${runnable}";
-
-#[derive(Clone, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct Process {
-    pub program: String,
-    #[serde(default)]
-    pub args: Vec<String>,
 }
 
 pub struct ToolReport {
@@ -351,9 +320,10 @@ impl Invocation {
         self.complete(result)
     }
 
-    pub fn run_tool(self, output: &ProcessOutput) -> Completion<ToolReport> {
+    pub fn run_tool(self, context: ToolContext) -> Completion<ToolReport> {
         let result = (|| {
-            let report = self.call(|runtime| runtime.analyze(&self.input.name, output))?;
+            let report =
+                self.call(|runtime| runtime.run_tool(&self.input.name, &self.input.args, context))?;
             check_status(Some(&report.status))?;
             Ok(ToolReport {
                 status: report.status,
@@ -369,19 +339,6 @@ impl Invocation {
             result,
             _permits: self.permits,
         }
-    }
-
-    /// Load the component before allowing its declared native tool to run.
-    pub fn prepare_tool(self) -> Result<Self> {
-        {
-            let mut runtime = self
-                .package
-                .runtime
-                .lock()
-                .map_err(|_| anyhow::anyhow!("plugin worker failed"))?;
-            self.load_runtime(&mut runtime)?;
-        }
-        Ok(self)
     }
 
     fn load_runtime(&self, runtime: &mut Option<Runtime>) -> Result<()> {

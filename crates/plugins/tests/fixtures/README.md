@@ -11,7 +11,8 @@ world fixture {
     include registration-plugin;
     export commands;
     export buffer-commands;
-    export tool-results;
+    import tool-host;
+    export tool-commands;
 }
 ```
 

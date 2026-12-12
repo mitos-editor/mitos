@@ -160,17 +160,14 @@ impl Command {
                     cx.editor.plugin_command_available(command),
                     "'{name}' is unavailable for this buffer"
                 );
-                if command.process.is_some() {
-                    anyhow::ensure!(
-                        args.is_empty(),
-                        "'{name}' has arguments defined by the plugin"
-                    );
-                    super::super::plugins::run_tool(cx, name)?;
+                let args = args.into_iter().map(Cow::into_owned).collect();
+                if command.tool {
+                    super::super::plugins::run_tool(cx, name, args)?;
                     return Ok(Applied::Complete(None));
                 }
                 let invocation = cx
                     .editor
-                    .prepare_plugin_command(&name, args.into_iter().map(Cow::into_owned).collect())
+                    .prepare_plugin_command(&name, args)
                     .map_err(|error| anyhow::anyhow!("'{name}': {error:#}"))?;
                 Ok(Applied::Plugin { name, invocation })
             }
