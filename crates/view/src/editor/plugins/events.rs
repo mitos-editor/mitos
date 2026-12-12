@@ -2,7 +2,7 @@ use std::{collections::VecDeque, path::PathBuf, sync::Arc};
 
 use plugins::{Hook, PluginEvent};
 
-use super::{matches_context, Editor};
+use super::Editor;
 use crate::{callbacks::CallbackOutcome, DocumentId};
 
 const MAX_PENDING_EVENTS: usize = 32;
@@ -90,15 +90,9 @@ impl Pending {
             .get(&self.name)
             .is_some_and(|hook| Arc::ptr_eq(hook, &self.hook))
             && match &self.origin {
-                Origin::Document { id, version, path } => editor.document(*id).is_some_and(|doc| {
-                    doc.version() == *version
-                        && doc.path() == Some(path)
-                        && self
-                            .hook
-                            .when
-                            .as_ref()
-                            .is_none_or(|when| matches_context(when, doc))
-                }),
+                Origin::Document { id, version, path } => editor
+                    .document(*id)
+                    .is_some_and(|doc| doc.version() == *version && doc.path() == Some(path)),
                 Origin::Workspace(workspace) => {
                     Arc::ptr_eq(workspace, &editor.plugin_events.workspace)
                 }
@@ -149,21 +143,16 @@ impl Editor {
             .iter()
             .filter(|(_, hook)| hook.events.contains(&event))
         {
-            if hook.when.as_ref().is_none_or(|when| {
-                self.document(document)
-                    .is_some_and(|doc| matches_context(when, doc))
-            }) {
-                self.plugin_events.push(Pending {
-                    origin: Origin::Document {
-                        id: document,
-                        version,
-                        path: path.clone(),
-                    },
-                    name: name.clone(),
-                    hook: hook.clone(),
-                    event,
-                });
-            }
+            self.plugin_events.push(Pending {
+                origin: Origin::Document {
+                    id: document,
+                    version,
+                    path: path.clone(),
+                },
+                name: name.clone(),
+                hook: hook.clone(),
+                event,
+            });
         }
     }
 

@@ -1273,6 +1273,10 @@ async fn wasm_document_hooks_run_on_open_and_save() -> anyhow::Result<()> {
 
     keys(&mut app, "A <esc>:write<ret>").await?;
     assert_eq!(messages(&app), ["Saved JSON object"]);
+
+    std::fs::write(root.join("workspace/plain.txt"), "{}\n")?;
+    keys(&mut app, ":open plain.txt<ret>").await?;
+    assert!(messages(&app).is_empty());
     Ok(())
 }
 

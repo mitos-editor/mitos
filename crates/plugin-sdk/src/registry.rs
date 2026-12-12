@@ -3,7 +3,7 @@ use crate::{
     Context, Result,
 };
 
-pub use registry::{Event, Filter};
+pub use registry::Event;
 
 /// Events delivered to one handler. Pass an event or an array of events to `Plugin::on`.
 pub struct Events(Vec<Event>);
@@ -38,32 +38,10 @@ impl Plugin {
         description: &str,
         handler: impl Fn(&Context, &[String]) -> Result + 'static,
     ) {
-        self.add_command(name, description, None, handler);
-    }
-
-    /// Add a command that is available only in matching buffers.
-    pub fn command_when(
-        &mut self,
-        name: &str,
-        description: &str,
-        filter: Filter,
-        handler: impl Fn(&Context, &[String]) -> Result + 'static,
-    ) {
-        self.add_command(name, description, Some(filter), handler);
-    }
-
-    fn add_command(
-        &mut self,
-        name: &str,
-        description: &str,
-        when: Option<Filter>,
-        handler: impl Fn(&Context, &[String]) -> Result + 'static,
-    ) {
         self.commands.push((
             Command {
                 name: name.into(),
                 description: description.into(),
-                when,
             },
             Box::new(handler),
         ));
@@ -75,30 +53,10 @@ impl Plugin {
         events: impl Into<Events>,
         handler: impl Fn(&Context, Event) -> Result + 'static,
     ) {
-        self.add_hook(events.into(), None, handler);
-    }
-
-    /// Run a callback when an editor event occurs in a matching buffer.
-    pub fn on_when(
-        &mut self,
-        events: impl Into<Events>,
-        filter: Filter,
-        handler: impl Fn(&Context, Event) -> Result + 'static,
-    ) {
-        self.add_hook(events.into(), Some(filter), handler);
-    }
-
-    fn add_hook(
-        &mut self,
-        events: Events,
-        when: Option<Filter>,
-        handler: impl Fn(&Context, Event) -> Result + 'static,
-    ) {
         self.hooks.push((
             Hook {
                 name: String::new(),
-                events: events.0,
-                when,
+                events: events.into().0,
             },
             Box::new(handler),
         ));

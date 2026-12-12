@@ -6,7 +6,7 @@ use sha2::{Digest as _, Sha256};
 
 use crate::{
     read_bounded, runtime::catalog_bindings as bindings, valid_identifier, Command, Hook,
-    PluginEvent, PluginFilter,
+    PluginEvent,
 };
 
 pub(super) const FILE_NAME: &str = "registrations.toml";
@@ -35,22 +35,12 @@ pub(super) struct Registration {
     bytes: usize,
 }
 
-impl From<bindings::Filter> for PluginFilter {
-    fn from(filter: bindings::Filter) -> Self {
-        Self {
-            language: filter.language,
-            file_suffix: filter.file_suffix,
-        }
-    }
-}
-
 impl Registration {
     pub fn register(&mut self, spec: bindings::Command) -> Result<()> {
         self.insert_command(
             spec.name,
             Command {
                 description: spec.description,
-                when: spec.when.map(Into::into),
             },
         )
     }
@@ -73,7 +63,6 @@ impl Registration {
                     bindings::Event::WorkspaceOpen => PluginEvent::WorkspaceOpen,
                 })
                 .collect(),
-            when: spec.when.map(Into::into),
         };
         validate_hook(&spec.name, &hook)?;
         self.check_entry(&spec.name, &hook)?;
@@ -170,7 +159,7 @@ impl Registrations {
 }
 
 fn validate_command(name: &str, command: &Command) -> Result<()> {
-    validate_filter(name, command.when.as_ref())?;
+    validate_name(name)?;
     ensure!(
         !command.description.trim().is_empty(),
         "missing description for '{name}'"
@@ -179,11 +168,7 @@ fn validate_command(name: &str, command: &Command) -> Result<()> {
 }
 
 fn validate_hook(name: &str, hook: &Hook) -> Result<()> {
-    validate_filter(name, hook.when.as_ref())?;
-    ensure!(
-        hook.when.is_none() || !hook.events.contains(&PluginEvent::WorkspaceOpen),
-        "'{name}' cannot use a buffer filter for workspace-open"
-    );
+    validate_name(name)?;
     ensure!(
         !hook.events.is_empty(),
         "'{name}' must subscribe to an event"
@@ -198,23 +183,10 @@ fn validate_hook(name: &str, hook: &Hook) -> Result<()> {
     Ok(())
 }
 
-fn validate_filter(name: &str, filter: Option<&PluginFilter>) -> Result<()> {
+fn validate_name(name: &str) -> Result<()> {
     ensure!(
         valid_identifier(name),
         "invalid plugin registration name '{name}'"
     );
-    if let Some(filter) = filter {
-        ensure!(
-            filter
-                .language
-                .as_deref()
-                .is_none_or(|value| !value.is_empty())
-                && filter
-                    .file_suffix
-                    .as_deref()
-                    .is_none_or(|value| !value.is_empty()),
-            "'{name}' has an empty filter value"
-        );
-    }
     Ok(())
 }

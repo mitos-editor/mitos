@@ -6,7 +6,7 @@ mod registry;
 pub use context::{
     BufferSnapshot, Context, Diagnostic, FilePosition, Location, ProcessOutput, Range, Severity,
 };
-pub use registry::{Event, Events, Filter, Plugin};
+pub use registry::{Event, Events, Plugin};
 
 /// An error message returned to Mitos.
 pub type Result<T = ()> = std::result::Result<T, String>;
