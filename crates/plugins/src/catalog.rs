@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, fmt::Write as _, path::Path};
+use std::{collections::BTreeMap, fmt::Write as _, path::Path, sync::Arc};
 
 use anyhow::{ensure, Result};
 use serde::{Deserialize, Serialize};
@@ -13,13 +13,13 @@ pub(super) const FILE_NAME: &str = "registrations.toml";
 const MAX_CATALOG_BYTES: u64 = 64 * 1024;
 const MAX_REGISTRATIONS: usize = 256;
 
-#[derive(Default, Deserialize, Serialize)]
+#[derive(Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Registrations {
     #[serde(default)]
-    pub commands: BTreeMap<String, Command>,
+    pub commands: BTreeMap<String, Arc<Command>>,
     #[serde(default)]
-    pub hooks: BTreeMap<String, Hook>,
+    pub hooks: BTreeMap<String, Arc<Hook>>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -58,7 +58,7 @@ impl Registration {
     fn insert_command(&mut self, name: String, command: Command) -> Result<()> {
         validate_command(&name, &command)?;
         self.check_entry(&name, &command)?;
-        self.registrations.commands.insert(name, command);
+        self.registrations.commands.insert(name, Arc::new(command));
         Ok(())
     }
 
@@ -70,13 +70,14 @@ impl Registration {
                 .map(|event| match event {
                     bindings::Event::DocumentOpen => PluginEvent::DocumentOpen,
                     bindings::Event::PostSave => PluginEvent::PostSave,
+                    bindings::Event::WorkspaceOpen => PluginEvent::WorkspaceOpen,
                 })
                 .collect(),
             when: spec.when.map(Into::into),
         };
         validate_hook(&spec.name, &hook)?;
         self.check_entry(&spec.name, &hook)?;
-        self.registrations.hooks.insert(spec.name, hook);
+        self.registrations.hooks.insert(spec.name, Arc::new(hook));
         Ok(())
     }
 
@@ -99,16 +100,22 @@ impl Registration {
         Ok(())
     }
 
-    pub fn finish(self, bytes: &[u8]) -> Result<Catalog> {
+    pub fn finish(self) -> Result<Registrations> {
         self.registrations.validate()?;
-        Ok(Catalog {
-            digest: digest(bytes),
-            registrations: self.registrations,
-        })
+        Ok(self.registrations)
     }
 }
 
 impl Catalog {
+    pub fn new(bytes: &[u8], registrations: Registrations) -> Result<Self> {
+        let catalog = Self {
+            digest: digest(bytes),
+            registrations,
+        };
+        catalog.encode()?;
+        Ok(catalog)
+    }
+
     pub fn read(directory: &Path) -> Result<Self> {
         let bytes = read_bounded(&directory.join(FILE_NAME), MAX_CATALOG_BYTES)?;
         let catalog: Self = toml::from_str(std::str::from_utf8(&bytes)?)?;
@@ -173,6 +180,10 @@ fn validate_command(name: &str, command: &Command) -> Result<()> {
 
 fn validate_hook(name: &str, hook: &Hook) -> Result<()> {
     validate_filter(name, hook.when.as_ref())?;
+    ensure!(
+        hook.when.is_none() || !hook.events.contains(&PluginEvent::WorkspaceOpen),
+        "'{name}' cannot use a buffer filter for workspace-open"
+    );
     ensure!(
         !hook.events.is_empty(),
         "'{name}' must subscribe to an event"

@@ -2,6 +2,11 @@ use anyhow::{ensure, Context as _, Result};
 
 use crate::{check_strings, ProcessOutput, MAX_ARGUMENTS, MAX_STATUS_BYTES};
 
+pub struct BackgroundProcess {
+    pub program: String,
+    pub args: Vec<String>,
+}
+
 pub type RunProcess = dyn Fn(String, Vec<String>) -> Result<ProcessOutput> + Send;
 type FindRunnable = dyn Fn(&str, &regex::Regex) -> Option<String> + Send;
 
@@ -12,22 +17,7 @@ pub struct ToolContext {
 
 impl ToolContext {
     pub(super) fn run_process(&self, program: String, args: Vec<String>) -> Result<ProcessOutput> {
-        ensure!(
-            program.len() <= MAX_STATUS_BYTES
-                && program
-                    .bytes()
-                    .next()
-                    .is_some_and(|byte| byte.is_ascii_alphanumeric())
-                && program
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte)),
-            "plugin process must name an executable on PATH"
-        );
-        check_strings(&args, MAX_ARGUMENTS, "process arguments")?;
-        ensure!(
-            !args.iter().any(|arg| arg.contains('\0')),
-            "plugin process arguments contain a NUL byte"
-        );
+        validate_process(&program, &args)?;
         (self.run_process)(program, args)
     }
 
@@ -41,4 +31,24 @@ impl ToolContext {
         let pattern = regex::Regex::new(name_pattern).context("invalid runnable name pattern")?;
         Ok((self.find_runnable)(kind, &pattern))
     }
+}
+
+pub(super) fn validate_process(program: &str, args: &[String]) -> Result<()> {
+    ensure!(
+        program.len() <= MAX_STATUS_BYTES
+            && program
+                .bytes()
+                .next()
+                .is_some_and(|byte| byte.is_ascii_alphanumeric())
+            && program
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte)),
+        "plugin process must name an executable on PATH"
+    );
+    check_strings(args, MAX_ARGUMENTS, "process arguments")?;
+    ensure!(
+        !args.iter().any(|arg| arg.contains('\0')),
+        "plugin process arguments contain a NUL byte"
+    );
+    Ok(())
 }

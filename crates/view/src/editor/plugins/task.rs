@@ -14,7 +14,7 @@ use crate::{editing, DocumentId, Editor, ViewId};
 
 pub struct PluginTask {
     target: ToolTarget,
-    document: DocumentContext,
+    document: Option<DocumentContext>,
     syntax: Option<SyntaxContext>,
     invocation: Invocation,
 }
@@ -71,11 +71,20 @@ impl Editor {
     pub(super) fn prepare_plugin_hook(
         &mut self,
         name: String,
-        document: DocumentId,
+        document: Option<DocumentId>,
         event: PluginEvent,
     ) -> Result<PluginTask> {
         let invocation = self.plugins.prepare_hook(&name, event)?;
-        self.prepare_plugin_task(name, invocation, document, None)
+        if let Some(document) = document {
+            self.prepare_plugin_task(name, invocation, document, None)
+        } else {
+            Ok(PluginTask {
+                target: self.prepare_plugin_tool_target(name, None),
+                document: None,
+                syntax: None,
+                invocation,
+            })
+        }
     }
 
     fn prepare_plugin_task(
@@ -108,10 +117,10 @@ impl Editor {
                 .map(str::to_owned),
             binary: doc.is_binary(),
         };
-        let target = self.prepare_plugin_tool_target(name, document);
+        let target = self.prepare_plugin_tool_target(name, Some(document));
         Ok(PluginTask {
             target,
-            document: context,
+            document: Some(context),
             syntax,
             invocation,
         })
@@ -129,9 +138,9 @@ impl Editor {
     pub(super) fn finish_plugin_hook(
         &mut self,
         finished: FinishedPlugin,
-        document: DocumentId,
+        document: Option<DocumentId>,
     ) -> Result<bool> {
-        self.finish_plugin_task(finished, Some(document), false)
+        self.finish_plugin_task(finished, document, false)
     }
 
     fn finish_plugin_task(
@@ -152,11 +161,20 @@ impl Editor {
             status,
             replace_selections,
             diagnostics,
+            background_processes,
         }) = self.plugins.finish(completion).transpose()?
         else {
             return Ok(false);
         };
 
+        if !background_processes.is_empty() {
+            self.plugin_background.start(
+                &target.name,
+                &target.workspace,
+                self.workspace_trust.clone(),
+                background_processes,
+            )?;
+        }
         match diagnostics {
             Some(DiagnosticUpdate::Clear) => {
                 self.clear_tool_diagnostics(&target.name);
@@ -197,18 +215,20 @@ impl Editor {
 
 async fn execute(
     target: &ToolTarget,
-    document: DocumentContext,
+    document: Option<DocumentContext>,
     syntax: Option<SyntaxContext>,
     invocation: Invocation,
 ) -> Result<Report> {
-    let source = document.text.clone();
+    let source = document.as_ref().map(|doc| doc.text.clone());
     let (run_process, capture) = target.process_runner();
     let context = ExecutionContext {
         document,
+        workspace: target.workspace.to_str().map(str::to_owned),
+        background_allowed: target.is_trusted(),
         tools: ToolContext {
             find_runnable: Box::new(move |kind, pattern| {
                 let ctx = syntax.as_ref()?;
-                let text = source.slice(..);
+                let text = source.as_ref()?.slice(..);
                 let byte = text.char_to_byte_idx(ctx.cursor) as u32;
                 language::tags::tags_in_range(&ctx.syntax, &ctx.loader, text, None, byte..=byte)
                     .filter(|tag| {

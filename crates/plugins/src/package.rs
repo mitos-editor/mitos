@@ -13,7 +13,8 @@ use crate::{
 
 pub(super) struct Package {
     pub id: String,
-    pub source: Source,
+    pub registrations: catalog::Registrations,
+    source: Source,
     pub runtime: Mutex<Option<Runtime>>,
     pub available: Arc<Semaphore>,
 }
@@ -23,32 +24,41 @@ pub(super) enum Source {
     Development(Vec<u8>),
 }
 
-impl Source {
+impl Package {
+    pub fn new(
+        id: String,
+        source: Source,
+        registrations: catalog::Registrations,
+        runtime: Option<Runtime>,
+    ) -> Self {
+        Self {
+            id,
+            registrations,
+            source,
+            runtime: Mutex::new(runtime),
+            available: Arc::new(Semaphore::new(1)),
+        }
+    }
+
     pub fn load(&self, engine: &Engine) -> Result<Runtime> {
-        match self {
-            Self::File { path, digest } => {
+        let (runtime, registrations) = match &self.source {
+            Source::File { path, digest } => {
                 let bytes =
                     read_component(path).with_context(|| format!("loading {}", path.display()))?;
                 ensure!(
                     catalog::digest(&bytes) == *digest,
                     "plugin component has changed; reload or reinstall the plugin"
                 );
-                Runtime::instantiate(engine, &bytes)
-                    .with_context(|| format!("loading {}", path.display()))
+                Runtime::initialize(engine, &bytes)
+                    .with_context(|| format!("loading {}", path.display()))?
             }
-            Self::Development(bytes) => Runtime::instantiate(engine, bytes),
-        }
-    }
-}
-
-impl Package {
-    pub fn new(id: String, source: Source, runtime: Option<Runtime>) -> Self {
-        Self {
-            id,
-            source,
-            runtime: Mutex::new(runtime),
-            available: Arc::new(Semaphore::new(1)),
-        }
+            Source::Development(bytes) => Runtime::initialize(engine, bytes)?,
+        };
+        ensure!(
+            registrations == self.registrations,
+            "plugin registrations changed during initialization; reload or reinstall the plugin"
+        );
+        Ok(runtime)
     }
 }
 
@@ -59,7 +69,6 @@ pub struct PackageLoader {
 }
 
 pub struct PreparedPackage {
-    pub(super) registrations: catalog::Registrations,
     pub(super) package: Package,
     pub(super) _permit: OwnedSemaphorePermit,
 }
@@ -90,15 +99,14 @@ impl PackageLoader {
             "restart Mitos to reload asset-only packages"
         );
         let bytes = read_component(&path)?;
-        let mut runtime = Runtime::instantiate(self.runner.engine()?, &bytes)?;
-        let catalog = runtime.register_commands(&bytes)?;
+        let (runtime, registrations) = Runtime::initialize(self.runner.engine()?, &bytes)?;
         Ok(self.prepare(
             manifest.id,
             Source::File {
                 path,
-                digest: catalog.digest,
+                digest: catalog::digest(&bytes),
             },
-            catalog.registrations,
+            registrations,
             runtime,
         ))
     }
@@ -114,12 +122,11 @@ impl PackageLoader {
             "plugin component exceeds {MAX_SOURCE_BYTES} bytes"
         );
         let manifest = read_manifest(directory, id)?;
-        let mut runtime = Runtime::instantiate(self.runner.engine()?, &bytes)?;
-        let catalog = runtime.register_commands(&bytes)?;
+        let (runtime, registrations) = Runtime::initialize(self.runner.engine()?, &bytes)?;
         Ok(self.prepare(
             manifest.id,
             Source::Development(bytes),
-            catalog.registrations,
+            registrations,
             runtime,
         ))
     }
@@ -132,8 +139,7 @@ impl PackageLoader {
         runtime: Runtime,
     ) -> PreparedPackage {
         PreparedPackage {
-            registrations,
-            package: Package::new(id, source, Some(runtime)),
+            package: Package::new(id, source, registrations, Some(runtime)),
             _permit: self.permit,
         }
     }
