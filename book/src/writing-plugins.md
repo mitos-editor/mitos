@@ -56,8 +56,8 @@ Mitos runs `init` when it prepares your package and when it creates a new live
 instance. Register the same commands and hooks each time. The editor uses
 those registrations to show the commands before it loads the component.
 
-Other languages can generate bindings from the
-[plugin WIT interface](https://github.com/mitos-editor/mitos/blob/main/crates/plugin-sdk/wit/plugin.wit).
+See the [plugin API reference](./plugin-api.md) for the available calls, types,
+and events. Other languages can generate bindings directly from WIT.
 
 ## Try it locally
 
@@ -127,6 +127,11 @@ mitos_plugin::export!(init);
 
 Document hooks can read up to 256 KiB of text and report diagnostics. A hook
 attached to several events uses the same diagnostic source for all of them.
+
+Hooks run in a limited queue. Repeated notifications may be combined, and Mitos
+may drop pending notifications when the queue is full. Keep hooks short. If a
+plugin is already running a callback, a command from that plugin can report
+that it is busy. Run the command again when the callback finishes.
 
 ## Run a tool
 
