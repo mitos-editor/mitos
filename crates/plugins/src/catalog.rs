@@ -1,12 +1,12 @@
 use std::{collections::BTreeMap, fmt::Write as _, path::Path};
 
-use anyhow::{ensure, Context as _, Result};
+use anyhow::{ensure, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
 use crate::{
     read_bounded, runtime::catalog_bindings as bindings, valid_identifier, Command, CommandContext,
-    CommandEvent, Process, Runnable,
+    CommandEvent,
 };
 
 pub(super) const FILE_NAME: &str = "commands.toml";
@@ -28,14 +28,6 @@ pub(super) struct Registration {
 
 impl Registration {
     pub fn register(&mut self, spec: bindings::Command) -> Result<()> {
-        if let bindings::Action::Tool(tool) = &spec.action
-            && let Some(runnable) = &tool.runnable
-        {
-            ensure!(
-                runnable.name.len() as u64 <= MAX_CATALOG_BYTES,
-                "runnable pattern is too large"
-            );
-        }
         let bindings::Command {
             name,
             description,
@@ -43,35 +35,11 @@ impl Registration {
             action,
             on,
         } = spec;
-        let selections = matches!(action, bindings::Action::Selections);
-        let buffer = matches!(action, bindings::Action::Buffer);
-        let (process, runnable) = match action {
-            bindings::Action::Tool(tool) => {
-                let runnable = tool
-                    .runnable
-                    .map(|runnable| {
-                        Ok::<_, anyhow::Error>(Runnable {
-                            kind: runnable.kind,
-                            name: regex::Regex::new(&runnable.name).with_context(|| {
-                                format!("invalid runnable pattern for '{name}'")
-                            })?,
-                        })
-                    })
-                    .transpose()?;
-                (
-                    Some(Process {
-                        program: tool.program,
-                        args: tool.args,
-                    }),
-                    runnable,
-                )
-            }
-            _ => (None, None),
-        };
         let command = Command {
             description,
-            selections,
-            buffer,
+            selections: matches!(action, bindings::Action::Selections),
+            buffer: matches!(action, bindings::Action::Buffer),
+            tool: matches!(action, bindings::Action::Tool),
             when: when.map(|context| CommandContext {
                 language: context.language,
                 file_suffix: context.file_suffix,
@@ -83,8 +51,6 @@ impl Registration {
                     bindings::Event::PostSave => CommandEvent::PostSave,
                 })
                 .collect(),
-            process,
-            runnable,
         };
         self.insert(name, command)
     }
@@ -178,31 +144,15 @@ fn validate_command(name: &str, command: &Command) -> Result<()> {
             "'{name}' has an empty command context value"
         );
     }
-    let has_runnable_arg = command.process.as_ref().is_some_and(|process| {
-        process
-            .args
-            .iter()
-            .any(|arg| arg.contains(crate::RUNNABLE_ARG))
-    });
-    ensure!(
-        has_runnable_arg == command.runnable.is_some(),
-        "'{name}' must declare runnable together with a process argument using {}",
-        crate::RUNNABLE_ARG
-    );
-    if let Some(runnable) = &command.runnable {
-        ensure!(
-            !runnable.kind.is_empty(),
-            "'{name}' has an empty runnable kind"
-        );
-    }
     ensure!(valid_identifier(name), "invalid command name '{name}'");
     ensure!(
         !command.description.trim().is_empty(),
         "missing description for '{name}'"
     );
     ensure!(
-        !command.buffer || (!command.selections && command.process.is_none()),
-        "'{name}' cannot use buffer with selections or process"
+        !(command.buffer && command.selections)
+            && !(command.tool && (command.selections || command.buffer)),
+        "'{name}' must choose one command action"
     );
     if !command.on.is_empty() {
         ensure!(
@@ -213,26 +163,8 @@ fn validate_command(name: &str, command: &Command) -> Result<()> {
             "'{name}' event handlers must specify when.language"
         );
         ensure!(
-            command.buffer || (command.process.is_some() && command.runnable.is_none()),
-            "'{name}' event handlers require a buffer command or a tool without a runnable"
-        );
-    }
-    if let Some(process) = &command.process {
-        ensure!(
-            !command.selections,
-            "'{name}' cannot use both process and selections"
-        );
-        ensure!(
-            process
-                .program
-                .bytes()
-                .next()
-                .is_some_and(|byte| byte.is_ascii_alphanumeric())
-                && process
-                    .program
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte)),
-            "'{name}' process must name an executable on PATH"
+            command.buffer || command.tool,
+            "'{name}' event handlers require a buffer or tool command"
         );
     }
     Ok(())

@@ -101,17 +101,20 @@ text. To clear findings from an earlier run, return an empty diagnostics batch.
 
 ## Run a tool
 
-Use the `tool` action to supply an executable and its arguments. Mitos runs
-the tool from the saved file's directory in a trusted workspace. Export
-`tool-results` to turn the tool's output into a status message and diagnostics
-for files. File paths in those diagnostics are relative to the tool's working
-directory.
+Register the command with the `tool` action and use the `tool-plugin` world.
+Implement `tool-commands.run` to decide what to run. Mitos passes the command
+name and any arguments the user supplied.
 
-For a command like “run the test under the cursor,” add a runnable to the tool
-with a syntax tag `kind` and a `name` regular expression. Use `${runnable}` as
-a placeholder in the arguments. Mitos substitutes the name of the innermost
-matching tag around the cursor. A tool without a runnable can also run on
-document-open or post-save.
+Call the host's `run-process` function with an executable on `PATH` and an
+argument list. Mitos runs it directly from the saved file's directory in a
+trusted workspace and returns the exit code and captured output. The editor
+limits output and run time. Return a status message and any diagnostics.
+File paths in diagnostics are relative to the tool's working directory.
+
+For a command like “run the test under the cursor,” call `find-runnable` with
+a syntax tag kind and a name pattern. Use the returned name to build the
+process arguments. Tool commands can also run on document-open or post-save.
+Those events have no cursor context.
 
 ## Share your plugin
 

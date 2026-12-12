@@ -71,8 +71,13 @@ impl Pending {
 
     fn start(self, editor: &mut Editor) -> anyhow::Result<()> {
         let callbacks = editor.callback_sender().clone();
-        if self.command.process.is_some() {
-            let task = editor.prepare_plugin_tool_for(self.name.clone(), self.document, None)?;
+        if self.command.tool {
+            let task = editor.prepare_plugin_tool_for(
+                self.name.clone(),
+                Vec::new(),
+                self.document,
+                None,
+            )?;
             tokio::spawn(async move {
                 let completed = task.run().await;
                 callbacks
