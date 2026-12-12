@@ -11,6 +11,7 @@ mod grammar_updates;
 mod install;
 mod path;
 mod plugin_pack;
+mod plugin_reference;
 mod scopes;
 mod ts_query_config;
 
@@ -33,6 +34,7 @@ pub mod tasks {
             write(&filename, &contents);
         }
         write("keymap-components.md", &component_keymaps()?);
+        write("plugin-api.md", &crate::plugin_reference::generate()?);
         Ok(())
     }
 

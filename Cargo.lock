@@ -7112,6 +7112,8 @@ dependencies = [
  "toml_edit",
  "ui-core",
  "view",
+ "wit-component 0.263.0",
+ "wit-parser 0.263.0",
  "workspace",
 ]
 
