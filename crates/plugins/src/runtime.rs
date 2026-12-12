@@ -8,7 +8,7 @@ use wasmtime::{
 
 use crate::{
     catalog::{Catalog, Registration},
-    Command,
+    Command, ToolContext,
 };
 
 mod registration {
@@ -44,8 +44,9 @@ pub use buffer::mitos::plugin::diagnostics::Severity;
 pub(crate) use buffer::mitos::plugin::diagnostics::{Batch, Location};
 use buffer::BufferPlugin;
 pub(crate) use exports::mitos::plugin::commands::{Request, Response};
-pub use tool::exports::mitos::plugin::tool_results::ProcessOutput;
-use tool::{exports::mitos::plugin::tool_results::Report, ToolPlugin};
+use tool::mitos::plugin::tool_host;
+use tool::{exports::mitos::plugin::tool_commands::Report, ToolPlugin};
+pub use tool_host::ProcessOutput;
 
 const FUEL: u64 = 10_000_000;
 const MEMORY_LIMIT: usize = 16 * 1024 * 1024;
@@ -67,6 +68,7 @@ pub(crate) struct Runtime {
 struct PluginState {
     limits: StoreLimits,
     registration: Option<Registration>,
+    tool: Option<ToolContext>,
 }
 
 impl PluginState {
@@ -85,6 +87,28 @@ impl catalog_bindings::Host for PluginState {
     }
 }
 
+impl tool_host::Host for PluginState {
+    fn run_process(&mut self, program: String, args: Vec<String>) -> Result<ProcessOutput, String> {
+        self.tool
+            .as_ref()
+            .ok_or("processes can only be run from a tool command".to_owned())?
+            .run_process(program, args)
+            .map_err(|error| format!("{error:#}"))
+    }
+
+    fn find_runnable(
+        &mut self,
+        kind: String,
+        name_pattern: String,
+    ) -> Result<Option<String>, String> {
+        self.tool
+            .as_ref()
+            .ok_or("runnables are only available to tool commands".to_owned())?
+            .find_runnable(&kind, &name_pattern)
+            .map_err(|error| format!("{error:#}"))
+    }
+}
+
 impl Runtime {
     pub(super) fn instantiate(engine: &Engine, bytes: &[u8]) -> Result<Self> {
         let component = Component::from_binary(engine, bytes)?;
@@ -99,6 +123,7 @@ impl Runtime {
                     .instances(16)
                     .build(),
                 registration: None,
+                tool: None,
             },
         );
         store.limiter(|state| &mut state.limits);
@@ -108,6 +133,7 @@ impl Runtime {
         registration::RegistrationPlugin::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| {
             state
         })?;
+        tool_host::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| state)?;
         let instance = linker.instantiate(&mut store, &component)?;
         let registration = registration::RegistrationPlugin::new(&mut store, &instance)
             .map_err(anyhow::Error::from)
@@ -144,16 +170,16 @@ impl Runtime {
     fn validate(&mut self, commands: &BTreeMap<String, Command>) -> Result<()> {
         if commands
             .values()
-            .any(|command| command.process.is_none() && !command.buffer)
+            .any(|command| !command.tool && !command.buffer)
         {
             Plugin::new(&mut self.store, &self.instance)
                 .map_err(anyhow::Error::from)
                 .context("missing or invalid commands export")?;
         }
-        if commands.values().any(|command| command.process.is_some()) {
+        if commands.values().any(|command| command.tool) {
             ToolPlugin::new(&mut self.store, &self.instance)
                 .map_err(anyhow::Error::from)
-                .context("missing or invalid tool-results export")?;
+                .context("missing or invalid tool-commands export")?;
         }
         if commands.values().any(|command| command.buffer) {
             BufferPlugin::new(&mut self.store, &self.instance)
@@ -183,14 +209,19 @@ impl Runtime {
             .call_run(&mut self.store, input)
     }
 
-    pub(crate) fn analyze(
+    pub(crate) fn run_tool(
         &mut self,
         name: &str,
-        output: &ProcessOutput,
+        args: &[String],
+        context: ToolContext,
     ) -> wasmtime::Result<std::result::Result<Report, String>> {
         self.store.set_fuel(FUEL)?;
-        ToolPlugin::new(&mut self.store, &self.instance)?
-            .mitos_plugin_tool_results()
-            .call_analyze(&mut self.store, name, output)
+        let tool = ToolPlugin::new(&mut self.store, &self.instance)?;
+        self.store.data_mut().tool = Some(context);
+        let result = tool
+            .mitos_plugin_tool_commands()
+            .call_run(&mut self.store, name, args);
+        self.store.data_mut().tool = None;
+        result
     }
 }

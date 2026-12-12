@@ -1,15 +1,13 @@
 wit_bindgen::generate!({ path: "wit", world: "fixture" });
 
-use exports::mitos::plugin::{buffer_commands, commands, registration, tool_results};
-use mitos::plugin::command_registry;
+use exports::mitos::plugin::{buffer_commands, commands, registration, tool_commands};
+use mitos::plugin::{command_registry, tool_host};
 
 struct TextTools;
 
 impl registration::Guest for TextTools {
     fn register() {
-        use command_registry::{
-            register_command, Action, Command, Context, Event, Process, Runnable,
-        };
+        use command_registry::{register_command, Action, Command, Context, Event};
 
         for command in [
             Command {
@@ -36,14 +34,7 @@ impl registration::Guest for TextTools {
             Command {
                 name: "run".into(),
                 description: "Run a matching function.".into(),
-                action: Action::Tool(Process {
-                    program: "go".into(),
-                    args: vec!["test".into(), "-run=^${runnable}$".into()],
-                    runnable: Some(Runnable {
-                        kind: "function".into(),
-                        name: "^Test".into(),
-                    }),
-                }),
+                action: Action::Tool,
                 when: Some(Context {
                     language: Some("go".into()),
                     file_suffix: Some("_test.go".into()),
@@ -102,10 +93,17 @@ impl commands::Guest for TextTools {
     }
 }
 
-impl tool_results::Guest for TextTools {
-    fn analyze(_: String, _: tool_results::ProcessOutput) -> Result<tool_results::Report, String> {
-        Ok(tool_results::Report {
-            status: String::new(),
+impl tool_commands::Guest for TextTools {
+    fn run(_: String, args: Vec<String>) -> Result<tool_commands::Report, String> {
+        let target = tool_host::find_runnable("function", "^Test")?
+            .ok_or("no matching runnable at the cursor")?;
+        let status = if args == ["inspect"] {
+            target
+        } else {
+            tool_host::run_process("go", &["test".into(), format!("-run=^{target}$")])?.stdout
+        };
+        Ok(tool_commands::Report {
+            status,
             diagnostics: mitos::plugin::diagnostics::Batch {
                 text: String::new(),
                 entries: Vec::new(),

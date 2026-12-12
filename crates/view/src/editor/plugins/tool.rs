@@ -12,9 +12,12 @@ use ::diagnostics::DiagnosticProvider;
 use anyhow::{ensure, Context as _, Result};
 use editor_core::line_ending::line_end_char_index;
 use event::{cancelable_future, TaskController, TaskHandle};
-use plugins::{Completion, FileFinding, Invocation, Process, ProcessOutput, ToolReport};
+use plugins::{
+    Completion, FileFinding, Invocation, ProcessOutput, RunnableCandidate, ToolContext, ToolReport,
+};
 use stdx::rope::RopeExt as _;
-use workspace::trust::TrustQuery;
+use tokio::time::Instant;
+use workspace::trust::{TrustQuery, WorkspaceTrust};
 
 use super::diagnostics::new_diagnostic;
 use crate::{features::process, Document, DocumentId, Editor, ViewId};
@@ -55,13 +58,14 @@ struct Target {
     name: String,
     directory: PathBuf,
     workspace: PathBuf,
+    trust: WorkspaceTrust,
     documents: BTreeMap<PathBuf, (DocumentId, i32)>,
     cancel: TaskHandle,
 }
 
 pub struct ToolTask {
     target: Target,
-    process: Process,
+    runnables: Vec<RunnableCandidate>,
     invocation: Invocation,
 }
 
@@ -78,7 +82,7 @@ pub struct ToolFinished {
 impl ToolTask {
     pub async fn run(self) -> ToolFinished {
         let report = cancelable_future(
-            run_process(&self.target.directory, self.process, self.invocation),
+            run_tool(&self.target, self.runnables, self.invocation),
             &self.target.cancel,
         )
         .await;
@@ -90,14 +94,15 @@ impl ToolTask {
 }
 
 impl Editor {
-    pub fn prepare_plugin_tool(&mut self, name: String) -> Result<ToolTask> {
+    pub fn prepare_plugin_tool(&mut self, name: String, args: Vec<String>) -> Result<ToolTask> {
         let (view, doc) = current_ref!(self);
-        self.prepare_plugin_tool_for(name, doc.id(), Some(view.id))
+        self.prepare_plugin_tool_for(name, args, doc.id(), Some(view.id))
     }
 
     pub(super) fn prepare_plugin_tool_for(
         &mut self,
         name: String,
+        args: Vec<String>,
         document: DocumentId,
         view: Option<ViewId>,
     ) -> Result<ToolTask> {
@@ -115,10 +120,7 @@ impl Editor {
                 .is_none_or(|when| super::matches_context(when, doc)),
             "plugin command is unavailable for this buffer"
         );
-        let mut process = command
-            .process
-            .clone()
-            .context("no tool configured for this command")?;
+        ensure!(command.tool, "not a plugin tool command");
         let path = doc
             .path()
             .context("open a saved file to run a plugin tool")?;
@@ -137,29 +139,8 @@ impl Editor {
                 .is_trusted(),
             "trust this workspace with :workspace-trust before running a plugin tool"
         );
-        if let Some(runnable) = &command.runnable {
-            let text = doc.text().slice(..);
-            let view = view.context("a runnable tool requires an originating view")?;
-            let cursor = doc.selection(view).primary().cursor(text);
-            let byte = text.char_to_byte_idx(cursor) as u32;
-            let syntax = doc.syntax().context("buffer syntax is unavailable")?;
-            let nearest =
-                language::tags::tags_in_range(syntax, doc.syntax_loader(), text, None, byte..=byte)
-                    .filter(|tag| {
-                        tag.start <= cursor
-                            && cursor < tag.end
-                            && tag.kind.as_str() == runnable.kind
-                            && runnable.name.is_match(&tag.name)
-                    })
-                    .min_by_key(|tag| tag.end - tag.start)
-                    .context("no matching runnable at the cursor")?;
-            for arg in &mut process.args {
-                if arg.contains(plugins::RUNNABLE_ARG) {
-                    *arg = arg.replace(plugins::RUNNABLE_ARG, &nearest.name);
-                }
-            }
-        }
-        let invocation = self.plugins.prepare(&name, Vec::new(), None, None)?;
+        let runnables = view.map_or_else(Vec::new, |view| runnables_at_cursor(doc, view));
+        let invocation = self.plugins.prepare(&name, args, None, None)?;
         let documents = self
             .documents()
             .filter_map(|doc| Some((doc.path()?.to_path_buf(), (doc.id(), doc.version()))))
@@ -177,10 +158,11 @@ impl Editor {
                 name,
                 directory,
                 workspace,
+                trust: self.workspace_trust.clone(),
                 documents,
                 cancel,
             },
-            process,
+            runnables,
             invocation,
         })
     }
@@ -294,27 +276,80 @@ impl Editor {
     }
 }
 
-async fn run_process(directory: &Path, config: Process, invocation: Invocation) -> Result<Report> {
-    let invocation = tokio::task::spawn_blocking(move || invocation.prepare_tool()).await??;
-    let before = file_stamps(directory).await?;
-    let mut command = tokio::process::Command::new(&config.program);
-    command.current_dir(directory).args(&config.args);
-    let output = tokio::time::timeout(
-        PROCESS_TIMEOUT,
-        process::limited_output(command, OUTPUT_BYTES),
-    )
-    .await
-    .context("plugin tool timed out")?
-    .with_context(|| format!("running {}", config.program))?;
-    let mut stamps = file_stamps(directory).await?;
+fn runnables_at_cursor(doc: &Document, view: ViewId) -> Vec<RunnableCandidate> {
+    let Some(syntax) = doc.syntax() else {
+        return Vec::new();
+    };
+    let text = doc.text().slice(..);
+    let cursor = doc.selection(view).primary().cursor(text);
+    let byte = text.char_to_byte_idx(cursor) as u32;
+    let mut tags =
+        language::tags::tags_in_range(syntax, doc.syntax_loader(), text, None, byte..=byte)
+            .filter(|tag| tag.start <= cursor && cursor < tag.end)
+            .take(plugins::MAX_SELECTIONS)
+            .collect::<Vec<_>>();
+    tags.sort_by_key(|tag| tag.end - tag.start);
+    tags.into_iter()
+        .map(|tag| RunnableCandidate {
+            kind: tag.kind.as_str().to_owned(),
+            name: tag.name,
+        })
+        .collect()
+}
+
+async fn run_tool(
+    target: &Target,
+    runnables: Vec<RunnableCandidate>,
+    invocation: Invocation,
+) -> Result<Report> {
+    let before = file_stamps(&target.directory).await?;
+    let directory = target.directory.clone();
+    let cancel = target.cancel.clone();
+    let workspace = target.workspace.clone();
+    let trust = target.trust.clone();
+    let deadline = Instant::now() + PROCESS_TIMEOUT;
+    let runtime = tokio::runtime::Handle::current();
+    let context = ToolContext {
+        runnables,
+        run_process: Box::new(move |program, args| {
+            ensure!(
+                trust
+                    .query(&workspace, TrustQuery::PluginProcess)
+                    .is_trusted(),
+                "trust this workspace with :workspace-trust before running a plugin tool"
+            );
+            runtime
+                .block_on(cancelable_future(
+                    run_process(&directory, program, args, deadline),
+                    &cancel,
+                ))
+                .context("plugin tool was cancelled")?
+        }),
+    };
+    let completion = tokio::task::spawn_blocking(move || invocation.run_tool(context)).await?;
+    let mut stamps = file_stamps(&target.directory).await?;
     stamps.retain(|path, after| before.get(path) == Some(after));
-    let output = ProcessOutput {
+    Ok(Report { stamps, completion })
+}
+
+async fn run_process(
+    directory: &Path,
+    program: String,
+    args: Vec<String>,
+    deadline: Instant,
+) -> Result<ProcessOutput> {
+    ensure!(Instant::now() < deadline, "plugin tool timed out");
+    let mut command = tokio::process::Command::new(&program);
+    command.current_dir(directory).args(args);
+    let output = tokio::time::timeout_at(deadline, process::limited_output(command, OUTPUT_BYTES))
+        .await
+        .context("plugin tool timed out")?
+        .with_context(|| format!("running {program}"))?;
+    Ok(ProcessOutput {
         exit_code: output.status.code(),
         stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
         stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
-    };
-    let completion = tokio::task::spawn_blocking(move || invocation.run_tool(&output)).await?;
-    Ok(Report { stamps, completion })
+    })
 }
 
 async fn file_stamps(directory: &Path) -> Result<BTreeMap<PathBuf, FileStamp>> {

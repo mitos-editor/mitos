@@ -71,8 +71,9 @@ fn finish_package(editor: &mut Editor, result: anyhow::Result<plugins::PreparedP
 pub(in crate::commands) fn run_tool(
     cx: &mut crate::compositor::Context,
     name: String,
+    args: Vec<String>,
 ) -> anyhow::Result<()> {
-    let task = cx.editor.prepare_plugin_tool(name.clone())?;
+    let task = cx.editor.prepare_plugin_tool(name.clone(), args)?;
     let activity = cx.editor.start_activity("Plugin tool", None);
     cx.jobs.callback(async move {
         let finished = task.run().await;

@@ -39,11 +39,16 @@ async fn wasm_runnable_requires_a_matching_tag_at_the_cursor() -> anyhow::Result
     )
     .await?;
 
-    assert!(app.editor.prepare_plugin_tool("tools.run".into()).is_ok());
+    let task = app
+        .editor
+        .prepare_plugin_tool("tools.run".into(), vec!["inspect".into()])?;
+    app.editor.finish_plugin_tool(task.run().await)?;
+    assert_eq!(app.editor.get_status().unwrap().0.as_ref(), "TestOne");
     keys(&mut app, "gg").await?;
-    let Err(error) = app.editor.prepare_plugin_tool("tools.run".into()) else {
-        panic!("matched a runnable at the start of the file");
-    };
+    let task = app
+        .editor
+        .prepare_plugin_tool("tools.run".into(), vec!["inspect".into()])?;
+    let error = app.editor.finish_plugin_tool(task.run().await).unwrap_err();
     assert!(error.to_string().contains("no matching runnable"));
     Ok(())
 }
