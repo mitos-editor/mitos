@@ -369,6 +369,7 @@ impl Editor {
         let diagnostics =
             Editor::doc_diagnostics(&self.language_servers, &self.diagnostics, &document);
         document.replace_language_server_diagnostics(diagnostics);
+        self.restore_tool_diagnostics(&mut document);
         document.set_version_control_head(vcs.head_name);
         self.restore_file_position(&mut document);
         if !document.is_binary()
@@ -388,6 +389,7 @@ impl Editor {
             self.document_mut(id).unwrap().set_diff_base(diff_base);
         }
         self.launch_language_servers(id);
+        self.queue_plugin_event(id, ::plugins::PluginEvent::DocumentOpen);
 
         self.events()
             .clone()
