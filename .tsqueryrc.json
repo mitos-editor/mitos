@@ -1,0 +1,579 @@
+{
+  "$schema": "https://raw.githubusercontent.com/ribru17/ts_query_ls/refs/heads/master/schemas/config.json",
+  "language_retrieval_patterns": [
+    "runtime/queries/([^/]+)/[^/]+\\.scm$"
+  ],
+  "parser_aliases": {
+    "ansible": "yaml",
+    "codeql": "ql",
+    "common-lisp": "commonlisp",
+    "cross-config": "toml",
+    "docker-bake": "hcl",
+    "docker-compose": "yaml",
+    "dune": "scheme",
+    "ecma": "javascript",
+    "ejs": "embedded-template",
+    "env": "bash",
+    "erb": "embedded-template",
+    "git-attributes": "gitattributes",
+    "git-cliff-config": "toml",
+    "git-commit": "gitcommit",
+    "git-ignore": "gitignore",
+    "git-notes": "gitcommit",
+    "github-action": "yaml",
+    "gitlab-ci": "yaml",
+    "gjs": "glimmer-javascript",
+    "gts": "glimmer-typescript",
+    "helm": "gotmpl",
+    "hy": "scheme",
+    "janet": "janet-simple",
+    "jinja": "jinja2",
+    "jjconfig": "toml",
+    "json-ld": "json",
+    "jsonc": "json",
+    "jsx": "javascript",
+    "markdown-rustdoc": "markdown",
+    "markdown.inline": "markdown_inline",
+    "mdx": "markdown",
+    "miseconfig": "toml",
+    "msbuild": "xml",
+    "nestedtext": "yaml",
+    "nunjucks": "jinja2",
+    "packer": "hcl",
+    "pip-requirements": "requirements",
+    "pkgbuild": "bash",
+    "protobuf": "proto",
+    "qml": "qmljs",
+    "quarto": "markdown",
+    "racket": "scheme",
+    "rmarkdown": "markdown",
+    "robots.txt": "robots-txt",
+    "rust-format-args-macro": "rust",
+    "sage": "python",
+    "starlark": "python",
+    "systemd": "ini",
+    "tfvars": "hcl",
+    "tilt": "python",
+    "tsq": "query",
+    "webc": "html",
+    "woodpecker-ci": "yaml"
+  },
+  "parser_install_directories": [
+    "runtime/grammars"
+  ],
+  "valid_captures": {
+    "highlights": {
+      "attribute": "Attributes and decorators; markup tag attributes.",
+      "attribute.builtin": "Syntax highlight scope.",
+      "comment": "Comments.",
+      "comment.block": "Block comments.",
+      "comment.block.documentation": "Syntax highlight scope.",
+      "comment.error": "Error annotations in comments.",
+      "comment.hint": "Hints in comments.",
+      "comment.info": "Informational annotations in comments.",
+      "comment.line": "Line comments.",
+      "comment.line.documentation": "Syntax highlight scope.",
+      "comment.unused": "Intentionally unused bindings and patterns.",
+      "comment.warning": "Warning annotations in comments.",
+      "constant": "Named constants.",
+      "constant.builtin": "Syntax highlight scope.",
+      "constant.builtin.boolean": "Syntax highlight scope.",
+      "constant.character": "Character literals.",
+      "constant.character.escape": "Escape sequences.",
+      "constant.macro": "Preprocessor constants.",
+      "constant.numeric": "Numeric literals.",
+      "constant.numeric.float": "Floating-point literals.",
+      "constant.numeric.integer": "Integer literals.",
+      "constructor": "Constructors and record literals in value position.",
+      "constructor.call": "Syntax highlight scope.",
+      "constructor.declaration": "Syntax highlight scope.",
+      "constructor.definition": "Syntax highlight scope.",
+      "diff": "Version-control changes.",
+      "diff.delta": "Modifications.",
+      "diff.delta.conflict": "Conflicts.",
+      "diff.delta.moved": "Moves and renames.",
+      "diff.minus": "Deletions.",
+      "diff.plus": "Additions.",
+      "embedded": "Embedded expressions.",
+      "error": "Error severity.",
+      "function": "Functions, including references with no known occurrence role.",
+      "function.builtin": "Syntax highlight scope.",
+      "function.builtin.call": "Syntax highlight scope.",
+      "function.call": "Syntax highlight scope.",
+      "function.declaration": "Syntax highlight scope.",
+      "function.definition": "Syntax highlight scope.",
+      "function.macro": "Macros.",
+      "function.macro.call": "Syntax highlight scope.",
+      "function.macro.definition": "Syntax highlight scope.",
+      "function.method": "Member functions and methods.",
+      "function.method.call": "Syntax highlight scope.",
+      "function.method.declaration": "Syntax highlight scope.",
+      "function.method.definition": "Syntax highlight scope.",
+      "function.method.private.call": "Syntax highlight scope.",
+      "function.method.private.definition": "Syntax highlight scope.",
+      "function.method.public.declaration": "Syntax highlight scope.",
+      "function.method.public.definition": "Syntax highlight scope.",
+      "function.method.reference": "Syntax highlight scope.",
+      "function.public.declaration": "Syntax highlight scope.",
+      "function.public.definition": "Syntax highlight scope.",
+      "function.reference": "Syntax highlight scope.",
+      "function.special": "Special compiler or preprocessor functions.",
+      "hint": "Hint severity.",
+      "info": "Information severity.",
+      "keyword": "Language keywords.",
+      "keyword.control": "Control-flow keywords.",
+      "keyword.control.conditional": "Conditional keywords.",
+      "keyword.control.exception": "Exception-handling keywords.",
+      "keyword.control.import": "Import and export keywords.",
+      "keyword.control.repeat": "Loop keywords.",
+      "keyword.control.return": "Return keywords.",
+      "keyword.coroutine": "Coroutine and asynchronous control keywords.",
+      "keyword.directive": "Preprocessor directives.",
+      "keyword.function": "Function declaration keywords.",
+      "keyword.operator": "Word operators.",
+      "keyword.storage": "Storage and declaration keywords.",
+      "keyword.storage.modifier": "Storage modifiers.",
+      "keyword.storage.modifier.mut": "Mutability modifiers.",
+      "keyword.storage.modifier.ref": "Reference modifiers.",
+      "keyword.storage.type": "Type and binding declaration keywords.",
+      "label": "Labels, including CSS selectors.",
+      "markup": "Markup text.",
+      "markup.bold": "Bold text.",
+      "markup.heading": "Headings.",
+      "markup.heading.1": "Level 1 heading text.",
+      "markup.heading.2": "Level 2 heading text.",
+      "markup.heading.3": "Level 3 heading text.",
+      "markup.heading.4": "Level 4 heading text.",
+      "markup.heading.5": "Level 5 heading text.",
+      "markup.heading.6": "Level 6 heading text.",
+      "markup.heading.marker": "Heading markers.",
+      "markup.italic": "Italic text.",
+      "markup.link": "Links.",
+      "markup.link.label": "Link reference labels.",
+      "markup.link.text": "Link descriptions.",
+      "markup.link.url": "Link destinations.",
+      "markup.list": "Lists.",
+      "markup.list.checked": "Checked items.",
+      "markup.list.numbered": "Ordered lists.",
+      "markup.list.unchecked": "Unchecked items.",
+      "markup.list.unnumbered": "Unordered lists.",
+      "markup.normal": "Ordinary rendered documentation.",
+      "markup.quote": "Quotations.",
+      "markup.raw": "Raw text and code.",
+      "markup.raw.block": "Code blocks.",
+      "markup.raw.inline": "Inline code.",
+      "markup.strikethrough": "Strikethrough text.",
+      "markup.underline": "Underlined text.",
+      "namespace": "Namespaces, packages and modules.",
+      "none": "Suppress highlighting for this capture.",
+      "operator": "Symbolic operators.",
+      "operator.control": "Control operators.",
+      "operator.special": "Language-specific operators.",
+      "punctuation": "Punctuation.",
+      "punctuation.bracket": "Brackets and parentheses.",
+      "punctuation.bracket.special": "Syntax highlight scope.",
+      "punctuation.delimiter": "Separators and delimiters.",
+      "punctuation.delimiter.special": "Syntax highlight scope.",
+      "punctuation.special": "Interpolation and other special punctuation.",
+      "special": "Legacy language-specific syntax.",
+      "string": "String literals.",
+      "string.code": "Code strings.",
+      "string.documentation": "Syntax highlight scope.",
+      "string.regexp": "Regular expressions.",
+      "string.special": "Special string literals.",
+      "string.special.format": "Formatting placeholders.",
+      "string.special.path": "Paths.",
+      "string.special.subscript": "Subscript text.",
+      "string.special.superscript": "Superscript text.",
+      "string.special.symbol": "Atoms and symbols.",
+      "string.special.url": "URLs.",
+      "tag": "Markup tags.",
+      "tag.builtin": "Syntax highlight scope.",
+      "tag.delimiter": "Markup tag delimiters.",
+      "tag.special": "Special markup tags.",
+      "type": "Types.",
+      "type.alias": "Type aliases.",
+      "type.alias.definition": "Syntax highlight scope.",
+      "type.builtin": "Syntax highlight scope.",
+      "type.class": "Classes.",
+      "type.class.definition": "Syntax highlight scope.",
+      "type.definition": "Syntax highlight scope.",
+      "type.enum": "Enumeration types.",
+      "type.enum.definition": "Syntax highlight scope.",
+      "type.enum.variant": "Enumeration variants.",
+      "type.enum.variant.builtin": "Syntax highlight scope.",
+      "type.interface": "Interfaces.",
+      "type.interface.definition": "Syntax highlight scope.",
+      "type.parameter": "Generic type parameters.",
+      "type.struct": "Structs and records.",
+      "type.struct.definition": "Syntax highlight scope.",
+      "type.trait": "Traits.",
+      "type.trait.definition": "Syntax highlight scope.",
+      "type.union": "Unions.",
+      "type.union.definition": "Syntax highlight scope.",
+      "variable": "Variables.",
+      "variable.builtin": "Syntax highlight scope.",
+      "variable.builtin.mutable": "Syntax highlight scope.",
+      "variable.mutable": "Syntax highlight scope.",
+      "variable.other": "Other variable-like identifiers.",
+      "variable.other.member": "Fields and member properties.",
+      "variable.other.member.private": "Syntax highlight scope.",
+      "variable.parameter": "Function and method parameters.",
+      "variable.parameter.builtin": "Syntax highlight scope.",
+      "variable.parameter.mutable": "Syntax highlight scope.",
+      "variable.special": "Language-specific variables.",
+      "warning": "Warning severity."
+    },
+    "locals": {
+      "local.definition.attribute": "Definition of a local symbol with this highlight class.",
+      "local.definition.constant": "Definition of a local symbol with this highlight class.",
+      "local.definition.constructor": "Definition of a local symbol with this highlight class.",
+      "local.definition.function": "Definition of a local symbol with this highlight class.",
+      "local.definition.function.macro": "Definition of a local symbol with this highlight class.",
+      "local.definition.function.method": "Definition of a local symbol with this highlight class.",
+      "local.definition.namespace": "Definition of a local symbol with this highlight class.",
+      "local.definition.operator": "Definition of a local symbol with this highlight class.",
+      "local.definition.string.special": "Definition of a local symbol with this highlight class.",
+      "local.definition.string.special.symbol": "Definition of a local symbol with this highlight class.",
+      "local.definition.type": "Definition of a local symbol with this highlight class.",
+      "local.definition.type.parameter": "Definition of a local symbol with this highlight class.",
+      "local.definition.variable": "Definition of a local symbol with this highlight class.",
+      "local.definition.variable.builtin": "Definition of a local symbol with this highlight class.",
+      "local.definition.variable.builtin.mutable": "Definition of a local symbol with this highlight class.",
+      "local.definition.variable.mutable": "Definition of a local symbol with this highlight class.",
+      "local.definition.variable.other.member": "Definition of a local symbol with this highlight class.",
+      "local.definition.variable.parameter": "Definition of a local symbol with this highlight class.",
+      "local.definition.variable.parameter.mutable": "Definition of a local symbol with this highlight class.",
+      "local.reference": "Reference to a local definition.",
+      "local.scope": "Scope for local definitions."
+    },
+    "injections": {
+      "attribute": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "dc": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "dd": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "exec": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "function.macro": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "injection.content": "Content to parse as an injected language.",
+      "injection.filename": "Filename used to identify the injected language.",
+      "injection.language": "Language name for the injected content.",
+      "injection.shebang": "Shebang used to identify the injected language.",
+      "interpolator": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "key": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "key-name": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "methodName": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "name": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "section_name": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "table-name": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "util": "Auxiliary capture used by a predicate; not a Mitos feature capture."
+    },
+    "indents": {
+      "align": "Align with the anchor.",
+      "anchor": "Anchor for alignment.",
+      "assign-sym": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "else": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "expr-content": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "expr-end": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "expr-start": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "extend": "Extend the indentation scope.",
+      "extend.prevent-once": "Prevent an extension once.",
+      "first": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "in": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "indent": "Increase indentation.",
+      "indent.always": "Always increase indentation.",
+      "item": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "key": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "opaque": "Ignore indentation inside this node.",
+      "outdent": "Decrease indentation.",
+      "outdent.always": "Always decrease indentation.",
+      "outer": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "pattern-guard": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "second": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "val": "Auxiliary capture used by a predicate; not a Mitos feature capture."
+    },
+    "folds": {
+      "fold": "Foldable region."
+    },
+    "rainbows": {
+      "rainbow.scope": "Scope for rainbow bracket nesting.",
+      "rainbow.bracket": "Bracket colored by nesting depth."
+    },
+    "spellcheck": {
+      "spell": "Enable spell checking.",
+      "nospell": "Disable spell checking."
+    },
+    "tags": {
+      "name": "Name of a definition.",
+      "definition.class": "Definition of a class.",
+      "definition.constant": "Definition of a constant.",
+      "definition.enum": "Definition of an enum.",
+      "definition.field": "Definition of a field.",
+      "definition.function": "Definition of a function.",
+      "definition.interface": "Definition of an interface.",
+      "definition.macro": "Definition of a macro.",
+      "definition.module": "Definition of a module.",
+      "definition.section": "Definition of a section.",
+      "definition.struct": "Definition of a struct.",
+      "definition.type": "Definition of a type.",
+      "doc": "Documentation capture used by tag directives, which Mitos currently ignores.",
+      "ignore": "Auxiliary capture used by tag predicates.",
+      "reference.call": "Call-site reference; not currently emitted by Mitos symbol pickers.",
+      "reference.class": "Class reference; not currently emitted by Mitos symbol pickers.",
+      "reference.constant": "Constant reference; not currently emitted by Mitos symbol pickers.",
+      "reference.interface": "Interface reference; not currently emitted by Mitos symbol pickers.",
+      "reference.module": "Module reference; not currently emitted by Mitos symbol pickers.",
+      "reference.type": "Type reference; not currently emitted by Mitos symbol pickers.",
+      "reference.union": "Union reference; not currently emitted by Mitos symbol pickers."
+    },
+    "textobjects": {
+      "attr_name": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "class.around": "Around range for a class textobject.",
+      "class.inside": "Inside range for a class textobject.",
+      "class.movement": "Movement range for a class textobject.",
+      "class_const": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "class_method": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "comment.around": "Around range for a comment textobject.",
+      "comment.inside": "Inside range for a comment textobject.",
+      "comment.movement": "Movement range for a comment textobject.",
+      "entry.around": "Around range for an entry textobject.",
+      "entry.inside": "Inside range for an entry textobject.",
+      "entry.movement": "Movement range for an entry textobject.",
+      "function.around": "Around range for a function textobject.",
+      "function.inside": "Inside range for a function textobject.",
+      "function.movement": "Movement range for a function textobject.",
+      "parameter.around": "Around range for a parameter textobject.",
+      "parameter.inside": "Inside range for a parameter textobject.",
+      "parameter.movement": "Movement range for a parameter textobject.",
+      "test.around": "Around range for a test textobject.",
+      "test.inside": "Inside range for a test textobject.",
+      "test.movement": "Movement range for a test textobject.",
+      "xml-element.around": "Around range for an XML element textobject.",
+      "xml-element.inside": "Inside range for an XML element textobject.",
+      "xml-element.movement": "Movement range for an XML element textobject."
+    }
+  },
+  "valid_predicates": {
+    "eq": {
+      "description": "Compare captured text with another capture or string.",
+      "parameters": [
+        {
+          "type": "capture"
+        },
+        {
+          "type": "any"
+        }
+      ],
+      "not": true
+    },
+    "any-eq": {
+      "description": "Compare any captured node with another capture or string.",
+      "parameters": [
+        {
+          "type": "capture"
+        },
+        {
+          "type": "any"
+        }
+      ],
+      "not": false
+    },
+    "any-not-eq": {
+      "description": "Test whether any captured node differs from another capture or string.",
+      "parameters": [
+        {
+          "type": "capture"
+        },
+        {
+          "type": "any"
+        }
+      ],
+      "not": false
+    },
+    "match": {
+      "description": "Match captured text against a regular expression.",
+      "parameters": [
+        {
+          "type": "capture"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "not": true
+    },
+    "any-match": {
+      "description": "Match any captured node against a regular expression.",
+      "parameters": [
+        {
+          "type": "capture"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "not": false
+    },
+    "any-not-match": {
+      "description": "Test whether any captured node does not match a regular expression.",
+      "parameters": [
+        {
+          "type": "capture"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "not": false
+    },
+    "any-of": {
+      "description": "Match captured text against any of the strings.",
+      "parameters": [
+        {
+          "type": "capture"
+        },
+        {
+          "type": "string",
+          "arity": "variadic"
+        }
+      ],
+      "not": true
+    },
+    "is": {
+      "description": "Test a query property; support depends on query type.",
+      "parameters": [
+        {
+          "type": "string",
+          "constraint": {
+            "enum": [
+              "local"
+            ]
+          }
+        }
+      ],
+      "not": false
+    },
+    "is-not": {
+      "description": "Test the absence of a query property; support depends on query type.",
+      "parameters": [
+        {
+          "type": "string",
+          "constraint": {
+            "enum": [
+              "local"
+            ]
+          }
+        }
+      ],
+      "not": false
+    },
+    "same-line": {
+      "description": "Test whether two captures start on the same line in an indent query.",
+      "parameters": [
+        {
+          "type": "capture"
+        },
+        {
+          "type": "capture"
+        }
+      ],
+      "not": true
+    },
+    "one-line": {
+      "description": "Test whether a capture spans one line in an indent query.",
+      "parameters": [
+        {
+          "type": "capture"
+        }
+      ],
+      "not": true
+    },
+    "not-kind-eq": {
+      "description": "Test whether a capture has a different node kind in an indent query.",
+      "parameters": [
+        {
+          "type": "capture"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "not": false
+    }
+  },
+  "valid_directives": {
+    "set": {
+      "description": "Set a query property; supported properties depend on query type.",
+      "parameters": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "string",
+          "arity": "optional"
+        }
+      ]
+    },
+    "strip": {
+      "description": "Accepted but ignored by Mitos tag queries.",
+      "parameters": [
+        {
+          "type": "capture"
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "select-adjacent": {
+      "description": "Accepted but ignored by Mitos tag queries.",
+      "parameters": [
+        {
+          "type": "capture"
+        },
+        {
+          "type": "capture"
+        }
+      ]
+    },
+    "offset": {
+      "description": "Accepted but ignored by Mitos textobject queries.",
+      "parameters": [
+        {
+          "type": "capture"
+        },
+        {
+          "type": "string",
+          "constraint": "integer"
+        },
+        {
+          "type": "string",
+          "constraint": "integer"
+        },
+        {
+          "type": "string",
+          "constraint": "integer"
+        },
+        {
+          "type": "string",
+          "constraint": "integer"
+        }
+      ]
+    },
+    "make-range": {
+      "description": "Accepted but ignored by Mitos textobject queries.",
+      "parameters": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "capture"
+        },
+        {
+          "type": "capture"
+        }
+      ]
+    }
+  },
+  "diagnostic_options": {
+    "warn_unused_underscore_captures": false
+  }
+}

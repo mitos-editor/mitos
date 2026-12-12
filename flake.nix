@@ -56,6 +56,9 @@
                 rust-analyzer
                 rustfmt
                 mdbook
+                ts_query_ls
+                # For [file:.tsqueryrc.json]
+                vscode-json-languageserver
               ]
               ++ (lib.optional (stdenv.hostPlatform.isx86_64 && stdenv.hostPlatform.isLinux) cargo-tarpaulin)
               ++ (lib.optional stdenv.hostPlatform.isLinux lldb);
