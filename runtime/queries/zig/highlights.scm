@@ -10,6 +10,13 @@
 (payload
   (identifier) @variable.parameter)
 
+; Type Parameter
+
+(parameter
+  name: (identifier) @type
+  type: (builtin_type) @_parameter_type
+  (#eq? @_parameter_type "type"))
+
 ; Types
 
 (parameter

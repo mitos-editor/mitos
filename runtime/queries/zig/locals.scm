@@ -15,6 +15,13 @@
 ] @local.scope
 
 (parameter name: (identifier) @local.definition.variable.parameter)
+
+; Add an exception for type parameters
+(parameter
+  name: (identifier) @local.definition.type
+  type: (builtin_type) @_parameter_type
+  (#eq? @_parameter_type "type"))
+
 (payload (identifier) @local.definition.variable.parameter)
 
 (identifier) @local.reference
