@@ -35,6 +35,8 @@ crystalline = { command = "crystalline", args = ["--stdio"] }
 cs = { command = "cs", args = ["launch", "--contrib", "smithy-language-server", "--", "0"] }
 csharp-ls = { command = "csharp-ls" }
 cuelsp = { command = "cue", args = ["lsp", "serve"] }
+# https://github.com/d2lang/d2/blob/e53d964/docs/LSP.md
+d2 = { command = "d2", args = ["lsp"] }
 dart = { command = "dart", args = ["language-server", "--client-id=mitos"] }
 debian-lsp = { command = "debian-lsp" }
 deno = { command = "deno", args = ["lsp"], config.deno.enable = true }
@@ -3729,6 +3731,7 @@ comment-token = "#"
 indent = { tab-width = 2, unit = "  " }
 formatter = { command = "d2", args = ["fmt", "-"] }
 auto-format = true
+language-servers = ["d2"]
 
 [[grammar]]
 name = "d2"
