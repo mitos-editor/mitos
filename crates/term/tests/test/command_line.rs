@@ -41,14 +41,17 @@ async fn wasm_runnable_requires_a_matching_tag_at_the_cursor() -> anyhow::Result
 
     let task = app
         .editor
-        .prepare_plugin_tool("tools.run".into(), vec!["inspect".into()])?;
-    app.editor.finish_plugin_tool(task.run().await)?;
+        .prepare_plugin_command("tools.run".into(), vec!["inspect".into()])?;
+    app.editor.finish_plugin_command(task.run().await, true)?;
     assert_eq!(app.editor.get_status().unwrap().0.as_ref(), "TestOne");
     keys(&mut app, "gg").await?;
     let task = app
         .editor
-        .prepare_plugin_tool("tools.run".into(), vec!["inspect".into()])?;
-    let error = app.editor.finish_plugin_tool(task.run().await).unwrap_err();
+        .prepare_plugin_command("tools.run".into(), vec!["inspect".into()])?;
+    let error = app
+        .editor
+        .finish_plugin_command(task.run().await, true)
+        .unwrap_err();
     assert!(error.to_string().contains("no matching runnable"));
     Ok(())
 }
@@ -124,7 +127,7 @@ async fn wasm_commands_complete_map_edit_undo_and_reload() -> anyhow::Result<()>
                         .get_status()
                         .unwrap()
                         .0
-                        .contains("unknown command"));
+                        .contains("invalid command"));
                     fs::write(package.join("plugin.toml"), "invalid").unwrap();
                 }),
             ),
@@ -1235,18 +1238,35 @@ config.settings = "user"
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn wasm_document_open_subscribes_before_loading_startup_files() -> anyhow::Result<()> {
-    let Some(root) = isolation::workspace(
-        "test::command_line::wasm_document_open_subscribes_before_loading_startup_files",
-    )?
+async fn wasm_document_hooks_run_on_open_and_save() -> anyhow::Result<()> {
+    let Some(root) =
+        isolation::workspace("test::command_line::wasm_document_hooks_run_on_open_and_save")?
     else {
         return Ok(());
     };
     install_text_tools(&loader::config_dir().join("plugins"), "demo")?;
     let file = root.join("workspace/startup.json");
     std::fs::write(&file, "{}\n")?;
-    let app = AppBuilder::new().with_file(&file, None).build()?;
+    let mut app = AppBuilder::new().with_file(&file, None).build()?;
     assert_eq!(view::doc!(app.editor).language_name(), Some("json"));
+    assert!(!app.editor.plugin_commands().contains_key("demo.lint"));
     assert!(app.editor.plugin_work_pending());
+    tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        run_event_loop_until_idle(&mut app),
+    )
+    .await?;
+    let messages = |app: &term::application::TestApplication| {
+        view::doc!(app.editor)
+            .diagnostics()
+            .iter()
+            .filter(|diagnostic| diagnostic.source.as_deref() == Some("demo.lint"))
+            .map(|diagnostic| diagnostic.message.to_string())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(messages(&app), ["Opened JSON object"]);
+
+    keys(&mut app, "A <esc>:write<ret>").await?;
+    assert_eq!(messages(&app), ["Saved JSON object"]);
     Ok(())
 }

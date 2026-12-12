@@ -5,84 +5,105 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
 use crate::{
-    read_bounded, runtime::catalog_bindings as bindings, valid_identifier, Command, CommandContext,
-    CommandEvent,
+    read_bounded, runtime::catalog_bindings as bindings, valid_identifier, Command, Hook,
+    PluginEvent, PluginFilter,
 };
 
-pub(super) const FILE_NAME: &str = "commands.toml";
+pub(super) const FILE_NAME: &str = "registrations.toml";
 const MAX_CATALOG_BYTES: u64 = 64 * 1024;
-const MAX_COMMANDS: usize = 256;
+const MAX_REGISTRATIONS: usize = 256;
+
+#[derive(Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Registrations {
+    #[serde(default)]
+    pub commands: BTreeMap<String, Command>,
+    #[serde(default)]
+    pub hooks: BTreeMap<String, Hook>,
+}
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Catalog {
     pub digest: String,
-    pub commands: BTreeMap<String, Command>,
+    pub registrations: Registrations,
 }
 
 #[derive(Default)]
 pub(super) struct Registration {
-    commands: BTreeMap<String, Command>,
+    registrations: Registrations,
     bytes: usize,
+}
+
+impl From<bindings::Filter> for PluginFilter {
+    fn from(filter: bindings::Filter) -> Self {
+        Self {
+            language: filter.language,
+            file_suffix: filter.file_suffix,
+        }
+    }
 }
 
 impl Registration {
     pub fn register(&mut self, spec: bindings::Command) -> Result<()> {
-        let bindings::Command {
-            name,
-            description,
-            when,
-            action,
-            on,
-        } = spec;
-        let command = Command {
-            description,
-            selections: matches!(action, bindings::Action::Selections),
-            buffer: matches!(action, bindings::Action::Buffer),
-            tool: matches!(action, bindings::Action::Tool),
-            when: when.map(|context| CommandContext {
-                language: context.language,
-                file_suffix: context.file_suffix,
-            }),
-            on: on
-                .into_iter()
-                .map(|event| match event {
-                    bindings::Event::DocumentOpen => CommandEvent::DocumentOpen,
-                    bindings::Event::PostSave => CommandEvent::PostSave,
-                })
-                .collect(),
-        };
-        self.insert(name, command)
+        self.insert_command(
+            spec.name,
+            Command {
+                description: spec.description,
+                when: spec.when.map(Into::into),
+            },
+        )
     }
 
-    fn insert(&mut self, name: String, command: Command) -> Result<()> {
-        ensure!(
-            self.commands.len() < MAX_COMMANDS,
-            "too many plugin commands"
-        );
+    fn insert_command(&mut self, name: String, command: Command) -> Result<()> {
         validate_command(&name, &command)?;
+        self.check_entry(&name, &command)?;
+        self.registrations.commands.insert(name, command);
+        Ok(())
+    }
+
+    pub fn register_hook(&mut self, spec: bindings::Hook) -> Result<()> {
+        let hook = Hook {
+            events: spec
+                .events
+                .into_iter()
+                .map(|event| match event {
+                    bindings::Event::DocumentOpen => PluginEvent::DocumentOpen,
+                    bindings::Event::PostSave => PluginEvent::PostSave,
+                })
+                .collect(),
+            when: spec.when.map(Into::into),
+        };
+        validate_hook(&spec.name, &hook)?;
+        self.check_entry(&spec.name, &hook)?;
+        self.registrations.hooks.insert(spec.name, hook);
+        Ok(())
+    }
+
+    fn check_entry(&mut self, name: &str, entry: &impl Serialize) -> Result<()> {
         ensure!(
-            !self.commands.contains_key(&name),
-            "duplicate plugin command '{name}'"
+            self.registrations.commands.len() + self.registrations.hooks.len() < MAX_REGISTRATIONS,
+            "too many plugin registrations"
         );
-        let bytes = toml::to_string(&BTreeMap::from([(name.as_str(), &command)]))?.len();
+        ensure!(
+            !self.registrations.commands.contains_key(name)
+                && !self.registrations.hooks.contains_key(name),
+            "duplicate plugin registration '{name}'"
+        );
+        let bytes = toml::to_string(&BTreeMap::from([(name, entry)]))?.len();
         ensure!(
             (self.bytes + bytes) as u64 <= MAX_CATALOG_BYTES,
-            "plugin command catalog exceeds {MAX_CATALOG_BYTES} bytes"
+            "plugin registration catalog exceeds {MAX_CATALOG_BYTES} bytes"
         );
         self.bytes += bytes;
-        self.commands.insert(name, command);
         Ok(())
     }
 
     pub fn finish(self, bytes: &[u8]) -> Result<Catalog> {
-        ensure!(
-            !self.commands.is_empty(),
-            "expected at least one command from plugin.wasm"
-        );
+        self.registrations.validate()?;
         Ok(Catalog {
             digest: digest(bytes),
-            commands: self.commands,
+            registrations: self.registrations,
         })
     }
 }
@@ -96,7 +117,7 @@ impl Catalog {
                 && catalog.digest.bytes().all(|byte| byte.is_ascii_hexdigit()),
             "invalid plugin component digest"
         );
-        validate(&catalog.commands)?;
+        catalog.registrations.validate()?;
         Ok(catalog)
     }
 
@@ -104,7 +125,7 @@ impl Catalog {
         let source = toml::to_string(self)?;
         ensure!(
             source.len() as u64 <= MAX_CATALOG_BYTES,
-            "plugin command catalog exceeds {MAX_CATALOG_BYTES} bytes"
+            "plugin registration catalog exceeds {MAX_CATALOG_BYTES} bytes"
         );
         Ok(source)
     }
@@ -119,52 +140,69 @@ pub(super) fn digest(bytes: &[u8]) -> String {
     hex
 }
 
-fn validate(commands: &BTreeMap<String, Command>) -> Result<()> {
-    ensure!(
-        !commands.is_empty(),
-        "expected at least one command from plugin.wasm"
-    );
-    ensure!(commands.len() <= MAX_COMMANDS, "too many plugin commands");
-    for (name, command) in commands {
-        validate_command(name, command)?;
+impl Registrations {
+    fn validate(&self) -> Result<()> {
+        let count = self.commands.len() + self.hooks.len();
+        ensure!(
+            count > 0,
+            "expected at least one command or hook from plugin.wasm"
+        );
+        ensure!(count <= MAX_REGISTRATIONS, "too many plugin registrations");
+        for (name, command) in &self.commands {
+            validate_command(name, command)?;
+        }
+        for (name, hook) in &self.hooks {
+            ensure!(
+                !self.commands.contains_key(name),
+                "duplicate plugin registration '{name}'"
+            );
+            validate_hook(name, hook)?;
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 fn validate_command(name: &str, command: &Command) -> Result<()> {
-    if let Some(when) = &command.when {
-        ensure!(
-            when.language
-                .as_deref()
-                .is_none_or(|value| !value.is_empty())
-                && when
-                    .file_suffix
-                    .as_deref()
-                    .is_none_or(|value| !value.is_empty()),
-            "'{name}' has an empty command context value"
-        );
-    }
-    ensure!(valid_identifier(name), "invalid command name '{name}'");
+    validate_filter(name, command.when.as_ref())?;
     ensure!(
         !command.description.trim().is_empty(),
         "missing description for '{name}'"
     );
+    Ok(())
+}
+
+fn validate_hook(name: &str, hook: &Hook) -> Result<()> {
+    validate_filter(name, hook.when.as_ref())?;
     ensure!(
-        !(command.buffer && command.selections)
-            && !(command.tool && (command.selections || command.buffer)),
-        "'{name}' must choose one command action"
+        !hook.events.is_empty(),
+        "'{name}' must subscribe to an event"
     );
-    if !command.on.is_empty() {
+    ensure!(
+        hook.events
+            .iter()
+            .enumerate()
+            .all(|(index, event)| !hook.events[..index].contains(event)),
+        "'{name}' subscribes to the same event twice"
+    );
+    Ok(())
+}
+
+fn validate_filter(name: &str, filter: Option<&PluginFilter>) -> Result<()> {
+    ensure!(
+        valid_identifier(name),
+        "invalid plugin registration name '{name}'"
+    );
+    if let Some(filter) = filter {
         ensure!(
-            command
-                .when
-                .as_ref()
-                .is_some_and(|when| when.language.is_some()),
-            "'{name}' event handlers must specify when.language"
-        );
-        ensure!(
-            command.buffer || command.tool,
-            "'{name}' event handlers require a buffer or tool command"
+            filter
+                .language
+                .as_deref()
+                .is_none_or(|value| !value.is_empty())
+                && filter
+                    .file_suffix
+                    .as_deref()
+                    .is_none_or(|value| !value.is_empty()),
+            "'{name}' has an empty filter value"
         );
     }
     Ok(())
