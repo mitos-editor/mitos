@@ -55,6 +55,13 @@ impl Editor {
         self.plugins.is_running() || !self.plugin_events.is_empty()
     }
 
+    pub fn finish_plugin_motion(
+        &self,
+        completed: Completion<plugins::Outcome>,
+    ) -> Result<Option<plugins::Outcome>> {
+        self.plugins.finish(completed).transpose()
+    }
+
     pub fn prepare_plugin_command(&self, name: &str, args: Vec<String>) -> Result<Invocation> {
         let command = self
             .plugin_commands()

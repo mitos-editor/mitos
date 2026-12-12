@@ -160,6 +160,12 @@ impl Command {
                     cx.editor.plugin_command_available(command),
                     "'{name}' is unavailable for this buffer"
                 );
+                if let Some(motion) = &command.motion {
+                    anyhow::ensure!(args.is_empty(), "'{name}' does not take arguments");
+                    return Ok(Applied::Complete(Some(
+                        super::super::plugins::motion::start(name, motion.multi_selection),
+                    )));
+                }
                 if command.process.is_some() {
                     anyhow::ensure!(
                         args.is_empty(),

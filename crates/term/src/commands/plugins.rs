@@ -1,5 +1,7 @@
 //! User plugin discovery and its explicit reload command.
 
+pub(in crate::commands) mod motion;
+
 use std::path::{Path, PathBuf};
 
 use plugins::Plugins;
