@@ -13,60 +13,51 @@ manifest and those files.
 Start with a directory named for your plugin. In a directory called
 `text-tools`, create a `plugin.toml` with `api-version = 1`.
 
-Generate bindings from the [plugin WIT interface](https://github.com/mitos-editor/mitos/blob/main/crates/plugins/wit/plugin.wit)
-and build a WebAssembly component. For a text command, use the `plugin` world.
+For Rust, add the `mitos-plugin` dependency to your `Cargo.toml`.
 
-Mitos calls `registration.register` when it prepares your plugin. Register
-each command with a name and a description. This Rust example adds
-`:text-tools.wrap` and wraps the selected text in brackets.
+```toml
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+mitos-plugin = { git = "https://github.com/mitos-editor/mitos" }
+```
+
+Pin the dependency to the Mitos revision you are targeting once you have a
+working build. This plugin adds `:text-tools.wrap` and wraps the selected
+text in brackets.
 
 ```rust,ignore
-wit_bindgen::generate!({ path: "wit", world: "plugin" });
+use mitos_plugin::Plugin;
 
-use exports::mitos::plugin::{commands, registration};
-use mitos::plugin::{
-    registry::{register_command, Command},
-    editor,
-};
-
-struct TextTools;
-
-impl registration::Guest for TextTools {
-    fn register() {
-        register_command(&Command {
-            name: "wrap".into(),
-            description: "Wrap each selection in brackets.".into(),
-            when: None,
-        });
-    }
-}
-
-impl commands::Guest for TextTools {
-    fn run(name: String, _args: Vec<String>) -> Result<(), String> {
-        if name != "wrap" {
-            return Err(format!("Unknown command {name}"));
-        }
-        let selections = editor::selections()?;
+fn init(editor: &mut Plugin) {
+    editor.command("wrap", "Wrap each selection in brackets", |ctx, _args| {
+        let selections = ctx.selections()?;
         for (index, text) in selections.iter().enumerate() {
-            editor::replace_selection(index as u32, &format!("[{text}]"))?;
+            ctx.replace_selection(index, &format!("[{text}]"))?;
         }
-        editor::message(&format!("Wrapped {} selections", selections.len()))
-    }
+        ctx.message(&format!("Wrapped {} selections", selections.len()))
+    });
 }
 
-export!(TextTools);
+mitos_plugin::export!(init);
 ```
 
 Package and command names start with a lowercase ASCII letter and can also
-contain digits and hyphens. Set `when` to a language, a filename suffix, or
-both to limit where a command appears.
+contain digits and hyphens. Use `command_when` to limit where a command
+appears by language or filename suffix.
 
-Mitos passes the command name and arguments to `commands.run`. Call
-`editor.selections` when you need the nonempty selections, in document order.
-`editor.buffer` gives you the text, language, and filename of the document when
-you need more context. If your command succeeds and the editor still shows
-the same text and selections, Mitos applies the replacements together as one
-undo step.
+The callback receives the command arguments and can ask Mitos for the current
+selections or a snapshot of the document. Mitos applies replacements together
+as one undo step if the command succeeds and the original view, text, and
+selections are still current.
+
+Mitos runs `init` when it prepares your package and when it creates a new live
+instance. Register the same commands and hooks each time. The editor uses
+those registrations to show the commands before it loads the component.
+
+Other languages can generate bindings from the
+[plugin WIT interface](https://github.com/mitos-editor/mitos/blob/main/crates/plugin-sdk/wit/plugin.wit).
 
 ## Try it locally
 
@@ -106,41 +97,59 @@ asset changes.
 
 ## React to editor events
 
-Register hooks with `register-hook` during `registration.register`. A hook has
-a name, a list of events, and an optional `when` filter. Use the `hook-plugin`
-world for hooks or `plugin-with-hooks` for a plugin with commands and hooks.
+Add event callbacks in `init` with `editor.on`. For document events, use
+`on_when` to limit the callback to matching files.
 
 ```rust,ignore
-use mitos::plugin::registry::{register_hook, Event, Filter, Hook};
+use mitos_plugin::{Diagnostic, Event, Filter, Location, Plugin, Range, Severity};
 
-register_hook(&Hook {
-    name: "check-json".into(),
-    events: vec![Event::DocumentOpen, Event::PostSave],
-    when: Some(Filter {
-        language: Some("json".into()),
-        file_suffix: None,
-    }),
-});
+fn init(editor: &mut Plugin) {
+    editor.on_when(
+        [Event::DocumentOpen, Event::PostSave],
+        Filter { language: Some("json".into()), file_suffix: None },
+        |ctx, _event| {
+            let buffer = ctx.buffer()?;
+            if !buffer.text.is_empty() && buffer.text.trim().is_empty() {
+                return ctx.report_diagnostic(&Diagnostic {
+                    location: Location::Document(Range { start: 0, end: 0 }),
+                    severity: Severity::Warning,
+                    message: "Expected a JSON value".into(),
+                });
+            }
+            ctx.clear_diagnostics()
+        },
+    );
+}
+
+mitos_plugin::export!(init);
 ```
 
-Mitos calls `hooks.handle` with the hook name and event. Use `editor.buffer`
-to read the document that triggered it and `editor.report-diagnostic` to
-annotate a character range. A buffer snapshot can hold up to 256 KiB of text. Hooks run in the background without access to
-selections. Call `editor.clear-diagnostics` to remove findings from an earlier
-run of the same hook.
+Document hooks can read up to 256 KiB of text and report diagnostics. A hook
+attached to several events uses the same diagnostic source for all of them.
 
 ## Run a tool
 
-In a command or hook, call `process.run` with an executable on
-`PATH` and an argument list. Mitos runs it directly from the saved file's
+In a command or document hook, call `ctx.run_process` with an executable on
+`PATH` and its arguments. Mitos runs it directly from the saved file's
 directory in a trusted workspace and returns the exit code and captured
-output. The editor limits output and run time. To annotate the tool's
-findings, report file positions relative to its working directory. Report
-either document ranges or file positions in each run.
+output. To annotate the tool's findings, report file positions relative to
+the directory it ran in. Report either document ranges or file positions
+in each run.
 
-For a command like “run the test under the cursor,” call
-`syntax.find-runnable` with a syntax tag kind and a name pattern. Use the
-returned name to build the process arguments.
+For a command like “run the test under the cursor,” call `ctx.find_runnable`
+with a syntax tag kind and a name pattern. Use the returned name to build the
+process arguments.
+
+### Start a background process
+
+Register a `WorkspaceOpen` hook with `editor.on`, then use
+`ctx.spawn_process` to queue a program to start from the workspace root.
+Mitos starts it after the callback succeeds and the workspace is trusted.
+Mitos stops its child process when you leave the workspace, revoke its
+execution trust, reload the plugin, or exit the editor.
+
+Mitos limits concurrent processes and captured output. Use `run_process`
+when your callback needs to read a tool's output.
 
 ## Share your plugin
 

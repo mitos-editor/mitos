@@ -46,9 +46,10 @@ impl Editor {
         config: &Config,
         workspace: workspace::ResolvedWorkspace,
     ) -> Result<syntax::Loader, LanguageLoaderError> {
+        let was_trusted = self.workspace_plugins_trusted();
         self.workspace_trust
             .set_config((&config.workspace_trust).into());
-        self.workspace = workspace;
+        self.update_plugin_workspace(workspace, was_trusted);
         language::loader::user_lang_loader(
             &loader::config::ConfigSources::new(&self.workspace, &self.workspace_trust),
             self.syn_loader.load().resources().clone(),

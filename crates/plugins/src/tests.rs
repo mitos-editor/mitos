@@ -10,13 +10,15 @@ const COMPONENT: &[u8] = include_bytes!("../tests/fixtures/text-tools.wasm");
 fn context(text: &str) -> ExecutionContext {
     let text = Rope::from(text);
     ExecutionContext {
-        document: DocumentContext {
+        document: Some(DocumentContext {
             selection: Some(Selection::single(0, text.len_chars())),
             text,
             language: None,
             file_name: None,
             binary: false,
-        },
+        }),
+        workspace: None,
+        background_allowed: false,
         tools: ToolContext {
             find_runnable: Box::new(|_, _| None),
             run_process: Box::new(|_, _| anyhow::bail!("unexpected process")),

@@ -1,110 +1,88 @@
-wit_bindgen::generate!({ path: "wit", world: "plugin-with-hooks" });
+use mitos_plugin::{Context, Diagnostic, Event, Filter, Location, Plugin, Range, Result, Severity};
 
-use exports::mitos::plugin::{commands, hooks, registration};
-use mitos::plugin::{editor, process, registry, syntax};
-
-struct TextTools;
-
-impl registration::Guest for TextTools {
-    fn register() {
-        use registry::{register_command, register_hook, Command, Event, Filter, Hook};
-
-        for command in [
-            Command {
-                name: "late".into(),
-                description: "Try to register a command after startup.".into(),
+fn init(editor: &mut Plugin) {
+    editor.command(
+        "late",
+        "Try to register a command after startup.",
+        |_, _| {
+            // Use the raw ABI to exercise a plugin that ignores the SDK's registration phase.
+            use mitos_plugin::__private::bindings::mitos::plugin::registry;
+            registry::register_command(&registry::Command {
+                name: "unexpected".into(),
+                description: "Register outside the registration call.".into(),
                 when: None,
-            },
-            Command {
-                name: "wrap".into(),
-                description: "Wrap each selection in delimiters.".into(),
-                when: None,
-            },
-            Command {
-                name: "invalid".into(),
-                description: "Return an error after staging an edit.".into(),
-                when: None,
-            },
-            Command {
-                name: "run".into(),
-                description: "Run a matching function.".into(),
-                when: Some(Filter {
-                    language: Some("go".into()),
-                    file_suffix: Some("_test.go".into()),
-                }),
-            },
-        ] {
-            register_command(&command);
-        }
-        register_hook(&Hook {
-            name: "lint".into(),
-            events: vec![Event::DocumentOpen, Event::PostSave],
-            when: Some(Filter {
-                language: Some("json".into()),
-                file_suffix: None,
-            }),
-        });
-    }
+            });
+            Ok(())
+        },
+    );
+    let brackets = (String::from("["), String::from("]"));
+    editor.command(
+        "wrap",
+        "Wrap each selection in delimiters.",
+        move |ctx, args| {
+            let selections = ctx.selections()?;
+            let left = args.first().unwrap_or(&brackets.0);
+            let right = args.get(1).unwrap_or(&brackets.1);
+            for (index, text) in selections.iter().enumerate() {
+                ctx.replace_selection(index, &format!("{left}{text}{right}"))?;
+            }
+            ctx.message(&format!("Wrapped {} selections", selections.len()))
+        },
+    );
+    editor.command(
+        "invalid",
+        "Return an error after staging an edit.",
+        |ctx, _| {
+            ctx.replace_selection(0, "discard this edit")?;
+            Err("invalid command".into())
+        },
+    );
+    editor.command_when(
+        "run",
+        "Run a matching function.",
+        Filter {
+            language: Some("go".into()),
+            file_suffix: Some("_test.go".into()),
+        },
+        run_test,
+    );
+    editor.on_when(
+        [Event::DocumentOpen, Event::PostSave],
+        Filter {
+            language: Some("json".into()),
+            file_suffix: None,
+        },
+        check_json,
+    );
 }
 
-impl commands::Guest for TextTools {
-    fn run(name: String, args: Vec<String>) -> Result<(), String> {
-        match name.as_str() {
-            "late" => {
-                registry::register_command(&registry::Command {
-                    name: "unexpected".into(),
-                    description: "Register outside the registration call.".into(),
-                    when: None,
-                });
-                Ok(())
-            }
-            "invalid" => {
-                editor::replace_selection(0, "discard this edit")?;
-                Err("invalid command".into())
-            }
-            "wrap" => {
-                let selections = editor::selections()?;
-                let left = args.first().map_or("[", String::as_str);
-                let right = args.get(1).map_or("]", String::as_str);
-                for (index, text) in selections.iter().enumerate() {
-                    editor::replace_selection(index as u32, &format!("{left}{text}{right}"))?;
-                }
-                editor::message(&format!("Wrapped {} selections", selections.len()))
-            }
-            "run" => {
-                let target = syntax::find_runnable("function", "^Test")?
-                    .ok_or("no matching runnable at the cursor")?;
-                let status = if args == ["inspect"] {
-                    target
-                } else {
-                    process::run("go", &["test".into(), format!("-run=^{target}$")])?.stdout
-                };
-                editor::message(&status)
-            }
-            _ => Err(format!("unknown command '{name}'")),
-        }
-    }
+fn run_test(ctx: &Context, args: &[String]) -> Result {
+    let target = ctx
+        .find_runnable("function", "^Test")?
+        .ok_or("no matching runnable at the cursor")?;
+    let status = if args == ["inspect"] {
+        target
+    } else {
+        ctx.run_process("go", &["test".into(), format!("-run=^{target}$")])?
+            .stdout
+    };
+    ctx.message(&status)
 }
 
-impl hooks::Guest for TextTools {
-    fn handle(name: String, event: registry::Event) -> Result<(), String> {
-        if name != "lint" {
-            return Err("unexpected hook".into());
-        }
-        let message = match event {
-            registry::Event::DocumentOpen => "Opened JSON object",
-            registry::Event::PostSave => "Saved JSON object",
-        };
-        let buffer = editor::buffer()?;
-        if buffer.text.starts_with('{') {
-            editor::report_diagnostic(&editor::Diagnostic {
-                location: editor::Location::Document(editor::Range { start: 0, end: 1 }),
-                severity: editor::Severity::Warning,
-                message: message.into(),
-            })?;
-        }
-        Ok(())
+fn check_json(ctx: &Context, event: Event) -> Result {
+    let message = match event {
+        Event::DocumentOpen => "Opened JSON object",
+        Event::PostSave => "Saved JSON object",
+        Event::WorkspaceOpen => return Err("unexpected workspace event".into()),
+    };
+    if ctx.buffer()?.text.starts_with('{') {
+        ctx.report_diagnostic(&Diagnostic {
+            location: Location::Document(Range { start: 0, end: 1 }),
+            severity: Severity::Warning,
+            message: message.into(),
+        })?;
     }
+    Ok(())
 }
 
-export!(TextTools);
+mitos_plugin::export!(init);

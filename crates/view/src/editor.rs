@@ -128,6 +128,7 @@ pub struct Editor {
     pub(crate) snippets: crate::features::snippets::SnippetStore,
     plugins: ::plugins::Plugins,
     plugin_tools: plugins::Tools,
+    plugin_background: plugins::BackgroundJobs,
     plugin_events: plugins::PendingEvents,
 
     /// Stays open when the terminal is temporarily too small to display it.
@@ -275,6 +276,7 @@ impl Editor {
             sidebar_open: false,
             plugins: Default::default(),
             plugin_tools: Default::default(),
+            plugin_background: Default::default(),
             plugin_events: Default::default(),
             quicklist: Quicklist::default(),
             registers: Registers::new(crate::clipboard::Clipboard::native(Box::new(
@@ -939,7 +941,8 @@ impl Editor {
     pub fn set_cwd(&mut self, path: &Path) -> std::io::Result<()> {
         self.last_cwd = stdx::env::set_current_working_dir(path)?;
         self.clear_doc_relative_paths();
-        self.workspace = workspace::ResolvedWorkspace::current();
+        let was_trusted = self.workspace_plugins_trusted();
+        self.update_plugin_workspace(workspace::ResolvedWorkspace::current(), was_trusted);
         self.file_watcher
             .reload(&self.config().files.watch.clone(), &self.workspace);
         self.refresh_vcs_watches();
