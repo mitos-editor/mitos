@@ -2,6 +2,8 @@
 
 mod development;
 mod diagnostics;
+mod events;
+pub(super) use events::PendingEvents;
 mod tool;
 pub(super) use tool::Tools;
 
@@ -28,15 +30,7 @@ impl Editor {
         else {
             return false;
         };
-        when.language
-            .as_deref()
-            .is_none_or(|language| doc.language_name() == Some(language))
-            && when.file_suffix.as_deref().is_none_or(|suffix| {
-                doc.path()
-                    .and_then(|path| path.file_name())
-                    .and_then(|name| name.to_str())
-                    .is_some_and(|name| name.ends_with(suffix))
-            })
+        matches_context(when, doc)
     }
 
     pub fn plugin_package_loader(&self) -> Result<plugins::PackageLoader> {
@@ -44,19 +38,21 @@ impl Editor {
     }
 
     pub fn set_plugin_package(&mut self, package: plugins::PreparedPackage) {
+        self.plugin_events.remove_package(package.id());
         self.clear_package_tool_state(package.id());
         self.clear_plugin_diagnostics(Some(package.id()));
         self.plugins.replace_package(package);
     }
 
     pub fn set_plugins(&mut self, plugins: Plugins) {
+        self.plugin_events.clear();
         self.clear_plugin_tools();
         self.clear_plugin_diagnostics(None);
         self.plugins.replace_with(plugins);
     }
 
     pub fn plugin_work_pending(&self) -> bool {
-        self.plugins.is_running()
+        self.plugins.is_running() || !self.plugin_events.is_empty()
     }
 
     pub fn prepare_plugin_command(&self, name: &str, args: Vec<String>) -> Result<Invocation> {
@@ -117,6 +113,18 @@ impl Editor {
         }
         Ok(true)
     }
+}
+
+fn matches_context(when: &plugins::CommandContext, doc: &Document) -> bool {
+    when.language
+        .as_deref()
+        .is_none_or(|language| doc.language_name() == Some(language))
+        && when.file_suffix.as_deref().is_none_or(|suffix| {
+            doc.path()
+                .and_then(|path| path.file_name())
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.ends_with(suffix))
+        })
 }
 
 fn buffer_snapshot(doc: &Document) -> Result<plugins::BufferSnapshot> {

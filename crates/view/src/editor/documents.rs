@@ -389,6 +389,7 @@ impl Editor {
             self.document_mut(id).unwrap().set_diff_base(diff_base);
         }
         self.launch_language_servers(id);
+        self.queue_plugin_event(id, ::plugins::CommandEvent::DocumentOpen);
 
         self.events()
             .clone()

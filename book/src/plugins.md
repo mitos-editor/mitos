@@ -148,6 +148,21 @@ command can return edits or diagnostics for a given snapshot.
 For each batch entry append the filename, if present, followed by its message
 to the shared UTF-8 string. Supply the individual byte lengths in the entry.
 
+## Observe document events
+
+A buffer command or a tool without a runnable can subscribe to
+`on = ["document-open", "post-save"]` in its manifest entry. Set `when.language`
+to select a language. `when.file-suffix` can narrow it further. Document-open
+runs when a file is first loaded. Post-save runs after a successful write when
+the open buffer still matches what was written.
+
+On an event, a buffer command receives the event name alongside the snapshot
+and can report diagnostics. Edits are allowed only on explicit invocations.
+A tool uses the event's file and still requires a trusted workspace. Event
+runs happen in the background without setting the status bar. Pending runs
+for the same document, command, and event coalesce. The queue is bounded and
+discards older pending work when full.
+
 ## Loading and limits
 
 Mitos discovers manifests only in the user configuration directory. At
