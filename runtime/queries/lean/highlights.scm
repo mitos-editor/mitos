@@ -100,8 +100,9 @@
 ; There's apparently no more elegant way to do this, have to nest
 ; up to a defined depth (16 in this case).
 ; But it looks pretty with rainbow parentheses!
-; Helix's original query just matched any identifier with ^[A-Z] as type,
-; but that also matched e.g. List.any as type, let's do better.
+; Check the final component of a qualified name so function calls such as
+; List.any inside propositions keep their function highlight. A closing
+; guillemet rules out dots inside quoted identifiers.
 
 ((_ type: [
   (identifier) @type
@@ -122,7 +123,7 @@
   (_ (_ (_ (_ (_ (_ (_ (_ (_ (_ (_ (_ (_ (_ (_ (identifier) @type)))))))))))))))
   (_ (_ (_ (_ (_ (_ (_ (_ (_ (_ (_ (_ (_ (_ (_ (_ (identifier) @type))))))))))))))))
 ])
- (#match? @type "^[A-Zℕℤℚℝℂ]"))
+ (#match? @type "(^|\\.)[A-Zℕℤℚℝℂ][^.»]*$"))
 
 
 ; ---------- keywords ------------------------------------------------------
