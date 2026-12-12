@@ -1450,6 +1450,9 @@ file-types = [
   { glob = "direnvrc" }, # ~/.config/direnv/direnvrc
   { glob = ".envrc" }, # https://direnv.net/
   { glob = ".envrc.*" },
+  # https://crush.charm.land/configuration#where-config-lives
+  { glob = ".crushrc" },
+  { glob = "crushrc" },
 ]
 shebangs = ["sh", "bash", "dash", "zsh"]
 comment-token = "#"
