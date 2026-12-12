@@ -185,11 +185,9 @@ fn complete_command_line(editor: &Editor, input: &str) -> CompletionResult {
                 .map(|command| Cow::Borrowed(command.name));
             let plugins = editor
                 .plugin_commands()
-                .iter()
-                .filter(|(name, command)| {
-                    config.commands.get(name).is_none() && editor.plugin_command_available(command)
-                })
-                .map(|(name, _)| Cow::Owned(name.clone()));
+                .keys()
+                .filter(|name| config.commands.get(name).is_none())
+                .map(|name| Cow::Owned(name.clone()));
 
             fuzzy_match(
                 command,

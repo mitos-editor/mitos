@@ -27,8 +27,8 @@ To update a plugin, install its new archive using the same command.
 Plugin commands start with the package name. For example, a command called
 `wrap` from the `text-tools` package runs as `:text-tools.wrap`. Type the
 package name after `:` to see its available commands, or search for the command
-in the palette (`Space ?`). Some commands appear only in matching files, such as
-Go test files.
+in the palette (`Space ?`). A command may require a particular type of file.
+Check the plugin's instructions for where to run it.
 
 You can [bind a plugin command to a key](./remapping.md) by using its full name,
 including the leading `:`, in your keymap.

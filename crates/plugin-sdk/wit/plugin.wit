@@ -1,15 +1,9 @@
 package mitos:plugin@0.1.0;
 
 interface registry {
-    record filter {
-        language: option<string>,
-        file-suffix: option<string>,
-    }
-
     record command {
         name: string,
         description: string,
-        when: option<filter>,
     }
 
     enum event { document-open, post-save, workspace-open }
@@ -17,7 +11,6 @@ interface registry {
     record hook {
         name: string,
         events: list<event>,
-        when: option<filter>,
     }
 
     register-command: func(spec: command);
