@@ -1,5 +1,4 @@
 use std::{
-    collections::BTreeMap,
     fs, io,
     path::{Path, PathBuf},
 };
@@ -7,7 +6,7 @@ use std::{
 use anyhow::{ensure, Context as _, Result};
 use serde::Deserialize;
 
-use crate::{assets::Contributions, read_bounded, valid_identifier, Assets, Command};
+use crate::{assets::Contributions, catalog::Catalog, read_bounded, valid_identifier, Assets};
 
 const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
 
@@ -16,19 +15,21 @@ const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
 struct Manifest {
     api_version: u32,
     #[serde(default)]
-    commands: BTreeMap<String, Command>,
-    #[serde(default)]
     contributes: Contributions,
 }
 
 pub(super) struct PackageManifest {
     pub id: String,
     pub directory: PathBuf,
-    pub commands: BTreeMap<String, Command>,
     pub assets: Option<Assets>,
 }
 
-pub(super) fn discover(root: &Path) -> Result<(Vec<PackageManifest>, Vec<anyhow::Error>)> {
+pub(super) struct InstalledPackage {
+    pub manifest: PackageManifest,
+    pub catalog: Option<Catalog>,
+}
+
+pub(super) fn discover(root: &Path) -> Result<(Vec<InstalledPackage>, Vec<anyhow::Error>)> {
     let entries = match fs::read_dir(root) {
         Ok(entries) => entries,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Default::default()),
@@ -46,14 +47,33 @@ pub(super) fn discover(root: &Path) -> Result<(Vec<PackageManifest>, Vec<anyhow:
             .file_name()
             .and_then(|id| id.to_str())
             .unwrap_or_default();
-        match read_package(&path, id).with_context(|| format!("reading {}", path.display())) {
+        match read_installed(&path, id).with_context(|| format!("reading {}", path.display())) {
             Ok(Some(package)) => packages.push(package),
             Ok(None) => (),
             Err(error) => errors.push(error),
         }
     }
-    packages.sort_by(|left, right| left.id.cmp(&right.id));
+    packages.sort_by(|left, right| left.manifest.id.cmp(&right.manifest.id));
     Ok((packages, errors))
+}
+
+fn read_installed(directory: &Path, id: &str) -> Result<Option<InstalledPackage>> {
+    let Some(manifest) = read_package(directory, id)? else {
+        return Ok(None);
+    };
+    let catalog = if directory.join("plugin.wasm").try_exists()? {
+        Some(
+            Catalog::read(directory)
+                .context("install the plugin to generate its command catalog")?,
+        )
+    } else {
+        ensure!(
+            manifest.assets.is_some(),
+            "expected plugin.wasm or an asset contribution"
+        );
+        None
+    };
+    Ok(Some(InstalledPackage { manifest, catalog }))
 }
 
 pub(super) fn read_package(directory: &Path, id: &str) -> Result<Option<PackageManifest>> {
@@ -73,85 +93,9 @@ pub(super) fn read_package(directory: &Path, id: &str) -> Result<Option<PackageM
         manifest.api_version
     );
     let assets = Assets::read(directory, manifest.contributes)?;
-    ensure!(
-        !manifest.commands.is_empty() || assets.is_some(),
-        "expected at least one command or asset contribution"
-    );
-    for (name, command) in &manifest.commands {
-        if let Some(when) = &command.when {
-            ensure!(
-                when.language
-                    .as_deref()
-                    .is_none_or(|value| !value.is_empty())
-                    && when
-                        .file_suffix
-                        .as_deref()
-                        .is_none_or(|value| !value.is_empty()),
-                "'{name}' has an empty command context value"
-            );
-        }
-        let has_runnable_arg = command.process.as_ref().is_some_and(|process| {
-            process
-                .args
-                .iter()
-                .any(|arg| arg.contains(crate::RUNNABLE_ARG))
-        });
-        ensure!(
-            has_runnable_arg == command.runnable.is_some(),
-            "'{name}' must declare runnable together with a process argument using {}",
-            crate::RUNNABLE_ARG
-        );
-        if let Some(runnable) = &command.runnable {
-            ensure!(
-                !runnable.kind.is_empty(),
-                "'{name}' has an empty runnable kind"
-            );
-        }
-        ensure!(valid_identifier(name), "invalid command name '{name}'");
-        ensure!(
-            !command.description.trim().is_empty(),
-            "missing description for '{name}'"
-        );
-        ensure!(
-            !command.buffer || (!command.selections && command.process.is_none()),
-            "'{name}' cannot use buffer with selections or process"
-        );
-        if !command.on.is_empty() {
-            ensure!(
-                command
-                    .when
-                    .as_ref()
-                    .is_some_and(|when| when.language.is_some()),
-                "'{name}' event handlers must specify when.language"
-            );
-            ensure!(
-                command.buffer || (command.process.is_some() && command.runnable.is_none()),
-                "'{name}' event handlers require a buffer command or a tool without a runnable"
-            );
-        }
-        if let Some(process) = &command.process {
-            ensure!(
-                !command.selections,
-                "'{name}' cannot use both process and selections"
-            );
-            ensure!(
-                process
-                    .program
-                    .bytes()
-                    .next()
-                    .is_some_and(|byte| byte.is_ascii_alphanumeric())
-                    && process
-                        .program
-                        .bytes()
-                        .all(|byte| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte)),
-                "'{name}' process must name an executable on PATH"
-            );
-        }
-    }
     Ok(Some(PackageManifest {
         id: id.to_owned(),
         directory: directory.to_owned(),
-        commands: manifest.commands,
         assets,
     }))
 }

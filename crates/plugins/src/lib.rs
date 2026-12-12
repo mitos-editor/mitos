@@ -3,6 +3,7 @@
 mod archive;
 mod assets;
 mod buffer;
+mod catalog;
 mod diagnostics;
 mod manifest;
 mod package;
@@ -38,7 +39,7 @@ const MAX_ARGUMENTS: usize = 256;
 const MAX_STATUS_BYTES: usize = 4 * 1024;
 const MAX_IN_FLIGHT: usize = 2;
 
-#[derive(Clone, serde::Deserialize)]
+#[derive(Clone, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Command {
     pub description: String,
@@ -53,25 +54,28 @@ pub struct Command {
     pub runnable: Option<Runnable>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum CommandEvent {
     DocumentOpen,
     PostSave,
 }
 
-#[derive(Clone, serde::Deserialize)]
+#[derive(Clone, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
 pub struct CommandContext {
     pub language: Option<String>,
     pub file_suffix: Option<String>,
 }
 
-#[derive(Clone, serde::Deserialize)]
+#[derive(Clone, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Runnable {
     pub kind: String,
-    #[serde(deserialize_with = "runnable_pattern")]
+    #[serde(
+        deserialize_with = "runnable_pattern",
+        serialize_with = "serialize_runnable_pattern"
+    )]
     pub name: regex::Regex,
 }
 
@@ -80,9 +84,16 @@ fn runnable_pattern<'de, D: serde::Deserializer<'de>>(input: D) -> Result<regex:
     regex::Regex::new(&source).map_err(serde::de::Error::custom)
 }
 
+fn serialize_runnable_pattern<S: serde::Serializer>(
+    pattern: &regex::Regex,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.serialize_str(pattern.as_str())
+}
+
 pub const RUNNABLE_ARG: &str = "${runnable}";
 
-#[derive(Clone, serde::Deserialize)]
+#[derive(Clone, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Process {
     pub program: String,
@@ -184,16 +195,18 @@ impl Plugins {
     pub fn discover(root: &Path) -> Result<(Self, Vec<anyhow::Error>)> {
         let (discovered, errors) = manifest::discover(root)?;
         let mut plugins = Self::default();
-        for mut manifest in discovered {
-            if let Some(contribution) = manifest.assets.take() {
+        for manifest::InstalledPackage { manifest, catalog } in discovered {
+            if let Some(contribution) = manifest.assets {
                 plugins.assets.push(contribution);
             }
-            if manifest.commands.is_empty() {
-                continue;
+            if let Some(catalog) = catalog {
+                let source = Source::File {
+                    path: manifest.directory.join("plugin.wasm"),
+                    digest: catalog.digest,
+                };
+                let package = Package::new(manifest.id, source, None);
+                plugins.insert(catalog.commands, package);
             }
-            let source = Source::File(manifest.directory.join("plugin.wasm"));
-            let package = Package::new(manifest.id.clone(), source, None);
-            plugins.insert(manifest, package);
         }
         Ok((plugins, errors))
     }
@@ -212,27 +225,26 @@ impl Plugins {
 
     pub fn replace_package(&mut self, prepared: PreparedPackage) {
         let PreparedPackage {
-            manifest,
+            commands,
             package,
             _permit,
         } = prepared;
-        let id = &manifest.id;
+        let id = &package.id;
         Arc::make_mut(&mut self.commands).retain(|name, _| {
             name.split_once('.')
                 .is_none_or(|(package, _)| package != id)
         });
-        self.insert(manifest, package);
+        self.insert(commands, package);
     }
 
-    fn insert(&mut self, manifest: manifest::PackageManifest, package: Package) {
-        let id = manifest.id;
+    fn insert(&mut self, commands: BTreeMap<String, Command>, package: Package) {
+        let id = &package.id;
         Arc::make_mut(&mut self.commands).extend(
-            manifest
-                .commands
+            commands
                 .into_iter()
                 .map(|(name, command)| (format!("{id}.{name}"), Arc::new(command))),
         );
-        self.packages.insert(id, Arc::new(package));
+        self.packages.insert(id.clone(), Arc::new(package));
     }
 
     /// Keep a single execution budget across reloads while invalidating old results.
@@ -359,6 +371,26 @@ impl Invocation {
         }
     }
 
+    /// Load the component before allowing its declared native tool to run.
+    pub fn prepare_tool(self) -> Result<Self> {
+        {
+            let mut runtime = self
+                .package
+                .runtime
+                .lock()
+                .map_err(|_| anyhow::anyhow!("plugin worker failed"))?;
+            self.load_runtime(&mut runtime)?;
+        }
+        Ok(self)
+    }
+
+    fn load_runtime(&self, runtime: &mut Option<Runtime>) -> Result<()> {
+        if runtime.is_none() {
+            *runtime = Some(self.package.source.load(self.runner.engine()?)?);
+        }
+        Ok(())
+    }
+
     fn call<T>(
         &self,
         run: impl FnOnce(&mut Runtime) -> wasmtime::Result<std::result::Result<T, String>>,
@@ -368,9 +400,7 @@ impl Invocation {
             .runtime
             .lock()
             .map_err(|_| anyhow::anyhow!("plugin worker failed"))?;
-        if runtime.is_none() {
-            *runtime = Some(self.package.source.load(self.runner.engine()?)?);
-        }
+        self.load_runtime(&mut runtime)?;
         let output = match run(runtime.as_mut().unwrap()) {
             Ok(output) => output,
             Err(error) => {

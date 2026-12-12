@@ -1,4 +1,5 @@
 use std::{
+    collections::BTreeMap,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
@@ -7,7 +8,10 @@ use anyhow::{ensure, Context as _, Result};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use wasmtime::Engine;
 
-use crate::{manifest, runtime::Runtime, valid_identifier, Runner, MAX_SOURCE_BYTES};
+use crate::{
+    catalog, manifest, read_component, runtime::Runtime, valid_identifier, Command, Runner,
+    MAX_SOURCE_BYTES,
+};
 
 pub(super) struct Package {
     pub id: String,
@@ -17,14 +21,23 @@ pub(super) struct Package {
 }
 
 pub(super) enum Source {
-    File(PathBuf),
+    File { path: PathBuf, digest: String },
     Development(Vec<u8>),
 }
 
 impl Source {
     pub fn load(&self, engine: &Engine) -> Result<Runtime> {
         match self {
-            Self::File(path) => Runtime::load(engine, path),
+            Self::File { path, digest } => {
+                let bytes =
+                    read_component(path).with_context(|| format!("loading {}", path.display()))?;
+                ensure!(
+                    catalog::digest(&bytes) == *digest,
+                    "plugin component has changed; reload or reinstall the plugin"
+                );
+                Runtime::instantiate(engine, &bytes)
+                    .with_context(|| format!("loading {}", path.display()))
+            }
             Self::Development(bytes) => Runtime::instantiate(engine, bytes),
         }
     }
@@ -48,14 +61,14 @@ pub struct PackageLoader {
 }
 
 pub struct PreparedPackage {
-    pub(super) manifest: manifest::PackageManifest,
+    pub(super) commands: BTreeMap<String, Command>,
     pub(super) package: Package,
     pub(super) _permit: OwnedSemaphorePermit,
 }
 
 impl PreparedPackage {
     pub fn id(&self) -> &str {
-        &self.manifest.id
+        &self.package.id
     }
 }
 
@@ -72,8 +85,24 @@ impl PackageLoader {
     pub fn installed(self, root: &Path, id: &str) -> Result<PreparedPackage> {
         ensure!(valid_identifier(id), "invalid plugin package name");
         let directory = root.join(id);
-        let source = Source::File(directory.join("plugin.wasm"));
-        self.prepare(&directory, id, source)
+        let manifest = read_manifest(&directory, id)?;
+        let path = directory.join("plugin.wasm");
+        ensure!(
+            path.try_exists()?,
+            "restart Mitos to reload asset-only packages"
+        );
+        let bytes = read_component(&path)?;
+        let mut runtime = Runtime::instantiate(self.runner.engine()?, &bytes)?;
+        let catalog = runtime.register_commands(&bytes)?;
+        Ok(self.prepare(
+            manifest.id,
+            Source::File {
+                path,
+                digest: catalog.digest,
+            },
+            catalog.commands,
+            runtime,
+        ))
     }
 
     pub fn development(
@@ -86,23 +115,33 @@ impl PackageLoader {
             bytes.len() as u64 <= MAX_SOURCE_BYTES,
             "plugin component exceeds {MAX_SOURCE_BYTES} bytes"
         );
-        self.prepare(directory, id, Source::Development(bytes))
+        let manifest = read_manifest(directory, id)?;
+        let mut runtime = Runtime::instantiate(self.runner.engine()?, &bytes)?;
+        let catalog = runtime.register_commands(&bytes)?;
+        Ok(self.prepare(
+            manifest.id,
+            Source::Development(bytes),
+            catalog.commands,
+            runtime,
+        ))
     }
 
-    fn prepare(self, directory: &Path, id: &str, source: Source) -> Result<PreparedPackage> {
-        let manifest = manifest::read_package(directory, id)?
-            .with_context(|| format!("no plugin.toml in {}", directory.display()))?;
-        anyhow::ensure!(
-            !manifest.commands.is_empty(),
-            "restart Mitos to reload asset-only packages"
-        );
-        let mut runtime = source.load(self.runner.engine()?)?;
-        runtime.validate(&manifest)?;
-        let package = Package::new(manifest.id.clone(), source, Some(runtime));
-        Ok(PreparedPackage {
-            manifest,
-            package,
+    fn prepare(
+        self,
+        id: String,
+        source: Source,
+        commands: BTreeMap<String, Command>,
+        runtime: Runtime,
+    ) -> PreparedPackage {
+        PreparedPackage {
+            commands,
+            package: Package::new(id, source, Some(runtime)),
             _permit: self.permit,
-        })
+        }
     }
+}
+
+fn read_manifest(directory: &Path, id: &str) -> Result<manifest::PackageManifest> {
+    manifest::read_package(directory, id)?
+        .with_context(|| format!("no plugin.toml in {}", directory.display()))
 }

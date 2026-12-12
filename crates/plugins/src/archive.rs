@@ -7,7 +7,10 @@ use std::{
 use anyhow::{bail, ensure, Context as _, Result};
 use flate2::{read::GzDecoder, write::GzEncoder, Compression};
 
-use crate::{manifest, read_bounded, runtime, valid_identifier};
+use crate::{
+    catalog::{self, Catalog},
+    manifest, read_bounded, read_component, runtime, valid_identifier,
+};
 
 const MAX_FILES: usize = 512;
 const MAX_FILE_BYTES: u64 = 1024 * 1024;
@@ -19,7 +22,7 @@ pub fn build_archive(directory: &Path, output: &Path) -> Result<()> {
     let directory = directory
         .canonicalize()
         .with_context(|| format!("opening {}", directory.display()))?;
-    let (package, files) = package_files(&directory)?;
+    let (package, files, _) = package_files(&directory)?;
     let parent = output
         .parent()
         .filter(|path| !path.as_os_str().is_empty())
@@ -60,11 +63,14 @@ pub fn install_archive(archive: &Path, root: &Path) -> Result<String> {
         .tempdir_in(root)?;
     let id = unpack(file, staging.path())?;
     let directory = staging.path().join(&id);
-    let (_, files) = package_files(&directory)?;
+    let (_, files, catalog) = package_files(&directory)?;
     ensure!(
         list_files(&directory, 0)? == files,
         "plugin archive contains files outside its declared contributions"
     );
+    if let Some(catalog) = catalog {
+        fs::write(directory.join(catalog::FILE_NAME), catalog.encode()?)?;
+    }
 
     let locks = root.join(".install-locks");
     fs::create_dir_all(&locks)?;
@@ -147,18 +153,29 @@ fn unpack(file: File, staging: &Path) -> Result<String> {
     id.context("plugin archive is empty")
 }
 
-fn package_files(directory: &Path) -> Result<(manifest::PackageManifest, Vec<PathBuf>)> {
+fn package_files(
+    directory: &Path,
+) -> Result<(manifest::PackageManifest, Vec<PathBuf>, Option<Catalog>)> {
     let id = directory
         .file_name()
         .and_then(|name| name.to_str())
         .context("invalid plugin directory name")?;
     let package = manifest::read_package(directory, id)?.context("missing plugin.toml")?;
     let mut files = vec![PathBuf::from("plugin.toml")];
-    if !package.commands.is_empty() {
-        runtime::Runtime::load(&runtime::engine()?, &directory.join("plugin.wasm"))?
-            .validate(&package)?;
+    let component = directory.join("plugin.wasm");
+    let catalog = if component.try_exists()? {
+        let bytes = read_component(&component)?;
+        let mut guest = runtime::Runtime::instantiate(&runtime::engine()?, &bytes)
+            .with_context(|| format!("loading {}", component.display()))?;
         files.push(PathBuf::from("plugin.wasm"));
-    }
+        Some(guest.register_commands(&bytes)?)
+    } else {
+        ensure!(
+            package.assets.is_some(),
+            "expected plugin.wasm or an asset contribution"
+        );
+        None
+    };
     if let Some(assets) = &package.assets {
         if assets.themes {
             files.extend(
@@ -195,7 +212,7 @@ fn package_files(directory: &Path) -> Result<(manifest::PackageManifest, Vec<Pat
         "plugin package contains too many files"
     );
     files.sort_unstable();
-    Ok((package, files))
+    Ok((package, files, catalog))
 }
 
 fn list_files(root: &Path, depth: usize) -> Result<Vec<PathBuf>> {
