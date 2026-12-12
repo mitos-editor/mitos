@@ -1,5 +1,4 @@
 use std::{
-    collections::BTreeMap,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
@@ -9,8 +8,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use wasmtime::Engine;
 
 use crate::{
-    catalog, manifest, read_component, runtime::Runtime, valid_identifier, Command, Runner,
-    MAX_SOURCE_BYTES,
+    catalog, manifest, read_component, runtime::Runtime, valid_identifier, Runner, MAX_SOURCE_BYTES,
 };
 
 pub(super) struct Package {
@@ -61,7 +59,7 @@ pub struct PackageLoader {
 }
 
 pub struct PreparedPackage {
-    pub(super) commands: BTreeMap<String, Command>,
+    pub(super) registrations: catalog::Registrations,
     pub(super) package: Package,
     pub(super) _permit: OwnedSemaphorePermit,
 }
@@ -100,7 +98,7 @@ impl PackageLoader {
                 path,
                 digest: catalog.digest,
             },
-            catalog.commands,
+            catalog.registrations,
             runtime,
         ))
     }
@@ -121,7 +119,7 @@ impl PackageLoader {
         Ok(self.prepare(
             manifest.id,
             Source::Development(bytes),
-            catalog.commands,
+            catalog.registrations,
             runtime,
         ))
     }
@@ -130,11 +128,11 @@ impl PackageLoader {
         self,
         id: String,
         source: Source,
-        commands: BTreeMap<String, Command>,
+        registrations: catalog::Registrations,
         runtime: Runtime,
     ) -> PreparedPackage {
         PreparedPackage {
-            commands,
+            registrations,
             package: Package::new(id, source, Some(runtime)),
             _permit: self.permit,
         }

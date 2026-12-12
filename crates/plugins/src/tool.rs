@@ -2,16 +2,11 @@ use anyhow::{ensure, Context as _, Result};
 
 use crate::{check_strings, ProcessOutput, MAX_ARGUMENTS, MAX_STATUS_BYTES};
 
-pub struct RunnableCandidate {
-    pub kind: String,
-    pub name: String,
-}
-
-type RunProcess = dyn Fn(String, Vec<String>) -> Result<ProcessOutput> + Send;
+pub type RunProcess = dyn Fn(String, Vec<String>) -> Result<ProcessOutput> + Send;
+type FindRunnable = dyn Fn(&str, &regex::Regex) -> Option<String> + Send;
 
 pub struct ToolContext {
-    /// Candidates are ordered from the innermost enclosing tag to the outermost.
-    pub runnables: Vec<RunnableCandidate>,
+    pub find_runnable: Box<FindRunnable>,
     pub run_process: Box<RunProcess>,
 }
 
@@ -44,10 +39,6 @@ impl ToolContext {
             "invalid runnable selector"
         );
         let pattern = regex::Regex::new(name_pattern).context("invalid runnable name pattern")?;
-        Ok(self
-            .runnables
-            .iter()
-            .find(|tag| tag.kind == kind && pattern.is_match(&tag.name))
-            .map(|tag| tag.name.clone()))
+        Ok((self.find_runnable)(kind, &pattern))
     }
 }

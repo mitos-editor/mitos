@@ -1,71 +1,48 @@
 package mitos:plugin@0.1.0;
 
-interface command-registry {
-    record context {
+interface registry {
+    record filter {
         language: option<string>,
         file-suffix: option<string>,
     }
 
-    variant action {
-        plain,
-        selections,
-        buffer,
-        tool,
+    record command {
+        name: string,
+        description: string,
+        when: option<filter>,
     }
 
     enum event { document-open, post-save }
 
-    record command {
+    record hook {
         name: string,
-        description: string,
-        when: option<context>,
-        action: action,
-        on: list<event>,
+        events: list<event>,
+        when: option<filter>,
     }
 
-    /// Register a command during the plugin's registration call.
     register-command: func(spec: command);
+    register-hook: func(spec: hook);
 }
 
 interface registration {
-    /// Submit the commands for this package before it becomes available.
     register: func();
 }
 
 world registration-plugin {
-    import command-registry;
+    import registry;
     export registration;
 }
 
-interface commands {
-    record request {
-        name: string,
-        args: list<string>,
-        selections: option<list<string>>,
-    }
-
-    /// Packed UTF-8 keeps canonical lifting linear in the guest memory size.
-    record replacements {
+interface editor {
+    record buffer-snapshot {
         text: string,
-        byte-lengths: list<u32>,
+        language: option<string>,
+        file-name: option<string>,
     }
 
-    record response {
-        status: option<string>,
-        replace-selections: option<replacements>,
-    }
-
-    run: func(input: request) -> result<response, string>;
-}
-
-world plugin {
-    include registration-plugin;
-    export commands;
-}
-
-interface diagnostics {
     enum severity { error, warning, info, hint }
 
+    /// Zero-based character offsets, with an exclusive end.
     record range {
         start: u32,
         end: u32,
@@ -73,7 +50,7 @@ interface diagnostics {
 
     /// One-based line and optional one-based UTF-8 byte column.
     record file-position {
-        file-byte-length: u32,
+        file: string,
         line: u32,
         column: option<u32>,
     }
@@ -83,91 +60,65 @@ interface diagnostics {
         file(file-position),
     }
 
-    record entry {
+    record diagnostic {
         location: location,
         severity: severity,
-        message-byte-length: u32,
+        message: string,
     }
 
-    /// Concatenated UTF-8. For each entry, append the filename (file locations
-    /// only), then the message. Lengths count bytes, not Unicode scalars.
-    record batch {
-        text: string,
-        entries: list<entry>,
-    }
+    /// Nonempty selections from the invocation, in document order.
+    selections: func() -> result<list<string>, string>;
+    /// Queue a replacement for a zero-based index into selections.
+    replace-selection: func(index: u32, text: string) -> result<_, string>;
+    buffer: func() -> result<buffer-snapshot, string>;
+    /// Show a status message from a command.
+    message: func(text: string) -> result<_, string>;
+    clear-diagnostics: func() -> result<_, string>;
+    /// File positions are relative to the directory used by process.run.
+    report-diagnostic: func(finding: diagnostic) -> result<_, string>;
 }
 
-interface tool-host {
+interface process {
     record process-output {
         exit-code: option<s32>,
         stdout: string,
         stderr: string,
     }
 
-    /// Run an executable on PATH from the saved file's directory.
-    run-process: func(program: string, args: list<string>) -> result<process-output, string>;
+    run: func(program: string, args: list<string>) -> result<process-output, string>;
+}
 
-    /// Find the innermost matching syntax tag containing the cursor, if any.
+interface syntax {
     find-runnable: func(kind: string, name-pattern: string) -> result<option<string>, string>;
 }
 
-interface tool-commands {
-    use diagnostics.{batch};
-
-    record report {
-        status: string,
-        diagnostics: batch,
-    }
-
-    run: func(name: string, args: list<string>) -> result<report, string>;
+interface commands {
+    run: func(name: string, args: list<string>) -> result<_, string>;
 }
 
-world tool-plugin {
+interface hooks {
+    use registry.{event};
+
+    handle: func(name: string, event: event) -> result<_, string>;
+}
+
+world plugin {
     include registration-plugin;
-    import tool-host;
-    export tool-commands;
+    import editor;
+    import process;
+    import syntax;
+    export commands;
 }
 
-interface buffer-commands {
-    use diagnostics.{batch};
-
-    enum document-event { document-open, post-save }
-    record snapshot {
-        text: string,
-        language: option<string>,
-        file-name: option<string>,
-    }
-
-    record request {
-        name: string,
-        args: list<string>,
-        buffer: snapshot,
-        event: option<document-event>,
-    }
-
-    /// Half-open Unicode scalar offsets in the supplied snapshot, in ascending order.
-    record edit {
-        start: u32,
-        end: u32,
-        byte-length: u32,
-    }
-
-    /// Concatenated UTF-8 replacements, one byte length per edit.
-    record edit-batch {
-        text: string,
-        edits: list<edit>,
-    }
-
-    record response {
-        status: option<string>,
-        edits: option<edit-batch>,
-        diagnostics: option<batch>,
-    }
-
-    run: func(input: request) -> result<response, string>;
-}
-
-world buffer-plugin {
+world hook-plugin {
     include registration-plugin;
-    export buffer-commands;
+    import editor;
+    import process;
+    import syntax;
+    export hooks;
+}
+
+world plugin-with-hooks {
+    include plugin;
+    export hooks;
 }

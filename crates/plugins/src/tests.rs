@@ -1,9 +1,28 @@
 use std::{fs, path::Path};
 
-use super::Plugins;
+use editor_core::{Rope, Selection};
+
+use super::{DocumentContext, ExecutionContext, Plugins, ToolContext};
 
 const MANIFEST: &str = "api-version = 1\n";
 const COMPONENT: &[u8] = include_bytes!("../tests/fixtures/text-tools.wasm");
+
+fn context(text: &str) -> ExecutionContext {
+    let text = Rope::from(text);
+    ExecutionContext {
+        document: DocumentContext {
+            selection: Some(Selection::single(0, text.len_chars())),
+            text,
+            language: None,
+            file_name: None,
+            binary: false,
+        },
+        tools: ToolContext {
+            find_runnable: Box::new(|_, _| None),
+            run_process: Box::new(|_, _| anyhow::bail!("unexpected process")),
+        },
+    }
+}
 
 fn stage(root: &Path, id: &str) -> anyhow::Result<()> {
     let path = root.join(id);
@@ -33,9 +52,7 @@ fn discovery_stays_lazy_and_package_failures_are_independent() -> anyhow::Result
     assert!(plugins.commands().contains_key("broken.wrap"));
     assert!(plugins.commands().contains_key("text-tools.wrap"));
 
-    let invalid = plugins
-        .prepare("broken.wrap", vec![], Some(vec![]), None)?
-        .run();
+    let invalid = plugins.prepare("broken.wrap", vec![])?.run(context(""));
     assert!(plugins
         .finish(invalid)
         .unwrap()
@@ -45,13 +62,8 @@ fn discovery_stays_lazy_and_package_failures_are_independent() -> anyhow::Result
         .contains("component has changed"));
 
     let completed = plugins
-        .prepare(
-            "text-tools.wrap",
-            vec!["x y".to_owned()],
-            Some(vec!["界".to_owned()]),
-            None,
-        )?
-        .run();
+        .prepare("text-tools.wrap", vec!["x y".to_owned()])?
+        .run(context("界"));
     let output = plugins.finish(completed).unwrap()?;
     assert_eq!(output.replace_selections.unwrap(), ["x y界]"]);
     Ok(())
@@ -65,20 +77,14 @@ fn reload_invalidates_results_and_keeps_the_worker_budget() -> anyhow::Result<()
     }
     let (mut plugins, errors) = Plugins::discover(temp.path())?;
     assert!(errors.is_empty());
-    let first = plugins.prepare("one.wrap", vec![], Some(vec![]), None)?;
-    assert!(plugins
-        .prepare("one.wrap", vec![], Some(vec![]), None)
-        .is_err());
-    let second = plugins.prepare("two.wrap", vec![], Some(vec![]), None)?;
+    let first = plugins.prepare("one.wrap", vec![])?;
+    assert!(plugins.prepare("one.wrap", vec![]).is_err());
+    let second = plugins.prepare("two.wrap", vec![])?;
 
     plugins.replace_with(Plugins::discover(temp.path())?.0);
-    assert!(plugins
-        .prepare("three.wrap", vec![], Some(vec![]), None)
-        .is_err());
-    assert!(plugins.finish(first.run()).is_none());
-    assert!(plugins
-        .prepare("three.wrap", vec![], Some(vec![]), None)
-        .is_ok());
+    assert!(plugins.prepare("three.wrap", vec![]).is_err());
+    assert!(plugins.finish(first.run(context(""))).is_none());
+    assert!(plugins.prepare("three.wrap", vec![]).is_ok());
     drop(second);
     assert!(!plugins.is_running());
     Ok(())
@@ -111,7 +117,7 @@ fn release_archive_validates_and_replaces_packages() -> anyhow::Result<()> {
     assert!(!destination.join("README.md").exists());
     let catalog = super::catalog::Catalog::read(&destination)?;
     assert_eq!(catalog.digest, super::catalog::digest(COMPONENT));
-    assert!(catalog.commands.contains_key("wrap"));
+    assert!(catalog.registrations.commands.contains_key("wrap"));
     assert!(!package.join(super::catalog::FILE_NAME).exists());
 
     // A malformed replacement leaves the complete installed package available.
@@ -138,12 +144,8 @@ fn targeted_reload_validates_before_replacing_only_one_package() -> anyhow::Resu
     let (mut plugins, errors) = Plugins::discover(temp.path())?;
     assert!(errors.is_empty());
 
-    let one = plugins
-        .prepare("one.wrap", vec![], Some(vec!["old".into()]), None)?
-        .run();
-    let two = plugins
-        .prepare("two.wrap", vec![], Some(vec!["other".into()]), None)?
-        .run();
+    let one = plugins.prepare("one.wrap", vec![])?.run(context("old"));
+    let two = plugins.prepare("two.wrap", vec![])?.run(context("other"));
     let path = temp.path().join("one/plugin.wasm");
     fs::write(&path, b"broken")?;
     assert!(plugins
@@ -162,9 +164,7 @@ fn targeted_reload_validates_before_replacing_only_one_package() -> anyhow::Resu
         plugins.finish(two).unwrap()?.replace_selections.unwrap(),
         ["[other]"]
     );
-    let restarted = plugins
-        .prepare("one.wrap", vec![], Some(vec!["new".into()]), None)?
-        .run();
+    let restarted = plugins.prepare("one.wrap", vec![])?.run(context("new"));
     assert_eq!(
         plugins
             .finish(restarted)
@@ -199,9 +199,7 @@ fn commands_cannot_register_more_commands_during_execution() -> anyhow::Result<(
     let (plugins, errors) = Plugins::discover(temp.path())?;
     assert!(errors.is_empty());
 
-    let result = plugins
-        .prepare("text-tools.late", vec![], None, None)?
-        .run();
+    let result = plugins.prepare("text-tools.late", vec![])?.run(context(""));
     let error = plugins
         .finish(result)
         .unwrap()
@@ -210,8 +208,8 @@ fn commands_cannot_register_more_commands_during_execution() -> anyhow::Result<(
     assert!(format!("{error:#}").contains("only be registered during registration"));
     assert!(!plugins.commands().contains_key("text-tools.unexpected"));
     let completed = plugins
-        .prepare("text-tools.wrap", vec![], Some(vec!["text".into()]), None)?
-        .run();
+        .prepare("text-tools.wrap", vec![])?
+        .run(context("text"));
     assert_eq!(
         plugins
             .finish(completed)
@@ -225,30 +223,34 @@ fn commands_cannot_register_more_commands_during_execution() -> anyhow::Result<(
 
 #[test]
 fn tool_command_requests_a_process_at_runtime() -> anyhow::Result<()> {
-    use crate::{ProcessOutput, RunnableCandidate, ToolContext};
+    use crate::ProcessOutput;
 
     let temp = tempfile::tempdir()?;
     install(temp.path(), "text-tools")?;
     let (plugins, errors) = Plugins::discover(temp.path())?;
     assert!(errors.is_empty());
 
-    let completed = plugins
-        .prepare("text-tools.run", vec![], None, None)?
-        .run_tool(ToolContext {
-            runnables: vec![RunnableCandidate {
-                kind: "function".into(),
-                name: "TestOne".into(),
-            }],
-            run_process: Box::new(|program, args| {
-                assert_eq!(program, "go");
-                assert_eq!(args, ["test", "-run=^TestOne$"]);
-                Ok(ProcessOutput {
-                    exit_code: Some(0),
-                    stdout: "tool output".into(),
-                    stderr: String::new(),
-                })
-            }),
-        });
-    assert_eq!(plugins.finish(completed).unwrap()?.status, "tool output");
+    let mut context = context("");
+    context.tools = ToolContext {
+        find_runnable: Box::new(|kind, pattern| {
+            assert_eq!(kind, "function");
+            assert!(pattern.is_match("TestOne"));
+            Some("TestOne".into())
+        }),
+        run_process: Box::new(|program, args| {
+            assert_eq!(program, "go");
+            assert_eq!(args, ["test", "-run=^TestOne$"]);
+            Ok(ProcessOutput {
+                exit_code: Some(0),
+                stdout: "tool output".into(),
+                stderr: String::new(),
+            })
+        }),
+    };
+    let completed = plugins.prepare("text-tools.run", vec![])?.run(context);
+    assert_eq!(
+        plugins.finish(completed).unwrap()?.status.as_deref(),
+        Some("tool output")
+    );
     Ok(())
 }

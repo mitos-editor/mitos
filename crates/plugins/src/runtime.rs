@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-
 use anyhow::{Context as _, Result};
 use wasmtime::{
     component::{Component, HasSelf, Linker},
@@ -7,8 +5,9 @@ use wasmtime::{
 };
 
 use crate::{
-    catalog::{Catalog, Registration},
-    Command, ToolContext,
+    catalog::{Catalog, Registration, Registrations},
+    context::Execution,
+    CommandOutput, ExecutionContext, PluginEvent,
 };
 
 mod registration {
@@ -18,35 +17,21 @@ mod registration {
         imports: { default: trappable },
     });
 }
-pub(super) use registration::mitos::plugin::command_registry as catalog_bindings;
+pub use registration::mitos::plugin::registry as catalog_bindings;
 
 wasmtime::component::bindgen!({ path: "wit", world: "plugin" });
-mod buffer {
-    wasmtime::component::bindgen!({ path: "wit", world: "buffer-plugin" });
-}
-mod tool {
+mod hooks {
     wasmtime::component::bindgen!({
         path: "wit",
-        world: "tool-plugin",
-        with: { "mitos:plugin/diagnostics": super::buffer::mitos::plugin::diagnostics },
+        world: "hook-plugin",
+        with: { "mitos:plugin/registry": super::catalog_bindings },
     });
 }
 
-#[cfg(test)]
-pub(crate) use buffer::exports::mitos::plugin::buffer_commands::Edit;
-pub use buffer::exports::mitos::plugin::buffer_commands::{
-    DocumentEvent, Snapshot as BufferSnapshot,
-};
-pub(crate) use buffer::exports::mitos::plugin::buffer_commands::{
-    EditBatch, Request as BufferRequest, Response as BufferResponse,
-};
-pub use buffer::mitos::plugin::diagnostics::Severity;
-pub(crate) use buffer::mitos::plugin::diagnostics::{Batch, Location};
-use buffer::BufferPlugin;
-pub(crate) use exports::mitos::plugin::commands::{Request, Response};
-use tool::mitos::plugin::tool_host;
-use tool::{exports::mitos::plugin::tool_commands::Report, ToolPlugin};
-pub use tool_host::ProcessOutput;
+pub use editor_bindings::Severity;
+pub(super) use mitos::plugin::editor as editor_bindings;
+use mitos::plugin::{process, syntax};
+pub use process::ProcessOutput;
 
 const FUEL: u64 = 10_000_000;
 const MEMORY_LIMIT: usize = 16 * 1024 * 1024;
@@ -68,14 +53,22 @@ pub(crate) struct Runtime {
 struct PluginState {
     limits: StoreLimits,
     registration: Option<Registration>,
-    tool: Option<ToolContext>,
+    execution: Option<Execution>,
 }
 
 impl PluginState {
     fn registering(&mut self) -> wasmtime::Result<&mut Registration> {
         self.registration.as_mut().ok_or_else(|| {
-            wasmtime::format_err!("plugin commands can only be registered during registration")
+            wasmtime::format_err!(
+                "plugin commands and hooks can only be registered during registration"
+            )
         })
+    }
+
+    fn executing(&mut self) -> Result<&mut Execution, String> {
+        self.execution
+            .as_mut()
+            .ok_or_else(|| "editor context is only available during a command or hook".into())
     }
 }
 
@@ -85,27 +78,68 @@ impl catalog_bindings::Host for PluginState {
             .register(spec)
             .map_err(|error| wasmtime::format_err!("{error:#}"))
     }
+
+    fn register_hook(&mut self, spec: catalog_bindings::Hook) -> wasmtime::Result<()> {
+        self.registering()?
+            .register_hook(spec)
+            .map_err(|error| wasmtime::format_err!("{error:#}"))
+    }
 }
 
-impl tool_host::Host for PluginState {
-    fn run_process(&mut self, program: String, args: Vec<String>) -> Result<ProcessOutput, String> {
-        self.tool
-            .as_ref()
-            .ok_or("processes can only be run from a tool command".to_owned())?
-            .run_process(program, args)
-            .map_err(|error| format!("{error:#}"))
+fn host_error(error: anyhow::Error) -> String {
+    format!("{error:#}")
+}
+
+impl editor_bindings::Host for PluginState {
+    fn selections(&mut self) -> Result<Vec<String>, String> {
+        self.executing()?.selections().map_err(host_error)
     }
 
+    fn replace_selection(&mut self, index: u32, text: String) -> Result<(), String> {
+        self.executing()?
+            .replace_selection(index as usize, text)
+            .map_err(host_error)
+    }
+
+    fn buffer(&mut self) -> Result<editor_bindings::BufferSnapshot, String> {
+        self.executing()?.buffer().map_err(host_error)
+    }
+
+    fn message(&mut self, text: String) -> Result<(), String> {
+        self.executing()?.message(text).map_err(host_error)
+    }
+
+    fn clear_diagnostics(&mut self) -> Result<(), String> {
+        self.executing()?.clear_diagnostics();
+        Ok(())
+    }
+
+    fn report_diagnostic(&mut self, finding: editor_bindings::Diagnostic) -> Result<(), String> {
+        self.executing()?
+            .report_diagnostic(finding)
+            .map_err(host_error)
+    }
+}
+
+impl process::Host for PluginState {
+    fn run(&mut self, program: String, args: Vec<String>) -> Result<ProcessOutput, String> {
+        self.executing()?
+            .run_process(program, args)
+            .map_err(host_error)
+    }
+}
+
+impl syntax::Host for PluginState {
     fn find_runnable(
         &mut self,
         kind: String,
         name_pattern: String,
     ) -> Result<Option<String>, String> {
-        self.tool
-            .as_ref()
-            .ok_or("runnables are only available to tool commands".to_owned())?
+        self.executing()?
+            .context
+            .tools
             .find_runnable(&kind, &name_pattern)
-            .map_err(|error| format!("{error:#}"))
+            .map_err(host_error)
     }
 }
 
@@ -123,7 +157,7 @@ impl Runtime {
                     .instances(16)
                     .build(),
                 registration: None,
-                tool: None,
+                execution: None,
             },
         );
         store.limiter(|state| &mut state.limits);
@@ -133,7 +167,9 @@ impl Runtime {
         registration::RegistrationPlugin::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| {
             state
         })?;
-        tool_host::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| state)?;
+        editor_bindings::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| state)?;
+        process::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| state)?;
+        syntax::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| state)?;
         let instance = linker.instantiate(&mut store, &component)?;
         let registration = registration::RegistrationPlugin::new(&mut store, &instance)
             .map_err(anyhow::Error::from)
@@ -160,68 +196,59 @@ impl Runtime {
             .expect("registration is active while the hook runs");
         result
             .map_err(anyhow::Error::from)
-            .context("registering plugin commands")?;
+            .context("registering plugin commands and hooks")?;
         let catalog = pending.finish(bytes)?;
-        self.validate(&catalog.commands)?;
+        self.validate(&catalog.registrations)?;
         catalog.encode()?;
         Ok(catalog)
     }
 
-    fn validate(&mut self, commands: &BTreeMap<String, Command>) -> Result<()> {
-        if commands
-            .values()
-            .any(|command| !command.tool && !command.buffer)
-        {
+    fn validate(&mut self, registrations: &Registrations) -> Result<()> {
+        if !registrations.commands.is_empty() {
             Plugin::new(&mut self.store, &self.instance)
                 .map_err(anyhow::Error::from)
                 .context("missing or invalid commands export")?;
         }
-        if commands.values().any(|command| command.tool) {
-            ToolPlugin::new(&mut self.store, &self.instance)
+        if !registrations.hooks.is_empty() {
+            hooks::HookPlugin::new(&mut self.store, &self.instance)
                 .map_err(anyhow::Error::from)
-                .context("missing or invalid tool-commands export")?;
-        }
-        if commands.values().any(|command| command.buffer) {
-            BufferPlugin::new(&mut self.store, &self.instance)
-                .map_err(anyhow::Error::from)
-                .context("missing or invalid buffer-commands export")?;
+                .context("missing or invalid hooks export")?;
         }
         Ok(())
     }
 
-    pub(crate) fn run_buffer(
-        &mut self,
-        input: &BufferRequest,
-    ) -> wasmtime::Result<std::result::Result<BufferResponse, String>> {
-        self.store.set_fuel(FUEL)?;
-        BufferPlugin::new(&mut self.store, &self.instance)?
-            .mitos_plugin_buffer_commands()
-            .call_run(&mut self.store, input)
-    }
-
-    pub(crate) fn run(
-        &mut self,
-        input: &Request,
-    ) -> wasmtime::Result<std::result::Result<Response, String>> {
-        self.store.set_fuel(FUEL)?;
-        Plugin::new(&mut self.store, &self.instance)?
-            .mitos_plugin_commands()
-            .call_run(&mut self.store, input)
-    }
-
-    pub(crate) fn run_tool(
+    pub(crate) fn execute(
         &mut self,
         name: &str,
         args: &[String],
-        context: ToolContext,
-    ) -> wasmtime::Result<std::result::Result<Report, String>> {
+        event: Option<PluginEvent>,
+        context: ExecutionContext,
+    ) -> wasmtime::Result<Result<CommandOutput, String>> {
         self.store.set_fuel(FUEL)?;
-        let tool = ToolPlugin::new(&mut self.store, &self.instance)?;
-        self.store.data_mut().tool = Some(context);
-        let result = tool
-            .mitos_plugin_tool_commands()
-            .call_run(&mut self.store, name, args);
-        self.store.data_mut().tool = None;
-        result
+        self.store.data_mut().execution = Some(Execution::new(context));
+        let result = if let Some(event) = event {
+            let event = match event {
+                PluginEvent::DocumentOpen => catalog_bindings::Event::DocumentOpen,
+                PluginEvent::PostSave => catalog_bindings::Event::PostSave,
+            };
+            hooks::HookPlugin::new(&mut self.store, &self.instance).and_then(|plugin| {
+                plugin
+                    .mitos_plugin_hooks()
+                    .call_handle(&mut self.store, name, event)
+            })
+        } else {
+            Plugin::new(&mut self.store, &self.instance).and_then(|plugin| {
+                plugin
+                    .mitos_plugin_commands()
+                    .call_run(&mut self.store, name, args)
+            })
+        };
+        let execution = self
+            .store
+            .data_mut()
+            .execution
+            .take()
+            .expect("editor context is active while a handler runs");
+        Ok(result?.map(|()| execution.finish()))
     }
 }
