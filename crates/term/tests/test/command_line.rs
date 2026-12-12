@@ -5,14 +5,19 @@ use ::diagnostics::Severity;
 use editor_config::{CustomCommand, CustomCommands};
 
 fn install_text_tools(root: &std::path::Path, id: &str) -> anyhow::Result<()> {
+    install_plugin(
+        root,
+        id,
+        include_bytes!("../../../plugins/tests/fixtures/text-tools.wasm"),
+    )
+}
+
+fn install_plugin(root: &std::path::Path, id: &str, component: &[u8]) -> anyhow::Result<()> {
     let staging = tempfile::tempdir()?;
     let package = staging.path().join(id);
     std::fs::create_dir(&package)?;
     std::fs::write(package.join("plugin.toml"), "api-version = 1")?;
-    std::fs::write(
-        package.join("plugin.wasm"),
-        include_bytes!("../../../plugins/tests/fixtures/text-tools.wasm"),
-    )?;
+    std::fs::write(package.join("plugin.wasm"), component)?;
     let archive = staging.path().join("plugin.tar.gz");
     plugins::build_archive(&package, &archive)?;
     plugins::install_archive(&archive, root)?;
@@ -1249,7 +1254,7 @@ async fn wasm_document_hooks_run_on_open_and_save() -> anyhow::Result<()> {
     std::fs::write(&file, "{}\n")?;
     let mut app = AppBuilder::new().with_file(&file, None).build()?;
     assert_eq!(view::doc!(app.editor).language_name(), Some("json"));
-    assert!(!app.editor.plugin_commands().contains_key("demo.lint"));
+    assert!(!app.editor.plugin_commands().contains_key("demo.hook-0"));
     assert!(app.editor.plugin_work_pending());
     tokio::time::timeout(
         std::time::Duration::from_secs(10),
@@ -1260,7 +1265,7 @@ async fn wasm_document_hooks_run_on_open_and_save() -> anyhow::Result<()> {
         view::doc!(app.editor)
             .diagnostics()
             .iter()
-            .filter(|diagnostic| diagnostic.source.as_deref() == Some("demo.lint"))
+            .filter(|diagnostic| diagnostic.source.as_deref() == Some("demo.hook-0"))
             .map(|diagnostic| diagnostic.message.to_string())
             .collect::<Vec<_>>()
     };
@@ -1268,5 +1273,43 @@ async fn wasm_document_hooks_run_on_open_and_save() -> anyhow::Result<()> {
 
     keys(&mut app, "A <esc>:write<ret>").await?;
     assert_eq!(messages(&app), ["Saved JSON object"]);
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn wasm_workspace_hook_starts_a_process_after_trust() -> anyhow::Result<()> {
+    use view::features::workspace_trust::{apply_decision, TrustDecision};
+
+    let Some(root) = isolation::workspace(
+        "test::command_line::wasm_workspace_hook_starts_a_process_after_trust",
+    )?
+    else {
+        return Ok(());
+    };
+    let workspace = root.join("plugin-autostart");
+    std::fs::create_dir(&workspace)?;
+    stdx::env::set_current_working_dir(&workspace)?;
+    install_plugin(
+        &loader::config_dir().join("plugins"),
+        "demo",
+        include_bytes!("../../../plugins/tests/fixtures/workspace-tools.wasm"),
+    )?;
+
+    let mut app = AppBuilder::new().build()?;
+    app.editor
+        .workspace_trust
+        .set_config(workspace::trust::Config::default());
+    let marker = workspace.join("started/.git/HEAD");
+    run_event_loop_until_idle(&mut app).await;
+    assert!(!marker.exists());
+
+    apply_decision(&mut app.editor, &workspace, TrustDecision::Trust)?;
+    run_event_loop_until_idle(&mut app).await;
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        while !marker.is_file() {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await?;
     Ok(())
 }

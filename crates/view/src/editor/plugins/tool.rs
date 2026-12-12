@@ -57,7 +57,7 @@ struct FileFindings {
 pub(super) struct ToolTarget {
     pub name: String,
     directory: Option<PathBuf>,
-    workspace: PathBuf,
+    pub workspace: PathBuf,
     trust: WorkspaceTrust,
     documents: BTreeMap<PathBuf, (DocumentId, i32)>,
     pub cancel: TaskHandle,
@@ -67,15 +67,17 @@ impl Editor {
     pub(super) fn prepare_plugin_tool_target(
         &mut self,
         name: String,
-        document: DocumentId,
+        document: Option<DocumentId>,
     ) -> ToolTarget {
-        let doc = self.document(document).expect("plugin document is open");
+        let doc = document.and_then(|id| self.document(id));
         let directory = doc
-            .path()
-            .filter(|_| !doc.is_modified())
+            .filter(|doc| !doc.is_modified())
+            .and_then(Document::path)
             .and_then(Path::parent)
             .map(Path::to_path_buf);
-        let workspace = doc.workspace_root().to_path_buf();
+        let workspace = doc
+            .map_or(self.workspace.root(), Document::workspace_root)
+            .to_path_buf();
         let documents = directory
             .as_ref()
             .map(|directory| {

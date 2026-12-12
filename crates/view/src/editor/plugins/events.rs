@@ -10,12 +10,37 @@ const MAX_PENDING_EVENTS: usize = 32;
 #[derive(Default)]
 pub(in crate::editor) struct PendingEvents {
     queue: VecDeque<Pending>,
+    workspace: Arc<()>,
+}
+
+enum Origin {
+    Document {
+        id: DocumentId,
+        version: i32,
+        path: PathBuf,
+    },
+    Workspace(Arc<()>),
+}
+
+impl Origin {
+    fn document(&self) -> Option<DocumentId> {
+        match self {
+            Self::Document { id, .. } => Some(*id),
+            Self::Workspace(_) => None,
+        }
+    }
+
+    fn same_target(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Document { id, .. }, Self::Document { id: other, .. }) => id == other,
+            (Self::Workspace(workspace), Self::Workspace(other)) => Arc::ptr_eq(workspace, other),
+            _ => false,
+        }
+    }
 }
 
 struct Pending {
-    document: DocumentId,
-    version: i32,
-    path: PathBuf,
+    origin: Origin,
     name: String,
     hook: Arc<Hook>,
     event: PluginEvent,
@@ -30,6 +55,12 @@ impl PendingEvents {
         self.queue.clear();
     }
 
+    pub(super) fn reset_workspace(&mut self) {
+        self.workspace = Arc::default();
+        self.queue
+            .retain(|pending| pending.origin.document().is_some());
+    }
+
     pub(super) fn remove_package(&mut self, id: &str) {
         self.queue.retain(|pending| {
             pending
@@ -41,7 +72,7 @@ impl PendingEvents {
 
     fn push(&mut self, pending: Pending) {
         self.queue.retain(|older| {
-            older.document != pending.document
+            !older.origin.same_target(&pending.origin)
                 || older.event != pending.event
                 || older.name != pending.name
         });
@@ -58,20 +89,26 @@ impl Pending {
             .plugin_hooks()
             .get(&self.name)
             .is_some_and(|hook| Arc::ptr_eq(hook, &self.hook))
-            && editor.document(self.document).is_some_and(|doc| {
-                doc.version() == self.version
-                    && doc.path() == Some(&self.path)
-                    && self
-                        .hook
-                        .when
-                        .as_ref()
-                        .is_none_or(|when| matches_context(when, doc))
-            })
+            && match &self.origin {
+                Origin::Document { id, version, path } => editor.document(*id).is_some_and(|doc| {
+                    doc.version() == *version
+                        && doc.path() == Some(path)
+                        && self
+                            .hook
+                            .when
+                            .as_ref()
+                            .is_none_or(|when| matches_context(when, doc))
+                }),
+                Origin::Workspace(workspace) => {
+                    Arc::ptr_eq(workspace, &editor.plugin_events.workspace)
+                }
+            }
     }
 
     fn start(self, editor: &mut Editor) -> anyhow::Result<()> {
         let callbacks = editor.callback_sender().clone();
-        let task = editor.prepare_plugin_hook(self.name.clone(), self.document, self.event)?;
+        let task =
+            editor.prepare_plugin_hook(self.name.clone(), self.origin.document(), self.event)?;
         tokio::spawn(async move {
             let finished = task.run().await;
             callbacks
@@ -83,7 +120,7 @@ impl Pending {
 
     fn finish(self, editor: &mut Editor, finished: super::FinishedPlugin) -> CallbackOutcome {
         if self.is_current(editor) {
-            match editor.finish_plugin_hook(finished, self.document) {
+            match editor.finish_plugin_hook(finished, self.origin.document()) {
                 Ok(true) => return CallbackOutcome::Redraw,
                 Ok(false) => (),
                 Err(error) => log::warn!("Plugin hook '{}': {error:#}", self.name),
@@ -99,32 +136,51 @@ impl Editor {
         document: DocumentId,
         event: PluginEvent,
     ) {
+        let Some(doc) = self.document(document) else {
+            return;
+        };
+        let Some(path) = doc.path() else {
+            return;
+        };
         let hooks = self.plugin_hooks().clone();
+        let version = doc.version();
+        let path = path.to_owned();
         for (name, hook) in hooks
             .iter()
             .filter(|(_, hook)| hook.events.contains(&event))
         {
-            let Some(doc) = self.document(document) else {
-                return;
-            };
-            let Some(path) = doc.path() else {
-                return;
-            };
-            if hook
-                .when
-                .as_ref()
-                .is_none_or(|when| matches_context(when, doc))
-            {
-                let pending = Pending {
-                    document,
-                    version: doc.version(),
-                    path: path.to_owned(),
+            if hook.when.as_ref().is_none_or(|when| {
+                self.document(document)
+                    .is_some_and(|doc| matches_context(when, doc))
+            }) {
+                self.plugin_events.push(Pending {
+                    origin: Origin::Document {
+                        id: document,
+                        version,
+                        path: path.clone(),
+                    },
                     name: name.clone(),
                     hook: hook.clone(),
                     event,
-                };
-                self.plugin_events.push(pending);
+                });
             }
+        }
+    }
+
+    pub(super) fn queue_workspace_plugin_hooks(&mut self, package: Option<&str>) {
+        let hooks = self.plugin_hooks().clone();
+        let event = PluginEvent::WorkspaceOpen;
+        for (name, hook) in hooks.iter().filter(|(name, hook)| {
+            hook.events.contains(&event)
+                && package
+                    .is_none_or(|id| name.split_once('.').is_some_and(|(prefix, _)| prefix == id))
+        }) {
+            self.plugin_events.push(Pending {
+                origin: Origin::Workspace(self.plugin_events.workspace.clone()),
+                name: name.clone(),
+                hook: hook.clone(),
+                event,
+            });
         }
     }
 

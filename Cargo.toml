@@ -36,6 +36,7 @@ members = [
   "crates/vcs",
   "crates/parsec",
   "crates/plugins",
+  "crates/plugin-sdk",
   "crates/snippets",
   "crates/spelling",
   "crates/strcase",

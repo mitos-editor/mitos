@@ -165,10 +165,10 @@ fn package_files(
     let component = directory.join("plugin.wasm");
     let catalog = if component.try_exists()? {
         let bytes = read_component(&component)?;
-        let mut guest = runtime::Runtime::instantiate(&runtime::engine()?, &bytes)
+        let (_, registrations) = runtime::Runtime::initialize(&runtime::engine()?, &bytes)
             .with_context(|| format!("loading {}", component.display()))?;
         files.push(PathBuf::from("plugin.wasm"));
-        Some(guest.register_commands(&bytes)?)
+        Some(Catalog::new(&bytes, registrations)?)
     } else {
         ensure!(
             package.assets.is_some(),

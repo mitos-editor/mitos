@@ -12,7 +12,7 @@ interface registry {
         when: option<filter>,
     }
 
-    enum event { document-open, post-save }
+    enum event { document-open, post-save, workspace-open }
 
     record hook {
         name: string,
@@ -73,6 +73,7 @@ interface editor {
     buffer: func() -> result<buffer-snapshot, string>;
     /// Show a status message from a command.
     message: func(text: string) -> result<_, string>;
+    workspace-root: func() -> result<string, string>;
     clear-diagnostics: func() -> result<_, string>;
     /// File positions are relative to the directory used by process.run.
     report-diagnostic: func(finding: diagnostic) -> result<_, string>;
@@ -86,6 +87,8 @@ interface process {
     }
 
     run: func(program: string, args: list<string>) -> result<process-output, string>;
+    /// Queue a background process from a workspace-open hook.
+    spawn: func(program: string, args: list<string>) -> result<_, string>;
 }
 
 interface syntax {

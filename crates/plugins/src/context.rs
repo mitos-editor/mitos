@@ -3,11 +3,13 @@ use editor_core::{Rope, Selection};
 
 use crate::{
     runtime::editor_bindings::{BufferSnapshot, Diagnostic, Location},
-    BufferFinding, CommandOutput, DiagnosticUpdate, FileFinding, ProcessOutput, ToolContext,
-    MAX_SELECTIONS, MAX_STATUS_BYTES, MAX_TEXT_BYTES,
+    tool::validate_process,
+    BackgroundProcess, BufferFinding, CommandOutput, DiagnosticUpdate, FileFinding, ProcessOutput,
+    ToolContext, MAX_SELECTIONS, MAX_STATUS_BYTES, MAX_TEXT_BYTES,
 };
 
 const MAX_DIAGNOSTICS: usize = 256;
+const MAX_BACKGROUND_PROCESSES: usize = 4;
 
 pub struct DocumentContext {
     pub text: Rope,
@@ -18,7 +20,9 @@ pub struct DocumentContext {
 }
 
 pub struct ExecutionContext {
-    pub document: DocumentContext,
+    pub document: Option<DocumentContext>,
+    pub workspace: Option<String>,
+    pub background_allowed: bool,
     pub tools: ToolContext,
 }
 
@@ -45,7 +49,11 @@ impl Execution {
 
     fn selected_text(&mut self) -> Result<&Vec<String>> {
         if self.selections.is_none() {
-            let doc = &self.context.document;
+            let doc = self
+                .context
+                .document
+                .as_ref()
+                .context("this invocation has no document")?;
             let selection = doc
                 .selection
                 .as_ref()
@@ -95,7 +103,11 @@ impl Execution {
     }
 
     pub fn buffer(&self) -> Result<BufferSnapshot> {
-        let doc = &self.context.document;
+        let doc = self
+            .context
+            .document
+            .as_ref()
+            .context("this invocation has no document")?;
         ensure!(!doc.binary, "plugins require a text document");
         ensure!(
             doc.text.len() <= MAX_TEXT_BYTES,
@@ -110,7 +122,10 @@ impl Execution {
 
     pub fn message(&mut self, text: String) -> Result<()> {
         ensure!(
-            self.context.document.selection.is_some(),
+            self.context
+                .document
+                .as_ref()
+                .is_some_and(|doc| doc.selection.is_some()),
             "only commands can show a status message"
         );
         ensure!(
@@ -149,9 +164,14 @@ impl Execution {
         );
         match finding.location {
             Location::Document(range) => {
+                let doc = self
+                    .context
+                    .document
+                    .as_ref()
+                    .context("this invocation has no document")?;
                 let (start, end) = (range.start as usize, range.end as usize);
                 ensure!(
-                    start <= end && end <= self.context.document.text.len_chars(),
+                    start <= end && end <= doc.text.len_chars(),
                     "plugin diagnostic is out of bounds"
                 );
                 let findings = match &mut self.output.diagnostics {
@@ -215,6 +235,33 @@ impl Execution {
         let output = self.context.tools.run_process(program, args)?;
         self.ran_process = true;
         Ok(output)
+    }
+
+    pub fn workspace_root(&self) -> Result<String> {
+        self.context
+            .workspace
+            .clone()
+            .context("workspace path is not representable as UTF-8")
+    }
+
+    pub fn spawn(&mut self, program: String, args: Vec<String>) -> Result<()> {
+        ensure!(
+            self.context.document.is_none(),
+            "background processes require a workspace-open hook"
+        );
+        ensure!(
+            self.context.background_allowed,
+            "trust this workspace with :workspace-trust to start plugin processes"
+        );
+        ensure!(
+            self.output.background_processes.len() < MAX_BACKGROUND_PROCESSES,
+            "too many background processes requested by this hook"
+        );
+        validate_process(&program, &args)?;
+        self.output
+            .background_processes
+            .push(BackgroundProcess { program, args });
+        Ok(())
     }
 
     pub fn finish(self) -> CommandOutput {

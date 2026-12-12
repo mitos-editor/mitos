@@ -5,24 +5,24 @@ use wasmtime::{
 };
 
 use crate::{
-    catalog::{Catalog, Registration, Registrations},
+    catalog::{Registration, Registrations},
     context::Execution,
     CommandOutput, ExecutionContext, PluginEvent,
 };
 
 mod registration {
     wasmtime::component::bindgen!({
-        path: "wit",
+        path: "../plugin-sdk/wit",
         world: "registration-plugin",
         imports: { default: trappable },
     });
 }
 pub use registration::mitos::plugin::registry as catalog_bindings;
 
-wasmtime::component::bindgen!({ path: "wit", world: "plugin" });
+wasmtime::component::bindgen!({ path: "../plugin-sdk/wit", world: "plugin" });
 mod hooks {
     wasmtime::component::bindgen!({
-        path: "wit",
+        path: "../plugin-sdk/wit",
         world: "hook-plugin",
         with: { "mitos:plugin/registry": super::catalog_bindings },
     });
@@ -109,6 +109,10 @@ impl editor_bindings::Host for PluginState {
         self.executing()?.message(text).map_err(host_error)
     }
 
+    fn workspace_root(&mut self) -> Result<String, String> {
+        self.executing()?.workspace_root().map_err(host_error)
+    }
+
     fn clear_diagnostics(&mut self) -> Result<(), String> {
         self.executing()?.clear_diagnostics();
         Ok(())
@@ -127,6 +131,10 @@ impl process::Host for PluginState {
             .run_process(program, args)
             .map_err(host_error)
     }
+
+    fn spawn(&mut self, program: String, args: Vec<String>) -> Result<(), String> {
+        self.executing()?.spawn(program, args).map_err(host_error)
+    }
 }
 
 impl syntax::Host for PluginState {
@@ -144,7 +152,14 @@ impl syntax::Host for PluginState {
 }
 
 impl Runtime {
-    pub(super) fn instantiate(engine: &Engine, bytes: &[u8]) -> Result<Self> {
+    pub(super) fn initialize(engine: &Engine, bytes: &[u8]) -> Result<(Self, Registrations)> {
+        let mut runtime = Self::instantiate(engine, bytes)?;
+        let registrations = runtime.register()?;
+        runtime.validate(&registrations)?;
+        Ok((runtime, registrations))
+    }
+
+    fn instantiate(engine: &Engine, bytes: &[u8]) -> Result<Self> {
         let component = Component::from_binary(engine, bytes)?;
         let mut store = Store::new(
             engine,
@@ -181,7 +196,7 @@ impl Runtime {
         })
     }
 
-    pub(super) fn register_commands(&mut self, bytes: &[u8]) -> Result<Catalog> {
+    fn register(&mut self) -> Result<Registrations> {
         self.store.set_fuel(FUEL)?;
         self.store.data_mut().registration = Some(Registration::default());
         let result = self
@@ -197,10 +212,7 @@ impl Runtime {
         result
             .map_err(anyhow::Error::from)
             .context("registering plugin commands and hooks")?;
-        let catalog = pending.finish(bytes)?;
-        self.validate(&catalog.registrations)?;
-        catalog.encode()?;
-        Ok(catalog)
+        pending.finish()
     }
 
     fn validate(&mut self, registrations: &Registrations) -> Result<()> {
@@ -230,6 +242,7 @@ impl Runtime {
             let event = match event {
                 PluginEvent::DocumentOpen => catalog_bindings::Event::DocumentOpen,
                 PluginEvent::PostSave => catalog_bindings::Event::PostSave,
+                PluginEvent::WorkspaceOpen => catalog_bindings::Event::WorkspaceOpen,
             };
             hooks::HookPlugin::new(&mut self.store, &self.instance).and_then(|plugin| {
                 plugin

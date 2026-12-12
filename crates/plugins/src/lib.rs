@@ -31,7 +31,7 @@ pub use package::{PackageLoader, PreparedPackage};
 use runtime::Runtime;
 pub use runtime::{ProcessOutput, Severity};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
-pub use tool::{RunProcess, ToolContext};
+pub use tool::{BackgroundProcess, RunProcess, ToolContext};
 use wasmtime::Engine;
 
 pub const MAX_SELECTIONS: usize = 1_024;
@@ -41,14 +41,14 @@ const MAX_ARGUMENTS: usize = 256;
 const MAX_STATUS_BYTES: usize = 4 * 1024;
 const MAX_IN_FLIGHT: usize = 2;
 
-#[derive(Clone, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Command {
     pub description: String,
     pub when: Option<PluginFilter>,
 }
 
-#[derive(Clone, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Hook {
     pub events: Vec<PluginEvent>,
@@ -60,9 +60,10 @@ pub struct Hook {
 pub enum PluginEvent {
     DocumentOpen,
     PostSave,
+    WorkspaceOpen,
 }
 
-#[derive(Clone, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
 pub struct PluginFilter {
     pub language: Option<String>,
@@ -101,6 +102,7 @@ pub struct CommandOutput {
     pub status: Option<String>,
     pub replace_selections: Option<Vec<String>>,
     pub diagnostics: Option<DiagnosticUpdate>,
+    pub background_processes: Vec<BackgroundProcess>,
 }
 
 pub enum DiagnosticUpdate {
@@ -177,8 +179,8 @@ impl Plugins {
                     path: manifest.directory.join("plugin.wasm"),
                     digest: catalog.digest,
                 };
-                let package = Package::new(manifest.id, source, None);
-                plugins.insert(catalog.registrations, package);
+                let package = Package::new(manifest.id, source, catalog.registrations, None);
+                plugins.insert(package);
             }
         }
         Ok((plugins, errors))
@@ -201,11 +203,7 @@ impl Plugins {
     }
 
     pub fn replace_package(&mut self, prepared: PreparedPackage) {
-        let PreparedPackage {
-            registrations,
-            package,
-            _permit,
-        } = prepared;
+        let PreparedPackage { package, _permit } = prepared;
         let belongs_to_package = |name: &String, _: &mut _| {
             name.split_once('.')
                 .is_none_or(|(prefix, _)| prefix != package.id)
@@ -215,22 +213,24 @@ impl Plugins {
             name.split_once('.')
                 .is_none_or(|(prefix, _)| prefix != package.id)
         });
-        self.insert(registrations, package);
+        self.insert(package);
     }
 
-    fn insert(&mut self, registrations: catalog::Registrations, package: Package) {
+    fn insert(&mut self, package: Package) {
         let id = &package.id;
         Arc::make_mut(&mut self.commands).extend(
-            registrations
+            package
+                .registrations
                 .commands
-                .into_iter()
-                .map(|(name, command)| (format!("{id}.{name}"), Arc::new(command))),
+                .iter()
+                .map(|(name, command)| (format!("{id}.{name}"), command.clone())),
         );
         Arc::make_mut(&mut self.hooks).extend(
-            registrations
+            package
+                .registrations
                 .hooks
-                .into_iter()
-                .map(|(name, hook)| (format!("{id}.{name}"), Arc::new(hook))),
+                .iter()
+                .map(|(name, hook)| (format!("{id}.{name}"), hook.clone())),
         );
         self.packages.insert(id.clone(), Arc::new(package));
     }
@@ -332,7 +332,7 @@ impl Invocation {
 
     fn load_runtime(&self, runtime: &mut Option<Runtime>) -> Result<()> {
         if runtime.is_none() {
-            *runtime = Some(self.package.source.load(self.runner.engine()?)?);
+            *runtime = Some(self.package.load(self.runner.engine()?)?);
         }
         Ok(())
     }
