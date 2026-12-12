@@ -151,6 +151,17 @@ impl Command {
             .map_err(|error| anyhow::anyhow!("'{}': {error}", command.name)),
             Invocation::Plugin(name) => {
                 sequence.preview.abort(cx.editor);
+                if let Some(motion) = cx
+                    .editor
+                    .plugin_commands()
+                    .get(&name)
+                    .and_then(|command| command.motion.as_ref())
+                {
+                    anyhow::ensure!(args.is_empty(), "'{name}' does not take arguments");
+                    return Ok(Applied::Complete(Some(
+                        super::super::plugins::motion::start(name, motion.multi_selection),
+                    )));
+                }
                 let args = args.into_iter().map(Cow::into_owned).collect();
                 let invocation = cx
                     .editor

@@ -35,6 +35,14 @@ the Rust SDK.
 | --- | --- |
 | [`editor`](#editor), [`process`](#process), [`syntax`](#syntax), [`registry`](#registry) | [`hooks`](#hooks), [`commands`](#commands), [`registration`](#registration) |
 
+### `motion-plugin`
+
+Use this world for a component that adds interactive motions.
+
+| Host imports | Plugin exports |
+| --- | --- |
+| [`motion-registry`](#motion-registry), [`registry`](#registry) | [`motions`](#motions), [`registration`](#registration) |
+
 ## `registry`
 
 Declare the commands and hooks a component provides. Call this interface during registration.
@@ -374,3 +382,183 @@ handle: func(name: string, event: event) -> result<_, string>;
 
 Run a registered hook with its unqualified name and the triggering event. A document hook
 can read the triggering document. A workspace-open hook has workspace context.
+
+## `motion-registry`
+
+Declare an interactive motion during registration.
+
+### `motion-registry.register-motion`
+
+```wit
+register-motion: func(spec: motion);
+```
+
+Register a motion. Its name must be unique among the package's registrations.
+
+### `motion-registry.char-motion`
+
+Built-in character motions Mitos can use when more than one selection is active.
+
+```wit
+enum char-motion {
+  forward,
+  backward,
+  forward-till,
+  backward-till,
+}
+```
+
+### `motion-registry.motion`
+
+The name, description, and optional fallback for an interactive motion.
+
+```wit
+record motion {
+  name: string,
+  description: string,
+  multi-selection: option<char-motion>,
+}
+```
+
+| Field | Description |
+| --- | --- |
+| `name` | The unqualified name. Use the same naming rules as for commands. |
+| `description` | A short, nonempty description shown in command help and the palette. |
+| `multi-selection` | Which built-in character motion to use with multiple selections. |
+
+## `motions`
+
+Callbacks for motions that respond to a sequence of keys.
+
+### `motions.step`
+
+```wit
+step: func(name: string, view: viewport, query: string, input: key) -> result<outcome, string>;
+```
+
+Handle one key for the registered motion. Mitos passes the current query, initially empty.
+
+### `motions.key`
+
+A key accepted by an interactive motion. A character is a Unicode scalar value.
+
+```wit
+variant key {
+  character(u32),
+  backspace,
+  enter,
+}
+```
+
+### `motions.viewport`
+
+The visible portion of the document when the motion started.
+
+```wit
+record viewport {
+  offset: u32,
+  text: string,
+  cursor: u32,
+  alphabet: list<u32>,
+}
+```
+
+| Field | Description |
+| --- | --- |
+| `offset` | The zero-based document character offset where the visible text starts. |
+| `text` | The visible document text. |
+| `cursor` | The cursor as a zero-based document character offset. |
+| `alphabet` | Unicode characters the plugin can use as jump labels. |
+
+### `motions.label`
+
+A jump label to display in the visible text.
+
+```wit
+record label {
+  position: u32,
+  character: u32,
+}
+```
+
+| Field | Description |
+| --- | --- |
+| `position` | A zero-based document character offset inside the viewport. |
+| `character` | A printable Unicode scalar value to display as the label. |
+
+### `motions.preview`
+
+The current query and the jump labels to display as the user types.
+
+```wit
+record preview {
+  query: string,
+  labels: list<label>,
+}
+```
+
+| Field | Description |
+| --- | --- |
+| `query` | The query passed to the next call to `step`. |
+| `labels` | The labels to display until the next preview or until the motion finishes. |
+
+### `motions.edge`
+
+Which grapheme boundary to use around a jump position.
+
+```wit
+enum edge {
+  before,
+  at,
+  after,
+}
+```
+
+### `motions.jump`
+
+A jump to a position inside the viewport.
+
+```wit
+record jump {
+  position: u32,
+  edge: edge,
+}
+```
+
+| Field | Description |
+| --- | --- |
+| `position` | The target as a zero-based document character offset. |
+| `edge` | Where to move relative to the target. |
+
+### `motions.line-motion`
+
+Built-in motions that extend the selection to a position on the current line.
+
+```wit
+enum line-motion {
+  start,
+  first-nonblank,
+  end,
+  end-with-newline,
+}
+```
+
+### `motions.outcome`
+
+The plugin's response to a key.
+
+```wit
+variant outcome {
+  preview(preview),
+  jump(jump),
+  line(line-motion),
+  cancel,
+}
+```
+
+| Case | Description |
+| --- | --- |
+| `preview` | Update the query and labels, then wait for another key. |
+| `jump` | Apply the jump and finish the motion. |
+| `line` | Run a built-in line motion and finish. |
+| `cancel` | Finish without moving the selection. |
