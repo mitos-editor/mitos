@@ -1,5 +1,53 @@
 package mitos:plugin@0.1.0;
 
+interface command-registry {
+    record context {
+        language: option<string>,
+        file-suffix: option<string>,
+    }
+
+    record runnable {
+        kind: string,
+        name: string,
+    }
+
+    record process {
+        program: string,
+        args: list<string>,
+        runnable: option<runnable>,
+    }
+
+    variant action {
+        plain,
+        selections,
+        buffer,
+        tool(process),
+    }
+
+    enum event { document-open, post-save }
+
+    record command {
+        name: string,
+        description: string,
+        when: option<context>,
+        action: action,
+        on: list<event>,
+    }
+
+    /// Register a command during the plugin's registration call.
+    register-command: func(spec: command);
+}
+
+interface registration {
+    /// Submit the commands for this package before it becomes available.
+    register: func();
+}
+
+world registration-plugin {
+    import command-registry;
+    export registration;
+}
+
 interface commands {
     record request {
         name: string,
@@ -22,6 +70,7 @@ interface commands {
 }
 
 world plugin {
+    include registration-plugin;
     export commands;
 }
 
@@ -76,6 +125,7 @@ interface tool-results {
 }
 
 world tool-plugin {
+    include registration-plugin;
     export tool-results;
 }
 
@@ -119,5 +169,6 @@ interface buffer-commands {
 }
 
 world buffer-plugin {
+    include registration-plugin;
     export buffer-commands;
 }

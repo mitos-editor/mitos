@@ -4,34 +4,27 @@ use stdx::rope::RopeExt as _;
 use ::diagnostics::Severity;
 use editor_config::{CustomCommand, CustomCommands};
 
+fn install_text_tools(root: &std::path::Path, id: &str) -> anyhow::Result<()> {
+    let staging = tempfile::tempdir()?;
+    let package = staging.path().join(id);
+    std::fs::create_dir(&package)?;
+    std::fs::write(package.join("plugin.toml"), "api-version = 1")?;
+    std::fs::write(
+        package.join("plugin.wasm"),
+        include_bytes!("../../../plugins/tests/fixtures/text-tools.wasm"),
+    )?;
+    let archive = staging.path().join("plugin.tar.gz");
+    plugins::build_archive(&package, &archive)?;
+    plugins::install_archive(&archive, root)?;
+    Ok(())
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn wasm_runnable_requires_a_matching_tag_at_the_cursor() -> anyhow::Result<()> {
     use std::fs;
 
     let root = tempfile::tempdir()?;
-    let package = root.path().join("tools");
-    fs::create_dir(&package)?;
-    fs::write(
-        package.join("plugin.toml"),
-        r#"
-api-version = 1
-
-[commands.run]
-description = "Run a matching function."
-
-[commands.run.when]
-language = "go"
-file-suffix = "_test.go"
-
-[commands.run.runnable]
-kind = "function"
-name = '^Test'
-
-[commands.run.process]
-program = "go"
-args = ["test", "-run=^${runnable}$"]
-"#,
-    )?;
+    install_text_tools(root.path(), "tools")?;
     let file = root.path().join("sample_test.go");
     fs::write(&file, "package sample\n\nfunc TestOne() {\n    work()\n}\n")?;
     let (registry, errors) = plugins::Plugins::discover(root.path())?;
@@ -65,25 +58,11 @@ async fn wasm_commands_complete_map_edit_undo_and_reload() -> anyhow::Result<()>
     else {
         return Ok(());
     };
-    let package = loader::config_dir().join("plugins/text-tools");
-    let manifest = r#"
-        api-version = 1
-        [commands.wrap]
-        description = "Wrap each selection in delimiters."
-        selections = true
-        [commands.invalid]
-        description = "Return an invalid edit."
-        selections = true
-    "#;
-    fs::create_dir_all(&package)?;
-    fs::write(package.join("plugin.toml"), manifest)?;
-    fs::write(
-        package.join("plugin.wasm"),
-        include_bytes!("../../../plugins/tests/fixtures/text-tools.wasm"),
-    )?;
-    let workspace_package = root.join("workspace/.mitos/plugins/workspace-only");
-    fs::create_dir_all(&workspace_package)?;
-    fs::write(workspace_package.join("plugin.toml"), manifest)?;
+    let plugin_dir = loader::config_dir().join("plugins");
+    install_text_tools(&plugin_dir, "text-tools")?;
+    let package = plugin_dir.join("text-tools");
+    let manifest = fs::read_to_string(package.join("plugin.toml"))?;
+    install_text_tools(&root.join("workspace/.mitos/plugins"), "workspace-only")?;
 
     let source = r#"[keys.normal."+"]
         w = ":text-tools.wrap 'x y'"
@@ -148,7 +127,7 @@ async fn wasm_commands_complete_map_edit_undo_and_reload() -> anyhow::Result<()>
                 Some(":plugin-reload<ret>"),
                 Some(&|app| {
                     assert_eq!(*app.editor.get_status().unwrap().1, Severity::Error);
-                    fs::write(package.join("plugin.toml"), manifest).unwrap();
+                    fs::write(package.join("plugin.toml"), &manifest).unwrap();
                 }),
             ),
             (
@@ -1258,20 +1237,7 @@ async fn wasm_document_open_subscribes_before_loading_startup_files() -> anyhow:
     else {
         return Ok(());
     };
-    let package = loader::config_dir().join("plugins/demo");
-    std::fs::create_dir_all(&package)?;
-    std::fs::write(
-        package.join("plugin.toml"),
-        r#"
-api-version = 1
-
-[commands.lint]
-description = "Inspect the document on open"
-buffer = true
-on = ["document-open"]
-when.language = "json"
-"#,
-    )?;
+    install_text_tools(&loader::config_dir().join("plugins"), "demo")?;
     let file = root.join("workspace/startup.json");
     std::fs::write(&file, "{}\n")?;
     let app = AppBuilder::new().with_file(&file, None).build()?;

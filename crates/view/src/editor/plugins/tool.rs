@@ -295,6 +295,7 @@ impl Editor {
 }
 
 async fn run_process(directory: &Path, config: Process, invocation: Invocation) -> Result<Report> {
+    let invocation = tokio::task::spawn_blocking(move || invocation.prepare_tool()).await??;
     let before = file_stamps(directory).await?;
     let mut command = tokio::process::Command::new(&config.program);
     command.current_dir(directory).args(&config.args);
