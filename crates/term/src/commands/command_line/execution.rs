@@ -293,7 +293,7 @@ impl Sequence {
                 }
                 let result = result
                     .map_err(anyhow::Error::from)
-                    .and_then(|completed| cx.editor.finish_plugin_command(completed));
+                    .and_then(|completed| cx.editor.finish_plugin_command(&name, completed));
                 match result {
                     Ok(true) => match self.run(cx) {
                         Ok(callbacks) => {

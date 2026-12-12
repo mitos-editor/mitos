@@ -25,7 +25,42 @@ world plugin {
     export commands;
 }
 
+interface diagnostics {
+    enum severity { error, warning, info, hint }
+
+    record range {
+        start: u32,
+        end: u32,
+    }
+
+    /// One-based line and optional one-based UTF-8 byte column.
+    record file-position {
+        file-byte-length: u32,
+        line: u32,
+        column: option<u32>,
+    }
+
+    variant location {
+        document(range),
+        file(file-position),
+    }
+
+    record entry {
+        location: location,
+        severity: severity,
+        message-byte-length: u32,
+    }
+
+    /// Concatenated UTF-8. For each entry, append the filename (file locations
+    /// only), then the message. Lengths count bytes, not Unicode scalars.
+    record batch {
+        text: string,
+        entries: list<entry>,
+    }
+}
+
 interface tool-results {
+    use diagnostics.{batch};
     record process-output {
         exit-code: option<s32>,
         stdout: string,
@@ -34,8 +69,7 @@ interface tool-results {
 
     record report {
         status: string,
-        /// A JSON array of {file, line, column?, message} diagnostic objects.
-        diagnostics: string,
+        diagnostics: batch,
     }
 
     analyze: func(name: string, output: process-output) -> result<report, string>;
@@ -46,6 +80,7 @@ world tool-plugin {
 }
 
 interface buffer-commands {
+    use diagnostics.{batch};
     record snapshot {
         text: string,
         language: option<string>,
@@ -74,6 +109,7 @@ interface buffer-commands {
     record response {
         status: option<string>,
         edits: option<edit-batch>,
+        diagnostics: option<batch>,
     }
 
     run: func(input: request) -> result<response, string>;

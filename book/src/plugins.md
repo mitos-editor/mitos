@@ -133,8 +133,20 @@ the declared argument list with the tag's name. Mitos expands arguments
 individually and leaves their quoting to the process API. An invocation
 outside a matching tag reports an error.
 
-Tool diagnostics use one-based lines and optional one-based UTF-8 byte
-columns, and refer to files in the tool's directory.
+Tool diagnostics refer to files in the tool's directory. Use one-based lines
+and optional one-based UTF-8 byte columns.
+
+## Report diagnostics
+
+Buffer commands can report diagnostics against their snapshot using half-open
+Unicode scalar offsets. A tool analyzer supplies file locations instead. Both
+use the WIT `diagnostics` interface and can report errors, warnings, information,
+or hints. Use an empty batch to clear that command's previous findings. Omitting
+the optional batch on a buffer command leaves its findings in place. A buffer
+command can return edits or diagnostics for a given snapshot.
+
+For each batch entry append the filename, if present, followed by its message
+to the shared UTF-8 string. Supply the individual byte lengths in the entry.
 
 ## Loading and limits
 
