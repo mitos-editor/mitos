@@ -33,6 +33,8 @@ impl QuerySource {
 #[derive(Debug, Clone)]
 pub struct Resources {
     directories: Arc<[PathBuf]>,
+    query_overlays: Arc<[PathBuf]>,
+    language_layers: Arc<[toml::Value]>,
 }
 
 impl Default for Resources {
@@ -45,7 +47,24 @@ impl Resources {
     pub fn new(directories: Vec<PathBuf>) -> Self {
         Self {
             directories: directories.into(),
+            query_overlays: Arc::default(),
+            language_layers: Arc::default(),
         }
+    }
+
+    /// Additional query roots and language defaults from installed packages.
+    pub fn with_plugin_languages(
+        mut self,
+        query_overlays: Vec<PathBuf>,
+        language_layers: Vec<toml::Value>,
+    ) -> Self {
+        self.query_overlays = query_overlays.into();
+        self.language_layers = language_layers.into();
+        self
+    }
+
+    pub fn language_layers(&self) -> &[toml::Value] {
+        &self.language_layers
     }
 
     fn runtime_file(&self, relative: &Path) -> PathBuf {
@@ -68,7 +87,12 @@ impl Resources {
     }
 
     fn query_path(&self, language: &str, filename: &str) -> PathBuf {
-        self.runtime_file(&PathBuf::from("queries").join(language).join(filename))
+        let relative = PathBuf::from("queries").join(language).join(filename);
+        let runtime = self.runtime_file(&relative);
+        if self.query_overlays.is_empty() || runtime.exists() {
+            return runtime;
+        }
+        crate::runtime_file_in(&self.query_overlays, &relative)
     }
 
     /// Read one query file without inheritance, retaining I/O errors for health checks.

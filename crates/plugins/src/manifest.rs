@@ -7,7 +7,7 @@ use std::{
 use anyhow::{ensure, Context as _, Result};
 use serde::Deserialize;
 
-use crate::{read_bounded, valid_identifier, Command};
+use crate::{assets::Contributions, read_bounded, valid_identifier, Assets, Command};
 
 const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
 
@@ -15,13 +15,17 @@ const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
 struct Manifest {
     api_version: u32,
+    #[serde(default)]
     commands: BTreeMap<String, Command>,
+    #[serde(default)]
+    contributes: Contributions,
 }
 
 pub(super) struct PackageManifest {
     pub id: String,
     pub entrypoint: PathBuf,
     pub commands: BTreeMap<String, Command>,
+    pub assets: Option<Assets>,
 }
 
 pub(super) fn discover(root: &Path) -> Result<(Vec<PackageManifest>, Vec<anyhow::Error>)> {
@@ -47,6 +51,7 @@ pub(super) fn discover(root: &Path) -> Result<(Vec<PackageManifest>, Vec<anyhow:
             Err(error) => errors.push(error),
         }
     }
+    packages.sort_by(|left, right| left.id.cmp(&right.id));
     Ok((packages, errors))
 }
 
@@ -68,9 +73,10 @@ fn read_package(directory: &Path, manifest_path: &Path) -> Result<Option<Package
         "unsupported plugin API version {}",
         manifest.api_version
     );
+    let assets = Assets::read(directory, manifest.contributes)?;
     ensure!(
-        !manifest.commands.is_empty(),
-        "expected at least one command"
+        !manifest.commands.is_empty() || assets.is_some(),
+        "expected at least one command or asset contribution"
     );
     for (name, command) in &manifest.commands {
         ensure!(valid_identifier(name), "invalid command name '{name}'");
@@ -83,5 +89,6 @@ fn read_package(directory: &Path, manifest_path: &Path) -> Result<Option<Package
         id: id.to_owned(),
         entrypoint: directory.join("plugin.wasm"),
         commands: manifest.commands,
+        assets,
     }))
 }
