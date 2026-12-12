@@ -43,6 +43,22 @@ All replacements are part of one undo group and use the document's line
 endings. A guest error, invalid result, or a change to the originating view,
 document revision, or selection prevents the edit from being applied.
 
+## Edit a document
+
+Set `buffer = true` on a command and export `buffer-commands` from the
+`buffer-plugin` world. The command receives up to 256 KiB of text from the current
+document, plus its language and filename when available. Larger documents return
+an error before the guest runs. A buffer command uses this snapshot in place of
+`selections = true` or a declared process.
+
+Return an edit batch for insertions, replacements, or deletions anywhere in the
+snapshot. Use ascending, nonoverlapping half-open ranges in Unicode scalar
+offsets. Concatenate the replacement strings and give each edit its UTF-8 byte
+length. Use a zero-width range to insert and a zero byte length to delete.
+Mitos validates the entire batch before applying it as one undo group with the
+document's line endings. Changing the originating view, text, or selection
+invalidates a pending result.
+
 ## Contribute editor assets
 
 An asset package can use the same `plugin.toml` without shipping a Wasm component.

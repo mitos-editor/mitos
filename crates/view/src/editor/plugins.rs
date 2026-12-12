@@ -7,7 +7,9 @@ pub(super) use tool::Tools;
 use anyhow::{ensure, Context as _, Result};
 use plugins::{Commands, Completion, Invocation, Plugins, MAX_SELECTIONS, MAX_TEXT_BYTES};
 
-use crate::{editing, Editor};
+use editor_core::{line_ending::normalize_line_endings, Transaction};
+
+use crate::{editing, Document, Editor};
 
 impl Editor {
     pub fn plugin_commands(&self) -> &Commands {
@@ -67,7 +69,11 @@ impl Editor {
             .selections
             .then(|| selection_text(self))
             .transpose()?;
-        self.plugins.prepare(name, args, selections)
+        let buffer = command
+            .buffer
+            .then(|| buffer_snapshot(current_ref!(self).1))
+            .transpose()?;
+        self.plugins.prepare(name, args, selections, buffer)
     }
 
     /// Apply a result after the frontend verifies its originating view and document revision.
@@ -75,19 +81,55 @@ impl Editor {
         let Some(output) = self.plugins.finish(completed).transpose()? else {
             return Ok(false);
         };
-        if let Some(replacements) = output.replace_selections {
-            let scroll_padding = self.config().scroll.padding;
-            let (view, doc) = current!(self);
-            if editing::replace_selection_contents(doc, view.id, &replacements, 1)? {
-                view.sync_changes(doc);
-                view.ensure_cursor_in_view(doc, scroll_padding);
-            }
+        let scroll_padding = self.config().scroll.padding;
+        let (view, doc) = current!(self);
+        let changed = if let Some(replacements) = output.replace_selections {
+            editing::replace_selection_contents(doc, view.id, &replacements, 1)?
+        } else if !output.edits.is_empty() {
+            let changes = output.edits.iter().map(|edit| {
+                let text = normalize_line_endings(&edit.replacement, doc.line_ending);
+                (
+                    edit.start,
+                    edit.end,
+                    (!text.is_empty()).then(|| text.as_ref().into()),
+                )
+            });
+            let transaction = Transaction::change(doc.text(), changes);
+            editing::apply(doc, &transaction, view.id)?;
+            doc.commit_changes();
+            !transaction.changes().is_empty()
+        } else {
+            false
+        };
+        if changed {
+            view.sync_changes(doc);
+            view.ensure_cursor_in_view(doc, scroll_padding);
         }
         if let Some(status) = output.status {
             self.set_status(status);
         }
         Ok(true)
     }
+}
+
+fn buffer_snapshot(doc: &Document) -> Result<plugins::BufferSnapshot> {
+    ensure!(
+        !doc.is_binary(),
+        "plugin buffer commands require a text document"
+    );
+    ensure!(
+        doc.text().len() <= MAX_TEXT_BYTES,
+        "document is too large for a plugin buffer snapshot"
+    );
+    Ok(plugins::BufferSnapshot {
+        text: doc.text().to_string(),
+        language: doc.language_name().map(str::to_owned),
+        file_name: doc
+            .path()
+            .and_then(|path| path.file_name())
+            .and_then(|name| name.to_str())
+            .map(str::to_owned),
+    })
 }
 
 fn selection_text(editor: &Editor) -> Result<Vec<String>> {
