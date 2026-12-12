@@ -1,5 +1,6 @@
 //! Discover local packages and run their commands without borrowing editor state.
 
+mod archive;
 mod assets;
 mod manifest;
 mod runtime;
@@ -16,6 +17,7 @@ use std::{
 
 use anyhow::{ensure, Context as _, Result};
 
+pub use archive::{build_archive, install_archive};
 pub use assets::Assets;
 use runtime::{Request, Runtime};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};

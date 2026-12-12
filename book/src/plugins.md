@@ -69,6 +69,19 @@ and trusted workspace configuration. The regular theme and query search paths
 take priority over package paths. If packages contribute the same name, the
 alphabetically first package takes precedence.
 
+## Publish and install a plugin
+
+1. Prepare a directory named for your package. Add `plugin.toml`, any declared
+   themes or language files, and `plugin.wasm` if it provides commands.
+2. Run `ms --package-plugin path/to/my-plugin my-plugin.tar.gz` and attach the
+   resulting archive to a GitHub Release. The archive contains runtime files
+   and can be used on any platform supported by the plugin.
+3. Download the release archive and run `ms --install-plugin my-plugin.tar.gz`.
+   Mitos validates the archive and installs it under the user configuration
+   directory. Installing a new archive for the same package updates it.
+4. Restart Mitos to pick up asset contributions. For commands, you can run
+   `:plugin-reload` in an open editor.
+
 ## Loading and limits
 
 Mitos discovers manifests only in the user configuration directory. At
