@@ -4,8 +4,8 @@ use editor_core::{Rope, Selection};
 use crate::{
     runtime::editor_bindings::{BufferSnapshot, Diagnostic, Location},
     tool::validate_process,
-    BackgroundProcess, BufferFinding, CommandOutput, DiagnosticUpdate, FileFinding, ProcessOutput,
-    ToolContext, MAX_SELECTIONS, MAX_STATUS_BYTES, MAX_TEXT_BYTES,
+    BackgroundProcess, BufferFinding, CommandOutput, DiagnosticUpdate, FileFinding, PluginEvent,
+    ProcessOutput, ToolContext, MAX_SELECTIONS, MAX_STATUS_BYTES, MAX_TEXT_BYTES,
 };
 
 const MAX_DIAGNOSTICS: usize = 256;
@@ -22,12 +22,13 @@ pub struct DocumentContext {
 pub struct ExecutionContext {
     pub document: Option<DocumentContext>,
     pub workspace: Option<String>,
-    pub background_allowed: bool,
+    pub workspace_trusted: bool,
     pub tools: ToolContext,
 }
 
 pub(super) struct Execution {
     pub context: ExecutionContext,
+    event: Option<PluginEvent>,
     selections: Option<Vec<String>>,
     replacement_bytes: usize,
     diagnostic_bytes: usize,
@@ -36,9 +37,10 @@ pub(super) struct Execution {
 }
 
 impl Execution {
-    pub fn new(context: ExecutionContext) -> Self {
+    pub fn new(context: ExecutionContext, event: Option<PluginEvent>) -> Self {
         Self {
             context,
+            event,
             selections: None,
             replacement_bytes: 0,
             diagnostic_bytes: 0,
@@ -246,11 +248,11 @@ impl Execution {
 
     pub fn spawn(&mut self, program: String, args: Vec<String>) -> Result<()> {
         ensure!(
-            self.context.document.is_none(),
+            self.event == Some(PluginEvent::WorkspaceOpen),
             "background processes require a workspace-open hook"
         );
         ensure!(
-            self.context.background_allowed,
+            self.context.workspace_trusted,
             "trust this workspace with :workspace-trust to start plugin processes"
         );
         ensure!(
