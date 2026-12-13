@@ -7,6 +7,7 @@ pub use editor::{BufferMetadata, Diagnostic, FilePosition, Location, Range, Seve
 pub use process::{OutputMode, ProcessOptions, ProcessOutput};
 
 impl Default for ProcessOptions {
+    /// Capture both output streams.
     fn default() -> Self {
         Self {
             stdout: OutputMode::Capture,
@@ -15,7 +16,7 @@ impl Default for ProcessOptions {
     }
 }
 
-/// Editor context for one command or hook invocation.
+/// Editor context for one command, hook, or picker callback.
 pub struct Context {
     _private: (),
 }
@@ -30,7 +31,7 @@ impl Context {
         editor::selections()
     }
 
-    /// Queue one replacement per nonempty selection, in document order.
+    /// Queue one replacement per nonempty selection, in the order returned by [Self::selections].
     pub fn replace_selections(&self, replacements: &[String]) -> Result {
         editor::replace_selections(replacements)
     }
@@ -60,7 +61,8 @@ impl Context {
         editor::message(text)
     }
 
-    /// Replace the diagnostic findings from this command or hook. An empty slice clears them.
+    /// Replace this command's or hook's findings. An empty slice clears them.
+    /// For file positions, run a tool first and report against its saved files.
     pub fn set_diagnostics(&self, findings: &[Diagnostic]) -> Result {
         editor::set_diagnostics(findings)
     }
@@ -71,19 +73,21 @@ impl Context {
     }
 
     /// Queue a program and its arguments to start after a successful workspace-open hook.
+    /// Background processes discard stdout and stderr.
     pub fn spawn_process(&self, argv: &[impl AsRef<str>]) -> Result {
         let argv: Vec<_> = argv.iter().map(|arg| arg.as_ref().to_owned()).collect();
         process::spawn(&argv)
     }
 
     /// Run a program in a trusted workspace. Picker callbacks run from the workspace root.
-    /// Commands and document hooks run from the saved file's directory.
+    /// Commands and document hooks run from the saved file's directory. Both output streams
+    /// are captured, up to 512 KiB per stream.
     pub fn run_process(&self, argv: &[impl AsRef<str>]) -> Result<ProcessOutput> {
         let argv: Vec<_> = argv.iter().map(|arg| arg.as_ref().to_owned()).collect();
         process::run(&argv)
     }
 
-    /// Run a program with independent capture settings for stdout and stderr.
+    /// Run a program with the same limits as [Self::run_process] and choose which streams to keep.
     pub fn run_process_with(
         &self,
         argv: &[impl AsRef<str>],
@@ -98,7 +102,7 @@ impl Context {
         syntax::find_runnable(kind, name_pattern)
     }
 
-    /// Open a registered picker after this command succeeds.
+    /// Queue one picker to open after the command succeeds. Its callbacks receive `args`.
     pub fn open_picker(&self, picker: &Picker, title: &str, args: &[String]) -> Result {
         ui::open_picker(&ui::PickerSpec {
             provider: picker.provider.clone(),

@@ -1,3 +1,5 @@
+//! Validate guest requests against the invocation's snapshot and stage editor effects.
+
 use anyhow::{ensure, Context as _, Result};
 use editor_core::{Rope, Selection};
 
@@ -12,14 +14,17 @@ use crate::{
 const MAX_DIAGNOSTICS: usize = 256;
 const MAX_BACKGROUND_PROCESSES: usize = 4;
 
+/// The triggering document as it was when the callback was prepared.
 pub struct DocumentContext {
     pub text: Rope,
+    /// Selections from the active view, supplied for interactive commands.
     pub selection: Option<Selection>,
     pub language: Option<String>,
     pub file_name: Option<String>,
     pub binary: bool,
 }
 
+/// Owned context and host tool callbacks supplied by the editor for one invocation.
 pub struct ExecutionContext {
     pub document: Option<DocumentContext>,
     pub workspace: Option<String>,
@@ -27,6 +32,7 @@ pub struct ExecutionContext {
     pub tools: ToolContext,
 }
 
+/// The snapshot, cached selections, and effects collected during a single callback.
 pub(super) struct Execution {
     pub context: ExecutionContext,
     event: Option<PluginEvent>,
@@ -46,6 +52,7 @@ impl Execution {
         }
     }
 
+    /// Reuse the same nonempty selections for reads and replacement validation.
     fn selected_text(&mut self) -> Result<&Vec<String>> {
         if self.selections.is_none() {
             let doc = self
@@ -128,6 +135,7 @@ impl Execution {
         Ok(())
     }
 
+    /// Validate the whole replacement batch before changing the pending findings.
     pub fn set_diagnostics(&mut self, findings: Vec<Diagnostic>) -> Result<()> {
         ensure!(
             findings.len() <= MAX_DIAGNOSTICS,
@@ -218,6 +226,7 @@ impl Execution {
             .context("workspace path is not representable as UTF-8")
     }
 
+    /// Stage a background launch for the editor to start after the workspace hook succeeds.
     pub fn spawn(&mut self, program: String, args: Vec<String>) -> Result<()> {
         ensure!(
             self.event == Some(PluginEvent::WorkspaceOpen),

@@ -1,3 +1,5 @@
+//! Own the component source and reuse one live instance per package.
+
 use std::{
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
@@ -41,6 +43,7 @@ impl Package {
         }
     }
 
+    /// Check that the component and its registrations still match the discovered package.
     pub fn load(&self, engine: &Engine) -> Result<Runtime> {
         let (runtime, registrations) = match &self.source {
             Source::File { path, digest } => {
@@ -62,6 +65,8 @@ impl Package {
         Ok(runtime)
     }
 
+    /// Run with the cached instance. A runtime error discards it so the next
+    /// callback starts with a fresh one.
     pub fn call<T>(
         &self,
         runner: &Runner,
@@ -97,6 +102,7 @@ pub struct PackageLoader {
     permit: OwnedSemaphorePermit,
 }
 
+/// A validated replacement that holds the load slot until it is applied or dropped.
 pub struct PreparedPackage {
     pub(super) package: Package,
     pub(super) _permit: OwnedSemaphorePermit,
@@ -118,6 +124,7 @@ impl PackageLoader {
         Ok(Self { runner, permit })
     }
 
+    /// Read registrations from the component on disk to prepare a targeted reload.
     pub fn installed(self, root: &Path, id: &str) -> Result<PreparedPackage> {
         ensure!(valid_identifier(id), "invalid plugin package name");
         let directory = root.join(id);
@@ -140,6 +147,7 @@ impl PackageLoader {
         ))
     }
 
+    /// Keep a local build in memory so it can be loaded for this editor session.
     pub fn development(
         self,
         directory: &Path,

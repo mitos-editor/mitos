@@ -1,4 +1,5 @@
-//! Register editor commands and event handlers in a Mitos plugin.
+//! Register commands, event hooks, and pickers in a setup function exported with [`export!`].
+//! Mitos supplies a [`Context`] when it calls a callback.
 
 mod context;
 mod picker;
@@ -11,10 +12,11 @@ pub use context::{
 pub use picker::{Picker, PickerAction, PickerDetail, PickerItem, PickerTone};
 pub use registry::{Event, Events, Plugin};
 
-/// An error message returned to Mitos.
+/// A callback error message for Mitos to display or log.
 pub type Result<T = ()> = std::result::Result<T, String>;
 
 /// Export one setup function. Use `fn setup(editor: &mut mitos_plugin::Plugin)`.
+/// Register the same commands and hooks each time Mitos creates an instance.
 #[macro_export]
 macro_rules! export {
     ($setup:path) => {

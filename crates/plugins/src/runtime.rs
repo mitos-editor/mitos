@@ -1,3 +1,5 @@
+//! Link the component's WIT imports and expose only the context for the current phase.
+
 use anyhow::{Context as _, Result};
 use wasmtime::{
     component::{Component, HasSelf, Linker},
@@ -37,11 +39,13 @@ pub(crate) fn engine() -> Result<Engine> {
     Ok(Engine::new(&config)?)
 }
 
+/// A reusable Wasmtime instance whose editor context is set for each call.
 pub(crate) struct Runtime {
     store: Store<PluginState>,
     plugin: Plugin,
 }
 
+/// Setup collects registrations. A callback has an execution context instead.
 struct PluginState {
     limits: StoreLimits,
     registration: Option<Registration>,
@@ -172,6 +176,7 @@ impl ui::Host for PluginState {
 }
 
 impl Runtime {
+    /// Run setup with registration imports enabled and return the validated catalog entries.
     pub(super) fn initialize(engine: &Engine, bytes: &[u8]) -> Result<(Self, Registrations)> {
         let mut runtime = Self::instantiate(engine, bytes)?;
         let registrations = runtime.setup()?;
@@ -224,6 +229,7 @@ impl Runtime {
         pending.finish()
     }
 
+    /// Return staged editor effects only when the command or hook succeeds.
     pub(crate) fn execute(
         &mut self,
         name: &str,
@@ -281,6 +287,7 @@ impl Runtime {
         .map(|(result, _)| result)
     }
 
+    /// Refill the guest's instruction budget and clear the context even when the guest traps.
     fn invoke<T>(
         &mut self,
         context: ExecutionContext,

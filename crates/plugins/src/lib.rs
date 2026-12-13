@@ -1,4 +1,5 @@
-//! Discover local packages and run their commands without borrowing editor state.
+//! Discover local packages from their saved registrations and load Wasm on demand.
+//! The editor supplies context for each callback and applies the effects it returns.
 
 mod archive;
 mod assets;
@@ -41,18 +42,21 @@ const MAX_ARGUMENTS: usize = 256;
 const MAX_STATUS_BYTES: usize = 4 * 1024;
 const MAX_IN_FLIGHT: usize = 2;
 
+/// Command help from the catalog. The command name is the key in [`Commands`].
 #[derive(Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Command {
     pub description: String,
 }
 
+/// The subscriptions for a hook named in [`Hooks`].
 #[derive(Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Hook {
     pub events: Vec<PluginEvent>,
 }
 
+/// The editor event that triggered a hook.
 #[derive(Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum PluginEvent {
@@ -61,10 +65,12 @@ pub enum PluginEvent {
     WorkspaceOpen,
 }
 
-/// Metadata can be shared with a prompt without retaining a loaded component.
+/// Package-qualified command metadata that a prompt can keep across reloads.
 pub type Commands = Arc<BTreeMap<String, Arc<Command>>>;
+/// Subscriptions keyed by package-qualified hook name.
 pub type Hooks = Arc<BTreeMap<String, Arc<Hook>>>;
 
+/// The live package catalog and the shared worker budget for one editor.
 pub struct Plugins {
     commands: Commands,
     hooks: Hooks,
@@ -88,6 +94,7 @@ impl Runner {
     }
 }
 
+/// Effects staged by a successful callback for the editor to apply.
 #[derive(Default)]
 pub struct CommandOutput {
     pub status: Option<String>,
@@ -99,12 +106,14 @@ pub struct CommandOutput {
 
 pub use picker::{PickerAction, PickerItem, PickerSession, PickerTone};
 
+/// Replace the callback's diagnostic batch. An absent update keeps the prior batch.
 pub enum DiagnosticUpdate {
     Clear,
     Buffer(Vec<BufferFinding>),
     Files(Vec<FileFinding>),
 }
 
+/// A callback bound to a package instance with its worker slots reserved.
 pub struct Invocation {
     package: Arc<Package>,
     runner: Arc<Runner>,
@@ -114,6 +123,7 @@ pub struct Invocation {
     permits: Permits,
 }
 
+/// Keep the worker slots reserved until the editor consumes or drops the result.
 pub struct Completion<T = CommandOutput> {
     package: Arc<Package>,
     result: Result<T>,
@@ -141,7 +151,7 @@ impl Default for Plugins {
     }
 }
 
-/// Names can be validated before the application's plugin catalog is available.
+/// Check the shape of a package-qualified name before the catalog is available.
 pub fn is_command_name(name: &str) -> bool {
     name.split_once('.')
         .is_some_and(|(package, command)| valid_identifier(package) && valid_identifier(command))
@@ -180,6 +190,7 @@ impl Plugins {
         Ok((plugins, errors))
     }
 
+    /// Declarative contributions collected for the startup resource loaders.
     pub fn assets(&self) -> &[Assets] {
         &self.assets
     }
@@ -196,6 +207,7 @@ impl Plugins {
         PackageLoader::new(self.runner.clone())
     }
 
+    /// Replace a validated package and its command and hook entries together.
     pub fn replace_package(&mut self, prepared: PreparedPackage) {
         let PreparedPackage { package, _permit } = prepared;
         let belongs_to_package = |name: &String, _: &mut _| {
@@ -230,12 +242,15 @@ impl Plugins {
     }
 
     /// Keep a single execution budget across reloads while invalidating old results.
+    /// The editor's theme and language loaders use the assets selected at startup.
     pub fn replace_with(&mut self, replacement: Self) {
         self.commands = replacement.commands;
         self.hooks = replacement.hooks;
         self.packages = replacement.packages;
     }
 
+    /// Reserve a slot for a package-qualified command. Return an error if the package
+    /// or editor is busy.
     pub fn prepare(&self, name: &str, args: Vec<String>) -> Result<Invocation> {
         ensure!(self.commands.contains_key(name), "unknown plugin command");
         self.prepare_invocation(name, args, None)
@@ -286,6 +301,7 @@ impl Plugins {
         })
     }
 
+    /// Take the result only if the same package instance is still registered.
     pub fn finish<T>(&self, completed: Completion<T>) -> Option<Result<T>> {
         self.packages
             .get(&completed.package.id)
@@ -293,6 +309,7 @@ impl Plugins {
             .map(|_| completed.result)
     }
 
+    /// Turn a command's UI request into a session bound to its package.
     pub fn take_picker(&self, name: &str, output: &mut CommandOutput) -> Option<PickerSession> {
         let spec = output.picker.take()?;
         let (package, _) = name.split_once('.')?;
@@ -303,6 +320,7 @@ impl Plugins {
         ))
     }
 
+    /// Check whether a callback can run now without reserving any slots.
     pub fn can_prepare(&self, name: &str) -> bool {
         self.runner.available.available_permits() > 0
             && name.split_once('.').is_some_and(|(package, _)| {
@@ -312,6 +330,7 @@ impl Plugins {
             })
     }
 
+    /// Whether a callback or package load still holds a worker slot.
     pub fn is_running(&self) -> bool {
         self.runner.available.available_permits() != MAX_IN_FLIGHT
             || self.runner.loading.available_permits() == 0
@@ -319,7 +338,7 @@ impl Plugins {
 }
 
 impl Invocation {
-    /// Compile and execute this invocation on a blocking worker.
+    /// Execute on a blocking worker, compiling the component on first use.
     pub fn run(self, context: ExecutionContext) -> Completion {
         let output = self.package.call(&self.runner, |runtime| {
             runtime.execute(&self.name, &self.args, self.event, context)

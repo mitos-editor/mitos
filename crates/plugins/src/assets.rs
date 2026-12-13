@@ -1,3 +1,5 @@
+//! Read the theme and language contributions declared in a package manifest.
+
 use std::path::{Path, PathBuf};
 
 use anyhow::{ensure, Context as _, Result};
@@ -45,6 +47,8 @@ impl Assets {
     }
 }
 
+/// Validate language and server definitions now and keep the original settings
+/// for merging with the editor's other config layers.
 fn language_config(path: &Path) -> Result<toml::Value> {
     let source = read_bounded(path, MAX_LANGUAGE_CONFIG_BYTES)
         .with_context(|| format!("reading {}", path.display()))?;
