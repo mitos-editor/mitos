@@ -480,6 +480,94 @@ input:focus-visible {
   text-decoration-color: var(--link-line-decoration-hover);
 }
 
+.plugin-api-entry {
+  margin-block: .6rem;
+  border: 1px solid var(--border-light);
+  border-radius: 6px;
+  scroll-margin-top: calc(var(--menu-bar-height) + 1.5rem);
+}
+
+.plugin-api-entry:has(.plugin-api-symbol:target) {
+  border-color: var(--links);
+}
+
+.plugin-api-entry > summary {
+  padding: .8rem 1.2rem;
+  border-radius: 5px;
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.plugin-api-entry > summary::marker {
+  color: var(--muted);
+  font-size: .85em;
+}
+
+.plugin-api-entry > summary:hover {
+  background: var(--surface-hover);
+}
+
+.plugin-api-entry > summary:focus-visible {
+  outline: 2px solid var(--links);
+  outline-offset: -2px;
+}
+
+.plugin-api-entry[open] > summary {
+  border-block-end: 1px solid var(--border-light);
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+}
+
+.content .plugin-api-symbol {
+  display: inline;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: .95em;
+  font-weight: 600;
+}
+
+.content .plugin-api-symbol code {
+  padding: 0;
+  background: transparent;
+  color: var(--links);
+  overflow-wrap: anywhere;
+}
+
+.plugin-api-symbol:target::before {
+  content: none;
+}
+
+.content .plugin-api-permalink:link,
+.content .plugin-api-permalink:visited {
+  float: inline-end;
+  margin-inline-start: .8rem;
+  color: var(--muted);
+}
+
+.content .plugin-api-permalink:hover {
+  color: var(--links);
+}
+
+.plugin-api-description {
+  min-width: 0;
+  padding: 1.2rem;
+}
+
+.plugin-api-description > :last-child {
+  margin-bottom: 0;
+}
+
+.plugin-api-description pre > code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.colibri .plugin-api-entry {
+  --copy-button-filter: invert(60%);
+  --copy-button-filter-hover: invert(100%);
+}
+
 .content img,
 .content video {
   border: 1px solid var(--border);

@@ -10,26 +10,18 @@ use crate::{
     CommandOutput, ExecutionContext, PluginEvent,
 };
 
-mod registration {
-    wasmtime::component::bindgen!({
-        path: "../plugin-sdk/wit",
-        world: "registration-plugin",
-        imports: { default: trappable },
-    });
-}
-pub use registration::mitos::plugin::registry as catalog_bindings;
-
-wasmtime::component::bindgen!({ path: "../plugin-sdk/wit", world: "plugin" });
-mod hooks {
-    wasmtime::component::bindgen!({
-        path: "../plugin-sdk/wit",
-        world: "hook-plugin",
-        with: { "mitos:plugin/registry": super::catalog_bindings },
-    });
-}
+wasmtime::component::bindgen!({
+    path: "../plugin-sdk/wit",
+    world: "plugin",
+    imports: {
+        "mitos:plugin/registry.register-command": trappable,
+        "mitos:plugin/registry.register-hook": trappable,
+    },
+});
 
 pub use editor_bindings::Severity;
 pub(super) use mitos::plugin::editor as editor_bindings;
+pub use mitos::plugin::registry as catalog_bindings;
 use mitos::plugin::{process, syntax};
 pub use process::ProcessOutput;
 
@@ -46,8 +38,7 @@ pub(crate) fn engine() -> Result<Engine> {
 
 pub(crate) struct Runtime {
     store: Store<PluginState>,
-    instance: wasmtime::component::Instance,
-    registration: registration::RegistrationPlugin,
+    plugin: Plugin,
 }
 
 struct PluginState {
@@ -59,9 +50,7 @@ struct PluginState {
 impl PluginState {
     fn registering(&mut self) -> wasmtime::Result<&mut Registration> {
         self.registration.as_mut().ok_or_else(|| {
-            wasmtime::format_err!(
-                "plugin commands and hooks can only be registered during registration"
-            )
+            wasmtime::format_err!("plugin commands and hooks can only be registered during setup")
         })
     }
 
@@ -95,14 +84,18 @@ impl editor_bindings::Host for PluginState {
         self.executing()?.selections().map_err(host_error)
     }
 
-    fn replace_selection(&mut self, index: u32, text: String) -> Result<(), String> {
+    fn replace_selections(&mut self, replacements: Vec<String>) -> Result<(), String> {
         self.executing()?
-            .replace_selection(index as usize, text)
+            .replace_selections(replacements)
             .map_err(host_error)
     }
 
-    fn buffer(&mut self) -> Result<editor_bindings::BufferSnapshot, String> {
-        self.executing()?.buffer().map_err(host_error)
+    fn buffer_info(&mut self) -> Option<editor_bindings::BufferMetadata> {
+        self.execution.as_ref()?.buffer_info()
+    }
+
+    fn buffer_text(&mut self) -> Result<String, String> {
+        self.executing()?.buffer_text().map_err(host_error)
     }
 
     fn message(&mut self, text: String) -> Result<(), String> {
@@ -113,28 +106,34 @@ impl editor_bindings::Host for PluginState {
         self.executing()?.workspace_root().map_err(host_error)
     }
 
-    fn clear_diagnostics(&mut self) -> Result<(), String> {
-        self.executing()?.clear_diagnostics();
-        Ok(())
-    }
-
-    fn report_diagnostic(&mut self, finding: editor_bindings::Diagnostic) -> Result<(), String> {
+    fn set_diagnostics(
+        &mut self,
+        findings: Vec<editor_bindings::Diagnostic>,
+    ) -> Result<(), String> {
         self.executing()?
-            .report_diagnostic(finding)
+            .set_diagnostics(findings)
             .map_err(host_error)
     }
 }
 
 impl process::Host for PluginState {
-    fn run(&mut self, program: String, args: Vec<String>) -> Result<ProcessOutput, String> {
+    fn run(&mut self, argv: Vec<String>) -> Result<ProcessOutput, String> {
+        let (program, args) = split_command(argv)?;
         self.executing()?
             .run_process(program, args)
             .map_err(host_error)
     }
 
-    fn spawn(&mut self, program: String, args: Vec<String>) -> Result<(), String> {
+    fn spawn(&mut self, argv: Vec<String>) -> Result<(), String> {
+        let (program, args) = split_command(argv)?;
         self.executing()?.spawn(program, args).map_err(host_error)
     }
+}
+
+fn split_command(argv: Vec<String>) -> Result<(String, Vec<String>), String> {
+    let mut args = argv.into_iter();
+    let program = args.next().ok_or("expected an executable name")?;
+    Ok((program, args.collect()))
 }
 
 impl syntax::Host for PluginState {
@@ -154,8 +153,7 @@ impl syntax::Host for PluginState {
 impl Runtime {
     pub(super) fn initialize(engine: &Engine, bytes: &[u8]) -> Result<(Self, Registrations)> {
         let mut runtime = Self::instantiate(engine, bytes)?;
-        let registrations = runtime.register()?;
-        runtime.validate(&registrations)?;
+        let registrations = runtime.setup()?;
         Ok((runtime, registrations))
     }
 
@@ -179,54 +177,30 @@ impl Runtime {
         store.set_fuel(FUEL)?;
 
         let mut linker = Linker::new(engine);
-        registration::RegistrationPlugin::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| {
-            state
-        })?;
-        editor_bindings::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| state)?;
-        process::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| state)?;
-        syntax::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| state)?;
-        let instance = linker.instantiate(&mut store, &component)?;
-        let registration = registration::RegistrationPlugin::new(&mut store, &instance)
+        Plugin::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| state)?;
+        let plugin = Plugin::instantiate(&mut store, &component, &linker)
             .map_err(anyhow::Error::from)
-            .context("missing or invalid registration export")?;
-        Ok(Self {
-            store,
-            instance,
-            registration,
-        })
+            .context("instantiating plugin component")?;
+        Ok(Self { store, plugin })
     }
 
-    fn register(&mut self) -> Result<Registrations> {
+    fn setup(&mut self) -> Result<Registrations> {
         self.store.set_fuel(FUEL)?;
         self.store.data_mut().registration = Some(Registration::default());
         let result = self
-            .registration
-            .mitos_plugin_registration()
-            .call_register(&mut self.store);
+            .plugin
+            .mitos_plugin_callbacks()
+            .call_setup(&mut self.store);
         let pending = self
             .store
             .data_mut()
             .registration
             .take()
-            .expect("registration is active while the hook runs");
+            .expect("registration is active during setup");
         result
             .map_err(anyhow::Error::from)
-            .context("registering plugin commands and hooks")?;
+            .context("setting up plugin commands and hooks")?;
         pending.finish()
-    }
-
-    fn validate(&mut self, registrations: &Registrations) -> Result<()> {
-        if !registrations.commands.is_empty() {
-            Plugin::new(&mut self.store, &self.instance)
-                .map_err(anyhow::Error::from)
-                .context("missing or invalid commands export")?;
-        }
-        if !registrations.hooks.is_empty() {
-            hooks::HookPlugin::new(&mut self.store, &self.instance)
-                .map_err(anyhow::Error::from)
-                .context("missing or invalid hooks export")?;
-        }
-        Ok(())
     }
 
     pub(crate) fn execute(
@@ -238,23 +212,16 @@ impl Runtime {
     ) -> wasmtime::Result<Result<CommandOutput, String>> {
         self.store.set_fuel(FUEL)?;
         self.store.data_mut().execution = Some(Execution::new(context, event));
+        let callbacks = self.plugin.mitos_plugin_callbacks();
         let result = if let Some(event) = event {
             let event = match event {
                 PluginEvent::DocumentOpen => catalog_bindings::Event::DocumentOpen,
                 PluginEvent::PostSave => catalog_bindings::Event::PostSave,
                 PluginEvent::WorkspaceOpen => catalog_bindings::Event::WorkspaceOpen,
             };
-            hooks::HookPlugin::new(&mut self.store, &self.instance).and_then(|plugin| {
-                plugin
-                    .mitos_plugin_hooks()
-                    .call_handle(&mut self.store, name, event)
-            })
+            callbacks.call_handle_event(&mut self.store, name, event)
         } else {
-            Plugin::new(&mut self.store, &self.instance).and_then(|plugin| {
-                plugin
-                    .mitos_plugin_commands()
-                    .call_run(&mut self.store, name, args)
-            })
+            callbacks.call_run_command(&mut self.store, name, args)
         };
         let execution = self
             .store

@@ -3,7 +3,7 @@ use crate::{
     Result,
 };
 
-pub use editor::{BufferSnapshot, Diagnostic, FilePosition, Location, Range, Severity};
+pub use editor::{BufferMetadata, Diagnostic, FilePosition, Location, Range, Severity};
 pub use process::ProcessOutput;
 
 /// Editor context for one command or hook invocation.
@@ -21,17 +21,29 @@ impl Context {
         editor::selections()
     }
 
-    /// Queue a replacement for a zero-based index into the selections.
-    pub fn replace_selection(&self, index: usize, text: &str) -> Result {
-        editor::replace_selection(
-            u32::try_from(index).map_err(|_| "invalid selection index")?,
-            text,
-        )
+    /// Queue one replacement per nonempty selection, in document order.
+    pub fn replace_selections(&self, replacements: &[String]) -> Result {
+        editor::replace_selections(replacements)
     }
 
-    /// Read the document at the start of this invocation.
-    pub fn buffer(&self) -> Result<BufferSnapshot> {
-        editor::buffer()
+    /// Transform each nonempty selection. Mitos applies the changes as one undo step.
+    pub fn transform_selections(&self, mut transform: impl FnMut(&str) -> String) -> Result {
+        let replacements: Vec<_> = self
+            .selections()?
+            .iter()
+            .map(|text| transform(text))
+            .collect();
+        self.replace_selections(&replacements)
+    }
+
+    /// Read the invocation's language and filename without copying document text.
+    pub fn buffer_info(&self) -> Option<BufferMetadata> {
+        editor::buffer_info()
+    }
+
+    /// Read the document text as it was at the start of this invocation.
+    pub fn buffer_text(&self) -> Result<String> {
+        editor::buffer_text()
     }
 
     /// Show a status message after a command succeeds.
@@ -39,14 +51,9 @@ impl Context {
         editor::message(text)
     }
 
-    /// Remove earlier diagnostic findings from this command or hook.
-    pub fn clear_diagnostics(&self) -> Result {
-        editor::clear_diagnostics()
-    }
-
-    /// Queue a diagnostic for publication.
-    pub fn report_diagnostic(&self, finding: &Diagnostic) -> Result {
-        editor::report_diagnostic(finding)
+    /// Replace the diagnostic findings from this command or hook. An empty slice clears them.
+    pub fn set_diagnostics(&self, findings: &[Diagnostic]) -> Result {
+        editor::set_diagnostics(findings)
     }
 
     /// Return the workspace root for this invocation.
@@ -54,14 +61,16 @@ impl Context {
         editor::workspace_root()
     }
 
-    /// Queue a process to start after a successful workspace-open hook.
-    pub fn spawn_process(&self, program: &str, args: &[String]) -> Result {
-        process::spawn(program, args)
+    /// Queue a program and its arguments to start after a successful workspace-open hook.
+    pub fn spawn_process(&self, argv: &[impl AsRef<str>]) -> Result {
+        let argv: Vec<_> = argv.iter().map(|arg| arg.as_ref().to_owned()).collect();
+        process::spawn(&argv)
     }
 
-    /// Run a program from the saved file's directory in a trusted workspace.
-    pub fn run_process(&self, program: &str, args: &[String]) -> Result<ProcessOutput> {
-        process::run(program, args)
+    /// Run a program and its arguments from the saved file's directory in a trusted workspace.
+    pub fn run_process(&self, argv: &[impl AsRef<str>]) -> Result<ProcessOutput> {
+        let argv: Vec<_> = argv.iter().map(|arg| arg.as_ref().to_owned()).collect();
+        process::run(&argv)
     }
 
     /// Look up the innermost matching syntax tag at the cursor.

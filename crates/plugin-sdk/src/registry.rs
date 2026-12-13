@@ -20,10 +20,10 @@ impl<const N: usize> From<[Event; N]> for Events {
     }
 }
 
-type CommandHandler = Box<dyn Fn(&Context, &[String]) -> Result>;
-type HookHandler = Box<dyn Fn(&Context, Event) -> Result>;
+type CommandHandler = Box<dyn FnMut(&Context, &[String]) -> Result>;
+type HookHandler = Box<dyn FnMut(&Context, Event) -> Result>;
 
-/// The editor registration API passed to your initialization function.
+/// Register commands and hooks in your plugin's setup function.
 #[derive(Default)]
 pub struct Plugin {
     commands: Vec<(Command, CommandHandler)>,
@@ -36,7 +36,7 @@ impl Plugin {
         &mut self,
         name: &str,
         description: &str,
-        handler: impl Fn(&Context, &[String]) -> Result + 'static,
+        handler: impl FnMut(&Context, &[String]) -> Result + 'static,
     ) {
         self.commands.push((
             Command {
@@ -51,7 +51,7 @@ impl Plugin {
     pub fn on(
         &mut self,
         events: impl Into<Events>,
-        handler: impl Fn(&Context, Event) -> Result + 'static,
+        handler: impl FnMut(&Context, Event) -> Result + 'static,
     ) {
         self.hooks.push((
             Hook {
@@ -81,19 +81,19 @@ impl Plugin {
         }
     }
 
-    pub(crate) fn run(&self, name: &str, ctx: &Context, args: &[String]) -> Result {
+    pub(crate) fn run(&mut self, name: &str, ctx: &Context, args: &[String]) -> Result {
         let (_, handler) = self
             .commands
-            .iter()
+            .iter_mut()
             .find(|(command, _)| command.name == name)
             .ok_or_else(|| format!("unknown command '{name}'"))?;
         handler(ctx, args)
     }
 
-    pub(crate) fn handle(&self, name: &str, ctx: &Context, event: Event) -> Result {
+    pub(crate) fn handle(&mut self, name: &str, ctx: &Context, event: Event) -> Result {
         let (_, handler) = self
             .hooks
-            .iter()
+            .iter_mut()
             .find(|(hook, _)| hook.name == name)
             .ok_or_else(|| format!("unknown hook '{name}'"))?;
         handler(ctx, event)

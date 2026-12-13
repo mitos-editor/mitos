@@ -2,7 +2,7 @@ use anyhow::{ensure, Context as _, Result};
 use editor_core::{Rope, Selection};
 
 use crate::{
-    runtime::editor_bindings::{BufferSnapshot, Diagnostic, Location},
+    runtime::editor_bindings::{BufferMetadata, Diagnostic, Location},
     tool::validate_process,
     BackgroundProcess, BufferFinding, CommandOutput, DiagnosticUpdate, FileFinding, PluginEvent,
     ProcessOutput, ToolContext, MAX_SELECTIONS, MAX_STATUS_BYTES, MAX_TEXT_BYTES,
@@ -30,8 +30,6 @@ pub(super) struct Execution {
     pub context: ExecutionContext,
     event: Option<PluginEvent>,
     selections: Option<Vec<String>>,
-    replacement_bytes: usize,
-    diagnostic_bytes: usize,
     ran_process: bool,
     output: CommandOutput,
 }
@@ -42,8 +40,6 @@ impl Execution {
             context,
             event,
             selections: None,
-            replacement_bytes: 0,
-            diagnostic_bytes: 0,
             ran_process: false,
             output: CommandOutput::default(),
         }
@@ -72,7 +68,6 @@ impl Execution {
                 bytes_remaining -= text.len();
                 selected.push(text.to_string());
             }
-            self.replacement_bytes = MAX_TEXT_BYTES - bytes_remaining;
             self.selections = Some(selected);
         }
         Ok(self.selections.as_ref().unwrap())
@@ -82,29 +77,27 @@ impl Execution {
         Ok(self.selected_text()?.clone())
     }
 
-    pub fn replace_selection(&mut self, index: usize, text: String) -> Result<()> {
-        self.selected_text()?;
-        let originals = self.selections.as_ref().unwrap();
-        let previous = self
-            .output
-            .replace_selections
-            .as_ref()
-            .unwrap_or(originals)
-            .get(index)
-            .context("selection index out of bounds")?;
-        let bytes = self.replacement_bytes - previous.len() + text.len();
+    pub fn replace_selections(&mut self, replacements: Vec<String>) -> Result<()> {
         ensure!(
-            bytes <= MAX_TEXT_BYTES,
+            self.selected_text()?.len() == replacements.len(),
+            "expected one replacement per nonempty selection"
+        );
+        ensure!(
+            replacements.iter().map(String::len).sum::<usize>() <= MAX_TEXT_BYTES,
             "plugin replacements exceed their byte limit"
         );
-        self.output
-            .replace_selections
-            .get_or_insert_with(|| originals.clone())[index] = text;
-        self.replacement_bytes = bytes;
+        self.output.replace_selections = Some(replacements);
         Ok(())
     }
 
-    pub fn buffer(&self) -> Result<BufferSnapshot> {
+    pub fn buffer_info(&self) -> Option<BufferMetadata> {
+        self.context.document.as_ref().map(|doc| BufferMetadata {
+            language: doc.language.clone(),
+            file_name: doc.file_name.clone(),
+        })
+    }
+
+    pub fn buffer_text(&self) -> Result<String> {
         let doc = self
             .context
             .document
@@ -115,11 +108,7 @@ impl Execution {
             doc.text.len() <= MAX_TEXT_BYTES,
             "document is too large for a plugin snapshot"
         );
-        Ok(BufferSnapshot {
-            text: doc.text.to_string(),
-            language: doc.language.clone(),
-            file_name: doc.file_name.clone(),
-        })
+        Ok(doc.text.to_string())
     }
 
     pub fn message(&mut self, text: String) -> Result<()> {
@@ -138,98 +127,75 @@ impl Execution {
         Ok(())
     }
 
-    pub fn clear_diagnostics(&mut self) {
-        self.output.diagnostics = Some(DiagnosticUpdate::Clear);
-        self.diagnostic_bytes = 0;
-    }
-
-    pub fn report_diagnostic(&mut self, finding: Diagnostic) -> Result<()> {
-        let count = match &self.output.diagnostics {
-            Some(DiagnosticUpdate::Buffer(findings)) => findings.len(),
-            Some(DiagnosticUpdate::Files(findings)) => findings.len(),
-            _ => 0,
-        };
-        ensure!(count < MAX_DIAGNOSTICS, "too many plugin diagnostics");
+    pub fn set_diagnostics(&mut self, findings: Vec<Diagnostic>) -> Result<()> {
         ensure!(
-            !finding.message.is_empty() && finding.message.len() <= MAX_STATUS_BYTES,
-            "invalid plugin diagnostic message length"
+            findings.len() <= MAX_DIAGNOSTICS,
+            "too many plugin diagnostics"
         );
-        let bytes = self.diagnostic_bytes
-            + finding.message.len()
-            + match &finding.location {
-                Location::Document(_) => 0,
-                Location::File(position) => position.file.len(),
-            };
-        ensure!(
-            bytes <= MAX_TEXT_BYTES,
-            "plugin diagnostics exceed their byte limit"
-        );
-        match finding.location {
-            Location::Document(range) => {
-                let doc = self
-                    .context
-                    .document
-                    .as_ref()
-                    .context("this invocation has no document")?;
-                let (start, end) = (range.start as usize, range.end as usize);
-                ensure!(
-                    start <= end && end <= doc.text.len_chars(),
-                    "plugin diagnostic is out of bounds"
-                );
-                let findings = match &mut self.output.diagnostics {
-                    Some(DiagnosticUpdate::Files(_)) => {
-                        anyhow::bail!("report document ranges or file positions in one invocation")
-                    }
-                    Some(DiagnosticUpdate::Buffer(findings)) => findings,
-                    update => {
-                        let DiagnosticUpdate::Buffer(findings) =
-                            update.insert(DiagnosticUpdate::Buffer(Vec::new()))
-                        else {
-                            unreachable!()
-                        };
-                        findings
-                    }
-                };
-                findings.push(BufferFinding {
-                    start,
-                    end,
-                    severity: finding.severity,
-                    message: finding.message,
-                });
+        let mut bytes = 0;
+        let mut buffer_findings = Vec::new();
+        let mut file_findings = Vec::new();
+        for finding in findings {
+            ensure!(
+                !finding.message.is_empty() && finding.message.len() <= MAX_STATUS_BYTES,
+                "invalid plugin diagnostic message length"
+            );
+            bytes += finding.message.len();
+            match finding.location {
+                Location::Document(range) => {
+                    let doc = self
+                        .context
+                        .document
+                        .as_ref()
+                        .context("this invocation has no document")?;
+                    let (start, end) = (range.start as usize, range.end as usize);
+                    ensure!(
+                        start <= end && end <= doc.text.len_chars(),
+                        "plugin diagnostic is out of bounds"
+                    );
+                    buffer_findings.push(BufferFinding {
+                        start,
+                        end,
+                        severity: finding.severity,
+                        message: finding.message,
+                    });
+                }
+                Location::File(position) => {
+                    ensure!(
+                        self.ran_process,
+                        "run a process before reporting file diagnostics"
+                    );
+                    ensure!(
+                        !position.file.is_empty()
+                            && position.line > 0
+                            && position.column != Some(0),
+                        "invalid plugin diagnostic file location"
+                    );
+                    bytes += position.file.len();
+                    file_findings.push(FileFinding {
+                        file: position.file,
+                        line: position.line as usize,
+                        column: position.column.map(|value| value as usize),
+                        severity: finding.severity,
+                        message: finding.message,
+                    });
+                }
             }
-            Location::File(position) => {
-                ensure!(
-                    self.ran_process,
-                    "run a process before reporting file diagnostics"
-                );
-                ensure!(
-                    !position.file.is_empty() && position.line > 0 && position.column != Some(0),
-                    "invalid plugin diagnostic file location"
-                );
-                let findings = match &mut self.output.diagnostics {
-                    Some(DiagnosticUpdate::Buffer(_)) => {
-                        anyhow::bail!("report document ranges or file positions in one invocation")
-                    }
-                    Some(DiagnosticUpdate::Files(findings)) => findings,
-                    update => {
-                        let DiagnosticUpdate::Files(findings) =
-                            update.insert(DiagnosticUpdate::Files(Vec::new()))
-                        else {
-                            unreachable!()
-                        };
-                        findings
-                    }
-                };
-                findings.push(FileFinding {
-                    file: position.file,
-                    line: position.line as usize,
-                    column: position.column.map(|value| value as usize),
-                    severity: finding.severity,
-                    message: finding.message,
-                });
-            }
+            ensure!(
+                bytes <= MAX_TEXT_BYTES,
+                "plugin diagnostics exceed their byte limit"
+            );
         }
-        self.diagnostic_bytes = bytes;
+        self.output.diagnostics = Some(
+            match (buffer_findings.is_empty(), file_findings.is_empty()) {
+                (true, true) => DiagnosticUpdate::Clear,
+                (false, true) => DiagnosticUpdate::Buffer(buffer_findings),
+                (true, false) => DiagnosticUpdate::Files(file_findings),
+                (false, false) => {
+                    anyhow::bail!("use document ranges or file positions in one list")
+                }
+            },
+        );
         Ok(())
     }
 
