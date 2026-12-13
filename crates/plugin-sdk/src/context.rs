@@ -1,6 +1,6 @@
 use crate::{
-    __private::bindings::mitos::plugin::{editor, process, syntax},
-    Result,
+    __private::bindings::mitos::plugin::{editor, process, syntax, ui},
+    Picker, Result,
 };
 
 pub use editor::{BufferMetadata, Diagnostic, FilePosition, Location, Range, Severity};
@@ -67,7 +67,8 @@ impl Context {
         process::spawn(&argv)
     }
 
-    /// Run a program and its arguments from the saved file's directory in a trusted workspace.
+    /// Run a program in a trusted workspace. Picker callbacks run from the workspace root.
+    /// Commands and document hooks run from the saved file's directory.
     pub fn run_process(&self, argv: &[impl AsRef<str>]) -> Result<ProcessOutput> {
         let argv: Vec<_> = argv.iter().map(|arg| arg.as_ref().to_owned()).collect();
         process::run(&argv)
@@ -76,5 +77,14 @@ impl Context {
     /// Look up the innermost matching syntax tag at the cursor.
     pub fn find_runnable(&self, kind: &str, name_pattern: &str) -> Result<Option<String>> {
         syntax::find_runnable(kind, name_pattern)
+    }
+
+    /// Open a registered picker after this command succeeds.
+    pub fn open_picker(&self, picker: &Picker, title: &str, args: &[String]) -> Result {
+        ui::open_picker(&ui::PickerSpec {
+            provider: picker.provider.clone(),
+            title: title.to_owned(),
+            args: args.to_vec(),
+        })
     }
 }

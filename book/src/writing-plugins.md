@@ -161,6 +161,50 @@ execution trust, reload the plugin, or exit the editor.
 Mitos limits concurrent processes and captured output. Use `run_process`
 when your callback needs to read a tool's output.
 
+## Open a picker
+
+Define the search and selection callbacks with `editor.picker` during setup.
+Open the picker from a command with `ctx.open_picker`.
+
+```rust,ignore
+use mitos_plugin::{PickerAction, PickerItem, Plugin};
+
+fn setup(editor: &mut Plugin) {
+    let picker = editor.picker(
+        "notes",
+        |_ctx, _args, query| {
+            let query = query.to_lowercase();
+            Ok(["Introduction", "Examples"]
+                .into_iter()
+                .filter(|note| note.to_lowercase().contains(&query))
+                .map(|note| PickerItem {
+                    id: note.into(),
+                    label: note.into(),
+                    detail: None,
+                })
+                .collect())
+        },
+        |_ctx, _args, id| Ok(Some(PickerAction::Message(format!("Picked {id}")))),
+    );
+    editor.command("browse", "Browse notes", move |ctx, args| {
+        ctx.open_picker(&picker, "Notes", args)
+    });
+}
+
+mitos_plugin::export!(setup);
+```
+
+Mitos calls your search function with an empty query when the picker opens and
+again after the user edits the search. Return the rows that fit the query.
+Search runs off the editor thread, so you can call a tool while Mitos shows
+its loading indicator. Picker tools run from the workspace root and require
+workspace trust. Mitos cancels outstanding requests when the query changes or
+the picker closes.
+
+Use a unique ID for each row. Mitos passes the selected ID back to your
+selection callback. Return a status message, an HTTP or HTTPS link to open in
+the browser, or `None` to close the picker.
+
 ## Share your plugin
 
 Put the manifest, the component if needed, and any declared assets in a

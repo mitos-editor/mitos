@@ -25,6 +25,46 @@ fn install_plugin(root: &std::path::Path, id: &str, component: &[u8]) -> anyhow:
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn wasm_picker_searches_and_accepts_a_provider_result() -> anyhow::Result<()> {
+    use std::time::Duration;
+
+    use term::application::TestApplication;
+
+    async fn wait_for(app: &mut TestApplication, text: &str) -> anyhow::Result<()> {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                run_event_loop_until_idle(app).await;
+                if screen(app).contains(text) {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await?;
+        Ok(())
+    }
+
+    let root = tempfile::tempdir()?;
+    install_text_tools(root.path(), "demo")?;
+    let (registry, errors) = plugins::Plugins::discover(root.path())?;
+    assert!(errors.is_empty());
+    let mut app = AppBuilder::new().build()?;
+    app.editor.set_plugins(registry);
+
+    keys(&mut app, ":demo.browse flag<ret>").await?;
+    wait_for(&mut app, "Initial row").await?;
+    assert!(screen(&mut app).contains("Plugin picker"));
+    keys(&mut app, "very-specific-query").await?;
+    wait_for(&mut app, "Remote match").await?;
+    assert!(screen(&mut app).contains("flag"));
+    assert!(!screen(&mut app).contains("Initial row"));
+    keys(&mut app, "<ret>").await?;
+    wait_for(&mut app, "Picked very-specific-query:row").await?;
+    assert!(!screen(&mut app).contains("Plugin picker"));
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn wasm_runnable_requires_a_matching_tag_at_the_cursor() -> anyhow::Result<()> {
     use std::fs;
 
@@ -56,7 +96,8 @@ async fn wasm_runnable_requires_a_matching_tag_at_the_cursor() -> anyhow::Result
     let error = app
         .editor
         .finish_plugin_command(task.run().await, true)
-        .unwrap_err();
+        .err()
+        .expect("cursor outside a runnable should fail");
     assert!(error.to_string().contains("no matching runnable"));
     Ok(())
 }

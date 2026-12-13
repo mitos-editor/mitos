@@ -8,7 +8,8 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use wasmtime::Engine;
 
 use crate::{
-    catalog, manifest, read_component, runtime::Runtime, valid_identifier, Runner, MAX_SOURCE_BYTES,
+    catalog, manifest, read_component, runtime::Runtime, valid_identifier, Runner,
+    MAX_SOURCE_BYTES, MAX_STATUS_BYTES,
 };
 
 pub(super) struct Package {
@@ -59,6 +60,34 @@ impl Package {
             "plugin registrations changed during initialization; reload or reinstall the plugin"
         );
         Ok(runtime)
+    }
+
+    pub fn call<T>(
+        &self,
+        runner: &Runner,
+        run: impl FnOnce(&mut Runtime) -> wasmtime::Result<std::result::Result<T, String>>,
+    ) -> Result<T> {
+        let mut runtime = self
+            .runtime
+            .lock()
+            .map_err(|_| anyhow::anyhow!("plugin worker failed"))?;
+        if runtime.is_none() {
+            *runtime = Some(self.load(runner.engine()?)?);
+        }
+        let output = match run(runtime.as_mut().unwrap()) {
+            Ok(output) => output,
+            Err(error) => {
+                *runtime = None;
+                return Err(error.into());
+            }
+        };
+        output.map_err(|error| {
+            if error.len() <= MAX_STATUS_BYTES {
+                anyhow::anyhow!("{error}")
+            } else {
+                anyhow::anyhow!("plugin error exceeds its byte limit")
+            }
+        })
     }
 }
 

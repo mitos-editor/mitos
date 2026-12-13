@@ -10,7 +10,7 @@ the plugin registers. The Rust SDK implements these exports for you.
 
 | Provided by Mitos | Implemented by the plugin |
 | --- | --- |
-| [`registry`](#registry), [`editor`](#editor), [`process`](#process), [`syntax`](#syntax) | [`callbacks`](#callbacks) |
+| [`registry`](#registry), [`editor`](#editor), [`process`](#process), [`syntax`](#syntax), [`ui`](#ui) | [`callbacks`](#callbacks) |
 
 ## `registry`
 
@@ -430,8 +430,9 @@ Run tools through Mitos in workspaces trusted for plugin processes.
 <div class="plugin-api-description">
 
 Run an executable on `PATH`. Pass its name as the first item, followed by its arguments.
-Available during a command or document hook for a saved, unmodified file. The tool runs
-from that file's directory. Mitos limits run time and output.
+During a command or document hook, the tool runs from the saved, unmodified file's
+directory. During a picker callback it runs from the workspace root. Mitos requires
+workspace trust and limits run time and output.
 
 ```wit
 run: func(argv: list<string>) -> result<process-output, string>;
@@ -510,6 +511,106 @@ find-runnable: func(kind: string, name-pattern: string) -> result<option<string>
 </div>
 </details>
 
+## `ui`
+
+Open editor UI from a command. Mitos applies UI requests after the command succeeds.
+
+<details class="plugin-api-entry">
+<summary>
+
+### `ui.open-picker` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Open a searchable picker. Call this at most once from a command callback.
+
+```wit
+open-picker: func(spec: picker-spec) -> result<_, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `ui.picker-spec` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Settings for one picker, tied to the command's workspace and plugin instance.
+
+```wit
+record picker-spec {
+  provider: string,
+  title: string,
+  args: list<string>,
+}
+```
+
+| Field | Description |
+| --- | --- |
+| `provider` | The plugin's name for the callbacks that supply and accept rows. Use the same naming rules as for commands. |
+| `title` | The title shown above the search input. |
+| `args` | Values passed unchanged to the provider and selection callbacks. |
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `ui.picker-item` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+A row in the picker's results.
+
+```wit
+record picker-item {
+  id: string,
+  label: string,
+  detail: option<string>,
+}
+```
+
+| Field | Description |
+| --- | --- |
+| `id` | A unique key in this result set, passed to the selection callback. |
+| `label` | The primary text displayed in the row. |
+| `detail` | Optional secondary text for the row. |
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `ui.picker-action` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+An effect to apply when the user confirms a row.
+
+```wit
+variant picker-action {
+  message(string),
+  open-url(string),
+}
+```
+
+| Case | Description |
+| --- | --- |
+| `message` | Show a status message in the editor. |
+| `open-url` | Open an HTTP or HTTPS URL in the system browser. |
+
+</div>
+</details>
+
 ## `callbacks`
 
 The entry points Mitos calls to set up a plugin and invoke its registered callbacks.
@@ -565,6 +666,44 @@ Hooks run on a bounded queue.
 
 ```wit
 handle-event: func(name: string, event: event) -> result<_, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `callbacks.search-picker` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Supply up to 256 rows for the initial empty query or when the query changes. Perform any
+filtering in this callback. Mitos runs it off the editor thread, shows its loading state
+while it runs, and discards results for a superseded query.
+The callback has workspace context. A trusted workspace can run tools from its root.
+
+```wit
+search-picker: func(provider: string, args: list<string>, query: string) -> result<list<picker-item>, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `callbacks.accept-picker` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Run after the user selects a row. Return an action, or no value to close the picker.
+The callback has the same workspace context as `search-picker`.
+
+```wit
+accept-picker: func(provider: string, args: list<string>, id: string) -> result<option<picker-action>, string>;
 ```
 
 </div>

@@ -7,6 +7,7 @@ mod context;
 mod diagnostics;
 mod manifest;
 mod package;
+mod picker;
 mod runtime;
 #[cfg(test)]
 mod tests;
@@ -28,7 +29,6 @@ pub use context::{DocumentContext, ExecutionContext};
 pub use diagnostics::{BufferFinding, FileFinding};
 use package::{Package, Source};
 pub use package::{PackageLoader, PreparedPackage};
-use runtime::Runtime;
 pub use runtime::{ProcessOutput, Severity};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 pub use tool::{BackgroundProcess, RunProcess, ToolContext};
@@ -94,7 +94,10 @@ pub struct CommandOutput {
     pub replace_selections: Option<Vec<String>>,
     pub diagnostics: Option<DiagnosticUpdate>,
     pub background_processes: Vec<BackgroundProcess>,
+    picker: Option<picker::PickerSpec>,
 }
+
+pub use picker::{PickerAction, PickerItem, PickerSession};
 
 pub enum DiagnosticUpdate {
     Clear,
@@ -290,6 +293,16 @@ impl Plugins {
             .map(|_| completed.result)
     }
 
+    pub fn take_picker(&self, name: &str, output: &mut CommandOutput) -> Option<PickerSession> {
+        let spec = output.picker.take()?;
+        let (package, _) = name.split_once('.')?;
+        Some(PickerSession::new(
+            self.packages.get(package)?.clone(),
+            self.runner.clone(),
+            spec,
+        ))
+    }
+
     pub fn can_prepare(&self, name: &str) -> bool {
         self.runner.available.available_permits() > 0
             && name.split_once('.').is_some_and(|(package, _)| {
@@ -308,8 +321,9 @@ impl Plugins {
 impl Invocation {
     /// Compile and execute this invocation on a blocking worker.
     pub fn run(self, context: ExecutionContext) -> Completion {
-        let output =
-            self.call(|runtime| runtime.execute(&self.name, &self.args, self.event, context));
+        let output = self.package.call(&self.runner, |runtime| {
+            runtime.execute(&self.name, &self.args, self.event, context)
+        });
         self.complete(output)
     }
 
@@ -319,39 +333,6 @@ impl Invocation {
             result,
             _permits: self.permits,
         }
-    }
-
-    fn load_runtime(&self, runtime: &mut Option<Runtime>) -> Result<()> {
-        if runtime.is_none() {
-            *runtime = Some(self.package.load(self.runner.engine()?)?);
-        }
-        Ok(())
-    }
-
-    fn call<T>(
-        &self,
-        run: impl FnOnce(&mut Runtime) -> wasmtime::Result<std::result::Result<T, String>>,
-    ) -> Result<T> {
-        let mut runtime = self
-            .package
-            .runtime
-            .lock()
-            .map_err(|_| anyhow::anyhow!("plugin worker failed"))?;
-        self.load_runtime(&mut runtime)?;
-        let output = match run(runtime.as_mut().unwrap()) {
-            Ok(output) => output,
-            Err(error) => {
-                *runtime = None;
-                return Err(error.into());
-            }
-        };
-        output.map_err(|error| {
-            if error.len() <= MAX_STATUS_BYTES {
-                anyhow::anyhow!("{error}")
-            } else {
-                anyhow::anyhow!("plugin error exceeds its byte limit")
-            }
-        })
     }
 }
 
