@@ -1067,6 +1067,13 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         args: CommandArgs::new(&[], &[]).flags(&[WRITE_NO_FORMAT_FLAG]),
     },
     TypableCommand {
+        name: "color-presentation",
+        aliases: &[],
+        doc: "Choose an alternate representation of the color under the cursor.",
+        action: CommandAction::CommittedWithCallback(super::lsp::typed::color_presentation),
+        args: CommandArgs::new(&[], &[]),
+    },
+    TypableCommand {
         name: "lsp-workspace-command",
         aliases: &[],
         doc: "Open workspace command picker",

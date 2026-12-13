@@ -232,6 +232,9 @@ impl Client {
                     selection_range: Some(lsp::SelectionRangeClientCapabilities {
                         dynamic_registration: Some(false),
                     }),
+                    color_provider: Some(lsp::DocumentColorClientCapabilities {
+                        dynamic_registration: Some(false),
+                    }),
                     semantic_tokens: Some(lsp::SemanticTokensClientCapabilities {
                         dynamic_registration: Some(false),
                         requests: lsp::SemanticTokensClientCapabilitiesRequests {
