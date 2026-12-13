@@ -3,7 +3,6 @@
 ; parameters and `|capture|` payloads are defined here — `const`/`var` names are
 ; left to highlights.scm because Zig reuses `const Name = struct/enum/error{…}`
 ; for type definitions, which must stay @type, not resolve to a variable.
-
 [
   (function_declaration)
   (block)
@@ -14,7 +13,8 @@
   (switch_case)
 ] @local.scope
 
-(parameter name: (identifier) @local.definition.variable.parameter)
+(parameter
+  name: (identifier) @local.definition.variable.parameter)
 
 ; Add an exception for type parameters
 (parameter
@@ -22,9 +22,11 @@
   type: (builtin_type) @_parameter_type
   (#eq? @_parameter_type "type"))
 
-(payload (identifier) @local.definition.variable.parameter)
+(payload
+  (identifier) @local.definition.variable.parameter)
 
 (identifier) @local.reference
 
 ; Only the object of a field expression can refer to a local binding.
-(field_expression member: (identifier) @_)
+(field_expression
+  member: (identifier) @_)

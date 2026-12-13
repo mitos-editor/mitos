@@ -9,6 +9,12 @@
   (variable_declaration)
 ] @parameter.around
 
-[(line_comment) (block_comment)] @comment.inside
+[
+  (line_comment)
+  (block_comment)
+] @comment.inside
 
-[(line_comment) (block_comment)]+ @comment.around
+[
+  (line_comment)
+  (block_comment)
+]+ @comment.around

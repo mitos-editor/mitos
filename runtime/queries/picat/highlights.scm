@@ -1,5 +1,4 @@
 ; hightlights.scm
-
 [
   "."
   "@"
@@ -70,8 +69,7 @@
   "]"
   "{"
   "}"
-]  @punctuation.bracket
-
+] @punctuation.bracket
 
 [
   "do"
@@ -93,16 +91,36 @@
   "fail"
 ] @keyword
 
-(predicate_definition (predicate_rule name: (atom) @function))
-(predicate_definition (predicate_fact name: (atom) @function))
-(function_definition (function_rule name: (atom) @function.definition))
-(function_definition (function_fact name: (atom) @function.definition))
-(actor_definition (action_rule name: (atom) @function))
-(actor_definition (nonbacktrackable_predicate_rule name: (atom) @function))
+(predicate_definition
+  (predicate_rule
+    name: (atom) @function))
+
+(predicate_definition
+  (predicate_fact
+    name: (atom) @function))
+
+(function_definition
+  (function_rule
+    name: (atom) @function.definition))
+
+(function_definition
+  (function_fact
+    name: (atom) @function.definition))
+
+(actor_definition
+  (action_rule
+    name: (atom) @function))
+
+(actor_definition
+  (nonbacktrackable_predicate_rule
+    name: (atom) @function))
 
 (integer) @constant.numeric.integer
+
 (real) @constant.numeric.float
+
 (string) @string
+
 (comment) @comment
 
 [
@@ -111,13 +129,29 @@
   "$"
 ] @punctuation.special
 
-
 (parameters
-  [(variable) @variable.parameter
-   (atom) @variable.parameter
-   (array_expression [(variable) @variable.parameter (atom) @variable.parameter])
-   (list_expression [(variable) @variable.parameter (atom) @variable.parameter])
-   (as_pattern_expression left: [(variable) @variable.parameter (atom) @variable.parameter])])
+  [
+    (variable) @variable.parameter
+    (atom) @variable.parameter
+    (array_expression
+      [
+        (variable) @variable.parameter
+        (atom) @variable.parameter
+      ])
+    (list_expression
+      [
+        (variable) @variable.parameter
+        (atom) @variable.parameter
+      ])
+    (as_pattern_expression
+      left: [
+        (variable) @variable.parameter
+        (atom) @variable.parameter
+      ])
+  ])
 
-(function_call function: (atom) @function.call)
-(dot_expression right: (atom) @function)
+(function_call
+  function: (atom) @function.call)
+
+(dot_expression
+  right: (atom) @function)

@@ -45,7 +45,10 @@
 
 "deg" @type
 
-["," ";"] @punctuation.delimiter
+[
+  ","
+  ";"
+] @punctuation.delimiter
 
 [
   "("
@@ -62,4 +65,5 @@
   "+"
 ] @operator
 
-(window_rule (name) @keyword)
+(window_rule
+  (name) @keyword)

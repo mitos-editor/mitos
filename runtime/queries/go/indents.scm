@@ -24,7 +24,8 @@
 
 ; Only grouped type declarations add an outer indentation level. A named
 ; type's fields and type parameters provide their own indentation scopes.
-(type_declaration "(") @indent
+(type_declaration
+  "(") @indent
 
 [
   "]"
@@ -33,18 +34,22 @@
 
 ; Switches and selects aren't indented, only their case bodies are.
 ; Outdent all closing braces except those closing switches or selects.
-(
-    (_ "}" @outdent) @outer
-    (#not-kind-eq? @outer "select_statement")
-    (#not-kind-eq? @outer "type_switch_statement")
-    (#not-kind-eq? @outer "expression_switch_statement")
-)
+((_
+  "}" @outdent) @outer
+  (#not-kind-eq? @outer "select_statement")
+  (#not-kind-eq? @outer "type_switch_statement")
+  (#not-kind-eq? @outer "expression_switch_statement"))
 
 ; Handle ERROR nodes for when auto-pairs is disabled.
 ; Typing an opening delimiter without a closing one produces an ERROR node.
-(ERROR "{") @indent @extend
-(ERROR "(") @indent
-(ERROR "[") @indent
+(ERROR
+  "{") @indent @extend
+
+(ERROR
+  "(") @indent
+
+(ERROR
+  "[") @indent
 
 ; Labels (`Loop:`, `done:`) are de-indented one level by gofmt.
 ; Capturing the label_name (a child, not an ancestor of the labeled body)

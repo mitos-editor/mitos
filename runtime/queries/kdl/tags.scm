@@ -1,3 +1,3 @@
-(node (identifier) @name
-  children: _
-) @definition.struct
+(node
+  (identifier) @name
+  children: _) @definition.struct

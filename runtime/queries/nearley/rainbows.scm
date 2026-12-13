@@ -1,3 +1,6 @@
-((group) @rainbow.scope)
+(group) @rainbow.scope
 
-["(" ")"] @rainbow.bracket
+[
+  "("
+  ")"
+] @rainbow.bracket

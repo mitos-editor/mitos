@@ -32,9 +32,9 @@
 ] @outdent
 
 (argument_list
-  . (_) @anchor
-  ) @align
+  .
+  (_) @anchor) @align
 
 (curly_expression
-  . (_) @anchor
-  ) @align
+  .
+  (_) @anchor) @align

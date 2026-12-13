@@ -1,2 +1,3 @@
-(defun (defun_header
-  function_name: (_) @name)) @definition.function
+(defun
+  (defun_header
+    function_name: (_) @name)) @definition.function

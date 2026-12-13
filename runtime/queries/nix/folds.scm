@@ -22,7 +22,6 @@
 ] @fold
 
 ; Additions over the nvim-treesitter reference set ---------------------
-
 ; Multi-line block / doc comments.
 [
   (block_comment)

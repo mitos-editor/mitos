@@ -1,13 +1,11 @@
 ; This file tells us about the scope of variables so e.g. local
 ; variables override global functions with the same name
-
 ; Scope
-
 (recipe) @local.scope
+
 (function) @local.scope
 
 ; Definitions
-
 (alias
   alias_name: (identifier) @local.definition.function)
 
@@ -30,7 +28,6 @@
   (identifier) @local.definition.variable.parameter)
 
 ; References
-
 (alias
   name: (identifier) @local.reference)
 

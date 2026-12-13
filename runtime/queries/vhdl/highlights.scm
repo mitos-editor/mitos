@@ -374,4 +374,3 @@
     (_) @namespace))
 
 (library_type) @type.builtin
-

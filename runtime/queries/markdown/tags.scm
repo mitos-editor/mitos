@@ -1,1 +1,2 @@
-(atx_heading (inline) @name) @definition.section
+(atx_heading
+  (inline) @name) @definition.section

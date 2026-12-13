@@ -2,5 +2,6 @@
 (jsx_text) @spell
 
 ((jsx_element
-  open_tag: (jsx_opening_element name: (identifier) @_tag)) @nospell
+  open_tag: (jsx_opening_element
+    name: (identifier) @_tag)) @nospell
   (#any-of? @_tag "code" "pre" "kbd" "samp" "script" "style"))

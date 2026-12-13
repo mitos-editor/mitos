@@ -1,15 +1,12 @@
 ; highlights.scm
-
 (identifier) @variable
 
 ; Member access: the name after `$`/`@` (`obj$field`, `s4@slot`).
-(extract_operator rhs: (identifier) @variable.other.member)
+(extract_operator
+  rhs: (identifier) @variable.other.member)
 
 ; Literals
-
-[
-  (integer)
-] @constant.numeric.integer
+(integer) @constant.numeric.integer
 
 (complex) @constant.numeric
 
@@ -32,34 +29,68 @@
 ] @constant.builtin
 
 (string) @string
-(string (string_content (escape_sequence) @constant.character.escape))
+
+(string
+  (string_content
+    (escape_sequence) @constant.character.escape))
 
 ; Comments
-
 (comment) @comment
 
 ; Operators
-
 [
-  "!" "!=" "$" "&" "&&" "*" "**" "+" "-" "->" "->>" "/" ":" "::" ":::" ":=" "<"
-  "<-" "<<-" "<=" "=" "==" ">" ">=" "?" "@" "^" "special" "|" "|>" "||" "~"
+  "!"
+  "!="
+  "$"
+  "&"
+  "&&"
+  "*"
+  "**"
+  "+"
+  "-"
+  "->"
+  "->>"
+  "/"
+  ":"
+  "::"
+  ":::"
+  ":="
+  "<"
+  "<-"
+  "<<-"
+  "<="
+  "="
+  "=="
+  ">"
+  ">="
+  "?"
+  "@"
+  "^"
+  "special"
+  "|"
+  "|>"
+  "||"
+  "~"
 ] @operator
 
-(function_definition name: "\\" @operator)
+(function_definition
+  name: "\\" @operator)
 
 ; Punctuation
-
 [
-  "(" ")"
-  "[" "]"
-  "{" "}"
-  "[[" "]]"
+  "("
+  ")"
+  "["
+  "]"
+  "{"
+  "}"
+  "[["
+  "]]"
 ] @punctuation.bracket
 
 (comma) @punctuation.delimiter
 
 ; Functions
-
 (binary_operator
   lhs: (identifier) @function
   operator: "<-"
@@ -71,29 +102,36 @@
   rhs: (function_definition))
 
 ; Calls
+(call
+  function: (identifier) @function.call)
 
-(call function: (identifier) @function.call)
-(call function: (namespace_operator rhs: (identifier) @function.call))
+(call
+  function: (namespace_operator
+    rhs: (identifier) @function.call))
 
 ; Parameters
+(parameters
+  (parameter
+    name: (identifier) @variable.parameter))
 
-(parameters (parameter name: (identifier) @variable.parameter))
-(arguments (argument name: (identifier) @variable.parameter))
+(arguments
+  (argument
+    name: (identifier) @variable.parameter))
 
 ; Namespaces
-
-(namespace_operator lhs: (identifier) @namespace)
+(namespace_operator
+  lhs: (identifier) @namespace)
 
 ; Keywords
-
 [
   "in"
   (next)
   (break)
 ] @keyword
 
-(call function: (identifier) @keyword.control.return
- (#eq? @keyword.control.return "return"))
+(call
+  function: (identifier) @keyword.control.return
+  (#eq? @keyword.control.return "return"))
 
 [
   "if"
@@ -108,5 +146,6 @@
 
 "function" @keyword.function
 
-
-(call function: (extract_operator rhs: (identifier) @function.method.call))
+(call
+  function: (extract_operator
+    rhs: (identifier) @function.method.call))

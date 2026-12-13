@@ -1,16 +1,37 @@
-(function ((identifier) @function))
-; method calls
-(term (_) ("." @punctuation) ((function ((identifier) @function.method))))
+(function
+  (identifier) @function)
 
-["(" ")"] @punctuation.bracket
+; method calls
+(term
+  (_)
+  "." @punctuation
+  (function
+    (identifier) @function.method))
+
+[
+  "("
+  ")"
+] @punctuation.bracket
+
 "," @punctuation.delimiter
 
-((identifier) @keyword.control.conditional (#eq? @keyword.control.conditional "if"))
-((identifier) @keyword.control.repeat (#eq? @keyword.control.repeat "for"))
+((identifier) @keyword.control.conditional
+  (#eq? @keyword.control.conditional "if"))
 
-(term ((identifier) @variable))
+((identifier) @keyword.control.repeat
+  (#eq? @keyword.control.repeat "for"))
 
-[(infix_ops) "++"] @operator
-[(string_literal) (raw_string_literal)] @string
+(term
+  (identifier) @variable)
+
+[
+  (infix_ops)
+  "++"
+] @operator
+
+[
+  (string_literal)
+  (raw_string_literal)
+] @string
 
 (integer_literal) @constant.numeric.integer

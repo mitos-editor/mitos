@@ -8,4 +8,3 @@
     (string) @injection.content)
   (#eq? @_command "findstr")
   (#set! injection.language "regex"))
-

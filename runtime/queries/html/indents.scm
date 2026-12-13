@@ -7,9 +7,14 @@
   (script_element)
   (style_element)
 ] @indent
+
 (end_tag) @outdent
-(start_tag ">" @outdent)
-(self_closing_tag "/>" @outdent)
+
+(start_tag
+  ">" @outdent)
+
+(self_closing_tag
+  "/>" @outdent)
 
 ; <script>/<style> bodies are embedded JS/CSS, handled by injection-aware indent
 ; (the engine indents them with the JS/CSS query). No @opaque needed.

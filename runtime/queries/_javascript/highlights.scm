@@ -1,12 +1,10 @@
 ; Function and method parameters
 ;-------------------------------
-
 ; Javascript and Typescript Treesitter grammars deviate when defining the
 ; tree structure for parameters, so we need to address them in each specific
 ; language instead of ecma.
-
 ; (p)
-(formal_parameters 
+(formal_parameters
   (identifier) @variable.parameter)
 
 ; (...p)
@@ -35,5 +33,8 @@
   (assignment_pattern
     left: (identifier) @variable.parameter))
 
-(class_declaration name: (identifier) @type.class.definition)
-(class name: (identifier) @type.class.definition)
+(class_declaration
+  name: (identifier) @type.class.definition)
+
+(class
+  name: (identifier) @type.class.definition)

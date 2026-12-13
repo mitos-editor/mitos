@@ -1,4 +1,6 @@
-(module (assignment left: (identifier) @name) @definition.constant)
+(module
+  (assignment
+    left: (identifier) @name) @definition.constant)
 
 (class_definition
   name: (identifier) @name) @definition.class
@@ -8,7 +10,7 @@
 
 (call
   function: [
-      (identifier) @name
-      (attribute
-        attribute: (identifier) @name)
+    (identifier) @name
+    (attribute
+      attribute: (identifier) @name)
   ]) @reference.call

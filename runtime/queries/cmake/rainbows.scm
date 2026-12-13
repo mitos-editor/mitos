@@ -8,6 +8,8 @@
 ] @rainbow.scope
 
 [
-  "(" ")"
-  "{" "}"
+  "("
+  ")"
+  "{"
+  "}"
 ] @rainbow.bracket

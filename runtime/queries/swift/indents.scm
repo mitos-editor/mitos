@@ -42,21 +42,16 @@
   .
   (_) @expr-start
   (_) @indent
-  (#not-same-line? @indent @expr-start)
-
-)
+  (#not-same-line? @indent @expr-start))
 
 (control_transfer_statement
   .
   (_) @expr-start
   (_) @indent
-  (#not-same-line? @indent @expr-start)
-
-)
+  (#not-same-line? @indent @expr-start))
 
 (if_statement
-  (if_statement) @outdent
-)
+  (if_statement) @outdent)
 
 ; switch_entry wraps both the case/default label and the body statements. The
 ; default tail scope indents the lines after the label (the body) without
@@ -68,30 +63,23 @@
 (switch_entry) @indent
 
 (init_declaration
-  (parameter) @indent
-)
+  (parameter) @indent)
 
 (modifiers
-  (attribute) @indent
-)
+  (attribute) @indent)
 
 (type_parameters
-  ">" @outdent
-)
+  ">" @outdent)
 
 (tuple_expression
-  ")" @outdent
-)
+  ")" @outdent)
 
 (tuple_type
-  ")" @outdent
-)
+  ")" @outdent)
 
 (modifiers
   (attribute
-    ")" @outdent
-  )
-)
+    ")" @outdent))
 
 (ERROR
   [
@@ -99,8 +87,7 @@
     "{"
     "("
     "["
-  ]
-) @indent
+  ]) @indent
 
 [
   (multi_line_string_literal)

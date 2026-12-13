@@ -1,5 +1,4 @@
 ; This file specifies how matched syntax patterns should be highlighted
-
 [
   "export"
   "import"
@@ -22,7 +21,6 @@
 ] @keyword.control.conditional
 
 ; Variables
-
 (value
   (identifier) @variable)
 
@@ -38,7 +36,6 @@
   name: (identifier) @variable)
 
 ; Functions
-
 (function
   name: (identifier) @function)
 
@@ -52,18 +49,16 @@
   name: (identifier) @function.builtin.call)
 
 ; Parameters
-
 (attribute_named_parameter
   name: (identifier) @variable.parameter)
 
 (function_decl_parameters
-    (identifier) @variable.parameter)
+  (identifier) @variable.parameter)
 
 (recipe_parameter
   name: (identifier) @variable.parameter)
 
 ; Namespaces
-
 (mod
   name: (identifier) @namespace)
 
@@ -71,7 +66,6 @@
   name: (identifier) @namespace)
 
 ; Paths
-
 (mod
   (path) @string.special.path)
 
@@ -79,8 +73,8 @@
   (path) @string.special.path)
 
 ; Shebangs
-
 (shebang_line) @keyword.directive
+
 (shebang_line
   (shebang_shell) @string.special)
 
@@ -93,7 +87,6 @@
   ] @punctuation.special)
 
 ; Operators
-
 [
   "-"
   "-@"
@@ -118,7 +111,6 @@
 ] @operator
 
 ; Punctuation
-
 "," @punctuation.delimiter
 
 [
@@ -132,10 +124,12 @@
   "}}"
 ] @punctuation.bracket
 
-[ "`" "```" ] @punctuation.special
+[
+  "`"
+  "```"
+] @punctuation.special
 
 ; Literals
-
 ; Booleans are not allowed anywhere except in settings
 (setting
   (boolean) @constant.builtin.boolean)
@@ -151,7 +145,6 @@
 ] @constant.character.escape
 
 ; Comments
-
 (comment) @comment.line
 
 ; highlight known settings

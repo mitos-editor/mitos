@@ -1,5 +1,4 @@
 ; Code outline/structure for symbol navigation
-
 ; Components
 (component_declaration
   name: (identifier) @name) @definition.function

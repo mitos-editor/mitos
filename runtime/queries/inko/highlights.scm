@@ -194,4 +194,5 @@
 
 (field) @variable.other.member
 
-(not "!" @operator)
+(not
+  "!" @operator)

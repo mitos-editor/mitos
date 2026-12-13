@@ -1,6 +1,8 @@
 ((interpolation) @injection.content
- (#set! injection.language "haxe"))
+  (#set! injection.language "haxe"))
+
 ((comment) @injection.content
- (#set! injection.language "jsdoc"))
+  (#set! injection.language "jsdoc"))
+
 ; ((comment) @injection.content
 ;  (#set! injection.language "comment"))

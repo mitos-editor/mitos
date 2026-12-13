@@ -1,7 +1,8 @@
 ((method_def) @local.scope
- (#set! local.scope-inherits false))
+  (#set! local.scope-inherits false))
+
 ((fun_def) @local.scope
- (#set! local.scope-inherits false))
+  (#set! local.scope-inherits false))
 
 (block) @local.scope
 
@@ -16,5 +17,6 @@
 ; Call/keyword-argument names look like identifiers but aren't variable refs.
 (call
   method: (identifier) @_)
+
 (named_expr
   name: (identifier) @_)

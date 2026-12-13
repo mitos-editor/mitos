@@ -24,9 +24,7 @@
   (null_check)
 ] @operator
 
-[
-  "let"
-] @keyword
+"let" @keyword
 
 [
   "and"
@@ -82,7 +80,11 @@
   "|"
 ] @punctuation.bracket
 
-(interpolation ["{" "}"] @punctuation.special)
+(interpolation
+  [
+    "{"
+    "}"
+  ] @punctuation.special)
 
 [
   ";"
@@ -105,13 +107,14 @@
   start: (identifier) @function)
 
 (chain
-  (lookup (identifier) @variable.other.member))
+  (lookup
+    (identifier) @variable.other.member))
 
 (call
   function: (identifier) @function.call)
+
 (call_indented
   function: (identifier) @function)
-
 
 [
   (true)
@@ -151,6 +154,7 @@
   _ @type)
 
 (arg
-  (_ (identifier) @variable.parameter))
+  (_
+    (identifier) @variable.parameter))
 
 (ellipsis) @variable.parameter

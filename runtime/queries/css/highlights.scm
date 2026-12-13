@@ -28,25 +28,36 @@
   "or"
 ] @keyword.operator
 
-(attribute_selector (plain_value) @string)
+(attribute_selector
+  (plain_value) @string)
 
 (property_name) @variable.other.member
+
 (plain_value) @constant
 
 ((property_name) @variable
   (#match? @variable "^--"))
+
 ((plain_value) @variable
   (#match? @variable "^--"))
 
 (class_name) @label
+
 (feature_name) @variable.other.member
+
 (function_name) @function
+
 (id_name) @label
+
 (namespace_name) @namespace
 
 (attribute_name) @attribute
-(pseudo_element_selector (tag_name) @attribute)
-(pseudo_class_selector (class_name) @attribute)
+
+(pseudo_element_selector
+  (tag_name) @attribute)
+
+(pseudo_class_selector
+  (class_name) @attribute)
 
 [
   "@charset"
@@ -68,8 +79,10 @@
 
 ; @apply something;
 (at_rule
-  . (at_keyword) @keyword
-  . (keyword_query) @constant
+  .
+  (at_keyword) @keyword
+  .
+  (keyword_query) @constant
   (#eq? @keyword "@apply"))
 
 [
@@ -78,10 +91,14 @@
 ] @punctuation
 
 (string_value) @string
-(color_value "#" @string.special)
+
+(color_value
+  "#" @string.special)
+
 (color_value) @string.special
 
 (integer_value) @constant.numeric.integer
+
 (float_value) @constant.numeric.float
 
 [

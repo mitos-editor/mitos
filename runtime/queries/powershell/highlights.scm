@@ -136,6 +136,7 @@
 (string_literal) @string
 
 (integer_literal) @constant.numeric
+
 (real_literal) @constant.numeric
 
 (command
@@ -144,10 +145,12 @@
 (function_name) @function
 
 (invokation_expression
-  (member_name (simple_name) @function.method))
+  (member_name
+    (simple_name) @function.method))
 
 (member_access
-  (member_name (simple_name) @variable.other.member))
+  (member_name
+    (simple_name) @variable.other.member))
 
 (command_invokation_operator) @operator
 
@@ -163,5 +166,8 @@
 
 (generic_token) @variable
 
-(class_statement (simple_name) @type)
-(enum_statement (simple_name) @type)
+(class_statement
+  (simple_name) @type)
+
+(enum_statement
+  (simple_name) @type)

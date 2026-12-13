@@ -1,5 +1,4 @@
 ; Scopes
-
 [
   (function_definition)
   (function_declaration)
@@ -7,22 +6,22 @@
 ] @local.scope
 
 ; Definitions
-
 (parameter_declaration
   name: (identifier) @local.definition.variable.parameter)
 
 (variable_declaration
   name: (identifier) @local.definition.variable)
+
 (old_variable_declaration
   name: (identifier) @local.definition.variable)
 
 ; References
-
 (identifier) @local.reference
 
 ; Member/field names are not variable references.
 (field_access
   field: (identifier) @_)
+
 (scope_access
   field: (identifier) @_)
 

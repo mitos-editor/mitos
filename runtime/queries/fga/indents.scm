@@ -21,6 +21,15 @@
   (container_type_identifier)
 ] @indent
 
-["}" "]" ")" ">"] @outdent
+[
+  "}"
+  "]"
+  ")"
+  ">"
+] @outdent
 
-[(string) (bytes) (comment)] @opaque
+[
+  (string)
+  (bytes)
+  (comment)
+] @opaque

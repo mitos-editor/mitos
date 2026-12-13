@@ -15,14 +15,7 @@
           value: (_
             value: (_
               (string_fragment) @injection.content
-              (#set! injection.language "regex")
-            )
-          )
-        )
-      )
-    )
-  )
-)
+              (#set! injection.language "regex"))))))))
 
 (node
   name: (identifier) @_section
@@ -38,31 +31,17 @@
             argument: (_
               value: (_
                 (string_fragment) @_executable
-                (#eq? @_executable "fish")
-              )
-            )
-          )
+                (#eq? @_executable "fish"))))
           (_
             argument: (_
               value: (_
                 (string_fragment) @_flag
-                (#eq? @_flag "-c")
-              )
-            )
-          )
+                (#eq? @_flag "-c"))))
           (_
             argument: (_
               value: (_
                 (string_fragment) @injection.content
-                (#set! injection.language "fish")
-              )
-            )
-          )
-        )
-      )
-    )
-  )
-)
+                (#set! injection.language "fish")))))))))
 
 ([
   (single_line_comment)
