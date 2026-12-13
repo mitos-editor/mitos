@@ -1,0 +1,21 @@
+[package]
+name = "mitos-go-tests"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+mitos-plugin = { git = "https://github.com/mitos-editor/mitos", rev = "43bb14e6c6795077b52b5fc9f5ad9d4bf4efb742" }
+
+[profile.release]
+opt-level = "s"
+lto = true
+panic = "abort"
+strip = true
