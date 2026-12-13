@@ -10,6 +10,7 @@ use plugins::{
 };
 
 use super::tool::{FileStamps, ToolTarget};
+use super::PluginPicker;
 use crate::{editing, DocumentId, Editor, ViewId};
 
 pub struct PluginTask {
@@ -33,6 +34,10 @@ struct Report {
 pub struct FinishedPlugin {
     target: ToolTarget,
     report: Option<Result<Report>>,
+}
+
+pub struct PluginOutcome {
+    pub picker: Option<PluginPicker>,
 }
 
 impl PluginTask {
@@ -122,7 +127,7 @@ impl Editor {
         &mut self,
         finished: FinishedPlugin,
         current: bool,
-    ) -> Result<bool> {
+    ) -> Result<Option<PluginOutcome>> {
         let document = current.then(|| current_ref!(self).1.id());
         self.finish_plugin_task(finished, document, current)
     }
@@ -133,6 +138,7 @@ impl Editor {
         document: Option<DocumentId>,
     ) -> Result<bool> {
         self.finish_plugin_task(finished, document, false)
+            .map(|outcome| outcome.is_some())
     }
 
     fn finish_plugin_task(
@@ -140,24 +146,32 @@ impl Editor {
         finished: FinishedPlugin,
         document: Option<DocumentId>,
         interactive: bool,
-    ) -> Result<bool> {
+    ) -> Result<Option<PluginOutcome>> {
         let FinishedPlugin { target, report } = finished;
         if target.cancel.is_canceled() {
-            return Ok(false);
+            return Ok(None);
         }
         let Some(report) = report else {
-            return Ok(false);
+            return Ok(None);
         };
         let Report { stamps, completion } = report?;
-        let Some(CommandOutput {
+        let Some(mut output) = self.plugins.finish(completion).transpose()? else {
+            return Ok(None);
+        };
+        let picker = if interactive {
+            self.plugins
+                .take_picker(&target.name, &mut output)
+                .map(|picker| (picker, target.workspace.clone()))
+        } else {
+            None
+        };
+        let CommandOutput {
             status,
             replace_selections,
             diagnostics,
             background_processes,
-        }) = self.plugins.finish(completion).transpose()?
-        else {
-            return Ok(false);
-        };
+            ..
+        } = output;
 
         if !background_processes.is_empty() {
             self.plugin_background.start(
@@ -201,7 +215,9 @@ impl Editor {
                 self.set_status(status);
             }
         }
-        Ok(true)
+        Ok(Some(PluginOutcome {
+            picker: picker.map(|(picker, workspace)| self.start_plugin_picker(picker, workspace)),
+        }))
     }
 }
 

@@ -32,6 +32,7 @@ type Files = BTreeMap<PathBuf, FileFindings>;
 pub(in crate::editor) struct Tools {
     jobs: BTreeMap<String, TaskController>,
     reports: BTreeMap<String, Files>,
+    pub(super) picker: TaskController,
 }
 
 #[derive(PartialEq, Eq, Clone, Copy)]
@@ -165,6 +166,7 @@ impl Editor {
     }
 
     pub(super) fn clear_package_tool_state(&mut self, id: &str) {
+        self.plugin_tools.picker.cancel();
         let belongs = |name: &str| {
             name.split_once('.')
                 .is_some_and(|(package, _)| package == id)
@@ -174,6 +176,7 @@ impl Editor {
     }
 
     pub(super) fn clear_plugin_tools(&mut self) {
+        self.plugin_tools.picker.cancel();
         self.plugin_tools.jobs.clear();
         self.plugin_tools.reports.clear();
     }
@@ -274,6 +277,31 @@ async fn run_process(
         exit_code: output.status.code(),
         stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
         stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+    })
+}
+
+/// A picker runs in the workspace instead of a saved file's directory. It does not publish
+/// file diagnostics, so it can skip the file stamps captured for document tools.
+pub(super) fn picker_process_runner(
+    workspace: PathBuf,
+    trust: WorkspaceTrust,
+    cancel: TaskHandle,
+) -> Box<plugins::RunProcess> {
+    let runtime = tokio::runtime::Handle::current();
+    let deadline = Instant::now() + PROCESS_TIMEOUT;
+    Box::new(move |program, args| {
+        ensure!(
+            trust
+                .query(&workspace, TrustQuery::PluginProcess)
+                .is_trusted(),
+            "trust this workspace with :workspace-trust before running a plugin tool"
+        );
+        runtime
+            .block_on(cancelable_future(
+                run_process(&workspace, program, args, deadline),
+                &cancel,
+            ))
+            .context("plugin picker tool was cancelled")?
     })
 }
 

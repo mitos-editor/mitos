@@ -22,6 +22,7 @@ wasmtime::component::bindgen!({
 pub use editor_bindings::Severity;
 pub(super) use mitos::plugin::editor as editor_bindings;
 pub use mitos::plugin::registry as catalog_bindings;
+pub(super) use mitos::plugin::ui;
 use mitos::plugin::{process, syntax};
 pub use process::ProcessOutput;
 
@@ -150,6 +151,12 @@ impl syntax::Host for PluginState {
     }
 }
 
+impl ui::Host for PluginState {
+    fn open_picker(&mut self, spec: ui::PickerSpec) -> Result<(), String> {
+        self.executing()?.open_picker(spec).map_err(host_error)
+    }
+}
+
 impl Runtime {
     pub(super) fn initialize(engine: &Engine, bytes: &[u8]) -> Result<(Self, Registrations)> {
         let mut runtime = Self::instantiate(engine, bytes)?;
@@ -210,25 +217,71 @@ impl Runtime {
         event: Option<PluginEvent>,
         context: ExecutionContext,
     ) -> wasmtime::Result<Result<CommandOutput, String>> {
+        let (result, execution) = self.invoke(context, event, |plugin, store| {
+            let callbacks = plugin.mitos_plugin_callbacks();
+            if let Some(event) = event {
+                let event = match event {
+                    PluginEvent::DocumentOpen => catalog_bindings::Event::DocumentOpen,
+                    PluginEvent::PostSave => catalog_bindings::Event::PostSave,
+                    PluginEvent::WorkspaceOpen => catalog_bindings::Event::WorkspaceOpen,
+                };
+                callbacks.call_handle_event(store, name, event)
+            } else {
+                callbacks.call_run_command(store, name, args)
+            }
+        })?;
+        Ok(result.map(|()| execution.finish()))
+    }
+
+    pub fn search_picker(
+        &mut self,
+        spec: &ui::PickerSpec,
+        query: &str,
+        context: ExecutionContext,
+    ) -> wasmtime::Result<Result<Vec<ui::PickerItem>, String>> {
+        self.invoke(context, None, |plugin, store| {
+            plugin.mitos_plugin_callbacks().call_search_picker(
+                store,
+                &spec.provider,
+                &spec.args,
+                query,
+            )
+        })
+        .map(|(result, _)| result)
+    }
+
+    pub fn accept_picker(
+        &mut self,
+        spec: &ui::PickerSpec,
+        id: &str,
+        context: ExecutionContext,
+    ) -> wasmtime::Result<Result<Option<ui::PickerAction>, String>> {
+        self.invoke(context, None, |plugin, store| {
+            plugin.mitos_plugin_callbacks().call_accept_picker(
+                store,
+                &spec.provider,
+                &spec.args,
+                id,
+            )
+        })
+        .map(|(result, _)| result)
+    }
+
+    fn invoke<T>(
+        &mut self,
+        context: ExecutionContext,
+        event: Option<PluginEvent>,
+        run: impl FnOnce(&Plugin, &mut Store<PluginState>) -> wasmtime::Result<T>,
+    ) -> wasmtime::Result<(T, Execution)> {
         self.store.set_fuel(FUEL)?;
         self.store.data_mut().execution = Some(Execution::new(context, event));
-        let callbacks = self.plugin.mitos_plugin_callbacks();
-        let result = if let Some(event) = event {
-            let event = match event {
-                PluginEvent::DocumentOpen => catalog_bindings::Event::DocumentOpen,
-                PluginEvent::PostSave => catalog_bindings::Event::PostSave,
-                PluginEvent::WorkspaceOpen => catalog_bindings::Event::WorkspaceOpen,
-            };
-            callbacks.call_handle_event(&mut self.store, name, event)
-        } else {
-            callbacks.call_run_command(&mut self.store, name, args)
-        };
+        let result = run(&self.plugin, &mut self.store);
         let execution = self
             .store
             .data_mut()
             .execution
             .take()
             .expect("editor context is active while a handler runs");
-        Ok(result?.map(|()| execution.finish()))
+        Ok((result?, execution))
     }
 }

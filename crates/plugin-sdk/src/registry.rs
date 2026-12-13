@@ -1,6 +1,9 @@
+use std::collections::BTreeMap;
+
 use crate::{
     __private::bindings::mitos::plugin::registry::{self, Command, Hook},
-    Context, Result,
+    picker::PickerCallbacks,
+    Context, Picker, PickerAction, PickerItem, Result,
 };
 
 pub use registry::Event;
@@ -28,6 +31,7 @@ type HookHandler = Box<dyn FnMut(&Context, Event) -> Result>;
 pub struct Plugin {
     commands: Vec<(Command, CommandHandler)>,
     hooks: Vec<(Hook, HookHandler)>,
+    pickers: BTreeMap<String, PickerCallbacks>,
 }
 
 impl Plugin {
@@ -60,6 +64,52 @@ impl Plugin {
             },
             Box::new(handler),
         ));
+    }
+
+    /// Define a picker whose callbacks receive the arguments supplied when it opens.
+    pub fn picker(
+        &mut self,
+        name: &str,
+        search: impl FnMut(&Context, &[String], &str) -> Result<Vec<PickerItem>> + 'static,
+        accept: impl FnMut(&Context, &[String], &str) -> Result<Option<PickerAction>> + 'static,
+    ) -> Picker {
+        let entry = self.pickers.entry(name.to_owned());
+        let std::collections::btree_map::Entry::Vacant(entry) = entry else {
+            panic!("duplicate plugin picker '{name}'");
+        };
+        entry.insert(PickerCallbacks {
+            search: Box::new(search),
+            accept: Box::new(accept),
+        });
+        Picker {
+            provider: name.to_owned(),
+        }
+    }
+
+    pub(crate) fn search_picker(
+        &mut self,
+        provider: &str,
+        args: &[String],
+        query: &str,
+    ) -> Result<Vec<PickerItem>> {
+        let callbacks = self
+            .pickers
+            .get_mut(provider)
+            .ok_or_else(|| format!("unknown picker '{provider}'"))?;
+        (callbacks.search)(&Context::new(), args, query)
+    }
+
+    pub(crate) fn accept_picker(
+        &mut self,
+        provider: &str,
+        args: &[String],
+        id: &str,
+    ) -> Result<Option<PickerAction>> {
+        let callbacks = self
+            .pickers
+            .get_mut(provider)
+            .ok_or_else(|| format!("unknown picker '{provider}'"))?;
+        (callbacks.accept)(&Context::new(), args, id)
     }
 
     pub(crate) fn publish(&mut self) {
