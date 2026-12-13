@@ -1,3 +1,6 @@
+; SPDX-License-Identifier: MIT
+; Adapted from faldor20/tree-sitter-roc at 19cc6243c82b2f706810ea71fb8d89000b68b335.
+
 ; Comments
 (line_comment) @comment.line
 (doc_comment) @comment.block.documentation
@@ -114,7 +117,7 @@
 (function_call_pnc_expr caller: (variable_expr (identifier) @function.call))
 (function_call_pnc_expr caller: (field_access_expr (identifier) @function.method.call))
 (function_call_pnc_expr caller: (variable_expr (module) (identifier) @function.method.call))
-(bin_op_expr (operator "->") (variable_expr (identifier) @function.call))
+(bin_op_expr (operator "->") . (variable_expr (identifier) @function.call))
 
 ((inferred_associated_annotation
   (annotation_pre_colon (identifier) @function))

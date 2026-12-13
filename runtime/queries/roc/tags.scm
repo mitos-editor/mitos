@@ -1,21 +1,21 @@
-; Value definitions
-(value_declaration
-  (decl_left (identifier_pattern (identifier) @name))) @definition.constant
+; SPDX-License-Identifier: MIT
+; Adapted from faldor20/tree-sitter-roc at 19cc6243c82b2f706810ea71fb8d89000b68b335.
+
+; A body starting with a lambda's opening pipe gets the function tag below.
+((value_declaration
+  (decl_left (identifier_pattern (identifier) @name))
+  body: (expr_body) @_body) @definition.constant
+ (#not-match? @_body "^\\|"))
 (value_declaration
   (decl_left (identifier_pattern (identifier) @name))
-  (expr_body (anon_fun_expr))) @definition.function
-
-; Type annotations describe a value
-(annotation_type_def
-  (annotation_pre_colon (identifier) @name)) @definition.function
+  body: (expr_body (anon_fun_expr))) @definition.function
 
 ; Type definitions
 (alias_type_def (apply_type (concrete_type) @name)) @definition.type
 (opaque_type_def (apply_type (concrete_type) @name)) @definition.type
 (nominal_type_def (apply_type (concrete_type) @name)) @definition.type
 
-; Module-ish headers
-(module_header (module_exposes (ident [(identifier) (module)] @name))) @definition.module
+; Platform declaration
 (platform_header (name) @name) @definition.module
 
 ; Call sites

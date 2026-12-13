@@ -13,6 +13,11 @@ greet = |name| {
     greeting
 }
 
+add = |
+    left,
+    right,
+| left + right
+
 when_demo = |n| {
     match n {
         0 => "zero"

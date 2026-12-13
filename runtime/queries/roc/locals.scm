@@ -1,3 +1,6 @@
+; SPDX-License-Identifier: MIT
+; Adapted from faldor20/tree-sitter-roc at 19cc6243c82b2f706810ea71fb8d89000b68b335.
+
 ; Scopes
 (file) @local.scope
 (expr_body) @local.scope
@@ -26,6 +29,11 @@
 ; Discards: not local variable references
 (field_name) @_
 (field_access_expr (identifier) @_)
+(variable_expr (module) (identifier) @_)
 (tag (identifier) @_)
 (module) @_
 (annotation_pre_colon (identifier) @_)
+
+; Keep the call highlight even if the callee resolves to a local binding.
+(function_call_pnc_expr caller: (variable_expr (identifier) @_))
+(bin_op_expr (operator "->") . (variable_expr (identifier) @_))

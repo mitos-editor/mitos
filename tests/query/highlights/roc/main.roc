@@ -32,6 +32,13 @@ add = |a, b| a + b
 #            ^ @variable.parameter
 #               ^ @operator
 
+sum = add(100, 5)
+#     ^ @function.call
+
+identity = |value| value
+piped = 100 -> identity
+#              ^ @function.call
+
 when_demo = |n| match n {
 #                ^ @keyword.control.conditional
 #                      ^ @variable.parameter

@@ -64,6 +64,8 @@
 (then (body_expression) @indent @outdent)
 (else (body_expression) @indent @outdent)
 
+(anon_fun_expr args: (argument_patterns) "|" @outdent)
+
 [
   "}"
   ")"
