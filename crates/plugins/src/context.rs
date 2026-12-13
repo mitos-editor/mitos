@@ -2,6 +2,7 @@ use anyhow::{ensure, Context as _, Result};
 use editor_core::{Rope, Selection};
 
 use crate::{
+    picker::{validate_spec, PickerSpec},
     runtime::editor_bindings::{BufferMetadata, Diagnostic, Location},
     tool::validate_process,
     BackgroundProcess, BufferFinding, CommandOutput, DiagnosticUpdate, FileFinding, PluginEvent,
@@ -229,6 +230,25 @@ impl Execution {
         self.output
             .background_processes
             .push(BackgroundProcess { program, args });
+        Ok(())
+    }
+
+    pub fn open_picker(&mut self, spec: PickerSpec) -> Result<()> {
+        ensure!(
+            self.event.is_none()
+                && self
+                    .context
+                    .document
+                    .as_ref()
+                    .is_some_and(|doc| doc.selection.is_some()),
+            "a picker can only be opened by a command"
+        );
+        ensure!(
+            self.output.picker.is_none(),
+            "a command can open one picker"
+        );
+        validate_spec(&spec)?;
+        self.output.picker = Some(spec);
         Ok(())
     }
 

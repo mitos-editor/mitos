@@ -23,7 +23,7 @@ mod mode;
 mod persistence;
 mod persistent_undo;
 mod plugins;
-pub use plugins::{FinishedPlugin, PluginTask};
+pub use plugins::{FinishedPlugin, PluginOutcome, PluginPicker, PluginTask};
 mod prompt_history;
 pub(crate) use prompt_history::{PromptHistory, PromptInput};
 mod saves;

@@ -272,14 +272,19 @@ impl Sequence {
                 let _activity = activity;
                 let current = target.is_current(cx.editor);
                 match cx.editor.finish_plugin_command(finished, current) {
-                    Ok(true) if current => match self.run(cx) {
-                        Ok(callbacks) => {
-                            for callback in callbacks {
-                                callback(compositor, cx);
-                            }
+                    Ok(Some(outcome)) if current => {
+                        if let Some(picker) = outcome.picker {
+                            super::super::plugins::picker::open(compositor, cx, picker);
                         }
-                        Err(error) => cx.editor.set_error(|| error.to_string()),
-                    },
+                        match self.run(cx) {
+                            Ok(callbacks) => {
+                                for callback in callbacks {
+                                    callback(compositor, cx);
+                                }
+                            }
+                            Err(error) => cx.editor.set_error(|| error.to_string()),
+                        }
+                    }
                     Err(error) if current => cx.editor.set_error(|| format!("'{name}': {error:#}")),
                     _ => (),
                 }

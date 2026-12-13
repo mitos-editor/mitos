@@ -1,11 +1,13 @@
 //! Register editor commands and event handlers in a Mitos plugin.
 
 mod context;
+mod picker;
 mod registry;
 
 pub use context::{
     BufferMetadata, Context, Diagnostic, FilePosition, Location, ProcessOutput, Range, Severity,
 };
+pub use picker::{Picker, PickerAction, PickerItem};
 pub use registry::{Event, Events, Plugin};
 
 /// An error message returned to Mitos.
@@ -32,7 +34,7 @@ macro_rules! export {
 pub mod __private {
     use std::{cell::RefCell, marker::PhantomData};
 
-    use crate::{Context, Event, Plugin, Result};
+    use crate::{Context, Event, PickerAction, PickerItem, Plugin, Result};
 
     pub mod bindings {
         wit_bindgen::generate!({
@@ -67,6 +69,22 @@ pub mod __private {
 
         fn handle_event(name: String, event: Event) -> Result {
             REGISTRY.with_borrow_mut(|editor| editor.handle(&name, &Context::new(), event))
+        }
+
+        fn search_picker(
+            provider: String,
+            args: Vec<String>,
+            query: String,
+        ) -> Result<Vec<PickerItem>> {
+            REGISTRY.with_borrow_mut(|editor| editor.search_picker(&provider, &args, &query))
+        }
+
+        fn accept_picker(
+            provider: String,
+            args: Vec<String>,
+            id: String,
+        ) -> Result<Option<PickerAction>> {
+            REGISTRY.with_borrow_mut(|editor| editor.accept_picker(&provider, &args, &id))
         }
     }
 }

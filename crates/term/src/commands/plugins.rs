@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 use plugins::Plugins;
 use view::Editor;
 
+pub(super) mod picker;
+
 pub(crate) fn plugin_dir() -> PathBuf {
     loader::config_dir().join("plugins")
 }

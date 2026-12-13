@@ -1,4 +1,6 @@
-use mitos_plugin::{Context, Diagnostic, Event, Location, Plugin, Range, Result, Severity};
+use mitos_plugin::{
+    Context, Diagnostic, Event, Location, PickerAction, PickerItem, Plugin, Range, Result, Severity,
+};
 
 fn init(editor: &mut Plugin) {
     editor.command(
@@ -38,6 +40,25 @@ fn init(editor: &mut Plugin) {
         },
     );
     editor.command("run", "Run a matching function.", run_test);
+    let picker = editor.picker(
+        "browse",
+        |_, args, query| {
+            let label = if query.is_empty() {
+                "Initial row"
+            } else {
+                "Remote match"
+            };
+            Ok(vec![PickerItem {
+                id: query.to_owned() + ":row",
+                label: label.to_owned(),
+                detail: args.first().cloned(),
+            }])
+        },
+        |_, _, id| Ok(Some(PickerAction::Message(format!("Picked {id}")))),
+    );
+    editor.command("browse", "Open a test picker.", move |ctx, args| {
+        ctx.open_picker(&picker, "Plugin picker", args)
+    });
     editor.on([Event::DocumentOpen, Event::PostSave], check_json);
 }
 

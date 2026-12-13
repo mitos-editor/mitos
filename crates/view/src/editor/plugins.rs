@@ -10,8 +10,10 @@ mod development;
 mod diagnostics;
 mod events;
 pub(super) use events::PendingEvents;
+mod picker;
+pub use picker::PluginPicker;
 mod task;
-pub use task::{FinishedPlugin, PluginTask};
+pub use task::{FinishedPlugin, PluginOutcome, PluginTask};
 mod tool;
 pub(super) use tool::Tools;
 
@@ -53,6 +55,7 @@ impl Editor {
     pub(super) fn restart_workspace_plugin_hooks(&mut self) {
         self.plugin_events.reset_workspace();
         self.plugin_background.clear();
+        self.plugin_tools.picker.cancel();
         self.queue_workspace_plugin_hooks(None);
     }
 
