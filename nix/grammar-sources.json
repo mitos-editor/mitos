@@ -593,6 +593,12 @@
     "url": "https://github.com/aardappel/goose/archive/fe4f36ad603e32bd93ce007b1a392bc835495f2d.tar.gz",
     "hash": "sha256-+uAwjf4HaS3IBsjKY0LB78f3fmK9hjDRALPDnXbYkwM="
   },
+  "gosum": {
+    "git": "https://github.com/tree-sitter-grammars/tree-sitter-go-sum",
+    "rev": "27816eb6b7315746ae9fcf711e4e1396dc1cf237",
+    "url": "https://github.com/tree-sitter-grammars/tree-sitter-go-sum/archive/27816eb6b7315746ae9fcf711e4e1396dc1cf237.tar.gz",
+    "hash": "sha256-4B3N/tNd/PPL9gmQNp/neh7l3/L2BYfrEPW/esiguYs="
+  },
   "gotmpl": {
     "git": "https://github.com/ngalaiko/tree-sitter-go-template",
     "rev": "06b2fd2ac32a7be71cdcf925eeeb868a68e2acde",

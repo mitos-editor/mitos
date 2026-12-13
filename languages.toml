@@ -1067,6 +1067,16 @@ name = "gowork"
 source = { git = "https://github.com/omertuc/tree-sitter-go-work", rev = "949a8a470559543857a62102c84700d291fc984c" }
 
 [[language]]
+name = "gosum"
+scope = "source.gosum"
+injection-regex = "gosum"
+file-types = [{ glob = "go.sum" }, { glob = "go.work.sum" }]
+
+[[grammar]]
+name = "gosum"
+source = { git = "https://github.com/tree-sitter-grammars/tree-sitter-go-sum", rev = "27816eb6b7315746ae9fcf711e4e1396dc1cf237" }
+
+[[language]]
 name = "go-format-string"
 scope = "source.go-format-string"
 file-types = []

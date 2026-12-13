@@ -1,0 +1,15 @@
+example.com/mod v0.0.0-20240101120000-abcdef123456 h1:Nq6IDx7yZa2bC4dE6fG8hJ0kL2mN4pQ6rS8tU0vW2xY4zA6bC8dE0fG2hJ4kL6m=
+^^^^^^^^^^^^^^^ @string.special.path
+                ^ @string.special
+                 ^ @constant.numeric
+                  ^ @punctuation.delimiter
+                   ^ @constant.numeric
+                    ^ @punctuation.delimiter
+                     ^ @constant.numeric
+                      ^ @punctuation.delimiter
+                       ^^^^^^^^^^^^^^ @constant.numeric
+                                     ^ @punctuation.delimiter
+                                      ^^^^^^^^^^^^ @constant.numeric
+                                                   ^^ @attribute
+                                                     ^ @punctuation.delimiter
+                                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ @constant
