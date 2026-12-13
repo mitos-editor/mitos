@@ -1,3 +1,5 @@
+//! Run picker callbacks with the same worker limits as commands and hooks.
+
 use std::{collections::HashSet, sync::Arc};
 
 use anyhow::{ensure, Result};
@@ -13,6 +15,8 @@ pub use crate::runtime::ui::{PickerAction, PickerItem, PickerTone};
 const MAX_ITEMS: usize = 256;
 const MAX_DETAILS: usize = 6;
 
+/// A provider bound to the package instance and arguments that opened the picker.
+/// The frontend owns cancellation and decides whether a result is still current.
 #[derive(Clone)]
 pub struct PickerSession {
     package: Arc<Package>,
@@ -33,6 +37,7 @@ impl PickerSession {
         &self.spec.title
     }
 
+    /// Wait for a worker and validate the returned batch before passing it to the frontend.
     pub async fn search(
         &self,
         query: String,
@@ -49,6 +54,7 @@ impl PickerSession {
         Ok(rows)
     }
 
+    /// Resolve a row by its plugin-supplied ID. The frontend applies any returned action.
     pub async fn accept(
         &self,
         id: String,
@@ -78,6 +84,7 @@ impl PickerSession {
         let package_permit = package.available.clone().acquire_owned().await?;
         let editor_permit = runner.available.clone().acquire_owned().await?;
         tokio::task::spawn_blocking(move || {
+            // Hold the slots until Wasm returns, even if the request is dropped.
             let _permits = (package_permit, editor_permit);
             package.call(&runner, |runtime| callback(runtime, &spec))
         })

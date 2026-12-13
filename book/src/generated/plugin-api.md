@@ -231,7 +231,8 @@ message: func(text: string) -> result<_, string>;
 <div class="plugin-api-description">
 
 Read the workspace root for the invocation. Available during commands and hooks.
-Returns an error if the path cannot be represented as UTF-8.
+Picker callbacks also have workspace context. Returns an error if the path cannot
+be represented as UTF-8.
 
 ```wit
 workspace-root: func() -> result<string, string>;
@@ -250,7 +251,9 @@ workspace-root: func() -> result<string, string>;
 
 Replace the findings from this command or hook after the callback succeeds. Pass an empty
 list to clear its findings. Mitos accepts up to 256 findings, all using document ranges or
-all using file positions. For file positions, first call `process.run`.
+all using file positions. For file positions, first get output from `process.run`
+or `process.run-with-options`. Mitos checks that the saved files still match
+the versions the tool ran against.
 
 ```wit
 set-diagnostics: func(findings: list<diagnostic>) -> result<_, string>;
@@ -431,8 +434,8 @@ Run tools through Mitos in workspaces trusted for plugin processes.
 
 Run an executable on `PATH`. Pass its name as the first item, followed by its arguments.
 During a command or document hook, the tool runs from the saved, unmodified file's
-directory. During a picker callback it runs from the workspace root. Mitos requires
-workspace trust and limits run time and output.
+directory. During a picker callback it runs from the workspace root. The workspace
+must be trusted. Mitos captures up to 512 KiB per stream and returns an error on overflow.
 
 ```wit
 run: func(argv: list<string>) -> result<process-output, string>;
@@ -450,7 +453,7 @@ run: func(argv: list<string>) -> result<process-output, string>;
 <div class="plugin-api-description">
 
 Run a tool with independent output settings for stdout and stderr.
-This uses the same workspace and time limits as `run`.
+The workspace, time, and capture limits are the same as for `run`.
 
 ```wit
 run-with-options: func(argv: list<string>, options: process-options) -> result<process-output, string>;
@@ -499,7 +502,7 @@ record process-output {
 
 | Field | Description |
 | --- | --- |
-| `exit-code` | The process exit code, when one is available. A nonzero code can indicate a tool failure. |
+| `exit-code` | A nonzero exit code is returned as part of the result, such as when a test fails. The exit code can be absent, for example when a signal stops the process. |
 | `stdout` | Standard output decoded as UTF-8. |
 | `stderr` | Standard error decoded as UTF-8. |
 
@@ -538,6 +541,8 @@ enum output-mode {
 
 </summary>
 <div class="plugin-api-description">
+
+Capture or discard each stream independently.
 
 ```wit
 record process-options {
@@ -671,7 +676,7 @@ record picker-detail {
 </summary>
 <div class="plugin-api-description">
 
-A row in the picker's results.
+A row in the picker's results. Use nonempty text without control characters.
 
 ```wit
 record picker-item {
@@ -710,7 +715,7 @@ variant picker-action {
 | Case | Description |
 | --- | --- |
 | `message` | Show a status message in the editor. |
-| `open-url` | Open an HTTP or HTTPS URL in the system browser. |
+| `open-url` | Open an HTTP or HTTPS URL in the system browser. Leave credentials out of the URL. |
 
 </div>
 </details>
@@ -728,8 +733,8 @@ The entry points Mitos calls to set up a plugin and invoke its registered callba
 <div class="plugin-api-description">
 
 Register the same commands and hooks each time Mitos calls this function. Mitos calls it
-when preparing an archive and when initializing a live instance. Editor context is
-available later, in a command or hook callback.
+when preparing or installing an archive and when initializing a live instance.
+Commands, hooks, and picker callbacks receive editor context later.
 
 ```wit
 setup: func();
@@ -766,7 +771,7 @@ run-command: func(name: string, args: list<string>) -> result<_, string>;
 
 Run a registered hook with its unqualified name and the triggering event. A document hook
 can read the triggering document. A `workspace-open` hook has workspace context.
-Hooks run on a bounded queue.
+A newer event for the same hook and target can replace a queued event of the same kind.
 
 ```wit
 handle-event: func(name: string, event: event) -> result<_, string>;

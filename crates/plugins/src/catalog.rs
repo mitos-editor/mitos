@@ -1,3 +1,5 @@
+//! Record commands and subscriptions at setup so discovery can run without Wasm.
+
 use std::{collections::BTreeMap, fmt::Write as _, path::Path, sync::Arc};
 
 use anyhow::{ensure, Result};
@@ -13,6 +15,7 @@ pub(super) const FILE_NAME: &str = "registrations.toml";
 const MAX_CATALOG_BYTES: u64 = 64 * 1024;
 const MAX_REGISTRATIONS: usize = 256;
 
+/// Unqualified names as registered by the component. The editor adds the package ID.
 #[derive(Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Registrations {
@@ -22,6 +25,7 @@ pub(super) struct Registrations {
     pub hooks: BTreeMap<String, Arc<Hook>>,
 }
 
+/// The saved registration metadata paired with the component's SHA-256 digest.
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Catalog {
@@ -29,6 +33,7 @@ pub(super) struct Catalog {
     pub registrations: Registrations,
 }
 
+/// Validate registrations as setup collects them under a shared size limit.
 #[derive(Default)]
 pub(super) struct Registration {
     registrations: Registrations,

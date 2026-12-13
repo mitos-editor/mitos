@@ -1,3 +1,5 @@
+//! Read installed manifests and saved registrations without loading Wasm.
+
 use std::{
     fs, io,
     path::{Path, PathBuf},
@@ -24,11 +26,13 @@ pub(super) struct PackageManifest {
     pub assets: Option<Assets>,
 }
 
+/// A discovered package may contain only assets. Wasm packages also have a catalog.
 pub(super) struct InstalledPackage {
     pub manifest: PackageManifest,
     pub catalog: Option<Catalog>,
 }
 
+/// Return valid packages in package ID order and report per-package errors separately.
 pub(super) fn discover(root: &Path) -> Result<(Vec<InstalledPackage>, Vec<anyhow::Error>)> {
     let entries = match fs::read_dir(root) {
         Ok(entries) => entries,
@@ -76,6 +80,7 @@ fn read_installed(directory: &Path, id: &str) -> Result<Option<InstalledPackage>
     Ok(Some(InstalledPackage { manifest, catalog }))
 }
 
+/// Validate a manifest and its declared assets. Return `None` if there is no `plugin.toml`.
 pub(super) fn read_package(directory: &Path, id: &str) -> Result<Option<PackageManifest>> {
     let manifest_path = directory.join("plugin.toml");
     let metadata = match fs::metadata(&manifest_path) {

@@ -1,15 +1,21 @@
+//! Validate tool requests before invoking editor-provided callbacks.
+
 use anyhow::{ensure, Context as _, Result};
 
 use crate::{check_strings, ProcessOptions, ProcessOutput, MAX_ARGUMENTS, MAX_STATUS_BYTES};
 
+/// A native process request for the editor to launch after a workspace hook.
 pub struct BackgroundProcess {
     pub program: String,
     pub args: Vec<String>,
 }
 
+/// Run a native process with the current invocation's trust and cancellation rules.
+/// Called from a blocking Wasm worker.
 pub type RunProcess = dyn Fn(String, Vec<String>, ProcessOptions) -> Result<ProcessOutput> + Send;
 type FindRunnable = dyn Fn(&str, &regex::Regex) -> Option<String> + Send;
 
+/// Host callbacks that depend on the editor's document or workspace.
 pub struct ToolContext {
     pub find_runnable: Box<FindRunnable>,
     pub run_process: Box<RunProcess>,
@@ -38,6 +44,7 @@ impl ToolContext {
     }
 }
 
+/// Require an executable name on `PATH` and check the size and contents of its arguments.
 pub(super) fn validate_process(program: &str, args: &[String]) -> Result<()> {
     ensure!(
         program.len() <= MAX_STATUS_BYTES

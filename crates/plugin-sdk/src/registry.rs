@@ -26,7 +26,7 @@ impl<const N: usize> From<[Event; N]> for Events {
 type CommandHandler = Box<dyn FnMut(&Context, &[String]) -> Result>;
 type HookHandler = Box<dyn FnMut(&Context, Event) -> Result>;
 
-/// Register commands and hooks in your plugin's setup function.
+/// Register commands, hooks, and picker callbacks in your plugin's setup function.
 #[derive(Default)]
 pub struct Plugin {
     commands: Vec<(Command, CommandHandler)>,
@@ -35,7 +35,8 @@ pub struct Plugin {
 }
 
 impl Plugin {
-    /// Add a command that the user can run from the command line, palette, or a keybinding.
+    /// Register a command by its unqualified name. A command named `wrap` in
+    /// the package `text-tools` is available to users as `text-tools.wrap`.
     pub fn command(
         &mut self,
         name: &str,
@@ -51,7 +52,7 @@ impl Plugin {
         ));
     }
 
-    /// Run a callback when an editor event occurs.
+    /// Subscribe one callback to one or more events. It receives the triggering event.
     pub fn on(
         &mut self,
         events: impl Into<Events>,
@@ -67,6 +68,13 @@ impl Plugin {
     }
 
     /// Define a picker whose callbacks receive the arguments supplied when it opens.
+    ///
+    /// `search` gets the current query, initially empty, and returns matching rows.
+    /// `accept` gets the selected row's ID and can return an action.
+    ///
+    /// # Panics
+    ///
+    /// Panics if this plugin has already defined a picker with the same name.
     pub fn picker(
         &mut self,
         name: &str,

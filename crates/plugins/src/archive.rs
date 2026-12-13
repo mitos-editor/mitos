@@ -1,3 +1,5 @@
+//! Package declared files and validate releases before replacing installed packages.
+
 use std::{
     fs::{self, File, OpenOptions},
     io::{self, Read as _},
@@ -17,7 +19,8 @@ const MAX_FILE_BYTES: u64 = 1024 * 1024;
 const MAX_PACKAGE_BYTES: u64 = 16 * MAX_FILE_BYTES;
 const MAX_STREAM_BYTES: u64 = MAX_PACKAGE_BYTES + (MAX_FILES as u64 + 2) * 1024;
 
-/// Write a release archive containing one plugin directory and its declared runtime files.
+/// Use the source directory's name as the package ID and include its declared files.
+/// Preserve any existing output archive.
 pub fn build_archive(directory: &Path, output: &Path) -> Result<()> {
     let directory = directory
         .canonicalize()
@@ -50,7 +53,8 @@ pub fn build_archive(directory: &Path, output: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Validate a local release archive and install or update its package in the user directory.
+/// Validate a release in a temporary directory, generate its catalog, and install it.
+/// Restore the previous package if moving the replacement into place fails.
 pub fn install_archive(archive: &Path, root: &Path) -> Result<String> {
     let file = File::open(archive).with_context(|| format!("opening {}", archive.display()))?;
     ensure!(
@@ -109,6 +113,7 @@ pub fn install_archive(archive: &Path, root: &Path) -> Result<String> {
     Ok(id)
 }
 
+/// Extract only allowed regular files from a single package and enforce size limits.
 fn unpack(file: File, staging: &Path) -> Result<String> {
     let mut archive = tar::Archive::new(GzDecoder::new(file).take(MAX_STREAM_BYTES));
     let mut id = None::<String>;
@@ -153,6 +158,7 @@ fn unpack(file: File, staging: &Path) -> Result<String> {
     id.context("plugin archive is empty")
 }
 
+/// Find the declared files and validate a component by running its setup.
 fn package_files(
     directory: &Path,
 ) -> Result<(manifest::PackageManifest, Vec<PathBuf>, Option<Catalog>)> {
