@@ -30,31 +30,29 @@ text in brackets.
 ```rust,ignore
 use mitos_plugin::Plugin;
 
-fn init(editor: &mut Plugin) {
+fn setup(editor: &mut Plugin) {
     editor.command("wrap", "Wrap each selection in brackets", |ctx, _args| {
-        let selections = ctx.selections()?;
-        for (index, text) in selections.iter().enumerate() {
-            ctx.replace_selection(index, &format!("[{text}]"))?;
-        }
-        ctx.message(&format!("Wrapped {} selections", selections.len()))
+        ctx.transform_selections(|text| format!("[{text}]"))
     });
 }
 
-mitos_plugin::export!(init);
+mitos_plugin::export!(setup);
 ```
 
 Package and command names start with a lowercase ASCII letter and can also
 contain digits and hyphens.
 
 The callback receives the command arguments and can ask Mitos for the current
-selections or a snapshot of the document. If a command requires a particular
-language or filename, check it in the callback. Mitos applies replacements
-together as one undo step if the command succeeds and the original view, text,
-and selections are still current.
+selections or document. Use `ctx.buffer_info()` to check the language or
+filename before reading text with `ctx.buffer_text()`. Mitos applies selection
+replacements as one undo step if the command succeeds and the original view,
+text, and selections are still current.
 
-Mitos runs `init` when it prepares your package and when it creates a new live
+Mitos runs `setup` when it prepares your package and when it creates a new live
 instance. Register the same commands and hooks each time. The editor uses
 those registrations to show the commands before it loads the component.
+Callbacks can change state they capture from `setup`. That state lasts for the
+life of the current plugin instance.
 
 See the [plugin API reference](./plugin-api.md) for the available calls, types,
 and events. Other languages can generate bindings directly from WIT.
@@ -97,36 +95,41 @@ asset changes.
 
 ## React to editor events
 
-Add event callbacks in `init` with `editor.on`. Check the document in the
+Add event callbacks in `setup` with `editor.on`. Check the document in the
 callback if a hook applies to a particular language.
 
 ```rust,ignore
 use mitos_plugin::{Diagnostic, Event, Location, Plugin, Range, Severity};
 
-fn init(editor: &mut Plugin) {
+fn setup(editor: &mut Plugin) {
     editor.on([Event::DocumentOpen, Event::PostSave], |ctx, _event| {
-        let Ok(buffer) = ctx.buffer() else {
+        let Some(info) = ctx.buffer_info() else {
             return Ok(());
         };
-        if buffer.language.as_deref() != Some("json") {
+        if info.language.as_deref() != Some("json") {
             return Ok(());
         }
-        if !buffer.text.is_empty() && buffer.text.trim().is_empty() {
-            return ctx.report_diagnostic(&Diagnostic {
+        let Ok(text) = ctx.buffer_text() else {
+            return Ok(());
+        };
+        if !text.is_empty() && text.trim().is_empty() {
+            return ctx.set_diagnostics(&[Diagnostic {
                 location: Location::Document(Range { start: 0, end: 0 }),
                 severity: Severity::Warning,
                 message: "Expected a JSON value".into(),
-            });
+            }]);
         }
-        ctx.clear_diagnostics()
+        ctx.set_diagnostics(&[])
     });
 }
 
-mitos_plugin::export!(init);
+mitos_plugin::export!(setup);
 ```
 
-Document hooks can read up to 256 KiB of text and report diagnostics. A hook
-attached to several events uses the same diagnostic source for all of them.
+Document hooks can read up to 256 KiB of text. `set_diagnostics` replaces the
+previous findings for the command or hook. Pass an empty list when a check
+finds nothing. A hook attached to several events shares its findings across
+those events.
 
 Hooks run in a limited queue. Repeated notifications may be combined, and Mitos
 may drop pending notifications when the queue is full. Keep hooks short. If a
@@ -135,12 +138,12 @@ that it is busy. Run the command again when the callback finishes.
 
 ## Run a tool
 
-In a command or document hook, call `ctx.run_process` with an executable on
-`PATH` and its arguments. Mitos runs it directly from the saved file's
-directory in a trusted workspace and returns the exit code and captured
-output. To annotate the tool's findings, report file positions relative to
-the directory it ran in. Report either document ranges or file positions
-in each run.
+In a command or document hook, call `ctx.run_process(&["go", "test", "."])`
+with an executable on `PATH` followed by its arguments. Mitos runs it from
+the saved file's directory in a trusted workspace and returns the exit code
+and captured output. To annotate the tool's findings, pass positions for
+saved files in that directory to `ctx.set_diagnostics`. Use one kind of location
+per list, either document ranges or file positions.
 
 For a command like “run the test under the cursor,” call `ctx.find_runnable`
 with a syntax tag kind and a name pattern. Use the returned name to build the
@@ -149,7 +152,8 @@ process arguments.
 ### Start a background process
 
 Register a `WorkspaceOpen` hook with `editor.on`, then use
-`ctx.spawn_process` to queue a program to start from the workspace root.
+`ctx.spawn_process` with the executable followed by its arguments to queue
+a program to start from the workspace root.
 Mitos starts it after the callback succeeds and the workspace is trusted.
 Mitos stops its child process when you leave the workspace, revoke its
 execution trust, reload the plugin, or exit the editor.

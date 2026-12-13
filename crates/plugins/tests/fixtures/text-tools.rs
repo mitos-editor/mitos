@@ -19,20 +19,21 @@ fn init(editor: &mut Plugin) {
         "wrap",
         "Wrap each selection in delimiters.",
         move |ctx, args| {
-            let selections = ctx.selections()?;
             let left = args.first().unwrap_or(&brackets.0);
             let right = args.get(1).unwrap_or(&brackets.1);
-            for (index, text) in selections.iter().enumerate() {
-                ctx.replace_selection(index, &format!("{left}{text}{right}"))?;
-            }
-            ctx.message(&format!("Wrapped {} selections", selections.len()))
+            let mut count = 0;
+            ctx.transform_selections(|text| {
+                count += 1;
+                format!("{left}{text}{right}")
+            })?;
+            ctx.message(&format!("Wrapped {count} selections"))
         },
     );
     editor.command(
         "invalid",
         "Return an error after staging an edit.",
         |ctx, _| {
-            ctx.replace_selection(0, "discard this edit")?;
+            ctx.transform_selections(|_| "discard this edit".into())?;
             Err("invalid command".into())
         },
     );
@@ -47,7 +48,7 @@ fn run_test(ctx: &Context, args: &[String]) -> Result {
     let status = if args == ["inspect"] {
         target
     } else {
-        ctx.run_process("go", &["test".into(), format!("-run=^{target}$")])?
+        ctx.run_process(&["go", "test", &format!("-run=^{target}$")])?
             .stdout
     };
     ctx.message(&status)
@@ -59,15 +60,23 @@ fn check_json(ctx: &Context, event: Event) -> Result {
         Event::PostSave => "Saved JSON object",
         Event::WorkspaceOpen => return Err("unexpected workspace event".into()),
     };
-    let buffer = ctx.buffer()?;
-    if buffer.language.as_deref() == Some("json") && buffer.text.starts_with('{') {
-        ctx.report_diagnostic(&Diagnostic {
+    if ctx
+        .buffer_info()
+        .and_then(|buffer| buffer.language)
+        .as_deref()
+        != Some("json")
+    {
+        return Ok(());
+    }
+    if ctx.buffer_text()?.starts_with('{') {
+        ctx.set_diagnostics(&[Diagnostic {
             location: Location::Document(Range { start: 0, end: 1 }),
             severity: Severity::Warning,
             message: message.into(),
-        })?;
+        }])
+    } else {
+        ctx.set_diagnostics(&[])
     }
-    Ok(())
 }
 
 mitos_plugin::export!(init);
