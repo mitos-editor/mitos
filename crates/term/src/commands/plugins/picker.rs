@@ -90,6 +90,7 @@ pub(in crate::commands) fn open(
     )
     .with_title(title)
     .truncate_start(false)
+    .preserve_selection_colors()
     .with_item_key(|row| row.id.clone())
     .with_dynamic_query(search, Some(250), cx.jobs);
     compositor.push(Box::new(overlaid(picker)));
