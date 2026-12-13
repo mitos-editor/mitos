@@ -1,0 +1,11 @@
+github.com/spf13/cobra v1.8.1 h1:3v+0dDqN6kViE8UHKdG5l0K2mZpY7wQxVcRbT1yUaS4eF6gH8jK0lA=
+^^^^^^^^^^^^^^^^^^^^^^ @string.special.path
+                       ^ @string.special
+                        ^ @constant.numeric
+                         ^ @punctuation.delimiter
+                          ^ @constant.numeric
+                           ^ @punctuation.delimiter
+                            ^ @constant.numeric
+                              ^^ @attribute
+                                ^ @punctuation.delimiter
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ @constant

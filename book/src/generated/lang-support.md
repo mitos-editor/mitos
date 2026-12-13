@@ -112,6 +112,7 @@
 | godot-resource | ✓ | ✓ |  | ✓ |  |  |  |
 | gomod | ✓ |  |  |  |  |  | `gopls` |
 | goose | ✓ | ✓ | ✓ | ✓ | ✓ |  | `goose` |
+| gosum | ✓ |  |  |  |  |  |  |
 | gotmpl | ✓ |  |  |  |  |  | `gopls` |
 | gowork | ✓ |  |  |  |  |  | `gopls` |
 | gpr | ✓ |  |  |  |  |  | `ada_language_server` |
