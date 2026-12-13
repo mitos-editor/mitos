@@ -4,6 +4,212 @@ use stdx::rope::RopeExt as _;
 use ::diagnostics::Severity;
 use editor_config::{CustomCommand, CustomCommands};
 
+fn install_text_tools(root: &std::path::Path, id: &str) -> anyhow::Result<()> {
+    install_plugin(
+        root,
+        id,
+        include_bytes!("../../../plugins/tests/fixtures/text-tools.wasm"),
+    )
+}
+
+fn install_plugin(root: &std::path::Path, id: &str, component: &[u8]) -> anyhow::Result<()> {
+    let staging = tempfile::tempdir()?;
+    let package = staging.path().join(id);
+    std::fs::create_dir(&package)?;
+    std::fs::write(package.join("plugin.toml"), "api-version = 1")?;
+    std::fs::write(package.join("plugin.wasm"), component)?;
+    let archive = staging.path().join("plugin.tar.gz");
+    plugins::build_archive(&package, &archive)?;
+    plugins::install_archive(&archive, root)?;
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn wasm_picker_searches_and_accepts_a_provider_result() -> anyhow::Result<()> {
+    use std::time::Duration;
+
+    use term::application::TestApplication;
+
+    async fn wait_for(app: &mut TestApplication, text: &str) -> anyhow::Result<()> {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                run_event_loop_until_idle(app).await;
+                if screen(app).contains(text) {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await?;
+        Ok(())
+    }
+
+    let root = tempfile::tempdir()?;
+    install_text_tools(root.path(), "demo")?;
+    let (registry, errors) = plugins::Plugins::discover(root.path())?;
+    assert!(errors.is_empty());
+    let mut app = AppBuilder::new().build()?;
+    app.editor.set_plugins(registry);
+
+    keys(&mut app, ":demo.browse flag<ret>").await?;
+    wait_for(&mut app, "Initial row").await?;
+    assert!(screen(&mut app).contains("Plugin picker"));
+    keys(&mut app, "very-specific-query").await?;
+    wait_for(&mut app, "Remote match").await?;
+    assert!(screen(&mut app).contains("flag"));
+    assert!(!screen(&mut app).contains("Initial row"));
+    keys(&mut app, "<ret>").await?;
+    wait_for(&mut app, "Picked very-specific-query:row").await?;
+    assert!(!screen(&mut app).contains("Plugin picker"));
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn wasm_runnable_requires_a_matching_tag_at_the_cursor() -> anyhow::Result<()> {
+    use std::fs;
+
+    let root = tempfile::tempdir()?;
+    install_text_tools(root.path(), "tools")?;
+    let file = root.path().join("sample_test.go");
+    fs::write(&file, "package sample\n\nfunc TestOne() {\n    work()\n}\n")?;
+    let (registry, errors) = plugins::Plugins::discover(root.path())?;
+    assert!(errors.is_empty());
+    let mut app = AppBuilder::new()
+        .with_file(file, Some(editor_core::Position::new(3, 5)))
+        .build()?;
+    app.editor.set_plugins(registry);
+    tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        run_event_loop_until_idle(&mut app),
+    )
+    .await?;
+
+    let task = app
+        .editor
+        .prepare_plugin_command("tools.run".into(), vec!["inspect".into()])?;
+    app.editor.finish_plugin_command(task.run().await, true)?;
+    assert_eq!(app.editor.get_status().unwrap().0.as_ref(), "TestOne");
+    keys(&mut app, "gg").await?;
+    let task = app
+        .editor
+        .prepare_plugin_command("tools.run".into(), vec!["inspect".into()])?;
+    let error = app
+        .editor
+        .finish_plugin_command(task.run().await, true)
+        .err()
+        .expect("cursor outside a runnable should fail");
+    assert!(error.to_string().contains("no matching runnable"));
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn wasm_commands_complete_map_edit_undo_and_reload() -> anyhow::Result<()> {
+    use std::fs;
+
+    let Some(root) = isolation::workspace(
+        "test::command_line::wasm_commands_complete_map_edit_undo_and_reload",
+    )?
+    else {
+        return Ok(());
+    };
+    let plugin_dir = loader::config_dir().join("plugins");
+    install_text_tools(&plugin_dir, "text-tools")?;
+    let package = plugin_dir.join("text-tools");
+    let manifest = fs::read_to_string(package.join("plugin.toml"))?;
+    install_text_tools(&root.join("workspace/.mitos/plugins"), "workspace-only")?;
+
+    let source = r#"[keys.normal."+"]
+        w = ":text-tools.wrap 'x y'"
+    "#
+    .to_owned();
+    let mut config = test_config();
+    config.keys = Config::load(Ok(&source), Err(term::config::ConfigLoadError::default()))
+        .unwrap()
+        .keys;
+    let mut app = AppBuilder::new()
+        .with_config(config)
+        .with_input_text("#[界|]# #(|a)#\n")
+        .build()?;
+    app.editor.commit_changes();
+    assert!(app.editor.plugin_commands().contains_key("text-tools.wrap"));
+    assert!(!app
+        .editor
+        .plugin_commands()
+        .contains_key("workspace-only.wrap"));
+
+    let document = |app: &term::application::TestApplication| {
+        view::current_ref!(app.editor).1.text().to_string()
+    };
+    test_key_sequences(
+        &mut app,
+        vec![
+            (
+                Some(":text-tools.w<tab>"),
+                Some(&|app| {
+                    assert!(screen(app).contains("Wrap each selection in delimiters."));
+                }),
+            ),
+            (
+                Some("<ret>"),
+                Some(&|app| {
+                    assert_eq!(document(app), "[界] [a]\n");
+                    assert_eq!(
+                        app.editor.get_status().unwrap().0.as_ref(),
+                        "Wrapped 2 selections"
+                    );
+                }),
+            ),
+            (Some("u"), Some(&|app| assert_eq!(document(app), "界 a\n"))),
+            (
+                Some("+w"),
+                Some(&|app| assert_eq!(document(app), "x y界] x ya]\n")),
+            ),
+            (
+                Some(":text-tools.invalid<ret>"),
+                Some(&|app| {
+                    assert_eq!(document(app), "x y界] x ya]\n");
+                    assert!(app
+                        .editor
+                        .get_status()
+                        .unwrap()
+                        .0
+                        .contains("invalid command"));
+                    fs::write(package.join("plugin.toml"), "invalid").unwrap();
+                }),
+            ),
+            (
+                Some(":plugin-reload<ret>"),
+                Some(&|app| {
+                    assert_eq!(*app.editor.get_status().unwrap().1, Severity::Error);
+                    fs::write(package.join("plugin.toml"), &manifest).unwrap();
+                }),
+            ),
+            (
+                Some("u<space>?text-tools.wrap<ret>"),
+                Some(&|app| {
+                    assert_eq!(document(app), "[界] [a]\n");
+                    assert_eq!(
+                        app.editor.get_status().unwrap().0.as_ref(),
+                        "Wrapped 2 selections"
+                    );
+                }),
+            ),
+            (
+                Some("u:plugin-reload<ret>:text-tools.wrap<ret>"),
+                Some(&|app| {
+                    assert_eq!(document(app), "[界] [a]\n");
+                    assert_eq!(
+                        app.editor.get_status().unwrap().0.as_ref(),
+                        "Wrapped 2 selections"
+                    );
+                }),
+            ),
+        ],
+        false,
+    )
+    .await
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn labeled_keybindings_execute_typable_commands_macros_and_sequences() -> anyhow::Result<()> {
     let source = r#"
@@ -987,4 +1193,171 @@ async fn workspace_path_expansion_preserves_paths_outside_the_workspace() -> any
         false,
     )
     .await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn asset_plugin_adds_theme_language_queries_and_lsp() -> anyhow::Result<()> {
+    use std::fs;
+
+    let Some(root) = isolation::workspace(
+        "test::command_line::asset_plugin_adds_theme_language_queries_and_lsp",
+    )?
+    else {
+        return Ok(());
+    };
+    let package = loader::config_dir().join("plugins/demo");
+    fs::create_dir_all(package.join("themes"))?;
+    fs::create_dir_all(package.join("queries/contributed-json"))?;
+    fs::write(
+        package.join("plugin.toml"),
+        r#"
+api-version = 1
+[contributes]
+themes = true
+languages = true
+"#,
+    )?;
+    fs::write(
+        package.join("themes/contributed-theme.toml"),
+        "inherits = 'default'",
+    )?;
+    fs::write(
+        package.join("queries/contributed-json/highlights.scm"),
+        "; inherits: json\n",
+    )?;
+    fs::write(
+        package.join("languages.toml"),
+        r#"
+[[language]]
+name = "contributed-json"
+language-id = "json"
+scope = "source.contributed-json"
+file-types = ["contribjson"]
+grammar = "json"
+language-servers = ["contributed-server"]
+
+[language-server.contributed-server]
+command = "mitos-example-lsp"
+args = ["--stdio"]
+config.settings = "package"
+"#,
+    )?;
+    fs::write(
+        loader::config_dir().join("languages.toml"),
+        r#"
+[language-server.contributed-server]
+config.settings = "user"
+"#,
+    )?;
+    let startup = term::application::StartupPlugins::discover();
+    let resources = startup.language_resources();
+    assert_eq!(
+        resources.query_file("contributed-json", "highlights.scm")?,
+        "; inherits: json\n"
+    );
+    let workspace = workspace::ResolvedWorkspace::current();
+    let trust = workspace::WorkspaceTrust::fully_trusted(root.join("trust"));
+    let syntax = language::loader::user_lang_loader(
+        &loader::config::ConfigSources::new(&workspace, &trust),
+        resources,
+    )?;
+    let file = root.join("workspace/demo.contribjson");
+    fs::write(&file, "{}\n")?;
+    let mut config = test_config();
+    config.editor.lsp.enable = false;
+    let app = AppBuilder::new()
+        .with_config(config)
+        .with_lang_loader(syntax)
+        .with_file(file, None)
+        .build()?;
+    let (_, doc) = view::current_ref!(app.editor);
+    assert_eq!(doc.language_name(), Some("contributed-json"));
+    let servers = doc.syntax_loader().language_server_configs();
+    assert_eq!(servers["contributed-server"].command, "mitos-example-lsp");
+    assert_eq!(
+        servers["contributed-server"].config.as_ref().unwrap()["settings"],
+        "user"
+    );
+    let theme = app.editor.theme_loader.load("contributed-theme")?;
+    assert_eq!(theme.name(), "contributed-theme");
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn wasm_document_hooks_run_on_open_and_save() -> anyhow::Result<()> {
+    let Some(root) =
+        isolation::workspace("test::command_line::wasm_document_hooks_run_on_open_and_save")?
+    else {
+        return Ok(());
+    };
+    install_text_tools(&loader::config_dir().join("plugins"), "demo")?;
+    let file = root.join("workspace/startup.json");
+    std::fs::write(&file, "{}\n")?;
+    let mut app = AppBuilder::new().with_file(&file, None).build()?;
+    assert_eq!(view::doc!(app.editor).language_name(), Some("json"));
+    assert!(!app.editor.plugin_commands().contains_key("demo.hook-0"));
+    assert!(app.editor.plugin_work_pending());
+    tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        run_event_loop_until_idle(&mut app),
+    )
+    .await?;
+    let messages = |app: &term::application::TestApplication| {
+        view::doc!(app.editor)
+            .diagnostics()
+            .iter()
+            .filter(|diagnostic| diagnostic.source.as_deref() == Some("demo.hook-0"))
+            .map(|diagnostic| diagnostic.message.to_string())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(messages(&app), ["Opened JSON object"]);
+
+    keys(&mut app, "A <esc>:write<ret>").await?;
+    assert_eq!(messages(&app), ["Saved JSON object"]);
+
+    keys(&mut app, "gg0r[lr]:write<ret>").await?;
+    assert!(messages(&app).is_empty());
+
+    std::fs::write(root.join("workspace/plain.txt"), "{}\n")?;
+    keys(&mut app, ":open plain.txt<ret>").await?;
+    assert!(messages(&app).is_empty());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn wasm_workspace_hook_starts_a_process_after_trust() -> anyhow::Result<()> {
+    use view::features::workspace_trust::{apply_decision, TrustDecision};
+
+    let Some(root) = isolation::workspace(
+        "test::command_line::wasm_workspace_hook_starts_a_process_after_trust",
+    )?
+    else {
+        return Ok(());
+    };
+    let workspace = root.join("plugin-autostart");
+    std::fs::create_dir(&workspace)?;
+    stdx::env::set_current_working_dir(&workspace)?;
+    install_plugin(
+        &loader::config_dir().join("plugins"),
+        "demo",
+        include_bytes!("../../../plugins/tests/fixtures/workspace-tools.wasm"),
+    )?;
+
+    let mut app = AppBuilder::new().build()?;
+    app.editor
+        .workspace_trust
+        .set_config(workspace::trust::Config::default());
+    let marker = workspace.join("started/.git/HEAD");
+    run_event_loop_until_idle(&mut app).await;
+    assert!(!marker.exists());
+
+    apply_decision(&mut app.editor, &workspace, TrustDecision::Trust)?;
+    run_event_loop_until_idle(&mut app).await;
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        while !marker.is_file() {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await?;
+    Ok(())
 }

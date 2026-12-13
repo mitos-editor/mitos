@@ -1,0 +1,287 @@
+use anyhow::{Context as _, Result};
+use wasmtime::{
+    component::{Component, HasSelf, Linker},
+    Config, Engine, Store, StoreLimits, StoreLimitsBuilder,
+};
+
+use crate::{
+    catalog::{Registration, Registrations},
+    context::Execution,
+    CommandOutput, ExecutionContext, PluginEvent,
+};
+
+wasmtime::component::bindgen!({
+    path: "../plugin-sdk/wit",
+    world: "plugin",
+    imports: {
+        "mitos:plugin/registry.register-command": trappable,
+        "mitos:plugin/registry.register-hook": trappable,
+    },
+});
+
+pub use editor_bindings::Severity;
+pub(super) use mitos::plugin::editor as editor_bindings;
+pub use mitos::plugin::registry as catalog_bindings;
+pub(super) use mitos::plugin::ui;
+use mitos::plugin::{process, syntax};
+pub use process::ProcessOutput;
+
+const FUEL: u64 = 10_000_000;
+const MEMORY_LIMIT: usize = 16 * 1024 * 1024;
+
+pub(crate) fn engine() -> Result<Engine> {
+    let mut config = Config::new();
+    config.consume_fuel(true).max_wasm_stack(512 * 1024);
+    #[cfg(target_os = "macos")]
+    config.macos_use_mach_ports(false);
+    Ok(Engine::new(&config)?)
+}
+
+pub(crate) struct Runtime {
+    store: Store<PluginState>,
+    plugin: Plugin,
+}
+
+struct PluginState {
+    limits: StoreLimits,
+    registration: Option<Registration>,
+    execution: Option<Execution>,
+}
+
+impl PluginState {
+    fn registering(&mut self) -> wasmtime::Result<&mut Registration> {
+        self.registration.as_mut().ok_or_else(|| {
+            wasmtime::format_err!("plugin commands and hooks can only be registered during setup")
+        })
+    }
+
+    fn executing(&mut self) -> Result<&mut Execution, String> {
+        self.execution
+            .as_mut()
+            .ok_or_else(|| "editor context is only available during a command or hook".into())
+    }
+}
+
+impl catalog_bindings::Host for PluginState {
+    fn register_command(&mut self, spec: catalog_bindings::Command) -> wasmtime::Result<()> {
+        self.registering()?
+            .register(spec)
+            .map_err(|error| wasmtime::format_err!("{error:#}"))
+    }
+
+    fn register_hook(&mut self, spec: catalog_bindings::Hook) -> wasmtime::Result<()> {
+        self.registering()?
+            .register_hook(spec)
+            .map_err(|error| wasmtime::format_err!("{error:#}"))
+    }
+}
+
+fn host_error(error: anyhow::Error) -> String {
+    format!("{error:#}")
+}
+
+impl editor_bindings::Host for PluginState {
+    fn selections(&mut self) -> Result<Vec<String>, String> {
+        self.executing()?.selections().map_err(host_error)
+    }
+
+    fn replace_selections(&mut self, replacements: Vec<String>) -> Result<(), String> {
+        self.executing()?
+            .replace_selections(replacements)
+            .map_err(host_error)
+    }
+
+    fn buffer_info(&mut self) -> Option<editor_bindings::BufferMetadata> {
+        self.execution.as_ref()?.buffer_info()
+    }
+
+    fn buffer_text(&mut self) -> Result<String, String> {
+        self.executing()?.buffer_text().map_err(host_error)
+    }
+
+    fn message(&mut self, text: String) -> Result<(), String> {
+        self.executing()?.message(text).map_err(host_error)
+    }
+
+    fn workspace_root(&mut self) -> Result<String, String> {
+        self.executing()?.workspace_root().map_err(host_error)
+    }
+
+    fn set_diagnostics(
+        &mut self,
+        findings: Vec<editor_bindings::Diagnostic>,
+    ) -> Result<(), String> {
+        self.executing()?
+            .set_diagnostics(findings)
+            .map_err(host_error)
+    }
+}
+
+impl process::Host for PluginState {
+    fn run(&mut self, argv: Vec<String>) -> Result<ProcessOutput, String> {
+        let (program, args) = split_command(argv)?;
+        self.executing()?
+            .run_process(program, args)
+            .map_err(host_error)
+    }
+
+    fn spawn(&mut self, argv: Vec<String>) -> Result<(), String> {
+        let (program, args) = split_command(argv)?;
+        self.executing()?.spawn(program, args).map_err(host_error)
+    }
+}
+
+fn split_command(argv: Vec<String>) -> Result<(String, Vec<String>), String> {
+    let mut args = argv.into_iter();
+    let program = args.next().ok_or("expected an executable name")?;
+    Ok((program, args.collect()))
+}
+
+impl syntax::Host for PluginState {
+    fn find_runnable(
+        &mut self,
+        kind: String,
+        name_pattern: String,
+    ) -> Result<Option<String>, String> {
+        self.executing()?
+            .context
+            .tools
+            .find_runnable(&kind, &name_pattern)
+            .map_err(host_error)
+    }
+}
+
+impl ui::Host for PluginState {
+    fn open_picker(&mut self, spec: ui::PickerSpec) -> Result<(), String> {
+        self.executing()?.open_picker(spec).map_err(host_error)
+    }
+}
+
+impl Runtime {
+    pub(super) fn initialize(engine: &Engine, bytes: &[u8]) -> Result<(Self, Registrations)> {
+        let mut runtime = Self::instantiate(engine, bytes)?;
+        let registrations = runtime.setup()?;
+        Ok((runtime, registrations))
+    }
+
+    fn instantiate(engine: &Engine, bytes: &[u8]) -> Result<Self> {
+        let component = Component::from_binary(engine, bytes)?;
+        let mut store = Store::new(
+            engine,
+            PluginState {
+                limits: StoreLimitsBuilder::new()
+                    .memory_size(MEMORY_LIMIT)
+                    .memories(2)
+                    .tables(2)
+                    .table_elements(1024)
+                    .instances(16)
+                    .build(),
+                registration: None,
+                execution: None,
+            },
+        );
+        store.limiter(|state| &mut state.limits);
+        store.set_fuel(FUEL)?;
+
+        let mut linker = Linker::new(engine);
+        Plugin::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| state)?;
+        let plugin = Plugin::instantiate(&mut store, &component, &linker)
+            .map_err(anyhow::Error::from)
+            .context("instantiating plugin component")?;
+        Ok(Self { store, plugin })
+    }
+
+    fn setup(&mut self) -> Result<Registrations> {
+        self.store.set_fuel(FUEL)?;
+        self.store.data_mut().registration = Some(Registration::default());
+        let result = self
+            .plugin
+            .mitos_plugin_callbacks()
+            .call_setup(&mut self.store);
+        let pending = self
+            .store
+            .data_mut()
+            .registration
+            .take()
+            .expect("registration is active during setup");
+        result
+            .map_err(anyhow::Error::from)
+            .context("setting up plugin commands and hooks")?;
+        pending.finish()
+    }
+
+    pub(crate) fn execute(
+        &mut self,
+        name: &str,
+        args: &[String],
+        event: Option<PluginEvent>,
+        context: ExecutionContext,
+    ) -> wasmtime::Result<Result<CommandOutput, String>> {
+        let (result, execution) = self.invoke(context, event, |plugin, store| {
+            let callbacks = plugin.mitos_plugin_callbacks();
+            if let Some(event) = event {
+                let event = match event {
+                    PluginEvent::DocumentOpen => catalog_bindings::Event::DocumentOpen,
+                    PluginEvent::PostSave => catalog_bindings::Event::PostSave,
+                    PluginEvent::WorkspaceOpen => catalog_bindings::Event::WorkspaceOpen,
+                };
+                callbacks.call_handle_event(store, name, event)
+            } else {
+                callbacks.call_run_command(store, name, args)
+            }
+        })?;
+        Ok(result.map(|()| execution.finish()))
+    }
+
+    pub fn search_picker(
+        &mut self,
+        spec: &ui::PickerSpec,
+        query: &str,
+        context: ExecutionContext,
+    ) -> wasmtime::Result<Result<Vec<ui::PickerItem>, String>> {
+        self.invoke(context, None, |plugin, store| {
+            plugin.mitos_plugin_callbacks().call_search_picker(
+                store,
+                &spec.provider,
+                &spec.args,
+                query,
+            )
+        })
+        .map(|(result, _)| result)
+    }
+
+    pub fn accept_picker(
+        &mut self,
+        spec: &ui::PickerSpec,
+        id: &str,
+        context: ExecutionContext,
+    ) -> wasmtime::Result<Result<Option<ui::PickerAction>, String>> {
+        self.invoke(context, None, |plugin, store| {
+            plugin.mitos_plugin_callbacks().call_accept_picker(
+                store,
+                &spec.provider,
+                &spec.args,
+                id,
+            )
+        })
+        .map(|(result, _)| result)
+    }
+
+    fn invoke<T>(
+        &mut self,
+        context: ExecutionContext,
+        event: Option<PluginEvent>,
+        run: impl FnOnce(&Plugin, &mut Store<PluginState>) -> wasmtime::Result<T>,
+    ) -> wasmtime::Result<(T, Execution)> {
+        self.store.set_fuel(FUEL)?;
+        self.store.data_mut().execution = Some(Execution::new(context, event));
+        let result = run(&self.plugin, &mut self.store);
+        let execution = self
+            .store
+            .data_mut()
+            .execution
+            .take()
+            .expect("editor context is active while a handler runs");
+        Ok((result?, execution))
+    }
+}

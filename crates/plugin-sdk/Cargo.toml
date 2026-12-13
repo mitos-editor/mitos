@@ -1,0 +1,11 @@
+[package]
+name = "mitos-plugin"
+description = "Rust SDK for Mitos WebAssembly plugins"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+wit-bindgen = { version = "0.62", default-features = false, features = ["macros", "realloc", "std"] }

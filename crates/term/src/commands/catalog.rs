@@ -1323,6 +1323,20 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         action: CommandAction::Committed(super::snippets::typed::open_workspace), args: CommandArgs::new(&[], &[completers::none]),
     },
     TypableCommand {
+        name: "plugin-reload",
+        aliases: &[],
+        doc: "Reload all installed WASM plugins or replace one package by name.",
+        action: CommandAction::Committed(super::plugins::reload),
+        args: CommandArgs::new(&[], &[completers::none]),
+    },
+    TypableCommand {
+        name: "plugin-dev",
+        aliases: &[],
+        doc: "Build and load a local Rust WASM plugin for this session.",
+        action: CommandAction::Committed(super::plugins::develop),
+        args: CommandArgs::new(&[completers::directory], &[completers::none]),
+    },
+    TypableCommand {
         name: "config-reload",
         aliases: &[],
         doc: "Refresh user config.",
