@@ -1070,7 +1070,7 @@ source = { git = "https://github.com/omertuc/tree-sitter-go-work", rev = "949a8a
 name = "gosum"
 scope = "source.gosum"
 injection-regex = "gosum"
-file-types = [{ glob = "go.sum" }]
+file-types = [{ glob = "go.sum" }, { glob = "go.work.sum" }]
 
 [[grammar]]
 name = "gosum"
