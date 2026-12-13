@@ -82,6 +82,7 @@ fn typst_colors_follow_code_nesting_but_not_section_bodies() {
         "$ f(x + (y)) $\n",
         "= Heading\n",
         "#table(columns: (1fr, 2fr), [a])\n",
+        "#import \"library.typ\": (foo, bar)\n",
     ));
     let syntax = Syntax::new(
         text.slice(..),
@@ -123,6 +124,9 @@ fn typst_colors_follow_code_nesting_but_not_section_bodies() {
         (Highlight::new(1), 85..86),
         (Highlight::new(1), 87..88),
         (Highlight::new(0), 88..89),
+        // Parenthesized import bindings, also at the document's top level
+        (Highlight::new(0), 113..114),
+        (Highlight::new(0), 122..123),
     ];
     assert_eq!(
         highlights, expected,

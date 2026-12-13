@@ -5,6 +5,7 @@
   (group)
   (block)
   (math)
+  (import "(" ")")
   ; Parentheses of math calls, as in `f(x)` and `f(x, y)`, are direct children
   ; of the `apply` and `call` nodes, while code calls keep them in a `group`.
   ; Both delimiters are spelled out so the pattern matches each node only once.
