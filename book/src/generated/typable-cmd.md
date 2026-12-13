@@ -65,6 +65,7 @@
 | `:reload`, `:rl` | Reload from the source file if the buffer has no unsaved changes. |
 | `:reload-all`, `:rla` | Reload saved buffers, preserving documents with unsaved changes. |
 | `:update`, `:u` | Write changes only if the file has been modified. |
+| `:color-presentation` | Choose an alternate representation of the color under the cursor. |
 | `:lsp-workspace-command` | Open workspace command picker |
 | `:lsp-restart` | Restarts the given language servers, or all language servers that are used by the current file if no arguments are supplied |
 | `:lsp-stop` | Stops the given language servers, or all language servers that are used by the current file if no arguments are supplied |

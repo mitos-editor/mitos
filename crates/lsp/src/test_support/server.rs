@@ -1303,6 +1303,14 @@ pub fn run() -> anyhow::Result<()> {
             "textDocument/documentColor" => json!([{
                 "range": range(3, end), "color": {"red": 1.0, "green": 0.0, "blue": 0.0, "alpha": 1.0}
             }]),
+            "textDocument/colorPresentation" => json!([
+                {"label": "#ff0000"},
+                {
+                    "label": "RGB",
+                    "textEdit": {"range": params["range"], "newText": "rgb(255, 0, 0)"},
+                    "additionalTextEdits": [{"range": range(0, 0), "newText": "color: "}]
+                }
+            ]),
             "textDocument/documentLink" if args.iter().any(|arg| arg == "--resolve-links") => {
                 json!([{
                     "range": range(3, end), "data": {"target": format!("{uri}.resolved")}
