@@ -1,3 +1,5 @@
+//! Build a trusted local Rust package before replacing its live plugin.
+
 use std::path::{Path, PathBuf};
 
 use anyhow::{ensure, Context as _, Result};
@@ -10,6 +12,7 @@ use crate::{features::process, Editor};
 
 const CARGO_OUTPUT_LIMIT: u64 = 8 * 1024 * 1024;
 
+/// A checked source directory and package ID ready to build in the background.
 pub struct DevelopmentBuild {
     directory: PathBuf,
     id: String,
@@ -17,6 +20,7 @@ pub struct DevelopmentBuild {
 }
 
 impl Editor {
+    /// Check trust for the source workspace, which may differ from the active workspace.
     pub fn prepare_plugin_development(
         &self,
         source: &Path,
@@ -45,6 +49,7 @@ impl Editor {
 }
 
 impl DevelopmentBuild {
+    /// Build the manifest's single Wasm library and validate it for loading.
     pub async fn run(self) -> Result<PreparedPackage> {
         let manifest = self.directory.join("Cargo.toml");
         let mut cargo = Command::new("cargo");

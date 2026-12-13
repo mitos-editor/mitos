@@ -34,13 +34,14 @@ use std::{
 };
 use view::{align_view, document::DocumentOpenError, graphics::Rect, tree::Layout, Align, Editor};
 
-/// Installed packages captured before building the native resource loaders.
+/// The packages shared by the startup resource loaders and the editor's live registry.
 pub struct StartupPlugins {
     plugins: plugins::Plugins,
     errors: Vec<Error>,
 }
 
 impl StartupPlugins {
+    /// Collect usable packages and retain discovery errors for startup reporting.
     pub fn discover() -> Self {
         match plugins::Plugins::discover(&crate::commands::plugins::plugin_dir()) {
             Ok((plugins, errors)) => Self { plugins, errors },
@@ -51,6 +52,7 @@ impl StartupPlugins {
         }
     }
 
+    /// Add language defaults and fallback queries from the installed packages.
     pub fn language_resources(&self) -> loader::syntax::Resources {
         let (roots, mut layers): (Vec<_>, Vec<_>) = self
             .plugins
@@ -63,6 +65,7 @@ impl StartupPlugins {
                     .map(|table| (asset.directory.clone(), table.clone()))
             })
             .unzip();
+        // Query lookup uses the first match. Later defaults override earlier ones.
         layers.reverse();
         loader::syntax::Resources::default().with_language_overlays(roots, layers)
     }
@@ -79,6 +82,8 @@ impl StartupPlugins {
 }
 
 impl Application {
+    /// Start the terminal editor with a language loader built from the same
+    /// plugin discovery result.
     pub fn new(
         args: Args,
         config: Config,

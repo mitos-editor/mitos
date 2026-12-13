@@ -1,4 +1,4 @@
-//! Own the processes requested by workspace-open hooks.
+//! Own the processes requested by successful workspace-open hooks.
 
 use std::{collections::BTreeMap, path::Path, sync::Arc};
 
@@ -13,6 +13,7 @@ use crate::features::process;
 
 const MAX_BACKGROUND_PROCESSES: usize = 8;
 
+/// Own cancellation by hook name and share a process limit across all plugins.
 pub(in crate::editor) struct BackgroundJobs {
     jobs: BTreeMap<String, TaskController>,
     available: Arc<Semaphore>,
@@ -28,6 +29,7 @@ impl Default for BackgroundJobs {
 }
 
 impl BackgroundJobs {
+    /// Dropping the controllers cancels queued launches and stops running children.
     pub(super) fn clear(&mut self) {
         self.jobs.clear();
     }
@@ -37,6 +39,8 @@ impl BackgroundJobs {
             .retain(|name, _| name.split_once('.').is_none_or(|(prefix, _)| prefix != id));
     }
 
+    /// Replace the hook's previous batch. Check trust again after waiting for
+    /// process slots because the workspace may have lost trust in the meantime.
     pub(super) fn start(
         &mut self,
         name: &str,

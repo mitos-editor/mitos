@@ -17,6 +17,7 @@ impl DiagnosticStore {
     }
 
     /// Map findings to the supplied post-edit text, dropping collapsed ranges.
+    /// Plugin findings are cleared because they describe the previous text.
     pub fn apply_changes(&mut self, changes: &ChangeSet, text: &Rope) {
         if self.entries.is_empty() {
             return;
@@ -27,6 +28,7 @@ impl DiagnosticStore {
         };
         // Neither association can move an endpoint strictly before the first
         // edit. In particular an EOF append need not remap an entire store.
+        // Even an append invalidates plugin findings.
         if self.entries.iter().all(|diagnostic| {
             !matches!(diagnostic.provider, DiagnosticProvider::Plugin(_))
                 && diagnostic.range.start < prefix

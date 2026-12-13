@@ -81,6 +81,7 @@ pub fn command_palette(cx: &mut Context) {
             };
 
             let config = cx.editor.config();
+            // A custom command with the same name takes precedence in execution.
             let plugins = cx
                 .editor
                 .plugin_commands()

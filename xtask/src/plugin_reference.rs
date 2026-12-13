@@ -1,3 +1,5 @@
+//! Render the book's plugin reference from WIT signatures and documentation.
+
 use std::{collections::HashMap, fmt::Write as _};
 use wit_component::WitPrinter;
 use wit_parser::{Docs, Function, Resolve, TypeDefKind, TypeOwner, WorldKey};
@@ -44,6 +46,7 @@ pub fn generate() -> Result<String, DynError> {
 
         for (type_name, &type_id) in &interface.types {
             let item = &resolve.types[type_id];
+            // Document imported types at their defining interface.
             if item.owner != TypeOwner::Interface(id)
                 || matches!(&item.kind, TypeDefKind::Type(wit_parser::Type::Id(other))
                     if resolve.types[*other].owner != TypeOwner::None && resolve.types[*other].owner != item.owner)

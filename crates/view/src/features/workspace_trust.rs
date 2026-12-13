@@ -130,6 +130,7 @@ pub fn dismiss_request(editor: &mut Editor, request: &TrustRequest) {
     }
 }
 
+/// Persist a decision before updating the active workspace's plugin jobs and hooks.
 fn record_decision(
     editor: &mut Editor,
     workspace: &Path,

@@ -67,7 +67,8 @@ impl OutputLimits {
     }
 }
 
-/// Run a noninteractive tool with bounded capture for the selected streams.
+/// Run a tool with stdin closed and bounded capture for the selected streams.
+/// Cancelling the future stops the child.
 pub(crate) async fn limited_output(
     mut command: Command,
     limits: OutputLimits,
@@ -104,6 +105,7 @@ pub(crate) async fn limited_output(
     })
 }
 
+/// Allow one extra byte to distinguish an exact fit from overflow.
 async fn read_limited(stream: Option<(impl AsyncRead + Unpin, u64)>) -> anyhow::Result<Vec<u8>> {
     let mut bytes = Vec::new();
     let Some((pipe, limit)) = stream else {

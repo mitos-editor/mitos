@@ -588,7 +588,7 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
         self
     }
 
-    /// Keep styled content readable in the selected row while applying the focus background.
+    /// Keep cell foreground colours in the selected row while applying the focus background.
     pub(crate) fn preserve_selection_colors(mut self) -> Self {
         self.preserve_selection_colors = true;
         self

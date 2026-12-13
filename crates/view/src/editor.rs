@@ -836,6 +836,7 @@ impl Editor {
                 .is_some_and(|doc| doc.text() == &event.text)
             {
                 self.debugger_source_saved(&event.path);
+                // The hook must see the same text that the write saved.
                 self.queue_plugin_event(event.doc_id, ::plugins::PluginEvent::PostSave);
             }
         } else {
