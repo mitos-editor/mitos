@@ -76,6 +76,9 @@ jobs:
         continue-on-error: true
         run: ts_query_ls lint runtime/queries
 
+      - name: Check Tree-sitter query formatting
+        run: ts_query_ls format --check runtime/queries
+
       - name: Validate queries
         if: always()
         run: cargo xtask query-check
