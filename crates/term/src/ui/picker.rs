@@ -329,6 +329,7 @@ pub struct Picker<T: 'static + Send + Sync, D: 'static> {
     preview_area: Option<Rect>,
     /// Constraints for tabular formatting
     widths: Vec<Constraint>,
+    preserve_selection_colors: bool,
 
     callback_fn: PickerCallback<T, D>,
     open_all_target: Option<OpenTargetFn<T>>,
@@ -482,6 +483,7 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
             completion_height: 0,
             rendered_results: None,
             widths,
+            preserve_selection_colors: false,
             preview: FilePreview::default(),
             preview_scroll: FileScroll::default(),
             preview_search: None,
@@ -583,6 +585,12 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
 
     pub fn truncate_start(mut self, truncate_start: bool) -> Self {
         self.truncate_start = truncate_start;
+        self
+    }
+
+    /// Keep styled content readable in the selected row while applying the focus background.
+    pub(crate) fn preserve_selection_colors(mut self) -> Self {
+        self.preserve_selection_colors = true;
         self
     }
 
@@ -1098,7 +1106,7 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
     fn render_picker(&mut self, area: Rect, surface: &mut Surface, cx: &mut DrawContext) {
         let snapshot = self.results.matcher.snapshot();
         let text_style = cx.editor.theme.get("ui.text");
-        let selected = cx
+        let mut selected = cx
             .editor
             .theme
             .get(if self.on_close.is_some() && !cx.is_cursor_owner {
@@ -1106,6 +1114,9 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
             } else {
                 "ui.text.focus"
             });
+        if self.preserve_selection_colors {
+            selected.fg = None;
+        }
         let highlight_style = cx
             .editor
             .theme
