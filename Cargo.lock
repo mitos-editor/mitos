@@ -1012,7 +1012,7 @@ dependencies = [
 [[package]]
 name = "filesentry"
 version = "0.2.2"
-source = "git+https://github.com/mitos-editor/filesentry?rev=c4df04e37131b62eae44a195617db66e099c7431#c4df04e37131b62eae44a195617db66e099c7431"
+source = "git+https://github.com/mitos-editor/filesentry?rev=40214ee240c7669035032ce2e86829e01b96cb20#40214ee240c7669035032ce2e86829e01b96cb20"
 dependencies = [
  "bitflags 2.13.2",
  "core-foundation-sys",
