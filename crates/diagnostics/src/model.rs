@@ -67,7 +67,7 @@ pub enum DiagnosticProvider {
     },
     /// Diagnostics from the built-in spellchecker.
     Spelling,
-    /// Findings from the latest run of a user plugin command.
+    /// Findings owned by a package-qualified command or hook, such as `go-tests.test`.
     Plugin(Arc<str>),
 }
 

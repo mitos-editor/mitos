@@ -13,6 +13,7 @@ use super::tool::{FileStamps, ToolTarget};
 use super::PluginPicker;
 use crate::{editing, DocumentId, Editor, ViewId};
 
+/// A command or hook with the editor context it needs to run on a worker.
 pub struct PluginTask {
     target: ToolTarget,
     document: Option<DocumentContext>,
@@ -31,16 +32,19 @@ struct Report {
     completion: Completion,
 }
 
+/// A completed or cancelled task to finish on the editor thread.
 pub struct FinishedPlugin {
     target: ToolTarget,
     report: Option<Result<Report>>,
 }
 
+/// The UI request returned after the editor applies a plugin's effects.
 pub struct PluginOutcome {
     pub picker: Option<PluginPicker>,
 }
 
 impl PluginTask {
+    /// Run the callback off the editor thread and collect its effects for later application.
     pub async fn run(self) -> FinishedPlugin {
         let report = cancelable_future(
             execute(&self.target, self.document, self.syntax, self.invocation),
@@ -55,6 +59,7 @@ impl PluginTask {
 }
 
 impl Editor {
+    /// Capture the focused document and selections for an interactive command.
     pub fn prepare_plugin_command(
         &mut self,
         name: String,
@@ -65,6 +70,7 @@ impl Editor {
         self.prepare_plugin_task(name, invocation, doc.id(), Some(view.id))
     }
 
+    /// Use the triggering document for a document hook and the workspace for a workspace hook.
     pub(super) fn prepare_plugin_hook(
         &mut self,
         name: String,
@@ -123,6 +129,8 @@ impl Editor {
         })
     }
 
+    /// Apply the command's effects. Set `current` when the original view, text,
+    /// and selections still match. File findings have their own validity checks.
     pub fn finish_plugin_command(
         &mut self,
         finished: FinishedPlugin,

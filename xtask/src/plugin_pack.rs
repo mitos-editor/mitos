@@ -1,3 +1,5 @@
+//! Wrap a WIT-enabled core Wasm module as a component before creating a release archive.
+
 use std::{fs, path::Path};
 
 use crate::DynError;

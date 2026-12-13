@@ -1,4 +1,5 @@
-//! Run tools for plugins and track diagnostics against saved files.
+//! Run plugin tools on the host. File findings belong to the saved files the
+//! tool examined and can be restored when those files are opened later.
 
 use std::{
     collections::BTreeMap,
@@ -28,6 +29,7 @@ pub(super) type FileStamps = BTreeMap<PathBuf, FileStamp>;
 
 type Files = BTreeMap<PathBuf, FileFindings>;
 
+/// Cancel in-flight tool requests by callback name and retain their latest file reports.
 #[derive(Default)]
 pub(in crate::editor) struct Tools {
     jobs: BTreeMap<String, TaskController>,
@@ -35,6 +37,7 @@ pub(in crate::editor) struct Tools {
     pub(super) picker: TaskController,
 }
 
+/// On-disk size and modification time used to check whether a report still applies.
 #[derive(PartialEq, Eq, Clone, Copy)]
 pub(super) struct FileStamp {
     modified: SystemTime,
@@ -55,6 +58,7 @@ struct FileFindings {
     findings: Vec<FileFinding>,
 }
 
+/// The workspace, saved-file directory, and document versions for one invocation.
 pub(super) struct ToolTarget {
     pub name: String,
     directory: Option<PathBuf>,
@@ -65,6 +69,8 @@ pub(super) struct ToolTarget {
 }
 
 impl Editor {
+    /// Record the open documents next to the saved file and supersede any older task
+    /// with the same package-qualified callback name.
     pub(super) fn prepare_plugin_tool_target(
         &mut self,
         name: String,
@@ -107,6 +113,8 @@ impl Editor {
         }
     }
 
+    /// Replace the callback's file report using only files that passed the disk
+    /// checks. Check open document versions before applying findings.
     pub(super) fn publish_plugin_file_findings(
         &mut self,
         target: ToolTarget,
@@ -151,6 +159,7 @@ impl Editor {
         self.notify_plugin_diagnostics(changed);
     }
 
+    /// Restore cached findings on open when the file still matches the report.
     pub(in crate::editor) fn restore_tool_diagnostics(&self, doc: &mut Document) {
         if let Some(path) = doc.path().map(Path::to_path_buf) {
             for (name, files) in &self.plugin_tools.reports {
@@ -181,6 +190,7 @@ impl Editor {
         self.plugin_tools.reports.clear();
     }
 
+    /// Remove the callback's cached file report and its findings in open buffers.
     pub(super) fn clear_tool_diagnostics(&mut self, name: &str) {
         if self.plugin_tools.reports.remove(name).is_some() {
             let provider = DiagnosticProvider::Plugin(Arc::from(name));
@@ -197,12 +207,14 @@ impl Editor {
     }
 }
 
+/// Records file metadata lazily, just before the invocation's first tool starts.
 pub(super) struct ProcessCapture {
     directory: Option<PathBuf>,
     before: Arc<OnceLock<FileStamps>>,
 }
 
 impl ProcessCapture {
+    /// Check the saved files again after the callback completes.
     pub async fn unchanged_files(self) -> Result<FileStamps> {
         if let (Some(directory), Some(before)) = (&self.directory, self.before.get()) {
             let mut stamps = file_stamps(directory).await?;
@@ -221,6 +233,8 @@ impl ToolTarget {
             .is_trusted()
     }
 
+    /// Give the WASM worker a synchronous host call that waits on async process I/O.
+    /// All calls in the invocation share one deadline.
     pub fn process_runner(&self) -> (Box<plugins::RunProcess>, ProcessCapture) {
         let directory = self.directory.clone();
         let capture = ProcessCapture {
@@ -286,8 +300,8 @@ async fn run_process(
     })
 }
 
-/// A picker runs in the workspace instead of a saved file's directory. It does not publish
-/// file diagnostics, so it can skip the file stamps captured for document tools.
+/// Run picker tools from the workspace root with the request's cancellation handle.
+/// Pickers return rows, so this path skips the file scan.
 pub(super) fn picker_process_runner(
     workspace: PathBuf,
     trust: WorkspaceTrust,
@@ -311,6 +325,7 @@ pub(super) fn picker_process_runner(
     })
 }
 
+/// Scan direct entries only. The limit also counts entries that are skipped.
 async fn file_stamps(directory: &Path) -> Result<FileStamps> {
     let mut stamps = BTreeMap::new();
     let mut entries = tokio::fs::read_dir(directory).await?;
@@ -331,6 +346,9 @@ async fn file_stamps(directory: &Path) -> Result<FileStamps> {
     Ok(stamps)
 }
 
+/// Convert one-based file positions into editor ranges after checking disk metadata.
+/// A byte column can mark a character or the end of the line. Without one,
+/// mark the text after indentation.
 fn apply_findings(doc: &mut Document, file: &FileFindings, provider: &DiagnosticProvider) {
     if doc
         .path()

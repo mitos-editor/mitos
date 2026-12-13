@@ -1,3 +1,5 @@
+//! Replace and clear findings by the command or hook that owns them.
+
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -8,6 +10,7 @@ use stdx::rope::RopeExt as _;
 use crate::{events::DiagnosticsDidChange, DocumentId, Editor};
 
 impl Editor {
+    /// Replace this callback's findings in the checked buffer.
     pub(super) fn publish_buffer_plugin_diagnostics(
         &mut self,
         name: &str,
@@ -36,6 +39,7 @@ impl Editor {
         self.notify_plugin_diagnostics([id]);
     }
 
+    /// Clear findings for one package, or all plugin findings when no package is given.
     pub(super) fn clear_plugin_diagnostics(&mut self, package: Option<&str>) {
         let mut changed = Vec::new();
         for doc in self.documents_mut() {
@@ -73,6 +77,8 @@ impl Editor {
     }
 }
 
+/// Build a diagnostic from a zero-based line and character offsets.
+/// Equal offsets mark a point.
 pub(super) fn new_diagnostic(
     provider: &DiagnosticProvider,
     line: usize,

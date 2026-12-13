@@ -19,6 +19,7 @@ enum Invocation {
     Shell(ShellBehavior),
 }
 
+/// A command can finish immediately or pause the sequence for a plugin task.
 enum Applied {
     Complete(Option<compositor::Callback>),
     Plugin {
@@ -261,6 +262,7 @@ impl Sequence {
         Ok(callbacks)
     }
 
+    /// Resume the command sequence only if the original editor target is still current.
     fn start_plugin(self, cx: &mut compositor::Context, name: String, invocation: PluginTask) {
         let target = Target::capture(cx.editor);
         let activity = cx

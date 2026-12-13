@@ -77,6 +77,8 @@ pub fn tags<'a>(
     tags_in_range(syntax, loader, text, pattern, ..)
 }
 
+/// Limit the tag query to a byte range in the document.
+/// A matching definition can extend outside the range.
 pub fn tags_in_range<'a>(
     syntax: &'a Syntax,
     loader: &'a Loader,

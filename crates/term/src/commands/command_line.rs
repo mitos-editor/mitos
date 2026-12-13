@@ -138,6 +138,8 @@ fn command_line_doc(input: &str) -> Option<Cow<'_, str>> {
     Some(Cow::Owned(doc))
 }
 
+/// Look up help in command resolution order. The built-in escape also bypasses
+/// plugin help.
 fn command_line_doc_with_extensions<'a>(
     input: &'a str,
     custom_commands: &CustomCommands,

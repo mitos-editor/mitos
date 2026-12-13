@@ -33,6 +33,7 @@ pub struct Args {
     pub no_restore: bool,
 }
 
+/// A plugin archive operation that runs without starting the editor.
 #[derive(Debug, PartialEq, Eq)]
 pub enum PluginArchive {
     Package { directory: PathBuf, output: PathBuf },

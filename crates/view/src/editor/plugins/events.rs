@@ -1,3 +1,5 @@
+//! Queue hooks and check that their editor targets are current before applying results.
+
 use std::{collections::VecDeque, path::PathBuf, sync::Arc};
 
 use plugins::{Hook, PluginEvent};
@@ -7,6 +9,7 @@ use crate::{callbacks::CallbackOutcome, DocumentId};
 
 const MAX_PENDING_EVENTS: usize = 32;
 
+/// Keep the newest pending event per hook, event kind, and target.
 #[derive(Default)]
 pub(in crate::editor) struct PendingEvents {
     queue: VecDeque<Pending>,
@@ -55,6 +58,7 @@ impl PendingEvents {
         self.queue.clear();
     }
 
+    /// Invalidate queued and in-flight workspace hooks by replacing their shared identity.
     pub(super) fn reset_workspace(&mut self) {
         self.workspace = Arc::default();
         self.queue
@@ -84,6 +88,7 @@ impl PendingEvents {
 }
 
 impl Pending {
+    /// An event belongs to the hook registration and target that existed when it was queued.
     fn is_current(&self, editor: &Editor) -> bool {
         editor
             .plugin_hooks()
@@ -125,6 +130,7 @@ impl Pending {
 }
 
 impl Editor {
+    /// Queue matching hooks for a file-backed document at its current version.
     pub(in crate::editor) fn queue_plugin_event(
         &mut self,
         document: DocumentId,
@@ -156,6 +162,7 @@ impl Editor {
         }
     }
 
+    /// Queue workspace-open hooks for the selected package or all live packages.
     pub(super) fn queue_workspace_plugin_hooks(&mut self, package: Option<&str>) {
         let hooks = self.plugin_hooks().clone();
         let event = PluginEvent::WorkspaceOpen;
@@ -173,6 +180,7 @@ impl Editor {
         }
     }
 
+    /// Start ready hooks and leave busy packages in the queue for the next event-loop pass.
     pub fn dispatch_plugin_events(&mut self) {
         for _ in 0..self.plugin_events.queue.len() {
             let Some(pending) = self.plugin_events.queue.pop_front() else {

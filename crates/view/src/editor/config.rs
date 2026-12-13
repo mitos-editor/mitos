@@ -39,8 +39,8 @@ impl Editor {
     }
 
     /// Update trust before loading global and workspace language configuration.
-    /// A load failure preserves the active language loader and documents, while
-    /// retaining the trust update and cache invalidation.
+    /// A load failure preserves the active language loader and documents. The
+    /// workspace and trust changes still take effect, including workspace hook restarts.
     pub fn load_language_config(
         &mut self,
         config: &Config,

@@ -1,4 +1,4 @@
-//! User plugin discovery and its explicit reload command.
+//! Terminal commands for reloading installed packages and trying local builds.
 
 use std::path::{Path, PathBuf};
 
@@ -7,10 +7,13 @@ use view::Editor;
 
 pub(super) mod picker;
 
+/// The user configuration directory is the source of installed packages.
 pub(crate) fn plugin_dir() -> PathBuf {
     loader::config_dir().join("plugins")
 }
 
+/// Replace one validated package or rediscover the full catalog. A failed
+/// reload keeps the current packages available.
 pub(super) fn reload(
     cx: &mut crate::compositor::Context,
     args: command_line::Args,
@@ -40,6 +43,7 @@ pub(super) fn reload(
     Ok(())
 }
 
+/// Build and validate a trusted source package before loading it for this session.
 pub(super) fn develop(
     cx: &mut crate::compositor::Context,
     args: command_line::Args,

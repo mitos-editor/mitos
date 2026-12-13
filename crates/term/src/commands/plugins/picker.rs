@@ -1,3 +1,5 @@
+//! Adapt plugin search results and selection actions to the terminal picker.
+
 use std::sync::Arc;
 
 use futures_util::{future::BoxFuture, FutureExt as _};
@@ -55,6 +57,7 @@ fn details_cell<'a>(row: &'a PickerItem, source: &Source) -> Cell<'a> {
     Line::from(spans).into()
 }
 
+/// Let the plugin match the query and use the native picker for navigation and loading.
 pub(in crate::commands) fn open(
     compositor: &mut Compositor,
     cx: &mut Context,
@@ -156,6 +159,7 @@ fn accept(jobs: &mut Jobs, picker: PluginPicker, id: String) {
     });
 }
 
+/// Allow plugins to open HTTP or HTTPS links with a host and without credentials.
 fn web_url(value: &str) -> Option<Url> {
     let url = Url::parse(value).ok()?;
     let (scheme, address) = value.split_once("://")?;
