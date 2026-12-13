@@ -1,5 +1,5 @@
 ((comment) @injection.content
- (#set! injection.language "comment"))
+  (#set! injection.language "comment"))
 
 ; The following code in this file until the ";;; END nvim-treesitter LICENSED CODE"
 ; marker incorporates work covered by the following copyright and permission notice:
@@ -17,41 +17,43 @@
 ;   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 ;   See the License for the specific language governing permissions and
 ;   limitations under the License.
-
 ; Modified for Helix from https://github.com/nvim-treesitter/nvim-treesitter/blob/master/queries/yaml/injections.scm
-
-;; GitHub actions: run
-;; Buildkite: command, commands
+; GitHub actions: run
+; Buildkite: command, commands
 (block_mapping_pair
-  key: (flow_node) @_run (#any-of? @_run "run" "command" "commands")
+  key: (flow_node) @_run
+  (#any-of? @_run "run" "command" "commands")
   value: (flow_node
-           (plain_scalar
-             (string_scalar) @injection.content)
-           (#set! injection.language "bash")))
+    (plain_scalar
+      (string_scalar) @injection.content)
+    (#set! injection.language "bash")))
 
 (block_mapping_pair
-  key: (flow_node) @_run (#any-of? @_run "run" "command" "commands")
+  key: (flow_node) @_run
+  (#any-of? @_run "run" "command" "commands")
   value: (block_node
-           (block_scalar) @injection.content
-           (#set! injection.language "bash")))
+    (block_scalar) @injection.content
+    (#set! injection.language "bash")))
 
 (block_mapping_pair
-  key: (flow_node) @_run (#any-of? @_run "run" "command" "commands")
+  key: (flow_node) @_run
+  (#any-of? @_run "run" "command" "commands")
   value: (block_node
-           (block_sequence
-             (block_sequence_item
-                (flow_node
-                  (plain_scalar
-                    (string_scalar) @injection.content))
-                (#set! injection.language "bash")))))
+    (block_sequence
+      (block_sequence_item
+        (flow_node
+          (plain_scalar
+            (string_scalar) @injection.content))
+        (#set! injection.language "bash")))))
 
 (block_mapping_pair
-  key: (flow_node) @_run (#any-of? @_run "run" "command" "commands")
+  key: (flow_node) @_run
+  (#any-of? @_run "run" "command" "commands")
   value: (block_node
-           (block_sequence
-             (block_sequence_item
-               (block_node
-                  (block_scalar) @injection.content
-                  (#set! injection.language "bash"))))))
+    (block_sequence
+      (block_sequence_item
+        (block_node
+          (block_scalar) @injection.content
+          (#set! injection.language "bash"))))))
 
-;;; END nvim-treesitter LICENSED CODE
+; END nvim-treesitter LICENSED CODE

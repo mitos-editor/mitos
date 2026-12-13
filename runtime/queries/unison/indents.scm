@@ -6,4 +6,8 @@
   (type_signature)
 ] @indent
 
-["then" "else" "cases"] @indent.always @extend
+[
+  "then"
+  "else"
+  "cases"
+] @indent.always @extend

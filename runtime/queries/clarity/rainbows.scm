@@ -49,4 +49,9 @@
 ] @rainbow.scope
 
 ; Bracket characters
-["(" ")" "{" "}"] @rainbow.bracket
+[
+  "("
+  ")"
+  "{"
+  "}"
+] @rainbow.bracket

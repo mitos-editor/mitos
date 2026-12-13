@@ -53,7 +53,7 @@
   "while"
 ] @keyword.control.repeat
 
-["require"] @keyword.control.import
+"require" @keyword.control.import
 
 [
   "break"
@@ -92,13 +92,19 @@
 
 ; literals
 (char
-  ["'" (literal_content)] @string)
+  [
+    "'"
+    (literal_content)
+  ] @string)
 
 (char
   (escape_sequence) @constant.character.escape)
 
 (string
-  ["\"" (literal_content)] @string)
+  [
+    "\""
+    (literal_content)
+  ] @string)
 
 (string
   (escape_sequence) @constant.character.escape)
@@ -115,7 +121,10 @@
   (escape_sequence) @constant.character.escape)
 
 (command
-  ["`" (literal_content)] @string.special)
+  [
+    "`"
+    (literal_content)
+  ] @string.special)
 
 (command
   (escape_sequence) @constant.character.escape)
@@ -140,6 +149,7 @@
 ] @string.special.symbol
 
 (integer) @constant.numeric.integer
+
 (float) @constant.numeric.float
 
 [
@@ -151,8 +161,7 @@
 
 (self) @variable.builtin
 
-(
-  (comment)+ @comment.block.documentation
+((comment)+ @comment.block.documentation
   .
   [
     (class_def)
@@ -169,8 +178,7 @@
     (union_def)
     (alias)
     (const_assign)
-  ]
-)
+  ])
 
 (comment) @comment
 
@@ -201,7 +209,7 @@
   ] @punctuation.bracket)
 
 (block
-    "|" @punctuation.bracket)
+  "|" @punctuation.bracket)
 
 [
   "{%"
@@ -215,9 +223,7 @@
   "}" @punctuation.special)
 
 ; TODO: {splat,double_splat,block,fun}_param + rescue param
-
 ; Types
-
 (nilable_constant
   "?" @type)
 
@@ -231,7 +237,9 @@
   (constant) @attribute)
 
 (identifier) @variable
-(param name: (identifier) @variable.parameter)
+
+(param
+  name: (identifier) @variable.parameter)
 
 (method_def
   name: (identifier) @function.method.definition)
@@ -258,27 +266,26 @@
   ":" @variable.other.member)
 
 (named_type
-    name: (identifier) @variable.other.member)
+  name: (identifier) @variable.other.member)
 
 (underscore) @variable.special
 
 ; function calls
+(call
+  method: (_) @keyword
+  arguments: (argument_list
+    [
+      (type_declaration
+        var: (_) @function.method.call)
+      (assign
+        lhs: (_) @function.method.call)
+      (_) @function.method.call
+    ])
+  (#match? @keyword "^(class_)?(getter|setter|property)[?!]?$"))
 
 (call
-    method: (_) @keyword
-    arguments: (argument_list
-      [
-        (type_declaration
-          var: (_) @function.method.call)
-        (assign
-          lhs: (_) @function.method.call)
-        (_) @function.method.call
-      ])
-    (#match? @keyword "^(class_)?(getter|setter|property)[?!]?$"))
-
-(call
-    method: (_) @keyword
-    (#match? @keyword "^(record|is_a\\?|as|as\\?|responds_to\\?|nil\\?|\\!)$"))
+  method: (_) @keyword
+  (#match? @keyword "^(record|is_a\\?|as|as\\?|responds_to\\?|nil\\?|\\!)$"))
 
 (call
   method: (_) @function.method.call)

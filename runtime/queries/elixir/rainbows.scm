@@ -8,17 +8,23 @@
   ; short-hand function captures like &(&1 + &2)
   (unary_operator
     operator: "&")
-  (arguments "(" ")")
+  (arguments
+    "("
+    ")")
   (access_call)
   (sigil)
 ] @rainbow.scope
 
 [
-  "(" ")"
+  "("
+  ")"
   "%"
-  "{" "}"
-  "[" "]"
-  "<<" ">>"
+  "{"
+  "}"
+  "["
+  "]"
+  "<<"
+  ">>"
   "#{"
   "|"
 ] @rainbow.bracket

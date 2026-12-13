@@ -14,6 +14,7 @@
 ; Definitions
 (variable_declaration
   (simple_identifier) @local.definition.variable)
+
 (type_parameter
   (type_identifier) @local.definition.type.parameter)
 
@@ -27,11 +28,11 @@
 
 ; Loop and local `val`/`var` bindings; defined so inner references resolve and
 ; shadow correctly.
-
-
 ; References
 (simple_identifier) @local.reference
+
 (type_identifier) @local.reference
+
 (interpolated_identifier) @local.reference
 
 ; Member access after `.` is not a local reference.

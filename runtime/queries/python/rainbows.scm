@@ -23,9 +23,12 @@
 ] @rainbow.scope
 
 [
-  "(" ")"
-  "{" "}"
-  "[" "]"
+  "("
+  ")"
+  "{"
+  "}"
+  "["
+  "]"
 ] @rainbow.bracket
 
 ; (string ["{{" "}}"] @rainbow.bracket) @rainbow.scope

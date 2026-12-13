@@ -1,4 +1,4 @@
-;; Keywords
+; Keywords
 [
   "CHIP"
   "IN"
@@ -40,5 +40,5 @@
 (bus_identifier
   (number) @constant.numeric)
 
-;; Comments
+; Comments
 (comment) @comment

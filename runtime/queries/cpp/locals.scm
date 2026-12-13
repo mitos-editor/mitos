@@ -11,8 +11,10 @@
 ; C++-only parameter forms (c only has parameter_declaration).
 (optional_parameter_declaration
   declarator: (identifier) @local.definition.variable.parameter)
+
 (variadic_parameter_declaration
-  declarator: (variadic_declarator (identifier) @local.definition.variable.parameter))
+  declarator: (variadic_declarator
+    (identifier) @local.definition.variable.parameter))
 
 ; Template type parameters.
 (type_parameter_declaration

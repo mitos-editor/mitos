@@ -1,5 +1,4 @@
 ; Scopes
-
 [
   (function_item)
   (function_lit)
@@ -13,11 +12,11 @@
 ] @local.scope
 
 ; Definitions
-
 ; Parameters: a bare `identifier`, or `name = default` via an `assignment`.
 (parameters
   (parameter
     (identifier) @local.definition.variable.parameter))
+
 (parameters
   (parameter
     (assignment
@@ -29,11 +28,11 @@
     name: (identifier) @local.definition.variable))
 
 ; References
-
 (identifier) @local.reference
 
 ; Call targets are function/module names, not variable references.
 (function_call
   name: (identifier) @_)
+
 (module_call
   name: (identifier) @_)

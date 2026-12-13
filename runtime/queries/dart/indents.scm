@@ -27,63 +27,51 @@
 ] @indent
 
 ; control flow statement which accept one line as body
-
 (for_statement
   body: _ @indent
   (#not-kind-eq? @indent "block")
-  (#set! "scope" "header")
-)
+  (#set! "scope" "header"))
 
 (while_statement
   body: _ @indent
   (#not-kind-eq? @indent "block")
-  (#set! "scope" "header")
-)
+  (#set! "scope" "header"))
 
 (do_statement
   body: _ @indent
   (#not-kind-eq? @indent "block")
-  (#set! "scope" "header")
-)
+  (#set! "scope" "header"))
 
 (if_statement
   consequence: _ @indent
   (#not-kind-eq? @indent "block")
-  (#set! "scope" "header")
-)
+  (#set! "scope" "header"))
+
 (if_statement
   alternative: _ @indent
   (#not-kind-eq? @indent if_statement)
   (#not-kind-eq? @indent "block")
-  (#set! "scope" "header")
-)
+  (#set! "scope" "header"))
+
 (if_statement
   "else" @else
   alternative: (if_statement) @indent
-  (#not-same-line? @indent @else)
-
-)
+  (#not-same-line? @indent @else))
 
 (if_element
-  consequence: _ @indent
+  consequence: _ @indent)
 
-)
 (if_element
   alternative: _ @indent
-  (#not-kind-eq? @indent if_element)
+  (#not-kind-eq? @indent if_element))
 
-)
 (if_element
   "else" @else
   alternative: (if_element) @indent
-  (#not-same-line? @indent @else)
-
-)
+  (#not-same-line? @indent @else))
 
 (for_element
-  body: _ @indent
-
-)
+  body: _ @indent)
 
 ; simple statements
 [

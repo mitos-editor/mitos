@@ -1,9 +1,7 @@
 ; Adapted from dynamotn/tree-sitter-dbml queries/highlights.scm.
-
 (identifier) @variable
 
 ; Keywords
-
 [
   "Project"
   "Table"
@@ -34,7 +32,6 @@
 (element_kind) @keyword
 
 ; Definitions
-
 (table_definition
   name: (qualified_name
     (identifier) @type .))
@@ -80,7 +77,6 @@
   (identifier) @variable.other.member .)
 
 ; Settings and properties
-
 (setting_name) @attribute
 
 (inline_ref
@@ -93,7 +89,6 @@
   key: (identifier) @variable.other.member)
 
 ; Literals
-
 (string) @string
 
 (number) @constant.numeric
@@ -111,7 +106,6 @@
 (comment) @comment
 
 ; Operators and punctuation
-
 [
   (relation)
   (arrow)

@@ -5,7 +5,6 @@
 ;
 ; Helix uses @indent and @outdent captures, same as tree-sitter convention.
 ; See: https://docs.helix-editor.com/guides/indent.html
-
 ; Indent inside declaration bodies and decorator argument lists
 [
   (class_body)

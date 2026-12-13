@@ -4,17 +4,21 @@
 
 (call
   (group
-    ((_) @parameter.inside . ","? @parameter.around) @parameter.around))
+    ((_) @parameter.inside
+      .
+      ","? @parameter.around) @parameter.around))
 
 (lambda
-  pattern: 
-    (group
-      ((_) @parameter.inside . ","? @parameter.around) @parameter.around)
+  pattern: (group
+    ((_) @parameter.inside
+      .
+      ","? @parameter.around) @parameter.around)
   value: (_) @function.inside) @function.around
 
 (group
   [
-    (tagged (_) @entry.inside)
+    (tagged
+      (_) @entry.inside)
     (_)
   ] @entry.around)
 

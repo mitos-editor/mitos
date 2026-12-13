@@ -4,10 +4,8 @@
 ; runtime/queries/concerto/highlights.scm
 ;
 ; Precedence: later patterns override earlier ones (last match wins).
-
 ; Keywords
 ; --------
-
 ; Declaration keywords
 [
   "concept"
@@ -26,31 +24,23 @@
   "from"
 ] @keyword.control.import
 
-[
-  "extends"
-] @keyword
+"extends" @keyword
 
-[
-  "abstract"
-] @keyword.storage.modifier
+"abstract" @keyword.storage.modifier
 
 [
   "identified"
   "by"
 ] @keyword
 
-[
-  "optional"
-] @keyword.storage.modifier
+"optional" @keyword.storage.modifier
 
 [
   "concerto"
   "version"
 ] @keyword
 
-[
-  "default"
-] @keyword
+"default" @keyword
 
 [
   "regex"
@@ -58,9 +48,7 @@
   "length"
 ] @keyword
 
-[
-  "as"
-] @keyword
+"as" @keyword
 
 ; Primitive type keywords
 [
@@ -80,17 +68,21 @@
 ; Comments
 ; --------
 (line_comment) @comment.line
+
 (block_comment) @comment.block
 
 ; Strings
 ; -------
 (string_literal) @string
+
 (escape_sequence) @constant.character.escape
 
 ; Numbers
 ; -------
 (signed_integer) @constant.numeric
+
 (signed_real) @constant.numeric
+
 (signed_number) @constant.numeric
 
 ; Regex
@@ -225,11 +217,19 @@
 ; Delimiters
 ; ----------
 "{" @punctuation.bracket
+
 "}" @punctuation.bracket
+
 "(" @punctuation.bracket
+
 ")" @punctuation.bracket
+
 "[" @punctuation.bracket
+
 "]" @punctuation.bracket
+
 "," @punctuation.delimiter
+
 "." @punctuation.delimiter
+
 "=" @operator

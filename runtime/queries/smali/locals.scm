@@ -17,6 +17,7 @@
 ] @local.reference
 
 (method_definition
-  (method_signature (method_identifier) @local.definition.function.method))
+  (method_signature
+    (method_identifier) @local.definition.function.method))
 
 (param_identifier) @local.definition.variable.parameter

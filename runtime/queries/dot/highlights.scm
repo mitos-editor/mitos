@@ -1,7 +1,16 @@
 (identifier) @variable
 
-["strict" "graph" "digraph" "subgraph" "node" "edge"] @keyword
+[
+  "strict"
+  "graph"
+  "digraph"
+  "subgraph"
+  "node"
+  "edge"
+] @keyword
+
 (string_literal) @string
+
 (number_literal) @constant.numeric
 
 [
@@ -25,15 +34,13 @@
 
 (subgraph
   id: (id
-    (identifier) @namespace)
-)
+    (identifier) @namespace))
 
 (attribute
   name: (id
     (identifier) @attribute)
   value: (id
-    (identifier) @constant)
-)
+    (identifier) @constant))
 
 (comment) @comment
 

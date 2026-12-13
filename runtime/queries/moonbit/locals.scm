@@ -1,5 +1,4 @@
 ; Scopes
-
 [
   (structure)
   (function_definition)
@@ -9,28 +8,58 @@
 ] @local.scope
 
 ; Definitions
+(value_definition
+  (lowercase_identifier) @local.definition.variable)
 
-(value_definition (lowercase_identifier) @local.definition.variable)
-(let_expression (lowercase_identifier) @local.definition.variable)
-(letrec_expression (lowercase_identifier) @local.definition.variable)
-(and_expression (lowercase_identifier) @local.definition.variable)
-(guard_let_expression (lowercase_identifier) @local.definition.variable)
-(let_mut_expression (lowercase_identifier) @local.definition.variable.mutable)
+(let_expression
+  (lowercase_identifier) @local.definition.variable)
 
-(positional_parameter (lowercase_identifier) @local.definition.variable.parameter)
-(labelled_parameter (label (lowercase_identifier) @local.definition.variable.parameter))
-(optional_parameter (optional_label (lowercase_identifier) @local.definition.variable.parameter))
-(optional_parameter_with_default (label (lowercase_identifier) @local.definition.variable.parameter))
+(letrec_expression
+  (lowercase_identifier) @local.definition.variable)
 
-((positional_parameter (lowercase_identifier) @local.definition.variable.builtin)
- (#eq? @local.definition.variable.builtin "self"))
-((labelled_parameter (label (lowercase_identifier) @local.definition.variable.builtin))
- (#eq? @local.definition.variable.builtin "self"))
-((optional_parameter (optional_label (lowercase_identifier) @local.definition.variable.builtin))
- (#eq? @local.definition.variable.builtin "self"))
-((optional_parameter_with_default (label (lowercase_identifier) @local.definition.variable.builtin))
- (#eq? @local.definition.variable.builtin "self"))
+(and_expression
+  (lowercase_identifier) @local.definition.variable)
+
+(guard_let_expression
+  (lowercase_identifier) @local.definition.variable)
+
+(let_mut_expression
+  (lowercase_identifier) @local.definition.variable.mutable)
+
+(positional_parameter
+  (lowercase_identifier) @local.definition.variable.parameter)
+
+(labelled_parameter
+  (label
+    (lowercase_identifier) @local.definition.variable.parameter))
+
+(optional_parameter
+  (optional_label
+    (lowercase_identifier) @local.definition.variable.parameter))
+
+(optional_parameter_with_default
+  (label
+    (lowercase_identifier) @local.definition.variable.parameter))
+
+((positional_parameter
+  (lowercase_identifier) @local.definition.variable.builtin)
+  (#eq? @local.definition.variable.builtin "self"))
+
+((labelled_parameter
+  (label
+    (lowercase_identifier) @local.definition.variable.builtin))
+  (#eq? @local.definition.variable.builtin "self"))
+
+((optional_parameter
+  (optional_label
+    (lowercase_identifier) @local.definition.variable.builtin))
+  (#eq? @local.definition.variable.builtin "self"))
+
+((optional_parameter_with_default
+  (label
+    (lowercase_identifier) @local.definition.variable.builtin))
+  (#eq? @local.definition.variable.builtin "self"))
 
 ; References
-
-(qualified_identifier (lowercase_identifier) @local.reference)
+(qualified_identifier
+  (lowercase_identifier) @local.reference)

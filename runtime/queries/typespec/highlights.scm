@@ -1,5 +1,4 @@
 ; Keywords
-
 [
   "is"
   "extends"
@@ -61,45 +60,58 @@
 "?" @punctuation.special
 
 ; Identifiers
+(identifier_or_member_expression
+  (identifier) @type)
 
-(identifier_or_member_expression (identifier) @type)
-(member_expression base: (identifier) @namespace member: (identifier) @type)
+(member_expression
+  base: (identifier) @namespace
+  member: (identifier) @type)
 
 ; Namespaces
-
 (using_statement
-  module: (identifier_or_member_expression [(identifier) @namespace (member_expression (identifier) @namespace)]))
+  module: (identifier_or_member_expression
+    [
+      (identifier) @namespace
+      (member_expression
+        (identifier) @namespace)
+    ]))
 
 (namespace_statement
-  name: (identifier_or_member_expression [(identifier) @namespace (member_expression (identifier) @namespace)]))
+  name: (identifier_or_member_expression
+    [
+      (identifier) @namespace
+      (member_expression
+        (identifier) @namespace)
+    ]))
 
 ; Comments
+(single_line_comment) @comment.line
 
-[
-  (single_line_comment)
-] @comment.line
-
-[
-  (multi_line_comment)
-] @comment.block
+(multi_line_comment) @comment.block
 
 ; Decorators
-
 (decorator
   "@" @attribute
-  name: (identifier_or_member_expression [(identifier) @attribute (member_expression member: (identifier) @attribute .)]))
+  name: (identifier_or_member_expression
+    [
+      (identifier) @attribute
+      (member_expression
+        member: (identifier) @attribute .)
+    ]))
 
 (augment_decorator_statement
-  name: (identifier_or_member_expression [(identifier) @attribute (member_expression member: (identifier) @attribute .)]))
-
+  name: (identifier_or_member_expression
+    [
+      (identifier) @attribute
+      (member_expression
+        member: (identifier) @attribute .)
+    ]))
 
 ; Scalars
-
 (scalar_statement
   name: (identifier) @type)
 
 ; Models
-
 (model_statement
   name: (identifier) @type)
 
@@ -107,7 +119,6 @@
   name: (identifier) @variable.other.member)
 
 ; Operations
-
 (operation_statement
   name: (identifier) @function)
 
@@ -125,7 +136,6 @@
   name: (identifier) @variable.parameter)
 
 ; Interfaces
-
 (interface_statement
   name: (identifier) @type)
 
@@ -135,7 +145,6 @@
       (identifier) @function.method)))
 
 ; Enums
-
 (enum_statement
   name: (identifier) @type.enum)
 
@@ -143,7 +152,6 @@
   name: (identifier) @constant)
 
 ; Unions
-
 (union_statement
   name: (identifier) @type)
 
@@ -151,12 +159,10 @@
   name: (identifier) @type.enum.variant)
 
 ; Aliases
-
 (alias_statement
   name: (identifier) @type)
 
 ; Built-in types
-
 [
   (quoted_string_literal)
   (triple_quoted_string_literal)
@@ -174,11 +180,22 @@
 (builtin_type) @type.builtin
 
 (decimal_literal) @constant.numeric
+
 "const" @keyword.storage.modifier
+
 "typeof" @keyword.operator
-(const_statement name: (identifier) @constant)
-(object_member key: (identifier) @variable.other.member)
-(directive "#" @keyword.directive name: (identifier_or_member_expression (identifier) @keyword.directive))
+
+(const_statement
+  name: (identifier) @constant)
+
+(object_member
+  key: (identifier) @variable.other.member)
+
+(directive
+  "#" @keyword.directive
+  name: (identifier_or_member_expression
+    (identifier) @keyword.directive))
 
 ; Paths override the general string rule on the same span.
-(import_statement (quoted_string_literal) @string.special.path)
+(import_statement
+  (quoted_string_literal) @string.special.path)

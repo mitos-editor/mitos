@@ -4,19 +4,27 @@
 ] @variable
 
 (type) @type
-(type_keyword) @type.builtin
-(global_type (local_var) @type)
 
-(type [
+(type_keyword) @type.builtin
+
+(global_type
+  (local_var) @type)
+
+(type
+  [
     (local_var)
     (global_var)
   ] @type)
 
 (function_header
   (argument_list
-    (argument (value (var (local_var) @variable.parameter)))))
+    (argument
+      (value
+        (var
+          (local_var) @variable.parameter)))))
 
-(_ inst_name: _ @keyword.operator)
+(_
+  inst_name: _ @keyword.operator)
 
 [
   "catch"
@@ -42,9 +50,21 @@
   (fast_math)
 ] @keyword.control
 
-(_ callee: (value (var [(local_var) (global_var)] @function.call)))
-(declare (function_header name: _ @function.declaration))
-(fn_define (function_header name: _ @function.definition))
+(_
+  callee: (value
+    (var
+      [
+        (local_var)
+        (global_var)
+      ] @function.call)))
+
+(declare
+  (function_header
+    name: _ @function.declaration))
+
+(fn_define
+  (function_header
+    name: _ @function.definition))
 
 [
   "declare"
@@ -99,8 +119,8 @@
   (attribute_name)
 ] @keyword
 
-
-(function_header [
+(function_header
+  [
     (linkage)
     (calling_conv)
     (unnamed_addr)
@@ -112,11 +132,15 @@
 ] @string
 
 (number) @constant.numeric.integer
-(comment) @comment
-(label) @label
-(_ inst_name: "ret" @keyword.control.return)
-(float) @constant.numeric.float
 
+(comment) @comment
+
+(label) @label
+
+(_
+  inst_name: "ret" @keyword.control.return)
+
+(float) @constant.numeric.float
 
 [
   (struct_value)

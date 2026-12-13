@@ -1,20 +1,23 @@
 ; Namespaces
 ; ----------
-
 (internal_module
-  [((identifier) @namespace) ((nested_identifier (identifier) @namespace))])
+  [
+    (identifier) @namespace
+    (nested_identifier
+      (identifier) @namespace)
+  ])
 
-(ambient_declaration "global" @namespace)
+(ambient_declaration
+  "global" @namespace)
 
 ; Parameters
 ; ----------
 ; Javascript and Typescript Treesitter grammars deviate when defining the
 ; tree structure for parameters, so we need to address them in each specific
 ; language instead of ecma.
-
 ; (p: t)
 ; (p: t = 1)
-(required_parameter 
+(required_parameter
   (identifier) @variable.parameter)
 
 ; (...p: t)
@@ -53,7 +56,7 @@
 
 ; (p?: t)
 ; (p?: t = 1) // Invalid but still possible to highlight.
-(optional_parameter 
+(optional_parameter
   (identifier) @variable.parameter)
 
 ; (...p?: t) // Invalid but still possible to highlight.
@@ -91,25 +94,35 @@
     (identifier) @variable.parameter))
 
 (public_field_definition) @punctuation.special
+
 (this_type) @variable.builtin
+
 (type_predicate) @keyword.operator
 
 ; Punctuation
 ; -----------
+":" @punctuation.delimiter
 
-[
-  ":"
-] @punctuation.delimiter
+(optional_parameter
+  "?" @punctuation.special)
 
-(optional_parameter "?" @punctuation.special)
-(property_signature "?" @punctuation.special)
+(property_signature
+  "?" @punctuation.special)
 
-(conditional_type ["?" ":"] @operator)
-(ternary_expression ["?" ":"] @operator)
+(conditional_type
+  [
+    "?"
+    ":"
+  ] @operator)
+
+(ternary_expression
+  [
+    "?"
+    ":"
+  ] @operator)
 
 ; Keywords
 ; --------
-
 [
   "abstract"
   "accessor"
@@ -147,15 +160,15 @@
 
 ; Types
 ; -----
-
 (type_identifier) @type
+
 (type_parameter
   name: (type_identifier) @type.parameter)
+
 (predefined_type) @type.builtin
 
 ; Type arguments and parameters
 ; -----------------------------
-
 (type_arguments
   [
     "<"
@@ -169,36 +182,47 @@
   ] @punctuation.bracket)
 
 (omitting_type_annotation) @punctuation.special
+
 (opting_type_annotation) @punctuation.special
 
 ; Literals
 ; --------
-
-[
-  (template_literal_type)
-] @string
+(template_literal_type) @string
 
 (import_require_clause
-  (identifier) "="
-  ("require") @keyword)
+  (identifier)
+  "="
+  "require" @keyword)
 
 ; Method signatures in interfaces / type literals, and function-typed
 ; property signatures (`foo(): void`, `bar: () => void`).
 (method_signature
   name: (property_identifier) @function.method.declaration)
+
 (abstract_method_signature
   name: (property_identifier) @function.method.declaration)
+
 (property_signature
   name: (property_identifier) @function.method.declaration
   type: (type_annotation
     [
       (function_type)
-      (union_type (parenthesized_type (function_type)))
+      (union_type
+        (parenthesized_type
+          (function_type)))
     ]))
 
-(interface_declaration name: (type_identifier) @type.interface.definition)
-(type_alias_declaration name: (type_identifier) @type.alias.definition)
-(enum_declaration name: (identifier) @type.enum.definition)
+(interface_declaration
+  name: (type_identifier) @type.interface.definition)
 
-(class_declaration name: (type_identifier) @type.class.definition)
-(class name: (type_identifier) @type.class.definition)
+(type_alias_declaration
+  name: (type_identifier) @type.alias.definition)
+
+(enum_declaration
+  name: (identifier) @type.enum.definition)
+
+(class_declaration
+  name: (type_identifier) @type.class.definition)
+
+(class
+  name: (type_identifier) @type.class.definition)

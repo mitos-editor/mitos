@@ -10,10 +10,14 @@
   value: (_) @entry.inside) @entry.around
 
 (condition_declaration
-  ((param) @parameter.inside . ","? @parameter.around) @parameter.around)
+  ((param) @parameter.inside
+    .
+    ","? @parameter.around) @parameter.around)
 
 (direct_relationship
-  ((direct_relationship_item) @parameter.inside . ","? @parameter.around) @parameter.around)
+  ((direct_relationship_item) @parameter.inside
+    .
+    ","? @parameter.around) @parameter.around)
 
 (comment) @comment.inside
 

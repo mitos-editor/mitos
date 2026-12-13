@@ -17,4 +17,7 @@
   "]"
 ] @outdent
 
-[(array_value) (object_value)] @indent
+[
+  (array_value)
+  (object_value)
+] @indent

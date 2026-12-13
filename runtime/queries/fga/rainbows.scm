@@ -9,6 +9,17 @@
   (container_type_identifier)
 ] @rainbow.scope
 
-["[" "]" "(" ")" "{" "}"] @rainbow.bracket
+[
+  "["
+  "]"
+  "("
+  ")"
+  "{"
+  "}"
+] @rainbow.bracket
 
-(container_type_identifier ["<" ">"] @rainbow.bracket)
+(container_type_identifier
+  [
+    "<"
+    ">"
+  ] @rainbow.bracket)

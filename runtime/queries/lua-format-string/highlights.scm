@@ -5,9 +5,11 @@
 (text) @string
 
 (width) @constant.numeric.integer
+
 (precision) @constant.numeric.float
 
 (conversion_specifier) @type
 
 "." @punctuation.delimiter
+
 "%" @punctuation.special

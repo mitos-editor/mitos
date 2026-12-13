@@ -55,16 +55,22 @@
 
 ; An `else if` nests an if_expr inside the else node on the same line; the
 ; combined capture cancels its own level so the branch body indents once.
-(else (if_expr) @indent @outdent)
+(else
+  (if_expr) @indent @outdent)
 
 ; A `{ .. }` block under `then`/`else` is already covered by the enclosing
 ; if_expr's level (the `} else {` line sits inside the if, not past it), so the
 ; combined capture cancels the block's own level. A bare block expression is
 ; still indented by the plain `(body_expression) @indent` rule above.
-(then (body_expression) @indent @outdent)
-(else (body_expression) @indent @outdent)
+(then
+  (body_expression) @indent @outdent)
 
-(anon_fun_expr args: (argument_patterns) "|" @outdent)
+(else
+  (body_expression) @indent @outdent)
+
+(anon_fun_expr
+  args: (argument_patterns)
+  "|" @outdent)
 
 [
   "}"

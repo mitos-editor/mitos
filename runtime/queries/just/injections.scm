@@ -1,7 +1,5 @@
 ; Specify nested languages that live within a `justfile`
-
 ; ================ Always applicable ================
-
 ((comment) @injection.content
   (#set! injection.language "comment"))
 
@@ -13,12 +11,13 @@
 ; Highlight the value of attribute `[arg(pattern = "...")]` as regex
 (attribute_named_parameter
   name: (identifier) @_name
-  value: (expression (value (string) @injection.content
-    (#set! injection.language "regex")))
+  value: (expression
+    (value
+      (string) @injection.content
+      (#set! injection.language "regex")))
   (#match? @_name "^pattern$"))
 
 ; ================ Global defaults ================
-
 ; Default recipe lines to be bash, but exclude interpolation nodes
 ; This prevents bash's rainbow brackets from interfering with just's {{ }} markers
 ; Use injection.combined to combine all recipe lines so bash can parse multi-line constructs
@@ -50,9 +49,13 @@
 ; expression without getting _really_ annoying. Should at least look fine since
 ; they default to bash. Limitations...
 ; See https://github.com/tree-sitter/tree-sitter/issues/880 for more on that.
-
 (file
-  (setting "shell" ":=" "[" . (string) @_langstr
+  (setting
+    "shell"
+    ":="
+    "["
+    .
+    (string) @_langstr
     (#match? @_langstr ".*(powershell|pwsh|cmd).*")
     (#set! injection.language "powershell"))
   [
@@ -61,7 +64,6 @@
         !shebang
         (recipe_line) @injection.content
         (#set! injection.combined)))
-
     (assignment
       (expression
         (value
@@ -70,7 +72,12 @@
   ])
 
 (file
-  (setting "shell" ":=" "[" . (string) @injection.language
+  (setting
+    "shell"
+    ":="
+    "["
+    .
+    (string) @injection.language
     (#not-match? @injection.language ".*(powershell|pwsh|cmd).*"))
   [
     (recipe
@@ -78,7 +85,6 @@
         !shebang
         (recipe_line) @injection.content
         (#set! injection.combined)))
-
     (assignment
       (expression
         (value
@@ -87,7 +93,6 @@
   ])
 
 ; ================ Recipe language specified - Helix only ================
-
 ; Set highlighting for recipes that specify a language using builtin shebang matching
 (recipe_body
   (shebang_line) @injection.shebang
