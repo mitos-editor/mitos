@@ -1,8 +1,14 @@
 use std::sync::Arc;
 
 use futures_util::{future::BoxFuture, FutureExt as _};
-use plugins::{PickerAction, PickerItem};
+use plugins::{PickerAction, PickerItem, PickerTone};
 use stdx::Url;
+use theme::{Color, Style};
+use tui::{
+    layout::Constraint,
+    text::{Line, Span},
+    widgets::Cell,
+};
 use view::{editor::PluginPicker, Editor};
 
 use crate::{
@@ -14,6 +20,39 @@ use crate::{
 struct Source {
     picker: PluginPicker,
     jobs: JobSender,
+    colors: DetailColors,
+}
+
+struct DetailColors {
+    neutral: Option<Color>,
+    info: Option<Color>,
+    success: Option<Color>,
+    warning: Option<Color>,
+    error: Option<Color>,
+}
+
+fn details_cell<'a>(row: &'a PickerItem, source: &Source) -> Cell<'a> {
+    let mut spans = Vec::new();
+    for (index, detail) in row.details.iter().enumerate() {
+        if index != 0 {
+            spans.push(Span::raw(" · "));
+        }
+        let fg = match detail.tone {
+            PickerTone::Neutral => source.colors.neutral,
+            PickerTone::Info => source.colors.info,
+            PickerTone::Success => source.colors.success,
+            PickerTone::Warning => source.colors.warning,
+            PickerTone::Error => source.colors.error,
+        };
+        spans.push(Span::styled(
+            detail.text.as_str(),
+            Style {
+                fg,
+                ..Style::default()
+            },
+        ));
+    }
+    Line::from(spans).into()
 }
 
 pub(in crate::commands) fn open(
@@ -23,14 +62,20 @@ pub(in crate::commands) fn open(
 ) {
     let columns = [
         PickerColumn::hidden("query"),
-        PickerColumn::new("result", |row: &PickerItem, _| row.label.as_str().into()),
-        PickerColumn::new("detail", |row: &PickerItem, _| {
-            row.detail.as_deref().unwrap_or_default().into()
-        })
-        .without_filtering(),
+        PickerColumn::new("result", |row: &PickerItem, _| row.label.as_str().into())
+            .with_width(Constraint::Min(10)),
+        PickerColumn::new("detail", details_cell).without_filtering(),
     ];
     let title = picker.title().to_owned();
     let selection = picker.clone();
+    let theme = &cx.editor.theme;
+    let colors = DetailColors {
+        neutral: theme.get("ui.text.inactive").fg,
+        info: theme.get("info").fg,
+        success: theme.get("diff.plus").fg,
+        warning: theme.get("warning").fg,
+        error: theme.get("error").fg,
+    };
     let picker = Picker::new(
         cx.editor.redraw().clone(),
         columns,
@@ -39,10 +84,12 @@ pub(in crate::commands) fn open(
         Source {
             picker,
             jobs: cx.jobs.sender(),
+            colors,
         },
         move |cx, row, _| accept(cx.jobs, selection.clone(), row.id.clone()),
     )
     .with_title(title)
+    .truncate_start(false)
     .with_item_key(|row| row.id.clone())
     .with_dynamic_query(search, Some(250), cx.jobs);
     compositor.push(Box::new(overlaid(picker)));

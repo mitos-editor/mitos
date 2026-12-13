@@ -7,7 +7,7 @@ mod registry;
 pub use context::{
     BufferMetadata, Context, Diagnostic, FilePosition, Location, ProcessOutput, Range, Severity,
 };
-pub use picker::{Picker, PickerAction, PickerItem};
+pub use picker::{Picker, PickerAction, PickerDetail, PickerItem, PickerTone};
 pub use registry::{Event, Events, Plugin};
 
 /// An error message returned to Mitos.

@@ -562,6 +562,49 @@ record picker-spec {
 <details class="plugin-api-entry">
 <summary>
 
+### `ui.picker-tone` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+What a secondary label communicates. Mitos picks the colour from the editor theme.
+
+```wit
+enum picker-tone {
+  neutral,
+  info,
+  success,
+  warning,
+  error,
+}
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `ui.picker-detail` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+A short secondary label, such as a status. Include its meaning in the text.
+
+```wit
+record picker-detail {
+  text: string,
+  tone: picker-tone,
+}
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `ui.picker-item` {.plugin-api-symbol}
 
 </summary>
@@ -573,7 +616,7 @@ A row in the picker's results.
 record picker-item {
   id: string,
   label: string,
-  detail: option<string>,
+  details: list<picker-detail>,
 }
 ```
 
@@ -581,7 +624,7 @@ record picker-item {
 | --- | --- |
 | `id` | A unique key in this result set, passed to the selection callback. |
 | `label` | The primary text displayed in the row. |
-| `detail` | Optional secondary text for the row. |
+| `details` | Up to six secondary labels, displayed in order. Pass an empty list to omit them. |
 
 </div>
 </details>

@@ -180,7 +180,7 @@ fn setup(editor: &mut Plugin) {
                 .map(|note| PickerItem {
                     id: note.into(),
                     label: note.into(),
-                    detail: None,
+                    details: Vec::new(),
                 })
                 .collect())
         },
@@ -204,6 +204,10 @@ the picker closes.
 Use a unique ID for each row. Mitos passes the selected ID back to your
 selection callback. Return a status message, an HTTP or HTTPS link to open in
 the browser, or `None` to close the picker.
+
+Use `PickerDetail` to add short labels to a row. A `PickerTone` such as
+`Success` or `Warning` lets Mitos colour the label using the active theme.
+Include the status in the label text so it also makes sense without colour.
 
 ## Share your plugin
 

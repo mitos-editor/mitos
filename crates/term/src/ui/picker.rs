@@ -227,6 +227,7 @@ pub struct Column<T, D> {
     name: Arc<str>,
     format: ColumnFormatFn<T, D>,
     prefix: ColumnPrefixFn<T, D>,
+    width: Option<Constraint>,
     /// Whether the column should be passed to nucleo for matching and filtering.
     /// `DynamicPicker` uses this so that the dynamic column (for example regex in
     /// global search) is not used for filtering twice.
@@ -240,6 +241,7 @@ impl<T, D> Column<T, D> {
             name: name.into(),
             format,
             prefix: |_, _| None,
+            width: None,
             filter: true,
             hidden: false,
         }
@@ -253,6 +255,7 @@ impl<T, D> Column<T, D> {
             name: name.into(),
             format,
             prefix: |_, _| None,
+            width: None,
             filter: false,
             hidden: true,
         }
@@ -260,6 +263,12 @@ impl<T, D> Column<T, D> {
 
     pub fn without_filtering(mut self) -> Self {
         self.filter = false;
+        self
+    }
+
+    /// Use a layout constraint instead of sizing the column from its contents.
+    pub(crate) fn with_width(mut self, width: Constraint) -> Self {
+        self.width = Some(width);
         self
     }
 
@@ -283,7 +292,11 @@ fn visible_column_widths<T, D>(columns: &[Column<T, D>]) -> Vec<Constraint> {
     columns
         .iter()
         .filter(|column| !column.hidden)
-        .map(|column| Constraint::Length(column.name.chars().count() as u16))
+        .map(|column| {
+            column
+                .width
+                .unwrap_or_else(|| Constraint::Length(column.name.chars().count() as u16))
+        })
         .collect()
 }
 
@@ -1256,9 +1269,7 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
                     return None;
                 }
 
-                let Some(Constraint::Length(max_width)) = widths.next() else {
-                    unreachable!();
-                };
+                let column_width = widths.next().expect("width for each visible column");
                 let mut cell = column.format(item.data, &self.results.editor_data);
                 let mut width = if column.filter {
                     if matcher
@@ -1331,7 +1342,10 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
                     cell = cell.with_prefix(prefix);
                 }
 
-                if width as u16 > *max_width {
+                if column.width.is_none()
+                    && let Constraint::Length(max_width) = column_width
+                    && width as u16 > *max_width
+                {
                     *max_width = width as u16;
                 }
 
