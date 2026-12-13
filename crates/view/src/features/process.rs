@@ -51,16 +51,42 @@ pub(crate) async fn output(mut command: Command, input: Option<&Rope>) -> Result
     Ok(output)
 }
 
-/// Capture a noninteractive tool without allowing its pipes to grow without bound.
-pub(crate) async fn limited_output(mut command: Command, limit: u64) -> anyhow::Result<Output> {
+/// A byte limit for each captured stream. `None` discards that stream.
+#[derive(Default)]
+pub(crate) struct OutputLimits {
+    pub stdout: Option<u64>,
+    pub stderr: Option<u64>,
+}
+
+impl OutputLimits {
+    pub(crate) fn capture(limit: u64) -> Self {
+        Self {
+            stdout: Some(limit),
+            stderr: Some(limit),
+        }
+    }
+}
+
+/// Run a noninteractive tool with bounded capture for the selected streams.
+pub(crate) async fn limited_output(
+    mut command: Command,
+    limits: OutputLimits,
+) -> anyhow::Result<Output> {
+    let stdio = |limit: Option<u64>| {
+        if limit.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        }
+    };
     command
         .kill_on_drop(true)
         .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+        .stdout(stdio(limits.stdout))
+        .stderr(stdio(limits.stderr));
     let mut child = command.spawn().map_err(Error::Spawn)?;
-    let stdout = child.stdout.take().unwrap();
-    let stderr = child.stderr.take().unwrap();
+    let stdout = child.stdout.take().zip(limits.stdout);
+    let stderr = child.stderr.take().zip(limits.stderr);
     let (status, stdout, stderr) = tokio::try_join!(
         async {
             child
@@ -68,8 +94,8 @@ pub(crate) async fn limited_output(mut command: Command, limit: u64) -> anyhow::
                 .await
                 .map_err(|error| Error::Wait(error).into())
         },
-        read_limited(stdout, limit),
-        read_limited(stderr, limit),
+        read_limited(stdout),
+        read_limited(stderr),
     )?;
     Ok(Output {
         status,
@@ -78,8 +104,11 @@ pub(crate) async fn limited_output(mut command: Command, limit: u64) -> anyhow::
     })
 }
 
-async fn read_limited(pipe: impl AsyncRead + Unpin, limit: u64) -> anyhow::Result<Vec<u8>> {
+async fn read_limited(stream: Option<(impl AsyncRead + Unpin, u64)>) -> anyhow::Result<Vec<u8>> {
     let mut bytes = Vec::new();
+    let Some((pipe, limit)) = stream else {
+        return Ok(bytes);
+    };
     pipe.take(limit + 1).read_to_end(&mut bytes).await?;
     anyhow::ensure!(
         bytes.len() as u64 <= limit,
@@ -170,6 +199,24 @@ mod tests {
         .unwrap()
         .unwrap();
         assert!(result.status.success());
+    }
+
+    #[tokio::test]
+    async fn process_capture_can_discard_one_stream_and_bound_the_other() {
+        let limits = |stderr| OutputLimits {
+            stdout: None,
+            stderr: Some(stderr),
+        };
+        let result = limited_output(command("echo"), limits(1024 * 1024))
+            .await
+            .unwrap();
+        assert!(result.status.success());
+        assert!(result.stdout.is_empty());
+        assert_eq!(result.stderr, vec![b'e'; 1024 * 1024]);
+        let error = limited_output(command("echo"), limits(1024 * 1024 - 1))
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("exceeded its output limit"));
     }
 
     #[tokio::test]

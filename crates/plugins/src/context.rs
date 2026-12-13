@@ -6,7 +6,7 @@ use crate::{
     runtime::editor_bindings::{BufferMetadata, Diagnostic, Location},
     tool::validate_process,
     BackgroundProcess, BufferFinding, CommandOutput, DiagnosticUpdate, FileFinding, PluginEvent,
-    ProcessOutput, ToolContext, MAX_SELECTIONS, MAX_STATUS_BYTES, MAX_TEXT_BYTES,
+    ProcessOptions, ProcessOutput, ToolContext, MAX_SELECTIONS, MAX_STATUS_BYTES, MAX_TEXT_BYTES,
 };
 
 const MAX_DIAGNOSTICS: usize = 256;
@@ -200,8 +200,13 @@ impl Execution {
         Ok(())
     }
 
-    pub fn run_process(&mut self, program: String, args: Vec<String>) -> Result<ProcessOutput> {
-        let output = self.context.tools.run_process(program, args)?;
+    pub fn run_process(
+        &mut self,
+        program: String,
+        args: Vec<String>,
+        options: ProcessOptions,
+    ) -> Result<ProcessOutput> {
+        let output = self.context.tools.run_process(program, args, options)?;
         self.ran_process = true;
         Ok(output)
     }

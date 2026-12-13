@@ -12,7 +12,7 @@ use ::diagnostics::DiagnosticProvider;
 use anyhow::{ensure, Context as _, Result};
 use editor_core::line_ending::line_end_char_index;
 use event::{cancelable_future, TaskController, TaskHandle};
-use plugins::{FileFinding, ProcessOutput};
+use plugins::{FileFinding, OutputMode, ProcessOptions, ProcessOutput};
 use stdx::rope::RopeExt as _;
 use tokio::time::Instant;
 use workspace::trust::{TrustQuery, WorkspaceTrust};
@@ -233,7 +233,7 @@ impl ToolTarget {
         let trust = self.trust.clone();
         let deadline = Instant::now() + PROCESS_TIMEOUT;
         let runtime = tokio::runtime::Handle::current();
-        let run = move |program, args| {
+        let run = move |program, args, options| {
             let directory = directory
                 .as_ref()
                 .context("open a saved file and save changes before running a plugin tool")?;
@@ -250,7 +250,7 @@ impl ToolTarget {
                             let stamps = file_stamps(directory).await?;
                             let _ = before.set(stamps);
                         }
-                        run_process(directory, program, args, deadline).await
+                        run_process(directory, program, args, options, deadline).await
                     },
                     &cancel,
                 ))
@@ -264,12 +264,18 @@ async fn run_process(
     directory: &Path,
     program: String,
     args: Vec<String>,
+    options: ProcessOptions,
     deadline: Instant,
 ) -> Result<ProcessOutput> {
     ensure!(Instant::now() < deadline, "plugin tool timed out");
     let mut command = tokio::process::Command::new(&program);
     command.current_dir(directory).args(args);
-    let output = tokio::time::timeout_at(deadline, process::limited_output(command, OUTPUT_BYTES))
+    let limit = |mode| matches!(mode, OutputMode::Capture).then_some(OUTPUT_BYTES);
+    let limits = process::OutputLimits {
+        stdout: limit(options.stdout),
+        stderr: limit(options.stderr),
+    };
+    let output = tokio::time::timeout_at(deadline, process::limited_output(command, limits))
         .await
         .context("plugin tool timed out")?
         .with_context(|| format!("running {program}"))?;
@@ -289,7 +295,7 @@ pub(super) fn picker_process_runner(
 ) -> Box<plugins::RunProcess> {
     let runtime = tokio::runtime::Handle::current();
     let deadline = Instant::now() + PROCESS_TIMEOUT;
-    Box::new(move |program, args| {
+    Box::new(move |program, args, options| {
         ensure!(
             trust
                 .query(&workspace, TrustQuery::PluginProcess)
@@ -298,7 +304,7 @@ pub(super) fn picker_process_runner(
         );
         runtime
             .block_on(cancelable_future(
-                run_process(&workspace, program, args, deadline),
+                run_process(&workspace, program, args, options, deadline),
                 &cancel,
             ))
             .context("plugin picker tool was cancelled")?

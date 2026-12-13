@@ -5,7 +5,8 @@ mod picker;
 mod registry;
 
 pub use context::{
-    BufferMetadata, Context, Diagnostic, FilePosition, Location, ProcessOutput, Range, Severity,
+    BufferMetadata, Context, Diagnostic, FilePosition, Location, OutputMode, ProcessOptions,
+    ProcessOutput, Range, Severity,
 };
 pub use picker::{Picker, PickerAction, PickerDetail, PickerItem, PickerTone};
 pub use registry::{Event, Events, Plugin};

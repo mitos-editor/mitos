@@ -145,6 +145,11 @@ and captured output. To annotate the tool's findings, pass positions for
 saved files in that directory to `ctx.set_diagnostics`. Use one kind of location
 per list, either document ranges or file positions.
 
+By default, `run_process` captures stdout and stderr with a limit of 512 KiB per
+stream. Use `run_process_with` with `ProcessOptions` to discard a stream you do
+not need. For example, set `stderr: OutputMode::Discard` to skip stderr while
+keeping stdout. Discarded streams are returned as empty strings.
+
 For a command like “run the test under the cursor,” call `ctx.find_runnable`
 with a syntax tag kind and a name pattern. Use the returned name to build the
 process arguments.
@@ -158,7 +163,7 @@ Mitos starts it after the callback succeeds and the workspace is trusted.
 Mitos stops its child process when you leave the workspace, revoke its
 execution trust, reload the plugin, or exit the editor.
 
-Mitos limits concurrent processes and captured output. Use `run_process`
+Mitos discards stdout and stderr from background processes. Use `run_process`
 when your callback needs to read a tool's output.
 
 ## Open a picker

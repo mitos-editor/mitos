@@ -1,6 +1,6 @@
 use mitos_plugin::{
-    Context, Diagnostic, Event, Location, PickerAction, PickerDetail, PickerItem, PickerTone,
-    Plugin, Range, Result, Severity,
+    Context, Diagnostic, Event, Location, OutputMode, PickerAction, PickerDetail, PickerItem,
+    PickerTone, Plugin, ProcessOptions, Range, Result, Severity,
 };
 
 fn init(editor: &mut Plugin) {
@@ -77,8 +77,19 @@ fn run_test(ctx: &Context, args: &[String]) -> Result {
     let status = if args == ["inspect"] {
         target
     } else {
-        ctx.run_process(&["go", "test", &format!("-run=^{target}$")])?
+        let command = ["go", "test", &format!("-run=^{target}$")];
+        if args == ["discard-stderr"] {
+            ctx.run_process_with(
+                &command,
+                ProcessOptions {
+                    stderr: OutputMode::Discard,
+                    ..ProcessOptions::default()
+                },
+            )?
             .stdout
+        } else {
+            ctx.run_process(&command)?.stdout
+        }
     };
     ctx.message(&status)
 }
