@@ -1,6 +1,6 @@
 use crate::__private::bindings::mitos::plugin::ui;
 
-pub use ui::{PickerAction, PickerItem};
+pub use ui::{PickerAction, PickerDetail, PickerItem, PickerTone};
 
 /// A picker registered during plugin setup. Open it from a command callback.
 #[derive(Clone)]

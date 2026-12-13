@@ -8,9 +8,10 @@ use crate::{
 };
 
 pub(super) use crate::runtime::ui::PickerSpec;
-pub use crate::runtime::ui::{PickerAction, PickerItem};
+pub use crate::runtime::ui::{PickerAction, PickerItem, PickerTone};
 
 const MAX_ITEMS: usize = 256;
+const MAX_DETAILS: usize = 6;
 
 #[derive(Clone)]
 pub struct PickerSession {
@@ -102,7 +103,14 @@ fn validate_rows(rows: &[PickerItem]) -> Result<()> {
             ids.insert(row.id.as_str()),
             "duplicate plugin picker row id"
         );
-        for field in [&row.id, &row.label].into_iter().chain(row.detail.iter()) {
+        ensure!(
+            row.details.len() <= MAX_DETAILS,
+            "too many plugin picker details"
+        );
+        for field in [&row.id, &row.label]
+            .into_iter()
+            .chain(row.details.iter().map(|detail| &detail.text))
+        {
             ensure!(valid_field(field), "invalid plugin picker row text");
             bytes += field.len();
         }
