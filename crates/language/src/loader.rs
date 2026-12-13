@@ -71,7 +71,7 @@ pub fn user_lang_loader(
 ) -> Result<Loader, LanguageLoaderError> {
     let config = parse_lang_config(
         sources
-            .languages()
+            .languages_with_defaults(resources.language_layers())
             .value
             .map_err(LanguageLoaderError::DeserializeError)?,
     )?;
