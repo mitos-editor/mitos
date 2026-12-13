@@ -57,6 +57,25 @@ jobs:
       - name: Check Tree-sitter query language server config
         run: cargo xtask generate-ts-query-config --check
 
+      - name: Install ts_query_ls
+        run: |
+          version=3.16.0
+          archive=ts_query_ls-x86_64-unknown-linux-gnu.tar.gz
+          sha256=35859176141c3ebaac231000fd96d50a14c6bc26963f0a1662aac33f656d443d
+          install_dir="$RUNNER_TEMP/ts_query_ls"
+          mkdir -p "$install_dir"
+          cd "$install_dir"
+          curl --fail --silent --show-error --location --retry 3 --output "$archive" \
+            "https://github.com/ribru17/ts_query_ls/releases/download/v$version/$archive"
+          echo "$sha256  $archive" | sha256sum --check
+          tar -xzf "$archive" ts_query_ls
+          echo "$install_dir" >> "$GITHUB_PATH"
+
+      - name: Lint Tree-sitter query captures and predicates
+        # The existing query tree still emits warnings with this configuration.
+        continue-on-error: true
+        run: ts_query_ls lint runtime/queries
+
       - name: Validate queries
         if: always()
         run: cargo xtask query-check
