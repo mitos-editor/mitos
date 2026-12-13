@@ -172,14 +172,29 @@ interface ui {
         args: list<string>,
     }
 
+    /// What a secondary label communicates. Mitos picks the colour from the editor theme.
+    enum picker-tone {
+        neutral,
+        info,
+        success,
+        warning,
+        error,
+    }
+
+    /// A short secondary label, such as a status. Include its meaning in the text.
+    record picker-detail {
+        text: string,
+        tone: picker-tone,
+    }
+
     /// A row in the picker's results.
     record picker-item {
         /// A unique key in this result set, passed to the selection callback.
         id: string,
         /// The primary text displayed in the row.
         label: string,
-        /// Optional secondary text for the row.
-        detail: option<string>,
+        /// Up to six secondary labels, displayed in order. Pass an empty list to omit them.
+        details: list<picker-detail>,
     }
 
     /// An effect to apply when the user confirms a row.

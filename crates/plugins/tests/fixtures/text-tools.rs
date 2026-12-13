@@ -1,5 +1,6 @@
 use mitos_plugin::{
-    Context, Diagnostic, Event, Location, PickerAction, PickerItem, Plugin, Range, Result, Severity,
+    Context, Diagnostic, Event, Location, PickerAction, PickerDetail, PickerItem, PickerTone,
+    Plugin, Range, Result, Severity,
 };
 
 fn init(editor: &mut Plugin) {
@@ -44,14 +45,21 @@ fn init(editor: &mut Plugin) {
         "browse",
         |_, args, query| {
             let label = if query.is_empty() {
-                "Initial row"
+                "Initial row".into()
             } else {
-                "Remote match"
+                format!("Remote match {}", "with a long title ".repeat(12))
             };
             Ok(vec![PickerItem {
                 id: query.to_owned() + ":row",
-                label: label.to_owned(),
-                detail: args.first().cloned(),
+                label,
+                details: args
+                    .first()
+                    .map(|text| PickerDetail {
+                        text: text.clone(),
+                        tone: PickerTone::Warning,
+                    })
+                    .into_iter()
+                    .collect(),
             }])
         },
         |_, _, id| Ok(Some(PickerAction::Message(format!("Picked {id}")))),

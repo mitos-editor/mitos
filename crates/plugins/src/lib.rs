@@ -97,7 +97,7 @@ pub struct CommandOutput {
     picker: Option<picker::PickerSpec>,
 }
 
-pub use picker::{PickerAction, PickerItem, PickerSession};
+pub use picker::{PickerAction, PickerItem, PickerSession, PickerTone};
 
 pub enum DiagnosticUpdate {
     Clear,
