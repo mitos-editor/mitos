@@ -24,7 +24,7 @@ pub(super) use mitos::plugin::editor as editor_bindings;
 pub use mitos::plugin::registry as catalog_bindings;
 pub(super) use mitos::plugin::ui;
 use mitos::plugin::{process, syntax};
-pub use process::ProcessOutput;
+pub use process::{OutputMode, ProcessOptions, ProcessOutput};
 
 const FUEL: u64 = 10_000_000;
 const MEMORY_LIMIT: usize = 16 * 1024 * 1024;
@@ -119,9 +119,23 @@ impl editor_bindings::Host for PluginState {
 
 impl process::Host for PluginState {
     fn run(&mut self, argv: Vec<String>) -> Result<ProcessOutput, String> {
+        self.run_with_options(
+            argv,
+            ProcessOptions {
+                stdout: OutputMode::Capture,
+                stderr: OutputMode::Capture,
+            },
+        )
+    }
+
+    fn run_with_options(
+        &mut self,
+        argv: Vec<String>,
+        options: ProcessOptions,
+    ) -> Result<ProcessOutput, String> {
         let (program, args) = split_command(argv)?;
         self.executing()?
-            .run_process(program, args)
+            .run_process(program, args, options)
             .map_err(host_error)
     }
 

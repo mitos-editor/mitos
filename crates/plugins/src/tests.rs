@@ -21,7 +21,7 @@ fn context(text: &str) -> ExecutionContext {
         workspace_trusted: false,
         tools: ToolContext {
             find_runnable: Box::new(|_, _| None),
-            run_process: Box::new(|_, _| anyhow::bail!("unexpected process")),
+            run_process: Box::new(|_, _, _| anyhow::bail!("unexpected process")),
         },
     }
 }
@@ -252,35 +252,47 @@ fn commands_cannot_register_more_commands_during_execution() -> anyhow::Result<(
 
 #[test]
 fn tool_command_requests_a_process_at_runtime() -> anyhow::Result<()> {
-    use crate::ProcessOutput;
+    use crate::{OutputMode, ProcessOutput};
 
     let temp = tempfile::tempdir()?;
     install(temp.path(), "text-tools")?;
     let (plugins, errors) = Plugins::discover(temp.path())?;
     assert!(errors.is_empty());
 
-    let mut context = context("");
-    context.tools = ToolContext {
-        find_runnable: Box::new(|kind, pattern| {
-            assert_eq!(kind, "function");
-            assert!(pattern.is_match("TestOne"));
-            Some("TestOne".into())
-        }),
-        run_process: Box::new(|program, args| {
-            assert_eq!(program, "go");
-            assert_eq!(args, ["test", "-run=^TestOne$"]);
-            Ok(ProcessOutput {
-                exit_code: Some(0),
-                stdout: "tool output".into(),
-                stderr: String::new(),
-            })
-        }),
-    };
-    let completed = plugins.prepare("text-tools.run", vec![])?.run(context);
-    assert_eq!(
-        plugins.finish(completed).unwrap()?.status.as_deref(),
-        Some("tool output")
-    );
+    for discard_stderr in [false, true] {
+        let mut context = context("");
+        context.tools = ToolContext {
+            find_runnable: Box::new(|kind, pattern| {
+                assert_eq!(kind, "function");
+                assert!(pattern.is_match("TestOne"));
+                Some("TestOne".into())
+            }),
+            run_process: Box::new(move |program, args, options| {
+                assert_eq!(program, "go");
+                assert_eq!(args, ["test", "-run=^TestOne$"]);
+                assert!(matches!(options.stdout, OutputMode::Capture));
+                assert_eq!(
+                    matches!(options.stderr, OutputMode::Discard),
+                    discard_stderr
+                );
+                Ok(ProcessOutput {
+                    exit_code: Some(0),
+                    stdout: "tool output".into(),
+                    stderr: String::new(),
+                })
+            }),
+        };
+        let args = if discard_stderr {
+            vec!["discard-stderr".into()]
+        } else {
+            vec![]
+        };
+        let completed = plugins.prepare("text-tools.run", args)?.run(context);
+        assert_eq!(
+            plugins.finish(completed).unwrap()?.status.as_deref(),
+            Some("tool output")
+        );
+    }
     Ok(())
 }
 

@@ -29,7 +29,7 @@ pub use context::{DocumentContext, ExecutionContext};
 pub use diagnostics::{BufferFinding, FileFinding};
 use package::{Package, Source};
 pub use package::{PackageLoader, PreparedPackage};
-pub use runtime::{ProcessOutput, Severity};
+pub use runtime::{OutputMode, ProcessOptions, ProcessOutput, Severity};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 pub use tool::{BackgroundProcess, RunProcess, ToolContext};
 use wasmtime::Engine;

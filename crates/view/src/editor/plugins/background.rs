@@ -12,7 +12,6 @@ use workspace::trust::{TrustQuery, WorkspaceTrust};
 use crate::features::process;
 
 const MAX_BACKGROUND_PROCESSES: usize = 8;
-const OUTPUT_BYTES: u64 = 512 * 1024;
 
 pub(in crate::editor) struct BackgroundJobs {
     jobs: BTreeMap<String, TaskController>,
@@ -83,7 +82,7 @@ impl BackgroundJobs {
 async fn run(name: &str, workspace: &Path, spec: BackgroundProcess) {
     let mut command = Command::new(&spec.program);
     command.current_dir(workspace).args(spec.args);
-    match process::limited_output(command, OUTPUT_BYTES).await {
+    match process::limited_output(command, process::OutputLimits::default()).await {
         Ok(output) if output.status.success() => (),
         Ok(output) => log::warn!(
             "Plugin hook '{name}': {} exited with {}",

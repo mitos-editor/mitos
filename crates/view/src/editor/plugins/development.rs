@@ -63,9 +63,10 @@ impl DevelopmentBuild {
             // A parent Cargo process may be holding the editor target directory lock.
             .arg("--target-dir")
             .arg(self.directory.join("target"));
-        let output = process::limited_output(cargo, CARGO_OUTPUT_LIMIT)
-            .await
-            .context("building Rust plugin with cargo")?;
+        let output =
+            process::limited_output(cargo, process::OutputLimits::capture(CARGO_OUTPUT_LIMIT))
+                .await
+                .context("building Rust plugin with cargo")?;
         let cargo_output = String::from_utf8_lossy(&output.stdout);
         let messages = cargo_output
             .lines()

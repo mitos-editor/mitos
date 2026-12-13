@@ -138,16 +138,33 @@ interface process {
         stderr: string,
     }
 
+    /// What to do with one output stream.
+    enum output-mode {
+        /// Return the complete output within Mitos's capture limit.
+        capture,
+        /// Discard the stream and return an empty string for it.
+        discard,
+    }
+
+    record process-options {
+        stdout: output-mode,
+        stderr: output-mode,
+    }
+
     /// Run an executable on `PATH`. Pass its name as the first item, followed by its arguments.
     /// During a command or document hook, the tool runs from the saved, unmodified file's
     /// directory. During a picker callback it runs from the workspace root. Mitos requires
     /// workspace trust and limits run time and output.
     run: func(argv: list<string>) -> result<process-output, string>;
 
+    /// Run a tool with independent output settings for stdout and stderr.
+    /// This uses the same workspace and time limits as `run`.
+    run-with-options: func(argv: list<string>, options: process-options) -> result<process-output, string>;
+
     /// Queue a background process from a `workspace-open` hook. Pass its name as the first item,
     /// followed by its arguments. Mitos starts it from the workspace root after the hook succeeds
     /// and stops it on plugin reload, workspace exit, or revocation of execution trust.
-    /// Use `run` if the callback needs to read a tool's output.
+    /// Mitos discards stdout and stderr. Use `run` if the callback needs the output.
     spawn: func(argv: list<string>) -> result<_, string>;
 }
 

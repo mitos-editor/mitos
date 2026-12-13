@@ -444,6 +444,24 @@ run: func(argv: list<string>) -> result<process-output, string>;
 <details class="plugin-api-entry">
 <summary>
 
+### `process.run-with-options` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Run a tool with independent output settings for stdout and stderr.
+This uses the same workspace and time limits as `run`.
+
+```wit
+run-with-options: func(argv: list<string>, options: process-options) -> result<process-output, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `process.spawn` {.plugin-api-symbol}
 
 </summary>
@@ -452,7 +470,7 @@ run: func(argv: list<string>) -> result<process-output, string>;
 Queue a background process from a `workspace-open` hook. Pass its name as the first item,
 followed by its arguments. Mitos starts it from the workspace root after the hook succeeds
 and stops it on plugin reload, workspace exit, or revocation of execution trust.
-Use `run` if the callback needs to read a tool's output.
+Mitos discards stdout and stderr. Use `run` if the callback needs the output.
 
 ```wit
 spawn: func(argv: list<string>) -> result<_, string>;
@@ -484,6 +502,49 @@ record process-output {
 | `exit-code` | The process exit code, when one is available. A nonzero code can indicate a tool failure. |
 | `stdout` | Standard output decoded as UTF-8. |
 | `stderr` | Standard error decoded as UTF-8. |
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `process.output-mode` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+What to do with one output stream.
+
+```wit
+enum output-mode {
+  capture,
+  discard,
+}
+```
+
+| Case | Description |
+| --- | --- |
+| `capture` | Return the complete output within Mitos's capture limit. |
+| `discard` | Discard the stream and return an empty string for it. |
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `process.process-options` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+```wit
+record process-options {
+  stdout: output-mode,
+  stderr: output-mode,
+}
+```
 
 </div>
 </details>

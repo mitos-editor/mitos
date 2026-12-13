@@ -4,7 +4,16 @@ use crate::{
 };
 
 pub use editor::{BufferMetadata, Diagnostic, FilePosition, Location, Range, Severity};
-pub use process::ProcessOutput;
+pub use process::{OutputMode, ProcessOptions, ProcessOutput};
+
+impl Default for ProcessOptions {
+    fn default() -> Self {
+        Self {
+            stdout: OutputMode::Capture,
+            stderr: OutputMode::Capture,
+        }
+    }
+}
 
 /// Editor context for one command or hook invocation.
 pub struct Context {
@@ -72,6 +81,16 @@ impl Context {
     pub fn run_process(&self, argv: &[impl AsRef<str>]) -> Result<ProcessOutput> {
         let argv: Vec<_> = argv.iter().map(|arg| arg.as_ref().to_owned()).collect();
         process::run(&argv)
+    }
+
+    /// Run a program with independent capture settings for stdout and stderr.
+    pub fn run_process_with(
+        &self,
+        argv: &[impl AsRef<str>],
+        options: ProcessOptions,
+    ) -> Result<ProcessOutput> {
+        let argv: Vec<_> = argv.iter().map(|arg| arg.as_ref().to_owned()).collect();
+        process::run_with_options(&argv, options)
     }
 
     /// Look up the innermost matching syntax tag at the cursor.
