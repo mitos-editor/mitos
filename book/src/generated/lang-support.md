@@ -317,7 +317,7 @@
 | twig | ✓ | ✓ |  |  |  |  |  |
 | typescript | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | first available: `tsc` → `typescript-language-server` → `vtsls` |
 | typespec | ✓ | ✓ | ✓ |  |  |  | `tsp-server` |
-| typst | ✓ | ✓ |  | ✓ |  |  | `tinymist` |
+| typst | ✓ | ✓ |  | ✓ | ✓ |  | `tinymist` |
 | ungrammar | ✓ |  |  |  |  |  |  |
 | unison | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |
 | uxntal | ✓ |  |  |  |  |  |  |
