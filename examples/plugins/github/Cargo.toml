@@ -1,0 +1,21 @@
+[package]
+name = "mitos-github-picker"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+mitos-plugin = { git = "https://github.com/mitos-editor/mitos", rev = "3f0565a9ce2a6bec72184678cd56a3445d05632f" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+panic = "abort"
+strip = true
