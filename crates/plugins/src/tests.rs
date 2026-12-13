@@ -44,6 +44,33 @@ fn install(root: &Path, id: &str) -> anyhow::Result<()> {
 }
 
 #[test]
+fn invalid_diagnostic_batch_preserves_the_previous_batch() -> anyhow::Result<()> {
+    use super::{
+        context::Execution,
+        runtime::editor_bindings::{Diagnostic, Location, Range},
+        DiagnosticUpdate, Severity,
+    };
+
+    let mut execution = Execution::new(context("界"), None);
+    let finding = |end, message: &str| Diagnostic {
+        location: Location::Document(Range { start: 0, end }),
+        severity: Severity::Warning,
+        message: message.to_owned(),
+    };
+    execution.set_diagnostics(vec![finding(1, "previous batch")])?;
+    assert!(execution
+        .set_diagnostics(vec![finding(1, "valid range"), finding(2, "out of bounds")])
+        .is_err());
+
+    let Some(DiagnosticUpdate::Buffer(findings)) = execution.finish().diagnostics else {
+        anyhow::bail!("expected a buffer diagnostic batch");
+    };
+    assert_eq!(findings.len(), 1);
+    assert_eq!(findings[0].message, "previous batch");
+    Ok(())
+}
+
+#[test]
 fn discovery_stays_lazy_and_package_failures_are_independent() -> anyhow::Result<()> {
     let temp = tempfile::tempdir()?;
     install(temp.path(), "broken")?;
@@ -207,7 +234,7 @@ fn commands_cannot_register_more_commands_during_execution() -> anyhow::Result<(
         .unwrap()
         .err()
         .expect("registration outside preparation must fail");
-    assert!(format!("{error:#}").contains("only be registered during registration"));
+    assert!(format!("{error:#}").contains("only be registered during setup"));
     assert!(!plugins.commands().contains_key("text-tools.unexpected"));
     let completed = plugins
         .prepare("text-tools.wrap", vec![])?

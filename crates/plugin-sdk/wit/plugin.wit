@@ -1,6 +1,6 @@
 package mitos:plugin@0.1.0;
 
-/// Declare the commands and hooks a component provides. Call this interface during registration.
+/// Declare the commands and hooks a component provides. Call this interface during `setup`.
 interface registry {
     /// Metadata for a command that users can run from the command line, palette, or a keybinding.
     record command {
@@ -37,27 +37,11 @@ interface registry {
     register-hook: func(spec: hook);
 }
 
-/// The component entry point that declares what the plugin provides.
-interface registration {
-    /// Register the same commands and hooks each time Mitos calls this function. Mitos calls it
-    /// when preparing an archive and when initializing a live instance. Editor context is
-    /// available later, in a command or hook callback.
-    register: func();
-}
-
-/// The base world shared by components that register commands or hooks.
-world registration-plugin {
-    import registry;
-    export registration;
-}
-
 /// Read the invocation's editor context and queue edits, status messages, or diagnostics.
 /// Mitos applies queued effects after a successful callback if their target is still current.
 interface editor {
-    /// A snapshot of the document associated with a command or document hook.
-    record buffer-snapshot {
-        /// The document's text at the start of the invocation.
-        text: string,
+    /// Metadata for the document associated with a command or document hook.
+    record buffer-metadata {
         /// The language name when Mitos has identified one, such as `go`.
         language: option<string>,
         /// The filename without its directory, when available.
@@ -86,7 +70,7 @@ interface editor {
 
     /// A position in a saved file used by a tool.
     record file-position {
-        /// The filename in the tool's working directory.
+        /// The name of a saved file in the tool's working directory.
         file: string,
         /// One-based line number.
         line: u32,
@@ -116,13 +100,17 @@ interface editor {
     /// document. Mitos limits the number of selections and the total size returned.
     selections: func() -> result<list<string>, string>;
 
-    /// Queue a replacement for a zero-based index into `selections`. Available during a command.
-    /// Mitos applies the replacements together as one undo step.
-    replace-selection: func(index: u32, text: string) -> result<_, string>;
+    /// Queue one replacement for each nonempty selection, in the order returned by `selections`.
+    /// Available during a command. Mitos applies the replacements together as one undo step.
+    replace-selections: func(replacements: list<string>) -> result<_, string>;
 
-    /// Read up to 256 KiB of text and the document's metadata. Available during a command or
-    /// document hook. A binary document or an oversized snapshot returns an error.
-    buffer: func() -> result<buffer-snapshot, string>;
+    /// Read the document's language and filename without copying its text. Returns no value
+    /// when the invocation has no document, such as a `workspace-open` hook.
+    buffer-info: func() -> option<buffer-metadata>;
+
+    /// Read up to 256 KiB of document text as it was at the start of the invocation.
+    /// Returns an error when there is no document or it is binary or exceeds the size limit.
+    buffer-text: func() -> result<string, string>;
 
     /// Show a status message when the command succeeds. Available during a command.
     /// If called more than once, Mitos shows the last message.
@@ -132,13 +120,10 @@ interface editor {
     /// Returns an error if the path cannot be represented as UTF-8.
     workspace-root: func() -> result<string, string>;
 
-    /// Clear the findings from earlier runs of this command or hook. Call this when a check
-    /// succeeds without findings.
-    clear-diagnostics: func() -> result<_, string>;
-
-    /// Queue a finding for this run. Use document ranges or file positions within a single run.
-    /// To report file positions, first call `process.run` from the saved file's directory.
-    report-diagnostic: func(finding: diagnostic) -> result<_, string>;
+    /// Replace the findings from this command or hook after the callback succeeds. Pass an empty
+    /// list to clear its findings. Mitos accepts up to 256 findings, all using document ranges or
+    /// all using file positions. For file positions, first call `process.run`.
+    set-diagnostics: func(findings: list<diagnostic>) -> result<_, string>;
 }
 
 /// Run tools through Mitos in workspaces trusted for plugin processes.
@@ -153,15 +138,16 @@ interface process {
         stderr: string,
     }
 
-    /// Run an executable on `PATH` directly with the supplied argument list. Available during a
-    /// command or document hook for a saved, unmodified file. The tool runs from that file's
-    /// directory. Mitos limits run time and output.
-    run: func(program: string, args: list<string>) -> result<process-output, string>;
+    /// Run an executable on `PATH`. Pass its name as the first item, followed by its arguments.
+    /// Available during a command or document hook for a saved, unmodified file. The tool runs
+    /// from that file's directory. Mitos limits run time and output.
+    run: func(argv: list<string>) -> result<process-output, string>;
 
-    /// Queue a background process from a `workspace-open` hook. Mitos starts it from the workspace
-    /// root after the hook succeeds. Mitos stops its child process on plugin reload, workspace exit,
-    /// or revocation of execution trust. Use `run` if the callback needs to read a tool's output.
-    spawn: func(program: string, args: list<string>) -> result<_, string>;
+    /// Queue a background process from a `workspace-open` hook. Pass its name as the first item,
+    /// followed by its arguments. Mitos starts it from the workspace root after the hook succeeds
+    /// and stops it on plugin reload, workspace exit, or revocation of execution trust.
+    /// Use `run` if the callback needs to read a tool's output.
+    spawn: func(argv: list<string>) -> result<_, string>;
 }
 
 /// Look up syntax information in the invocation's document.
@@ -172,43 +158,32 @@ interface syntax {
     find-runnable: func(kind: string, name-pattern: string) -> result<option<string>, string>;
 }
 
-/// The callbacks a component exports for user-invoked commands.
-interface commands {
-    /// Run a registered command. Mitos passes its unqualified name and the user's command
-    /// arguments. A successful result allows Mitos to apply the effects queued by the callback.
-    run: func(name: string, args: list<string>) -> result<_, string>;
-}
-
-/// The callbacks a component exports for editor events. Hooks run on a bounded queue.
-interface hooks {
+/// The entry points Mitos calls to set up a plugin and invoke its registered callbacks.
+interface callbacks {
     use registry.{event};
 
+    /// Register the same commands and hooks each time Mitos calls this function. Mitos calls it
+    /// when preparing an archive and when initializing a live instance. Editor context is
+    /// available later, in a command or hook callback.
+    setup: func();
+
+    /// Run a registered command. Mitos passes its unqualified name and the user's command
+    /// arguments. A successful result allows Mitos to apply the effects queued by the callback.
+    run-command: func(name: string, args: list<string>) -> result<_, string>;
+
     /// Run a registered hook with its unqualified name and the triggering event. A document hook
-    /// can read the triggering document. A workspace-open hook has workspace context.
-    handle: func(name: string, event: event) -> result<_, string>;
+    /// can read the triggering document. A `workspace-open` hook has workspace context.
+    /// Hooks run on a bounded queue.
+    handle-event: func(name: string, event: event) -> result<_, string>;
 }
 
-/// Use this world for a component that adds commands.
+/// Generate bindings for this world to build a Mitos plugin. The component exports the same
+/// entry points whether it registers commands, hooks, or both. Mitos invokes only the callbacks
+/// the plugin registers. The Rust SDK implements these exports for you.
 world plugin {
-    include registration-plugin;
+    import registry;
     import editor;
     import process;
     import syntax;
-    export commands;
-}
-
-/// Use this world for a component that subscribes to editor events.
-world hook-plugin {
-    include registration-plugin;
-    import editor;
-    import process;
-    import syntax;
-    export hooks;
-}
-
-/// Use this world for a component that provides both commands and hooks. This is the world used by
-/// the Rust SDK.
-world plugin-with-hooks {
-    include plugin;
-    export hooks;
+    export callbacks;
 }
