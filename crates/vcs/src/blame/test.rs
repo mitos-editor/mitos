@@ -26,6 +26,37 @@ mod git {
     }
 
     #[test]
+    fn shallow_clones_credit_older_lines_to_their_oldest_commit() {
+        let origin = empty_git_repo();
+        let file = origin.path().join("file.txt");
+        for (lines, message) in [
+            ("a\nb\nx\n", "root"),
+            ("a\nb\nc\n", "first"),
+            ("a\nB\nc\n", "second"),
+            ("a\nB\nC\n", "third"),
+        ] {
+            std::fs::write(&file, lines).unwrap();
+            create_commit_with_message(origin.path(), true, message);
+        }
+        let clone = tempfile::tempdir().unwrap();
+        let url = format!("file://{}", origin.path().display());
+        exec_git_cmd(&["clone", "--depth", "2", &url, "."], clone.path());
+        let file = clone.path().join("file.txt");
+        let blame = FileBlame::try_new(file.clone(), true).unwrap();
+        let title = |line| blame.blame_for_line(line).unwrap().parse_format("{title}");
+        assert_eq!(
+            [title(0), title(1), title(2)],
+            ["second", "second", "third"]
+        );
+
+        exec_git_cmd(&["fetch", "--deepen=1"], clone.path());
+        assert!(clone.path().join(".git/shallow").is_file());
+        let blame = FileBlame::try_refresh(file, true, Some(blame)).unwrap();
+        let title = |line| blame.blame_for_line(line).unwrap().parse_format("{title}");
+        assert_eq!([title(0), title(1), title(2)], ["first", "second", "third"]);
+    }
+
+    #[test]
     fn configured_ignore_revs_file_reassigns_commits() {
         let (repo, file, initial, ignored) = ignored_history();
         std::fs::write(

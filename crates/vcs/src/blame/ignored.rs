@@ -1,4 +1,5 @@
 use std::{
+    io::{BufRead, BufReader, Read, Seek},
     ops::Range,
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -95,8 +96,10 @@ impl IgnoredRevisions {
         path: &BStr,
         head: ObjectId,
     ) -> Result<Vec<gix::blame::BlameEntry>> {
-        // gitoxide cannot ignore revisions. Use Git's incremental format to retain
-        // compact ranges and keep loading commit metadata through gitoxide.
+        // gitoxide cannot ignore revisions or stop at a shallow clone's missing
+        // parents. Use Git's incremental format to retain compact ranges and keep
+        // loading commit metadata through gitoxide.
+        let mut stderr = tempfile::tempfile()?;
         let mut command = Command::new("git");
         command
             .current_dir(dunce::simplified(workdir))
@@ -118,7 +121,9 @@ impl IgnoredRevisions {
             .env("GIT_TERMINAL_PROMPT", "0")
             .env("GIT_OPTIONAL_LOCKS", "0")
             .env("GIT_NO_LAZY_FETCH", "1")
-            .stdin(Stdio::null());
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(stderr.try_clone()?);
         // Pin the discovered repository even when launched from another Git process.
         for name in [
             "GIT_DIR",
@@ -137,18 +142,26 @@ impl IgnoredRevisions {
         for revision in &self.revisions {
             command.arg("--ignore-rev").arg(revision.to_string());
         }
-        let output = command
+        let mut child = command
             .arg(head.to_string())
             .arg("--")
             .arg(gix::path::from_bstr(path)?.as_os_str())
-            .output()
-            .context("Run git blame with ignored revisions")?;
-        ensure!(
-            output.status.success(),
-            "git blame failed: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        );
-        parse_entries(&output.stdout)
+            .spawn()
+            .context("Run git blame")?;
+        let entries = parse_entries(BufReader::new(child.stdout.take().expect("piped stdout")));
+        if !child.wait().context("Wait for git blame")?.success() {
+            stderr.rewind()?;
+            let mut diagnostic = Vec::new();
+            stderr.take(8192).read_to_end(&mut diagnostic)?;
+            if diagnostic.is_empty() && entries.is_err() {
+                return entries;
+            }
+            anyhow::bail!(
+                "git blame failed: {}",
+                String::from_utf8_lossy(&diagnostic).trim()
+            );
+        }
+        entries
     }
 }
 
@@ -173,11 +186,11 @@ fn git_installation_prefix() -> Result<PathBuf> {
     Ok(gix::path::from_byte_slice(output.stdout.trim_end())?.to_owned())
 }
 
-fn parse_entries(output: &[u8]) -> Result<Vec<gix::blame::BlameEntry>> {
-    let mut lines = output.lines();
+fn parse_entries(mut output: impl BufRead) -> Result<Vec<gix::blame::BlameEntry>> {
+    let mut line = Vec::new();
     let mut entries = Vec::new();
-    while let Some(header) = lines.next() {
-        let mut fields = header.split(|byte| *byte == b' ');
+    while output.read_until(b'\n', &mut line)? != 0 {
+        let mut fields = line.trim_end().split(|byte| *byte == b' ');
         let commit = ObjectId::from_hex(fields.next().context("Missing blame commit")?)?;
         let mut number = || -> Result<u32> {
             Ok(
@@ -203,10 +216,17 @@ fn parse_entries(output: &[u8]) -> Result<Vec<gix::blame::BlameEntry>> {
             None,
         ));
         // Metadata may contain arbitrary bytes. Only the filename terminator matters.
-        ensure!(
-            lines.by_ref().any(|line| line.starts_with(b"filename ")),
-            "Incomplete blame entry"
-        );
+        loop {
+            line.clear();
+            ensure!(
+                output.read_until(b'\n', &mut line)? != 0,
+                "Incomplete blame entry"
+            );
+            if line.starts_with(b"filename ") {
+                break;
+            }
+        }
+        line.clear();
     }
     Ok(entries)
 }
