@@ -95,8 +95,9 @@ impl IgnoredRevisions {
         path: &BStr,
         head: ObjectId,
     ) -> Result<Vec<gix::blame::BlameEntry>> {
-        // gitoxide cannot ignore revisions. Use Git's incremental format to retain
-        // compact ranges and keep loading commit metadata through gitoxide.
+        // gitoxide cannot ignore revisions or stop at a shallow clone's missing
+        // parents. Use Git's incremental format to retain compact ranges and keep
+        // loading commit metadata through gitoxide.
         let mut command = Command::new("git");
         command
             .current_dir(dunce::simplified(workdir))
