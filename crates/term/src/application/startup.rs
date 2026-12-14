@@ -70,12 +70,8 @@ impl Application {
             .editor
             .restore_session
             .unwrap_or_else(|| workspace.is_workspace());
-        let draft_default = match config.editor.files.recover_unsaved {
-            Some(false) => None,
-            Some(true) => Some(true),
-            None => workspace.is_workspace().then_some(false),
-        };
-        let workspace_session = if (restore_layout || draft_default.is_some())
+        let recover_unsaved = config.editor.files.recover_unsaved.unwrap_or(true);
+        let workspace_session = if (restore_layout || recover_unsaved)
             && !args.no_restore
             && !args.load_tutor
             && stdin().is_terminal()
@@ -87,7 +83,7 @@ impl Application {
             None
         };
         let recovery = workspace_session.as_ref().and_then(|session| {
-            super::recovery::Recovery::new(session, restore_layout, draft_default)
+            super::recovery::Recovery::new(session, restore_layout, recover_unsaved)
                 .inspect_err(|error| log::warn!("Could not create workspace checkpoint: {error}"))
                 .ok()
         });
@@ -501,7 +497,7 @@ mod tests {
         let mut app = workspace_app(directory.path(), 80, 24, false)?;
         app.editor.open(&path, Action::Replace)?;
 
-        let mut recovery = super::super::recovery::Recovery::new(&session, true, None)?;
+        let mut recovery = super::super::recovery::Recovery::new(&session, true, false)?;
         recovery.checkpoint(&app.editor);
         let recovery_root = session.recovery_directory();
         let instance = fs::read_dir(&recovery_root)?.next().unwrap()?.path();
@@ -520,7 +516,7 @@ mod tests {
         fs::remove_dir(session_path)?;
         let mut app = workspace_app(directory.path(), 80, 24, false)?;
         app.editor.open(&path, Action::Replace)?;
-        let mut recovery = super::super::recovery::Recovery::new(&session, true, None)?;
+        let mut recovery = super::super::recovery::Recovery::new(&session, true, false)?;
         recovery.checkpoint(&app.editor);
         assert_eq!(fs::read_dir(&recovery_root)?.count(), 2);
         app.recovery = Some(recovery);

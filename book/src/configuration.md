@@ -332,7 +332,7 @@ and [command history](./command-line.md#command-history) for the keys to recall 
 | `editor-config` | boolean | `true` | Apply supported settings from `.editorconfig` files. |
 | `history` | boolean | `true` | Remember [recent files and cursor positions](./files.md#reopen-a-recent-file) and [edit locations](./jumplist.md#return-to-recent-edits) across runs. |
 | `persistent-undo` | boolean | `false` | Keep [undo and redo history](./macros.md#keep-undo-history-between-runs) for saved files between runs. |
-| `recover-unsaved` | boolean | Ask in detected workspaces, off elsewhere | Keep local drafts for [crash recovery](./sessions.md#choose-when-to-keep-drafts). Set in your user configuration before starting Mitos. |
+| `recover-unsaved` | boolean | `true` | Keep local drafts for [crash recovery](./sessions.md#choose-when-to-keep-drafts). Set in your user configuration before starting Mitos. |
 
 For `recover-unsaved`, `true` allows drafts by default in both workspaces and
 standalone directories. A saved choice from `:recover-policy` still applies.
