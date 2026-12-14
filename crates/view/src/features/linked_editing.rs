@@ -1,8 +1,9 @@
 //! Automatic linked names. Cached edits mirror before document publication.
 
-use anyhow::{ensure, Context};
-use editor_core::{Transaction, Uri};
+use anyhow::ensure;
+use editor_core::{Selection, Transaction, Uri};
 use event::{cancelable_future, register_hook, TaskController};
+use futures_util::future::join_all;
 use language_config::LanguageServerFeature;
 use lsp_client::{lsp, LanguageServerId, OffsetEncoding};
 use std::sync::Arc;
@@ -24,19 +25,27 @@ use ranges::Session;
 #[derive(Default)]
 pub(crate) struct State {
     request: TaskController,
-    session: Option<Session>,
+    sessions: Vec<Session>,
     pending: Option<Pending>,
-    last_probe: Option<(ViewId, usize, i32, LanguageServerId)>,
+    last_probe: Option<Probe>,
     suspended: bool,
 }
 
 impl State {
     pub(crate) fn clear(&mut self) {
         self.request.cancel();
-        self.session = None;
+        self.sessions.clear();
         self.pending = None;
         self.last_probe = None;
     }
+}
+
+#[derive(PartialEq, Eq)]
+struct Probe {
+    view: ViewId,
+    cursors: Vec<usize>,
+    version: i32,
+    server: LanguageServerId,
 }
 
 struct Pending {
@@ -45,8 +54,8 @@ struct Pending {
     uri: Option<Uri>,
     before: buffer::Snapshot,
     savepoint: Arc<crate::document::SavePoint>,
-    cursor: usize,
-    expected_cursor: usize,
+    sessions: Vec<Session>,
+    expected_cursors: Vec<usize>,
 }
 
 /// The editor-owned destination also used by synchronous document hooks.
@@ -61,9 +70,9 @@ impl LinkedEditingHandler {
     }
 }
 
-/// A known pair carried through completion's independently prepared edits.
+/// Known groups carried through completion's independently prepared edits.
 pub(crate) struct EditCheckpoint {
-    session: Option<Session>,
+    sessions: Vec<Session>,
     before: buffer::Snapshot,
     savepoint: Arc<crate::document::SavePoint>,
     view: ViewId,
@@ -73,58 +82,54 @@ impl EditCheckpoint {
     /// Completion first restores the provider checkpoint; update the cached
     /// ranges there before applying its primary and additional transactions.
     pub(crate) fn restored(&mut self, doc: &mut Document) {
-        let projected = self
-            .savepoint
-            .changes_since(doc)
-            .ok()
-            .and_then(|changes| self.session.as_mut()?.project(doc.text(), &changes));
-        if projected.is_none() {
-            self.session = None;
+        if let Ok(changes) = self.savepoint.changes_since(doc) {
+            self.sessions
+                .retain_mut(|session| session.project(doc.text(), &changes).is_some());
+        } else {
+            self.sessions.clear();
         }
         self.before = doc.snapshot();
         self.savepoint = doc.savepoint(self.view);
     }
 
     fn finish(mut self, doc: &mut Document) -> Result<(), crate::editing::EditError> {
-        let Some(mut session) = self.session.take() else {
-            return Ok(());
-        };
         // Active placeholders retain their independently rendered selections.
-        if doc.active_snippet().is_some() || doc.selection(self.view).len() != 1 {
+        if self.sessions.is_empty() || doc.active_snippet().is_some() {
             return Ok(());
         }
         let Ok(changes) = self.savepoint.changes_since(doc) else {
             return Ok(());
         };
-        if !changes.is_empty() {
-            let source =
-                Transaction::from(changes).with_selection(doc.selection(self.view).clone());
-            let Some(mirrored) =
-                session.reconcile(self.before.text(), doc.selection(self.view), &source)
-            else {
-                return Ok(());
-            };
+        let selection = doc.selection(self.view);
+        let source = Transaction::from(changes).with_selection(selection.clone());
+        if let Some(mirrored) = ranges::mirror(
+            &mut self.sessions,
+            self.before.text(),
+            selection,
+            &source,
+            true,
+        ) {
             crate::editing::apply(doc, &mirrored.catchup, self.view)?;
         }
-        doc.linked_editing.session = Some(session);
+        doc.linked_editing.sessions = self.sessions;
         Ok(())
     }
 }
 
 /// Run prepared edits at their original coordinates, then reconcile a known
-/// linked name. The suspension is restored on both success and failure.
+/// linked group. The suspension is restored on both success and failure.
 pub(crate) fn prepared_edit<T, E: From<crate::editing::EditError>>(
     doc: &mut Document,
     view: ViewId,
     edit: impl FnOnce(&mut Document, Option<&mut EditCheckpoint>) -> Result<T, E>,
 ) -> Result<T, E> {
-    let session = doc.linked_editing.session.take();
+    let sessions = std::mem::take(&mut doc.linked_editing.sessions);
     doc.linked_editing.clear();
-    let Some(session) = session else {
+    if sessions.is_empty() {
         return edit(doc, None);
-    };
+    }
     let mut checkpoint = EditCheckpoint {
-        session: Some(session),
+        sessions,
         before: doc.snapshot(),
         savepoint: doc.savepoint(view),
         view,
@@ -159,24 +164,37 @@ pub(crate) fn expand(
         .pending
         .as_ref()
         .is_some_and(|pending| pending.view != view)
-        || doc.selection(view).len() != 1
     {
         doc.linked_editing.clear();
     }
-    let mut session = doc.linked_editing.session.take()?;
-    if session.uri != doc.uri()
-        || doc.active_snippet().is_some()
-        || !session.contains_selection(view, doc.selection(view), doc.text())
-        || !doc
-            .language_servers_with_feature(LanguageServerFeature::LinkedEditing)
-            .next()
-            .is_some_and(|server| server.id() == session.server)
-    {
+    let mut sessions = std::mem::take(&mut doc.linked_editing.sessions);
+    if sessions.is_empty() || doc.active_snippet().is_some() {
         return None;
     }
-    let expanded = session.mirror(doc.text(), doc.selection(view), transaction)?;
-    doc.linked_editing.session = Some(session);
-    Some(expanded.combined)
+    let server = doc
+        .language_servers_with_feature(LanguageServerFeature::LinkedEditing)
+        .next()
+        .map(|server| server.id());
+    let selection = doc.selection(view);
+    let cursors = selection_cursors(doc, selection);
+    let uri = doc.uri();
+    sessions.retain_mut(|session| {
+        session.uri == uri && Some(session.server) == server && session.activate(view, &cursors)
+    });
+    let expanded = ranges::mirror(
+        &mut sessions,
+        doc.text(),
+        selection,
+        transaction,
+        selection.len() > 1,
+    );
+    doc.linked_editing.sessions = sessions;
+    expanded.map(|edit| edit.combined)
+}
+
+fn selection_cursors(doc: &Document, selection: &Selection) -> Vec<usize> {
+    let text = doc.text().slice(..);
+    selection.iter().map(|range| range.cursor(text)).collect()
 }
 
 fn discover(doc: &mut Document, view: ViewId, handler: &LinkedEditingHandler) {
@@ -185,9 +203,6 @@ fn discover(doc: &mut Document, view: ViewId, handler: &LinkedEditingHandler) {
         || doc.is_content_readonly()
         || doc.is_binary()
         || doc.active_snippet().is_some()
-        || doc
-            .try_selection(view)
-            .is_none_or(|selection| selection.len() != 1)
     {
         doc.linked_editing.clear();
         return;
@@ -195,53 +210,65 @@ fn discover(doc: &mut Document, view: ViewId, handler: &LinkedEditingHandler) {
     if doc.linked_editing.suspended {
         return;
     }
-    let cursor = doc.selection(view).primary().cursor(doc.text().slice(..));
+    let Some(selection) = doc.try_selection(view) else {
+        doc.linked_editing.clear();
+        return;
+    };
+    let cursors = selection_cursors(doc, selection);
     if doc.linked_editing.pending.is_some() && !doc.linked_editing.request.is_running() {
         // Delivery can be abandoned when a frontend queue closes or drops work.
-        doc.linked_editing.clear();
+        doc.linked_editing.pending = None;
+        doc.linked_editing.last_probe = None;
     }
-    let Some(server_id) = doc
+    let Some(server) = doc
         .language_servers_with_feature(LanguageServerFeature::LinkedEditing)
         .next()
-        .map(|server| server.id())
     else {
         doc.linked_editing.clear();
         return;
     };
-    if let Some(mut session) = doc.linked_editing.session.take() {
-        let current = session.uri == doc.uri() && session.server == server_id;
-        if current && session.view == view {
-            if session.contains_selection(view, doc.selection(view), doc.text()) {
-                doc.linked_editing.session = Some(session);
-                return;
-            }
-            if let Some(leader) = session
-                .ranges
+    let server_id = server.id();
+    let uri = doc.uri();
+    doc.linked_editing.sessions.retain_mut(|session| {
+        session.uri == uri && session.server == server_id && session.activate(view, &cursors)
+    });
+    let missing: Vec<_> = cursors
+        .iter()
+        .copied()
+        .filter(|&cursor| {
+            !doc.linked_editing
+                .sessions
                 .iter()
-                .position(|range| range.from() <= cursor && cursor < range.to())
-            {
-                session.leader = leader;
-                doc.linked_editing.session = Some(session);
-                return;
-            }
-        }
-    }
-    if let Some(pending) = &doc.linked_editing.pending {
-        if pending.view == view && pending.uri == doc.uri() && pending.server == server_id {
-            if pending.expected_cursor == cursor {
+                .any(|session| session.contains_cursor(cursor))
+        })
+        .collect();
+    if let Some(pending) = &mut doc.linked_editing.pending {
+        if pending.view == view
+            && pending.uri == uri
+            && pending.server == server_id
+            && pending.expected_cursors.len() == cursors.len()
+        {
+            if pending.expected_cursors == cursors {
                 return;
             }
             if !pending.before.is_current(&doc.buffer) {
                 // Keep the pre-typing lookup while navigating within a name.
-                // Its eventual ranges validate both the edits and final cursor.
-                doc.linked_editing.pending.as_mut().unwrap().expected_cursor = cursor;
+                // Its eventual ranges validate both the edits and final cursors.
+                pending.expected_cursors = cursors;
                 return;
             }
         }
-        doc.linked_editing.clear();
+        doc.linked_editing.request.cancel();
+        doc.linked_editing.pending = None;
+        doc.linked_editing.last_probe = None;
     }
-    let key = (view, cursor, doc.version(), server_id);
-    if doc.linked_editing.last_probe == Some(key) {
+    let key = Probe {
+        view,
+        cursors,
+        version: doc.version(),
+        server: server_id,
+    };
+    if missing.is_empty() || doc.linked_editing.last_probe.as_ref() == Some(&key) {
         return;
     }
     let Some(server) = doc
@@ -250,21 +277,29 @@ fn discover(doc: &mut Document, view: ViewId, handler: &LinkedEditingHandler) {
     else {
         return;
     };
-    let server_id = server.id();
     let encoding = server.offset_encoding();
-    let position = lsp_client::util::pos_to_lsp_pos(doc.text(), cursor, encoding);
-    // Client requests are queued on creation, before a subsequent didChange.
-    let Some(future) = server.linked_editing_ranges(doc.identifier(), position) else {
+    let requests: Vec<_> = missing
+        .into_iter()
+        .filter_map(|cursor| {
+            let position = lsp_client::util::pos_to_lsp_pos(doc.text(), cursor, encoding);
+            // Client requests are queued on creation, before a subsequent didChange.
+            let future = server.linked_editing_ranges(doc.identifier(), position)?;
+            Some(async move { (cursor, future.await) })
+        })
+        .collect();
+    if requests.is_empty() {
         return;
-    };
+    }
     let pending = Pending {
         view,
         server: server_id,
-        uri: doc.uri(),
+        uri,
         before: doc.snapshot(),
         savepoint: doc.savepoint(view),
-        cursor,
-        expected_cursor: cursor,
+        // Known groups share this snapshot. Any mirrors already applied while
+        // waiting are considered direct edits when the batch replies.
+        sessions: doc.linked_editing.sessions.clone(),
+        expected_cursors: key.cursors.clone(),
     };
     let cancel = doc.linked_editing.request.restart();
     doc.linked_editing.pending = Some(pending);
@@ -272,7 +307,7 @@ fn discover(doc: &mut Document, view: ViewId, handler: &LinkedEditingHandler) {
     let id = doc.id();
     let callbacks = handler.callbacks.clone();
     tokio::spawn(async move {
-        let Some(result) = cancelable_future(future, &cancel).await else {
+        let Some(results) = cancelable_future(join_all(requests), &cancel).await else {
             return;
         };
         let owner = callbacks.clone();
@@ -283,7 +318,7 @@ fn discover(doc: &mut Document, view: ViewId, handler: &LinkedEditingHandler) {
                 {
                     return;
                 }
-                if let Err(error) = apply_discovery(editor, id, view, result, encoding) {
+                if let Err(error) = apply_discovery(editor, id, view, results, encoding) {
                     log::debug!("linked editing lookup ignored: {error}");
                 }
             })
@@ -291,11 +326,13 @@ fn discover(doc: &mut Document, view: ViewId, handler: &LinkedEditingHandler) {
     });
 }
 
+type RangeResponse = (usize, lsp_client::Result<Option<lsp::LinkedEditingRanges>>);
+
 fn apply_discovery(
     editor: &mut Editor,
     id: DocumentId,
     view: ViewId,
-    response: lsp_client::Result<Option<lsp::LinkedEditingRanges>>,
+    responses: Vec<RangeResponse>,
     encoding: OffsetEncoding,
 ) -> anyhow::Result<()> {
     if !editor.config().lsp.enable
@@ -320,10 +357,9 @@ fn apply_discovery(
     if pending.view != view
         || pending.uri != doc.uri()
         || doc.active_snippet().is_some()
-        || doc.try_selection(view).is_none_or(|selection| {
-            selection.len() != 1
-                || selection.primary().cursor(doc.text().slice(..)) != pending.expected_cursor
-        })
+        || doc
+            .try_selection(view)
+            .is_none_or(|selection| selection_cursors(doc, selection) != pending.expected_cursors)
         || !doc
             .language_servers_with_feature(LanguageServerFeature::LinkedEditing)
             .next()
@@ -331,33 +367,40 @@ fn apply_discovery(
     {
         return Ok(());
     }
-    let Some(response) = response? else {
-        return Ok(());
-    };
     doc.validate_editable()?;
-    let mut session = Session::from_text(
-        pending.before.text(),
-        pending.uri,
-        view,
-        pending.server,
-        pending.cursor,
-        response,
-        encoding,
-    )?;
+    let mut sessions = pending.sessions;
+    let known = sessions.len();
+    for (cursor, response) in responses {
+        let result = response.map_err(anyhow::Error::from).and_then(|response| {
+            response
+                .map(|response| {
+                    Session::from_text(
+                        pending.before.text(),
+                        pending.uri.clone(),
+                        view,
+                        pending.server,
+                        cursor,
+                        response,
+                        encoding,
+                    )
+                })
+                .transpose()
+        });
+        match result {
+            Ok(Some(session)) if !sessions.iter().any(|other| other.overlaps(&session)) => {
+                sessions.push(session);
+            }
+            Err(error) => log::debug!("linked editing range ignored: {error}"),
+            _ => {}
+        }
+    }
+    if sessions.len() == known {
+        return Ok(());
+    }
     let changes = pending.savepoint.changes_since(doc)?;
     if changes.is_empty() {
-        if !session.contains_selection(view, doc.selection(view), doc.text()) {
-            let cursor = doc.selection(view).primary().cursor(doc.text().slice(..));
-            let Some(leader) = session
-                .ranges
-                .iter()
-                .position(|range| range.from() <= cursor && cursor < range.to())
-            else {
-                return Ok(());
-            };
-            session.leader = leader;
-        }
-        doc.linked_editing.session = Some(session);
+        sessions.retain_mut(|session| session.activate(view, &pending.expected_cursors));
+        doc.linked_editing.sessions = sessions;
         return Ok(());
     }
     // Late mirrors join the original typing group; never amend committed edits.
@@ -365,20 +408,26 @@ fn apply_discovery(
         doc.get_current_revision() == pending.before.revision(),
         "Linked edit undo group has ended"
     );
-    let (_, original_selection) = pending.savepoint.saved_state(doc)?;
-    let source = Transaction::from(changes).with_selection(doc.selection(view).clone());
-    let mirrored = session
-        .mirror(pending.before.text(), &original_selection, &source)
-        .context("Typing left the linked name or its word pattern")?;
-    doc.linked_editing.session = Some(session);
-    doc.linked_editing.suspended = true;
-    let applied = crate::editing::apply(doc, &mirrored.catchup, view);
-    doc.linked_editing.suspended = false;
-    if applied.is_err() {
-        doc.linked_editing.clear();
+    let selection = doc.selection(view);
+    let source = Transaction::from(changes).with_selection(selection.clone());
+    let mirrored = ranges::mirror(
+        &mut sessions,
+        pending.before.text(),
+        selection,
+        &source,
+        selection.len() > 1,
+    );
+    doc.linked_editing.sessions = sessions;
+    if let Some(mirrored) = mirrored {
+        doc.linked_editing.suspended = true;
+        let applied = crate::editing::apply(doc, &mirrored.catchup, view);
+        doc.linked_editing.suspended = false;
+        if applied.is_err() {
+            doc.linked_editing.clear();
+        }
+        applied?;
+        editor.redraw().request();
     }
-    applied?;
-    editor.redraw().request();
     Ok(())
 }
 
@@ -420,8 +469,8 @@ pub(crate) fn register_hooks(events: &event::EventHub, hooks: crate::handlers::D
         if !event.doc.linked_editing.suspended
             && let Some(pending) = &event.doc.linked_editing.pending
             && event.view == Some(pending.view) {
-            let cursor = event.doc.selection(pending.view).primary().cursor(event.doc.text().slice(..));
-            event.doc.linked_editing.pending.as_mut().unwrap().expected_cursor = cursor;
+            let cursors = selection_cursors(event.doc, event.doc.selection(pending.view));
+            event.doc.linked_editing.pending.as_mut().unwrap().expected_cursors = cursors;
         }
         Ok(())
     });
