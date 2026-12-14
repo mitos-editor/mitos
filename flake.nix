@@ -49,6 +49,7 @@
             platformRustFlagsEnv = lib.optionalString pkgs.stdenv.hostPlatform.isLinux "-Clink-arg=-Wl,--no-rosegment";
           in
           pkgs.mkShell {
+            # Inherit AWS-LC and pkg-config from the package build.
             inputsFrom = [
               (self.checks.${system}.mitos.override {
                 includeGrammarIf = _: false;
@@ -66,8 +67,6 @@
               ]
               ++ (lib.optional (stdenv.hostPlatform.isx86_64 && stdenv.hostPlatform.isLinux) cargo-tarpaulin)
               ++ (lib.optional stdenv.hostPlatform.isLinux lldb);
-            buildInputs = [ pkgs.aws-lc ];
-            LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath [ pkgs.aws-lc ];
             shellHook = ''
               export RUST_BACKTRACE="1"
               export RUSTFLAGS="''${RUSTFLAGS:-""} ${commonRustFlagsEnv} ${platformRustFlagsEnv}"
