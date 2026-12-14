@@ -51,12 +51,15 @@ during review, run `:recover` again to see the latest comparison.
 
 ## Choose when to keep drafts
 
-By default, Mitos asks when you return to normal mode with unsaved edits to a
-file in a detected workspace. Drafts are stored on your machine as plain text.
+Mitos keeps local crash-recovery drafts of unsaved edits to files under the
+workspace root, or under the launch directory when working outside a workspace.
+Drafts are enabled by default and stored in the background on your machine as
+plain text. When Mitos finds drafts from an earlier run, a status message
+points you to `:recover`.
 
 - **Keep drafts for this workspace** remembers your choice and starts keeping drafts.
 - **Skip for this run** turns off drafts until you restart Mitos. The next launch
-  uses your saved choice or asks again.
+  uses your saved choice or the default.
 - **Disable drafts for this workspace** remembers your choice to turn off drafts.
 
 Use `:recover-policy` to change your choice. Disabling drafts also stops other

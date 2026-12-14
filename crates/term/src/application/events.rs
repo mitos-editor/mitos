@@ -11,13 +11,6 @@ where
 {
     pub async fn handle_idle_timeout(&mut self) {
         if let Some(access) = &self.interaction.draft_access {
-            if self.compositor.layer_count() == 1
-                && let Some(prompt) = access.offer(&self.editor)
-            {
-                self.compositor.push(Box::new(prompt));
-                self.request_redraw();
-                return;
-            }
             access.hint(&mut self.jobs);
         }
         let config = self.config.load();

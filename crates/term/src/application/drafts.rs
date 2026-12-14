@@ -93,17 +93,12 @@ impl Capture {
 }
 
 impl Drafts {
-    pub(super) fn new(
-        directory: PathBuf,
-        workspace: PathBuf,
-        policy_file: PathBuf,
-        default_allow: bool,
-    ) -> Self {
+    pub(super) fn new(directory: PathBuf, workspace: PathBuf, policy_file: PathBuf) -> Self {
         Self {
             access: DraftAccess::load(DraftWriter::new(
                 directory,
                 workspace,
-                WorkspacePolicy::new(policy_file, default_allow),
+                WorkspacePolicy::new(policy_file),
             )),
             task: None,
             hooks: None,
@@ -316,7 +311,7 @@ impl DraftWriter {
     }
 }
 
-pub(super) fn draft_path(doc: &Document) -> Option<&Path> {
+fn draft_path(doc: &Document) -> Option<&Path> {
     doc.path().filter(|path| {
         path.is_absolute() && doc.is_modified() && !doc.is_binary() && doc.text().len() <= MAX_BYTES
     })
@@ -656,7 +651,6 @@ mod tests {
             root.path().to_owned(),
             root.path().canonicalize()?,
             root.path().join("policy.json"),
-            true,
         );
         let editor = &mut app.editor;
         let first = editor.open(&root.path().join("first.txt"), Action::Replace)?;
@@ -699,7 +693,7 @@ mod tests {
     #[test]
     fn a_save_expires_old_drafts_without_cancelling_a_newer_write() -> anyhow::Result<()> {
         let root = tempfile::tempdir()?;
-        let policy = WorkspacePolicy::new(root.path().join("policy.json"), true);
+        let policy = WorkspacePolicy::new(root.path().join("policy.json"));
         let writer = DraftWriter::new(root.path().to_owned(), root.path().canonicalize()?, policy);
         writer.set_enabled(true);
         let id = DocumentId::default();
@@ -738,14 +732,9 @@ mod tests {
         let instance = Instance::new(root.path())?;
         let workspace = root.path().canonicalize()?;
         let file = root.path().join("policy.json");
-        let drafts = Drafts::new(
-            instance.directory.clone(),
-            workspace.clone(),
-            file.clone(),
-            true,
-        );
+        let drafts = Drafts::new(instance.directory.clone(), workspace.clone(), file.clone());
         let writer = &drafts.access.writer;
-        let other_editor_policy = WorkspacePolicy::new(file, false);
+        let other_editor_policy = WorkspacePolicy::new(file);
         let id = DocumentId::default();
         let capture = |change, text| Capture {
             id,
@@ -778,7 +767,7 @@ mod tests {
         let root = tempfile::tempdir()?;
         let current = Instance::new(root.path())?;
         let previous = Instance::new(root.path())?;
-        let policy = WorkspacePolicy::new(root.path().join("policy.json"), true);
+        let policy = WorkspacePolicy::new(root.path().join("policy.json"));
         let writer = DraftWriter::new(
             current.directory.clone(),
             root.path().canonicalize()?,

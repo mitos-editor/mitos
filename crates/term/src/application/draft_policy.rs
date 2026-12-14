@@ -1,7 +1,7 @@
-//! User consent to keep plaintext recovery drafts for the launch workspace.
+//! Policy for keeping plaintext recovery drafts for the launch workspace.
 
 use super::{
-    drafts::{draft_path, has_abandoned_drafts, DraftWriter},
+    drafts::{has_abandoned_drafts, DraftWriter},
     session::prepare_checkpoint,
 };
 use crate::{
@@ -18,7 +18,6 @@ use std::{
     path::{Path, PathBuf},
     rc::Rc,
 };
-use view::{document::Mode, Editor};
 
 #[derive(Clone)]
 pub(crate) struct DraftAccess {
@@ -33,31 +32,24 @@ struct State {
 
 pub(super) struct WorkspacePolicy {
     file: PathBuf,
-    default_allow: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Decision {
-    Ask,
     Skip,
     Allow,
     Deny,
 }
 
 impl WorkspacePolicy {
-    pub(super) fn new(file: PathBuf, default_allow: bool) -> Self {
-        Self {
-            file,
-            default_allow,
-        }
+    pub(super) fn new(file: PathBuf) -> Self {
+        Self { file }
     }
 
     fn decision(&self) -> anyhow::Result<Decision> {
         Ok(match read_decision(&self.file)? {
-            Some(true) => Decision::Allow,
+            Some(true) | None => Decision::Allow,
             Some(false) => Decision::Deny,
-            None if self.default_allow => Decision::Allow,
-            None => Decision::Ask,
         })
     }
 
@@ -91,7 +83,7 @@ impl DraftAccess {
     pub(super) fn load(writer: DraftWriter) -> Self {
         let decision = writer.policy().decision().unwrap_or_else(|error| {
             log::warn!("Could not read draft policy: {error:#}");
-            Decision::Ask
+            Decision::Deny
         });
         writer.set_enabled(decision == Decision::Allow);
         Self {
@@ -104,30 +96,12 @@ impl DraftAccess {
     }
 
     pub(super) fn enabled(&self) -> bool {
-        self.refresh() == Decision::Allow
-    }
-
-    fn refresh(&self) -> Decision {
         if self.state.decision.get() == Decision::Skip {
-            return Decision::Skip;
+            return false;
         }
-        let decision = self.writer.policy().decision().unwrap_or(Decision::Ask);
+        let decision = self.writer.policy().decision().unwrap_or(Decision::Deny);
         self.set_decision(decision);
-        decision
-    }
-
-    pub(super) fn offer(&self, editor: &Editor) -> Option<Select<Decision>> {
-        if self.state.decision.get() != Decision::Ask
-            || editor.mode() != Mode::Normal
-            || !editor
-                .documents()
-                .any(|doc| draft_path(doc).is_some_and(|path| self.writer.accepts(path)))
-            || self.refresh() != Decision::Ask
-        {
-            return None;
-        }
-        self.state.decision.set(Decision::Skip);
-        Some(self.prompt())
+        decision == Decision::Allow
     }
 
     fn prompt(&self) -> Select<Decision> {
@@ -154,7 +128,7 @@ impl DraftAccess {
             Decision::Allow | Decision::Deny => {
                 self.writer.policy().remember(decision == Decision::Allow)?;
             }
-            Decision::Ask | Decision::Skip => {}
+            Decision::Skip => {}
         }
         self.set_decision(decision);
         Ok(())
@@ -168,25 +142,22 @@ impl DraftAccess {
     }
 
     pub(super) fn hint(&self, jobs: &mut Jobs) {
-        if !matches!(self.state.decision.get(), Decision::Ask | Decision::Allow)
-            || self.state.hint_requested.replace(true)
-        {
+        if self.state.decision.get() != Decision::Allow || self.state.hint_requested.replace(true) {
             return;
         }
         let writer = self.writer.clone();
         jobs.callback(async move {
             let found = tokio::task::spawn_blocking(move || has_abandoned_drafts(&writer)).await?;
             Ok(job::Callback::ui(move |_, cx| {
-                if found && let Some(access) = &cx.interaction.draft_access {
-                    match access.refresh() {
-                        Decision::Allow => cx
-                            .editor
-                            .set_status("Unsaved drafts available. Run :recover to review them"),
-                        Decision::Ask => cx.editor.set_status(
-                            "Unsaved drafts available. Run :recover-policy to enable recovery",
-                        ),
-                        Decision::Skip | Decision::Deny => {}
-                    }
+                if found
+                    && cx
+                        .interaction
+                        .draft_access
+                        .as_ref()
+                        .is_some_and(DraftAccess::enabled)
+                {
+                    cx.editor
+                        .set_status("Unsaved drafts available. Run :recover to review them");
                 }
             }))
         });
@@ -209,7 +180,6 @@ impl menu::Item for Decision {
             Self::Skip => "Skip for this run",
             Self::Allow => "Keep drafts for this workspace",
             Self::Deny => "Disable drafts for this workspace",
-            Self::Ask => unreachable!("undecided is not a menu item"),
         }])
     }
 }
@@ -237,21 +207,22 @@ mod tests {
         let drafts = workspace.join("drafts");
         std::fs::create_dir(&drafts)?;
         let file = workspace.join("policy.json");
-        let launch = |default_allow| {
+        let launch = || {
             DraftAccess::load(DraftWriter::new(
                 drafts.clone(),
                 workspace.clone(),
-                WorkspacePolicy::new(file.clone(), default_allow),
+                WorkspacePolicy::new(file.clone()),
             ))
         };
-        let first = launch(false);
-        assert!(!first.enabled());
+        let first = launch();
+        assert!(first.enabled());
         first.choose(Decision::Skip)?;
-        assert!(launch(false).state.decision.get() == Decision::Ask);
-        first.choose(Decision::Allow)?;
-        assert!(launch(false).enabled());
+        assert!(!first.enabled());
+        assert!(launch().enabled());
         first.choose(Decision::Deny)?;
-        assert!(!launch(true).enabled());
+        assert!(!launch().enabled());
+        first.choose(Decision::Allow)?;
+        assert!(launch().enabled());
         Ok(())
     }
 }

@@ -1734,7 +1734,7 @@ pub struct FilesConfig {
     pub history: bool,
     /// Keep bounded undo history for files written to disk.
     pub persistent_undo: bool,
-    /// Keep local drafts of unsaved file edits. When unset, ask in detected workspaces.
+    /// Keep local drafts of unsaved file edits. Enabled by default.
     pub recover_unsaved: Option<bool>,
     /// Automatic save on focus lost and/or after delay.
     /// Time delay in milliseconds since last edit after which auto save timer triggers.
