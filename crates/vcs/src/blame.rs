@@ -28,7 +28,7 @@ struct BlameSource {
     revision: gix::ObjectId,
     trust_full: bool,
     ignored: ignored::IgnoredRevisions,
-    shallow: bool,
+    shallow_boundary: Option<u64>,
 }
 
 #[derive(Debug)]
@@ -39,7 +39,7 @@ struct BlameRange {
 
 #[cfg(feature = "git")]
 pub(super) fn watched_paths(repo: &gix::Repository) -> Result<Vec<PathBuf>> {
-    let mut paths = Vec::new();
+    let mut paths = vec![repo.shallow_file()?];
     let config = repo.config_snapshot();
     let revisions = config
         .plumbing()
@@ -124,7 +124,15 @@ impl FileBlame {
             revision: head,
             trust_full,
             ignored: ignored::IgnoredRevisions::read(&repo, &workdir)?,
-            shallow: repo.is_shallow()?,
+            shallow_boundary: repo.shallow_commits()?.map(|commits| {
+                use std::hash::{DefaultHasher, Hash, Hasher};
+
+                let mut hasher = DefaultHasher::new();
+                for commit in commits.iter() {
+                    commit.hash(&mut hasher);
+                }
+                hasher.finish()
+            }),
         };
         if let Some(cached) = cached
             && cached.source == source
@@ -135,7 +143,7 @@ impl FileBlame {
         let path = gix::path::to_unix_separators_on_windows(gix::path::into_bstr(
             file.strip_prefix(&workdir)?,
         )?);
-        let entries = if source.ignored.is_empty() && !source.shallow {
+        let entries = if source.ignored.is_empty() && source.shallow_boundary.is_none() {
             repo.blame_file(path.as_ref(), head, Default::default())?
                 .entries
         } else {

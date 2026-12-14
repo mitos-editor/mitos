@@ -30,6 +30,7 @@ mod git {
         let origin = empty_git_repo();
         let file = origin.path().join("file.txt");
         for (lines, message) in [
+            ("a\nb\nx\n", "root"),
             ("a\nb\nc\n", "first"),
             ("a\nB\nc\n", "second"),
             ("a\nB\nC\n", "third"),
@@ -40,12 +41,19 @@ mod git {
         let clone = tempfile::tempdir().unwrap();
         let url = format!("file://{}", origin.path().display());
         exec_git_cmd(&["clone", "--depth", "2", &url, "."], clone.path());
-        let blame = FileBlame::try_new(clone.path().join("file.txt"), true).unwrap();
+        let file = clone.path().join("file.txt");
+        let blame = FileBlame::try_new(file.clone(), true).unwrap();
         let title = |line| blame.blame_for_line(line).unwrap().parse_format("{title}");
         assert_eq!(
             [title(0), title(1), title(2)],
             ["second", "second", "third"]
         );
+
+        exec_git_cmd(&["fetch", "--deepen=1"], clone.path());
+        assert!(clone.path().join(".git/shallow").is_file());
+        let blame = FileBlame::try_refresh(file, true, Some(blame)).unwrap();
+        let title = |line| blame.blame_for_line(line).unwrap().parse_format("{title}");
+        assert_eq!([title(0), title(1), title(2)], ["first", "second", "third"]);
     }
 
     #[test]
