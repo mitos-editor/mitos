@@ -133,7 +133,7 @@ impl Recovery {
     pub(super) fn new(
         session: &SessionStore,
         checkpoint_layout: bool,
-        draft_default: Option<bool>,
+        recover_unsaved: bool,
     ) -> io::Result<Self> {
         let directory = session.recovery_directory();
         Instance::prune_abandoned(&directory);
@@ -141,14 +141,14 @@ impl Recovery {
         let store = session.checkpoint(instance.directory.join(LAYOUT));
         let mut timer = time::interval(INTERVAL);
         timer.set_missed_tick_behavior(MissedTickBehavior::Skip);
-        let drafts = draft_default
-            .zip(session.workspace())
-            .map(|(default_allow, workspace)| {
+        let drafts = session
+            .workspace()
+            .filter(|_| recover_unsaved)
+            .map(|workspace| {
                 Drafts::new(
                     instance.directory.clone(),
                     workspace.to_owned(),
                     session.draft_policy_file(),
-                    default_allow,
                 )
             });
         Ok(Self {
@@ -320,7 +320,7 @@ mod tests {
         drop(abandoned);
         drop(empty);
 
-        let _recovery = Recovery::new(&store, true, None)?;
+        let _recovery = Recovery::new(&store, true, false)?;
         assert!(!abandoned_temporary.exists());
         assert!(!legacy_temporary.exists());
         assert!(!empty_directory.exists());
