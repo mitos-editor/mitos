@@ -15,6 +15,7 @@
   (parenthesized_expression)
   (parenthesized_type)
   (function_type)
+  (yield_answers)
   (array_type)
   (slice_type)
   (array_literal)

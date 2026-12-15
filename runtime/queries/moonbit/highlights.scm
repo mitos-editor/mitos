@@ -59,6 +59,32 @@
   (lowercase_identifier) @variable
   "=>")
 
+(lexmatch_simple_pattern
+  (lowercase_identifier) @variable)
+
+(lexmatch_as_pattern
+  (lowercase_identifier) @variable)
+
+(regex_as_pattern
+  (identifier
+    (lowercase_identifier) @variable))
+
+(lexscan_case_pattern
+  (lowercase_identifier) @variable)
+
+(regex_match_binding
+  "="
+  (identifier
+    (lowercase_identifier) @variable))
+
+(regex_match_binding
+  (label
+    (lowercase_identifier) @variable))
+
+(regex_match_binding
+  (lowercase_identifier) @variable.other.member
+  "=")
+
 (let_expression
   (lowercase_identifier) @variable)
 
@@ -309,6 +335,7 @@
   "!="
   "&&"
   "||"
+  "=~"
   "|>"
   "=>"
   "->"
@@ -352,6 +379,7 @@
   "with"
   "as"
   "is"
+  "lexmatch"
   "lexmatch?"
   "lexscan"
   "using"
@@ -411,7 +439,7 @@
 ] @keyword.control.exception
 
 ((lowercase_identifier) @keyword
-  (#any-of? @keyword "import" "using" "proof_assert" "proof_let" "defer" "lexmatch" "recur"))
+  (#any-of? @keyword "import" "using" "proof_assert" "proof_let" "defer" "recur"))
 
 ((lowercase_identifier) @keyword.control.exception
   (#eq? @keyword.control.exception "except"))
@@ -462,6 +490,14 @@
 (string_literal) @string
 
 (regex_literal) @string.regexp
+
+(lexmatch_simple_pattern
+  (atomic_pattern
+    (literal
+      [
+        (string_literal)
+        (bytes_literal)
+      ] @string.regexp)))
 
 (multiline_string_literal) @string
 

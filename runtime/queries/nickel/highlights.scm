@@ -84,7 +84,13 @@
   "match"
 ] @keyword.control.conditional
 
-"import" @keyword.control.import
+[
+  "import"
+  "as"
+] @keyword.control.import
+
+(applicative
+  package: (ident) @namespace)
 
 (infix_expr
   op: (_) @operator)

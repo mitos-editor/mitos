@@ -161,6 +161,8 @@
 
 (self) @variable.builtin
 
+(comment) @comment
+
 ((comment)+ @comment.block.documentation
   .
   [
@@ -179,8 +181,6 @@
     (alias)
     (const_assign)
   ])
-
-(comment) @comment
 
 ; Operators and punctuation
 [
@@ -307,3 +307,6 @@
   (generic_instance_type)
   (generic_type)
 ] @type
+
+(constant
+  "::" @punctuation.delimiter)
