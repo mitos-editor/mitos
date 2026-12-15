@@ -67,6 +67,38 @@
   (#any-of? @_fn "system" "popen")
   (#set! injection.language "bash"))
 
+; Match json.loads function that takes JSON string literals
+; https://docs.python.org/3/library/json.html
+; e.g.
+; ```python
+; json.loads('{"key": "value"}')
+; ```
+(call
+  function: (attribute
+    object: (identifier) @_module
+    (#eq? @_module "json")
+    attribute: (identifier) @_function)
+  arguments: (argument_list
+    .
+    (string
+      (string_content) @injection.content))
+  (#eq? @_function "loads")
+  (#set! injection.language "json"))
+
+; Match imported json.loads
+; e.g.
+; ```python
+; from json import loads
+; loads('{"key": "value"}')
+; ```
+(call
+  function: (identifier) @_fn
+  arguments: (argument_list
+    (string
+      (string_content) @injection.content))
+  (#eq? @_fn "loads")
+  (#set! injection.language "json"))
+
 ; Match all 9 functions in the `re` module from the standard library that
 ; that takes a regex pattern as first argument.
 ; https://docs.python.org/3/library/re.html#functions
