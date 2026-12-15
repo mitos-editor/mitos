@@ -99,6 +99,57 @@
   (#eq? @_fn "loads")
   (#set! injection.language "json"))
 
+; Match xml.etree.ElementTree functions that take XML string literals
+; https://docs.python.org/3/library/xml.etree.elementtree.html
+; e.g.
+; ```python
+; ET.fromstring("<root><child>content</child></root>")
+; ET.XML("<tag attr='value'/>")
+; ```
+(call
+  function: (attribute
+    object: (identifier) @_module
+    (#eq? @_module "xml.etree.ElementTree")
+    attribute: (identifier) @_function)
+  arguments: (argument_list
+    .
+    (string
+      (string_content) @injection.content))
+  (#any-of? @_function "fromstring" "XML")
+  (#set! injection.language "xml"))
+
+; Match imported ElementTree functions
+; e.g.
+; ```python
+; from xml.etree.ElementTree import fromstring, XML
+; fromstring("<element>data</element>")
+; XML("<selfclosing/>")
+; ```
+(call
+  function: (identifier) @_fn
+  arguments: (argument_list
+    (string
+      (string_content) @injection.content))
+  (#any-of? @_fn "fromstring" "XML")
+  (#set! injection.language "xml"))
+
+; Also match ET alias pattern
+; e.g.
+; ```python
+; import xml.etree.ElementTree as ET
+; ET.fromstring("<root/>")
+; ```
+(call
+  function: (attribute
+    object: (identifier) @_alias
+    attribute: (identifier) @_function)
+  arguments: (argument_list
+    .
+    (string
+      (string_content) @injection.content))
+  (#any-of? @_function "fromstring" "XML")
+  (#set! injection.language "xml"))
+
 ; Match all 9 functions in the `re` module from the standard library that
 ; that takes a regex pattern as first argument.
 ; https://docs.python.org/3/library/re.html#functions
