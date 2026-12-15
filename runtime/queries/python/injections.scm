@@ -188,6 +188,23 @@
   (#eq? @_fn "parseString")
   (#set! injection.language "xml"))
 
+; Match builtin eval and exec functions that take Python code string literals
+; https://docs.python.org/3/library/functions.html#eval
+; https://docs.python.org/3/library/functions.html#exec
+; e.g.
+; ```python
+; eval("1 + 2")
+; exec("x = 1\\ny = 2")
+; ```
+(call
+  function: (identifier) @_fn
+  arguments: (argument_list
+    .
+    (string
+      (string_content) @injection.content))
+  (#any-of? @_fn "eval" "exec")
+  (#set! injection.language "python"))
+
 ; Match all 9 functions in the `re` module from the standard library that
 ; that takes a regex pattern as first argument.
 ; https://docs.python.org/3/library/re.html#functions
