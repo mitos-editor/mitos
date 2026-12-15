@@ -12,6 +12,11 @@
   .
   (symbol) @function)
 
+((apply_stmt
+  .
+  (symbol) @function.builtin)
+  (#any-of? @function.builtin "+." "-." "*." "/." "flt" "flt?" "trunc"))
+
 ; Quasiquote template head (constructed application)
 (quasi_list
   .
@@ -99,6 +104,8 @@
 (comment) @comment
 
 (number) @constant.numeric
+
+(float) @constant.numeric.float
 
 (string) @string
 

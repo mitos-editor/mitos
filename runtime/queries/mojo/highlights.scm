@@ -239,6 +239,7 @@
 
 [
   "as"
+  "__as"
   "assert"
   "await"
   "__await"
@@ -252,6 +253,7 @@
   "elif"
   "else"
   "case"
+  "guard"
   "__guard"
 ] @keyword.control.conditional
 
@@ -294,6 +296,9 @@
   "__async"
   "class"
   "struct"
+  "enum"
+  "__enum"
+  "union"
   "__union"
   "trait"
   "comptime"
@@ -321,11 +326,18 @@
   "ref"
   "var"
   "comptime"
+  "__accesses"
 ] @keyword.storage.modifier
+
+(origin_access
+  "none" @keyword.storage.modifier)
 
 ((identifier) @type.builtin
   (#match? @type.builtin
     "^(BaseException|Exception|ArithmeticError|BufferError|LookupError|AssertionError|AttributeError|EOFError|FloatingPointError|GeneratorExit|ImportError|ModuleNotFoundError|IndexError|KeyError|KeyboardInterrupt|MemoryError|NameError|NotImplementedError|OSError|OverflowError|RecursionError|ReferenceError|RuntimeError|StopIteration|StopAsyncIteration|SyntaxError|IndentationError|TabError|SystemError|SystemExit|TypeError|UnboundLocalError|UnicodeError|UnicodeEncodeError|UnicodeDecodeError|UnicodeTranslateError|ValueError|ZeroDivisionError|EnvironmentError|IOError|WindowsError|BlockingIOError|ChildProcessError|ConnectionError|BrokenPipeError|ConnectionAbortedError|ConnectionRefusedError|ConnectionResetError|FileExistsError|FileNotFoundError|InterruptedError|IsADirectoryError|NotADirectoryError|PermissionError|ProcessLookupError|TimeoutError|Warning|UserWarning|DeprecationWarning|PendingDeprecationWarning|SyntaxWarning|RuntimeWarning|FutureWarning|ImportWarning|UnicodeWarning|BytesWarning|ResourceWarning)$"))
+
+(enum_definition
+  name: (identifier) @type)
 
 (trait_definition
   name: (identifier) @type)

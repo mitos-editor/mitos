@@ -1,35 +1,48 @@
-(class_def
-  name: (_)
-  (_) @class.inside) @class.around
+; Leading comments can be siblings of the expressions body.
+[
+  (class_def
+    [
+      (comment)
+      (expressions)
+    ]* @class.inside)
+  (struct_def
+    [
+      (comment)
+      (expressions)
+    ]* @class.inside)
+  (module_def
+    [
+      (comment)
+      (expressions)
+    ]* @class.inside)
+  (lib_def
+    [
+      (comment)
+      (expressions)
+    ]* @class.inside)
+  (enum_def
+    [
+      (comment)
+      (expressions)
+    ]* @class.inside)
+] @class.around
 
-(struct_def
-  name: (_)
-  (_) @class.inside) @class.around
-
-(module_def
-  name: (_)
-  (_) @class.inside) @class.around
-
-(lib_def
-  name: (_)
-  (_) @class.inside) @class.around
-
-(enum_def
-  name: (_)
-  (_) @class.inside) @class.around
-
-(block
-  params: (_) @parameter.inside) @parameter.around
+(param_list
+  ([
+    (param)
+    (splat_param)
+    (double_splat_param)
+    (block_param)
+    (fun_param)
+  ] @parameter.inside
+    .
+    ","? @parameter.around) @parameter.around)
 
 (method_def
-  params: (_) @parameter.inside) @parameter.around
-
-(method_def
-  name: (_)
-  (_) @function.inside) @function.around
+  body: (_)? @function.inside) @function.around
 
 (block
-  (_) @function.inside) @function.around
+  body: (_)? @function.inside) @function.around
 
 (comment) @comment.inside
 
