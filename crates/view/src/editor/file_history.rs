@@ -17,6 +17,14 @@ use crate::{Document, DocumentId, ViewId};
 const MAX_FILES: usize = 100;
 const MAX_PATH_BYTES: usize = 1024;
 
+fn is_git_edit_file(path: &Path) -> bool {
+    // Git reuses these paths for different messages and rebase plans.
+    matches!(
+        path.file_name().and_then(|name| name.to_str()),
+        Some("COMMIT_EDITMSG" | "MERGE_MSG" | "TAG_EDITMSG" | "git-rebase-todo")
+    )
+}
+
 #[derive(Clone, Deserialize, Serialize)]
 struct Entry {
     path: OsString,
@@ -110,7 +118,7 @@ impl Editor {
         entries
             .into_iter()
             .map(|entry| (PathBuf::from(entry.path), entry.position.row()))
-            .filter(|(path, _)| path.is_absolute())
+            .filter(|(path, _)| path.is_absolute() && !is_git_edit_file(path))
             .collect()
     }
 
@@ -119,6 +127,9 @@ impl Editor {
             return;
         };
         let Some(path) = document.path() else { return };
+        if is_git_edit_file(path) {
+            return;
+        }
         let entry = history
             .pending
             .iter()
@@ -141,7 +152,9 @@ impl Editor {
         if document.is_binary() {
             return;
         }
-        if let (Some(path), Some(selection)) = (document.path(), document.try_selection(view)) {
+        if let (Some(path), Some(selection)) = (document.path(), document.try_selection(view))
+            && !is_git_edit_file(path)
+        {
             let text = document.text().slice(..);
             history.remember(
                 path,
@@ -179,6 +192,33 @@ mod tests {
     use super::*;
     use crate::editor::{tests::editor, Action};
     use editor_core::{movement::Direction, Transaction};
+
+    #[tokio::test]
+    async fn ignores_saved_history_for_git_edit_files() -> anyhow::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let path = stdx::path::canonicalize(directory.path()).join("COMMIT_EDITMSG");
+        let contents = "subject\n\nbody\n";
+        std::fs::write(&path, contents)?;
+        let position = TextPosition::capture(editor_core::Rope::from(contents).slice(..), 10);
+        let mut history = FileHistory::new(directory.path());
+        history.remember(&path, position.clone(), vec![position]);
+        history.flush();
+
+        let (mut editor, _store) = editor("#[|x]#\n");
+        editor.enable_file_history(directory.path());
+        editor.open(&path, Action::Replace)?;
+        let (view, doc) = current!(editor);
+        assert_eq!(
+            doc.selection(view.id)
+                .primary()
+                .cursor(doc.text().slice(..)),
+            0
+        );
+        assert_eq!(doc.edit_location(view.id, Direction::Backward, 1), None);
+        assert!(editor.recent_files().is_empty());
+        assert!(editor.file_history.as_ref().unwrap().pending.is_empty());
+        Ok(())
+    }
 
     #[tokio::test]
     async fn remembers_closed_files_without_overwriting_newer_visits_from_another_editor(
