@@ -150,6 +150,44 @@
   (#any-of? @_function "fromstring" "XML")
   (#set! injection.language "xml"))
 
+; Match xml.dom.minidom.parseString function that takes XML string literals
+; https://docs.python.org/3/library/xml.dom.minidom.html
+; e.g.
+; ```python
+; xml.dom.minidom.parseString("<root><child>content</child></root>")
+; ```
+(call
+  function: (attribute
+    object: (attribute
+      object: (attribute
+        object: (identifier) @_module
+        (#eq? @_module "xml")
+        attribute: (identifier) @_dom)
+      (#eq? @_dom "dom")
+      attribute: (identifier) @_minidom)
+    (#eq? @_minidom "minidom")
+    attribute: (identifier) @_function)
+  arguments: (argument_list
+    .
+    (string
+      (string_content) @injection.content))
+  (#eq? @_function "parseString")
+  (#set! injection.language "xml"))
+
+; Match imported minidom.parseString
+; e.g.
+; ```python
+; from xml.dom.minidom import parseString
+; parseString("<element attr='value'/>")
+; ```
+(call
+  function: (identifier) @_fn
+  arguments: (argument_list
+    (string
+      (string_content) @injection.content))
+  (#eq? @_fn "parseString")
+  (#set! injection.language "xml"))
+
 ; Match all 9 functions in the `re` module from the standard library that
 ; that takes a regex pattern as first argument.
 ; https://docs.python.org/3/library/re.html#functions
