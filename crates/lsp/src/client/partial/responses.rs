@@ -222,7 +222,8 @@ impl RawTokens {
         Ok(lsp::SemanticTokens {
             result_id: self.result_id,
             data: chunks
-                .iter().map(|chunk| lsp::SemanticToken {
+                .iter()
+                .map(|chunk| lsp::SemanticToken {
                     delta_line: chunk[0],
                     delta_start: chunk[1],
                     length: chunk[2],

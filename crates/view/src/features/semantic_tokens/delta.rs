@@ -60,7 +60,9 @@ fn apply(
     Some(lsp::SemanticTokens {
         result_id: delta.result_id,
         data: next
-            .as_chunks::<5>().0.iter()
+            .as_chunks::<5>()
+            .0
+            .iter()
             .map(|values| lsp::SemanticToken {
                 delta_line: values[0],
                 delta_start: values[1],
