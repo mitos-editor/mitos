@@ -204,6 +204,7 @@ skip-levels = 1
 | <span id="editorbuffer-picker-section"></span>Buffer picker | [Initial selection](./configuration.md#editorbuffer-picker) |
 | <span id="editorauto-pairs-section"></span>Delimiter pairing | [Auto-pairs](./configuration.md#editorauto-pairs) |
 | <span id="editorfilesauto-save-section"></span>Saving and reloading | [Files, buffers, and splits](./files.md#changes-made-outside-mitos) |
+| Sessions and recovery | [Reopen a workspace](./sessions.md#reopen-a-workspace) and [choose when to keep drafts](./sessions.md#choose-when-to-keep-drafts) |
 | <span id="editorsearch-section"></span>Search | [Search and replacement](./search.md) |
 | <span id="editorgutters-section"></span><span id="editorguttersline-numbers-section"></span><span id="editorguttersdiagnostics-section"></span><span id="editorguttersdiff-section"></span><span id="editorguttersspacer-section"></span><span id="editorgutterscode-action-hint-section"></span>Gutters | [Gutter layout](./configuration.md#editorgutters) |
 | <span id="editorindentsmart-tab-section"></span><span id="editorcompletionword-section"></span>Completion and Tab | [Completion and snippets](./completion.md) |

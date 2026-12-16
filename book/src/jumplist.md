@@ -2,17 +2,20 @@
 
 ## Using the jumplist
 
-To help with quick navigation, Mitos maintains a list of "jumps" called the jumplist.
-Whenever you make a significant movement (see next section), Mitos stores your selections from before the move as a jump.
-A jump serves as a kind of checkpoint, allowing you to jump to a separate location, make edits, and return to where you were with your previous selections.
-This way, the jumplist tracks both your previous location and your selections.
-You can manually save a jump by using `Ctrl-s`.
-To jump backward in the jumplist, use `Ctrl-o`; to go forward, use `Ctrl-i`. To view and select from the full jumplist, use `Space j` to open the jumplist picker.
+Use the jumplist to return to a place you visited, such as the call site you
+left when you jumped to a definition. A jump remembers the file, position, and
+selections you had before the move.
 
-If you want to keep a picker's current matched locations as a separate navigation list, use the [quicklist](./quicklist.md) instead.
+| Key | Action |
+| --- | --- |
+| `Ctrl-o` | Go back to an earlier jump |
+| `Ctrl-i` | Go forward to a later jump |
+| `Space j` | Choose a jump from the picker |
+| `Ctrl-s` | Save your current position as a jump in normal mode |
 
-Use `g;` and `g,` to move backward and forward through recent edit locations
-in the current file. File history remembers these locations across restarts.
+Each pane has its own jumplist. [Reopening a workspace](./sessions.md#reopen-a-workspace)
+restores jumps to files in that workspace. To collect a set of places to work
+through, use the [quicklist](./quicklist.md).
 
 ### What makes a jump
 The following is a non-exhaustive list of which actions add a jump to the jumplist:
@@ -41,3 +44,9 @@ The following is a non-exhaustive list of which actions add a jump to the jumpli
   - `Ctrl-s` manually creates a jump
   - Trying to close a modified buffer can switch you to that buffer and create a jump
   - The debugger can create jumps as you jump stack frames
+
+## Return to recent edits
+
+Use `g;` to go back to an edit in the current file and `g,` to move forward.
+[File history](./files.md#reopen-a-recent-file) remembers these locations when
+you reopen the file.

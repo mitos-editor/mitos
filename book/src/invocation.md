@@ -2,6 +2,12 @@
 
 The executable is `ms`. Run `ms --help` for the available flags.
 
+## Pick up where you left off
+
+Run `ms` without a file or directory argument to resume a workspace.
+Use `ms --no-restore` for one run with workspace restore, draft recovery, and
+terminal resume turned off. See [Sessions and recovery](./sessions.md).
+
 ## Open files and directories
 
 ```sh
@@ -49,6 +55,7 @@ for the editor interface.
 | Flag | Purpose |
 | --- | --- |
 | `--tutor` | Open the interactive tutorial |
+| `--no-restore` | Skip [session restore and recovery](./sessions.md) for this run |
 | `-c <file>` / `--config <file>` | Use another `config.toml` |
 | `--health [category]` | Check setup; use a language name, `clipboard`, `languages`, `all-languages`, or `all` |
 | `--summary` | With `--health`, hide routine paths, arguments, and capability lists |

@@ -1,7 +1,3 @@
-[
-  (for_statement)
-] @indent
+(for_statement) @indent
 
-[
-  "NEXT"
-] @outdent
+"NEXT" @outdent

@@ -59,6 +59,14 @@ impl ui::menu::Item for CodeLensCommand {
     }
 }
 
+impl ui::menu::Item for lsp::ColorPresentation {
+    type Data = ();
+
+    fn format(&self, _: &Self::Data) -> Row<'_> {
+        Row::new([self.label.as_str()])
+    }
+}
+
 fn command_row<'a>(title: &'a str, tooltip: Option<&str>, llm_generated: bool) -> Row<'a> {
     let mut title = Line::from(title);
     if llm_generated {
@@ -750,6 +758,55 @@ pub(super) mod typed {
     use anyhow::anyhow;
     use language_config::LanguageServerFeature;
     use serde_json::Value;
+
+    pub(in crate::commands) fn color_presentation(
+        cx: &mut compositor::Context,
+        _args: Args,
+    ) -> anyhow::Result<compositor::Callback> {
+        use view::features::document_colors::request_color_presentations;
+
+        const ID: &str = "color-presentation";
+        let (context, future) = request_color_presentations(cx.editor)?;
+        let pending = ui::Pending::new(
+            ID,
+            "Loading color presentations...",
+            cx.editor.redraw().clone(),
+            future,
+            move |compositor, cx, result| {
+                if !context.is_current(cx.editor) {
+                    return false;
+                }
+                let mut presentations = match result {
+                    Ok(presentations) => presentations,
+                    Err(error) => {
+                        cx.editor.set_error(|| error.to_string());
+                        return false;
+                    }
+                };
+                let mut menu = ui::Menu::new(
+                    std::mem::take(&mut presentations.items),
+                    (),
+                    move |editor, choice, event| {
+                        if event == ui::PromptEvent::Validate
+                            && let Some(choice) = choice
+                            && let Err(error) = presentations.apply(editor, &context, choice)
+                        {
+                            editor.set_error(|| error.to_string());
+                        }
+                    },
+                );
+                menu.move_down();
+                let popup = ui::Popup::new(ID, menu)
+                    .with_scrollbar(false)
+                    .auto_close(true);
+                compositor.replace_or_push(ID, popup);
+                true
+            },
+        );
+        Ok(Box::new(move |compositor, _| {
+            compositor.replace_or_push(ID, pending);
+        }))
+    }
 
     #[cold]
     pub(in crate::commands) fn lsp_workspace_command(

@@ -6,5 +6,8 @@
 (identifier) @local.reference
 
 ; Member names and named argument labels do not resolve as locals.
-(dotted_identifier (identifier) @_ .)
-(map_item key: (identifier) @_)
+(dotted_identifier
+  (identifier) @_ .)
+
+(map_item
+  key: (identifier) @_)

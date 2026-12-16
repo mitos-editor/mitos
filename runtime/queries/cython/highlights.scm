@@ -1,84 +1,103 @@
 ; Punctuation
+[
+  ","
+  "."
+  ":"
+  ";"
+  (ellipsis)
+] @punctuation.delimiter
 
-["," "." ":" ";" (ellipsis)] @punctuation.delimiter
-["(" ")" "[" "]" "{" "}"] @punctuation.bracket
+[
+  "("
+  ")"
+  "["
+  "]"
+  "{"
+  "}"
+] @punctuation.bracket
+
 (interpolation
   "{" @punctuation.special
   "}" @punctuation.special)
 
 ; Identifier naming conventions
-
 (identifier) @variable
 
 ((identifier) @constructor
- (#match? @constructor "^[A-Z]"))
+  (#match? @constructor "^[A-Z]"))
 
 ((identifier) @constant
- (#match? @constant "^[A-Z][A-Z_]*$"))
+  (#match? @constant "^[A-Z][A-Z_]*$"))
 
 ; Member access. Placed before the call rules below so a method call
 ; `obj.m()` is reclaimed as @function.method, while a plain `obj.attr`
 ; access stays a member.
-(attribute attribute: (identifier) @variable.other.member)
+(attribute
+  attribute: (identifier) @variable.other.member)
 
 ; Function calls
-
 (decorator) @function
 
 (call
-  function: (attribute attribute: (identifier) @function.method.call))
+  function: (attribute
+    attribute: (identifier) @function.method.call))
+
 (call
   function: (identifier) @function.call)
 
 ; Builtin functions
-
 ((call
   function: (identifier) @function.builtin.call)
- (#any-of?
-   @function.builtin.call
-   "abs" "all" "any" "ascii" "bin" "bool" "breakpoint" "bytearray" "bytes" "callable" "chr" "classmethod" "compile" "complex" "delattr" "dict" "dir" "divmod" "enumerate" "eval" "exec" "filter" "float" "format" "frozenset" "getattr" "globals" "hasattr" "hash" "help" "hex" "id" "input" "int" "isinstance" "issubclass" "iter" "len" "list" "locals" "map" "max" "memoryview" "min" "next" "object" "oct" "open" "ord" "pow" "print" "property" "range" "repr" "reversed" "round" "set" "setattr" "slice" "sorted" "staticmethod" "str" "sum" "super" "tuple" "type" "vars" "zip" "__import__"))
+  (#any-of? @function.builtin.call
+    "abs" "all" "any" "ascii" "bin" "bool" "breakpoint" "bytearray" "bytes" "callable" "chr"
+    "classmethod" "compile" "complex" "delattr" "dict" "dir" "divmod" "enumerate" "eval" "exec"
+    "filter" "float" "format" "frozenset" "getattr" "globals" "hasattr" "hash" "help" "hex" "id"
+    "input" "int" "isinstance" "issubclass" "iter" "len" "list" "locals" "map" "max" "memoryview"
+    "min" "next" "object" "oct" "open" "ord" "pow" "print" "property" "range" "repr" "reversed"
+    "round" "set" "setattr" "slice" "sorted" "staticmethod" "str" "sum" "super" "tuple" "type"
+    "vars" "zip" "__import__"))
 
 ; Types
-
 (maybe_typed_name
-  type: ((_) @type))
+  type: (_) @type)
 
 (type
   (identifier) @type)
 
 (c_type
-  type: ((_) @type))
+  type: (_) @type)
+
 (c_type
-  ((identifier) @type))
+  (identifier) @type)
+
 (c_type
-  ((int_type) @type))
+  (int_type) @type)
 
 (maybe_typed_name
-  name: ((identifier) @variable))
+  name: (identifier) @variable)
 
 ; Function definitions
-
 (function_definition
   name: (identifier) @function.definition)
 
 (cdef_statement
   (cvar_def
     (maybe_typed_name
-      name: ((identifier) @function))
+      name: (identifier) @function)
     (c_function_definition)))
 
 (cvar_decl
   (c_type
-    ([(identifier) (int_type)]))
+    [
+      (identifier)
+      (int_type)
+    ])
   (c_name
-    ((identifier) @function))
+    (identifier) @function)
   (c_function_definition))
 
 ; Literals
-
-[
-  (none)
-] @constant.builtin
+(none) @constant.builtin
 
 [
   (true)
@@ -86,10 +105,13 @@
 ] @constant.builtin.boolean
 
 (integer) @constant.numeric.integer
+
 (float) @constant.numeric.float
 
 (comment) @comment
+
 (string) @string
+
 (escape_sequence) @constant.character.escape
 
 (interpolation
@@ -138,7 +160,7 @@
   "is"
   "not"
   "or"
- "@"
+  "@"
 ] @operator
 
 [
@@ -173,7 +195,6 @@
   "yield"
   "match"
   "case"
-
   ; cython-specific
   "cdef"
   "cpdef"

@@ -12,6 +12,8 @@ mode also accepts unmatched brackets and other regex punctuation as ordinary tex
 
 History navigation (`Up`/`Down` or `Ctrl-p`/`Ctrl-n`) restores both the entered text
 and its syntax. Returning from history restores the draft's text and syntax.
+Mitos remembers searches across restarts by default. To turn this off, set
+[`search = false`](./configuration.md#editorhistory) under `[editor.history]`.
 `Enter` in an empty prompt repeats the previous search with its original syntax;
 `Right` inserts that search for editing. `Tab` completes history entries in the
 current syntax. `n` and `N` preserve literal matching after the prompt closes.

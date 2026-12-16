@@ -63,9 +63,25 @@
 
 "..." @punctuation
 
-["," "." ":" "::" ";" "->"] @punctuation.delimiter
+[
+  ","
+  "."
+  ":"
+  "::"
+  ";"
+  "->"
+] @punctuation.delimiter
 
-["(" ")" "[" "]" "{" "}" "[[" "]]"] @punctuation.bracket
+[
+  "("
+  ")"
+  "["
+  "]"
+  "{"
+  "}"
+  "[["
+  "]]"
+] @punctuation.bracket
 
 [
   "+"
@@ -104,31 +120,46 @@
   "?"
 ] @operator
 
-(conditional_expression ":" @operator) ; After punctuation
+(conditional_expression
+  ":" @operator) ; After punctuation
 
-(pointer_declarator "*" @type.builtin) ; After Operators
-(abstract_pointer_declarator "*" @type.builtin)
+(pointer_declarator
+  "*" @type.builtin) ; After Operators
 
+(abstract_pointer_declarator
+  "*" @type.builtin)
 
-[(true) (false)] @constant.builtin.boolean
+[
+  (true)
+  (false)
+] @constant.builtin.boolean
 
 ; C enumerators are integer constants; colour the definition the same as a use
 ; site (a SCREAMING_SNAKE reference resolves to @constant above), not as a
 ; distinct enum variant. C++ overrides this to keep @type.enum.variant.
-(enumerator name: (identifier) @constant)
+(enumerator
+  name: (identifier) @constant)
 
 (string_literal) @string
+
 (system_lib_string) @string
 
 (null) @constant.builtin
+
 (number_literal) @constant.numeric
+
 (char_literal) @constant.character
+
 (escape_sequence) @constant.character.escape
 
 (field_identifier) @variable.other.member
+
 (statement_identifier) @label
+
 (type_identifier) @type
+
 (primitive_type) @type.builtin
+
 (sized_type_specifier) @type.builtin
 
 ; `typedef ... Name;` — the introduced name
@@ -137,39 +168,52 @@
 
 (call_expression
   function: (identifier) @function.call)
+
 (call_expression
   function: (field_expression
     field: (field_identifier) @function.call))
-(call_expression (argument_list (identifier) @variable))
+
+(call_expression
+  (argument_list
+    (identifier) @variable))
+
 (function_declarator
-  declarator: [(identifier) (field_identifier)] @function.declaration)
+  declarator: [
+    (identifier)
+    (field_identifier)
+  ] @function.declaration)
 
 ; GCC builtins, e.g. __builtin_expect
 ((call_expression
   function: (identifier) @function.builtin.call)
- (#match? @function.builtin.call "^__builtin_"))
+  (#match? @function.builtin.call "^__builtin_"))
 
 ; Up to 6 layers of declarators
 (parameter_declaration
   declarator: (identifier) @variable.parameter)
+
 (parameter_declaration
   (_
     (identifier) @variable.parameter))
+
 (parameter_declaration
   (_
     (_
       (identifier) @variable.parameter)))
+
 (parameter_declaration
   (_
     (_
       (_
         (identifier) @variable.parameter))))
+
 (parameter_declaration
   (_
     (_
       (_
         (_
           (identifier) @variable.parameter)))))
+
 (parameter_declaration
   (_
     (_
@@ -199,19 +243,67 @@
 
 ; Builtin/predefined constants and macros.
 ((identifier) @constant.builtin
- (#any-of? @constant.builtin
-   "stderr" "stdin" "stdout"
-   "__FILE__" "__LINE__" "__DATE__" "__TIME__" "__func__"
-   "__FUNCTION__" "__PRETTY_FUNCTION__" "__BASE_FILE__"
-   "__STDC__" "__STDC_VERSION__" "__STDC_HOSTED__"
-   "__VA_ARGS__" "__VA_OPT__" "__cplusplus"))
+  (#any-of? @constant.builtin
+    "stderr" "stdin" "stdout" "__FILE__" "__LINE__" "__DATE__" "__TIME__" "__func__" "__FUNCTION__"
+    "__PRETTY_FUNCTION__" "__BASE_FILE__" "__STDC__" "__STDC_VERSION__" "__STDC_HOSTED__"
+    "__VA_ARGS__" "__VA_OPT__" "__cplusplus"))
 
 (comment) @comment
 
 ; Definitions, including pointer-returning declarators.
-(function_definition declarator: (function_declarator declarator: [(identifier) (field_identifier)] @function.definition))
-(function_definition declarator: (_ declarator: (function_declarator declarator: [(identifier) (field_identifier)] @function.definition)))
-(function_definition declarator: (_ declarator: (_ declarator: (function_declarator declarator: [(identifier) (field_identifier)] @function.definition))))
-(function_definition declarator: (_ declarator: (_ declarator: (_ declarator: (function_declarator declarator: [(identifier) (field_identifier)] @function.definition)))))
-(function_definition declarator: (_ declarator: (_ declarator: (_ declarator: (_ declarator: (function_declarator declarator: [(identifier) (field_identifier)] @function.definition))))))
-(function_definition declarator: (_ declarator: (_ declarator: (_ declarator: (_ declarator: (_ declarator: (function_declarator declarator: [(identifier) (field_identifier)] @function.definition)))))))
+(function_definition
+  declarator: (function_declarator
+    declarator: [
+      (identifier)
+      (field_identifier)
+    ] @function.definition))
+
+(function_definition
+  declarator: (_
+    declarator: (function_declarator
+      declarator: [
+        (identifier)
+        (field_identifier)
+      ] @function.definition)))
+
+(function_definition
+  declarator: (_
+    declarator: (_
+      declarator: (function_declarator
+        declarator: [
+          (identifier)
+          (field_identifier)
+        ] @function.definition))))
+
+(function_definition
+  declarator: (_
+    declarator: (_
+      declarator: (_
+        declarator: (function_declarator
+          declarator: [
+            (identifier)
+            (field_identifier)
+          ] @function.definition)))))
+
+(function_definition
+  declarator: (_
+    declarator: (_
+      declarator: (_
+        declarator: (_
+          declarator: (function_declarator
+            declarator: [
+              (identifier)
+              (field_identifier)
+            ] @function.definition))))))
+
+(function_definition
+  declarator: (_
+    declarator: (_
+      declarator: (_
+        declarator: (_
+          declarator: (_
+            declarator: (function_declarator
+              declarator: [
+                (identifier)
+                (field_identifier)
+              ] @function.definition)))))))

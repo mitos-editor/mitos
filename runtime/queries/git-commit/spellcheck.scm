@@ -4,7 +4,8 @@
   (message_line)
 ] @spell
 
-(breaking_change (value) @spell)
+(breaking_change
+  (value) @spell)
 
 [
   (prefix)

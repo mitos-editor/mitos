@@ -21,9 +21,11 @@
   "PageUp"
   "PageDown"
   "Hide"
-  "Show" ] @keyword
+  "Show"
+] @keyword
 
-[ "Shell"
+[
+  "Shell"
   "FontFamily"
   "FontSize"
   "Framerate"
@@ -41,16 +43,34 @@
   "MarginFill"
   "WindowBar"
   "WindowBarSize"
-  "CursorBlink" ] @type
+  "CursorBlink"
+] @type
 
-[ "@" ] @operator
-[(control) (alt) (shift)] @function.macro
+"@" @operator
+
+[
+  (control)
+  (alt)
+  (shift)
+] @function.macro
+
 (float) @constant.numeric.float
+
 (integer) @constant.numeric.integer
+
 (comment) @comment
-[(string) (json)] @string
+
+[
+  (string)
+  (json)
+] @string
+
 (regex) @string.regexp
+
 (path) @string.special.path
+
 (time) @string.special.symbol
+
 (boolean) @constant.builtin.boolean
+
 (waitOn) @keyword

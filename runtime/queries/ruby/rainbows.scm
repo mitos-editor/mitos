@@ -5,7 +5,9 @@
   (block_parameters)
   (parenthesized_statements)
   (element_reference)
-  (argument_list "(" ")")
+  (argument_list
+    "("
+    ")")
   (block)
   (destructured_left_assignment)
   (interpolation)
@@ -19,10 +21,14 @@
 
 [
   "#{"
-  "{" "}"
-  "(" ")"
-  "%w(" "%i("
-  "[" "]"
+  "{"
+  "}"
+  "("
+  ")"
+  "%w("
+  "%i("
+  "["
+  "]"
   "|"
   "/"
 ] @rainbow.bracket

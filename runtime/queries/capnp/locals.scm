@@ -1,5 +1,4 @@
 ; Scopes
-
 [
   (message)
   (annotation_targets)
@@ -17,19 +16,20 @@
 ] @local.scope
 
 ; References
-
 [
   (extend_type)
   (field_type)
 ] @local.reference
-(custom_type (type_identifier) @local.reference)
+
+(custom_type
+  (type_identifier) @local.reference)
+
 (custom_type
   (generics
-    (generic_parameters 
+    (generic_parameters
       (generic_identifier) @local.reference)))
 
 ; Definitions
-
 [
   (param_identifier)
   (return_identifier)

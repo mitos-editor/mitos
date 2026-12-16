@@ -8,16 +8,13 @@
 ] @local.scope
 
 (_
-  parameter_name: (name) @local.definition.variable.parameter
-)
+  parameter_name: (name) @local.definition.variable.parameter)
 
 (binding
-  variable_name: (name) @local.definition.variable
-)
+  variable_name: (name) @local.definition.variable)
 
-(var 
-  variable_name: (name) @local.reference
-)
+(var
+  variable_name: (name) @local.reference)
 
 ; (call_stmt
 ;   .

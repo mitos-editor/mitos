@@ -1,5 +1,4 @@
 ; Scopes
-
 [
   (method_declaration)
   (creation_method_declaration)
@@ -13,7 +12,6 @@
 ] @local.scope
 
 ; Definitions
-
 (parameter
   (identifier) @local.definition.variable.parameter)
 
@@ -34,7 +32,6 @@
     (identifier) @local.definition.variable))
 
 ; References
-
 (identifier) @local.reference
 
 ; In `a.b`, `b` is a member access rather than a variable reference. A bare name

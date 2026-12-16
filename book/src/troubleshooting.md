@@ -1,5 +1,8 @@
 # Troubleshooting
 
+If Mitos closed unexpectedly, see [Recover unsaved edits](./sessions.md#recover-unsaved-edits)
+or [Recover a layout](./sessions.md#recover-a-layout).
+
 Start with Mitos' built-in health check:
 
 ```sh

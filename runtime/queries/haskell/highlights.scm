@@ -35,7 +35,7 @@
 
 (comment) @comment
 
-((haddock) @comment.line.documentation)
+(haddock) @comment.line.documentation
 
 ; ----------------------------------------------------------------------------
 ; Punctuation
@@ -100,7 +100,6 @@
 ;   (module) @constructor)
 ;   .
 ;   (module))
-
 (module
   (module_id) @namespace)
 
@@ -132,10 +131,15 @@
 ; ----------------------------------------------------------------------------
 ; Functions and variables
 [
-  (decl/function name: (variable) @function)
-  (decl/bind name: (variable) @function)
-  (decl/signature name: (variable) @function)
-  (decl/signature names: (binding_list (variable) @function))
+  (decl/function
+    name: (variable) @function)
+  (decl/bind
+    name: (variable) @function)
+  (decl/signature
+    name: (variable) @function)
+  (decl/signature
+    names: (binding_list
+      (variable) @function))
 ]
 
 (decl/bind
@@ -152,10 +156,12 @@
   type: (type))
   .
   [
-    (decl/function name: (variable) @variable)
-    (decl/bind name: (variable) @variable)
+    (decl/function
+      name: (variable) @variable)
+    (decl/bind
+      name: (variable) @variable)
   ]
-    match: (_)
+  match: (_)
   (#eq? @_name @variable))
 
 ; but consider a type that involves 'IO' a decl/function
@@ -172,10 +178,12 @@
   (#eq? @_type "IO"))
   .
   [
-    (decl/function name: (variable) @function)
-    (decl/bind name: (variable) @function)
+    (decl/function
+      name: (variable) @function)
+    (decl/bind
+      name: (variable) @function)
   ]
-    match: (_)
+  match: (_)
   (#eq? @_name @function))
 
 ((decl/signature) @function
@@ -231,10 +239,10 @@
 
 ; decl/function calls with infix operators
 ([
-    (expression/variable) @function
-    (expression/qualified
-      (variable) @function)
-  ]
+  (expression/variable) @function
+  (expression/qualified
+    (variable) @function)
+]
   .
   (operator) @_op
   (#any-of? @_op "$" "<$>" ">>=" "=<<"))
@@ -243,7 +251,8 @@
 ((infix
   [
     (operator)
-    (infix_id (variable))
+    (infix_id
+      (variable))
   ] ; infix or `func`
   .
   [
@@ -256,12 +265,11 @@
   (#any-of? @_op "$" "<$>" "=<<"))
 
 ; decl/function composition, arrows, monadic composition (lhs)
-(
-  [
-    (expression/variable) @function
-    (expression/qualified
-      (variable) @function)
-  ]
+([
+  (expression/variable) @function
+  (expression/qualified
+    (variable) @function)
+]
   .
   (operator) @_op
   (#any-of? @_op "." ">>>" "***" ">=>" "<=<"))
@@ -270,7 +278,8 @@
 ((infix
   [
     (operator)
-    (infix_id (variable))
+    (infix_id
+      (variable))
   ] ; infix or `func`
   .
   [
@@ -375,7 +384,6 @@
 
 (type/star) @type
 
-
 (constructor) @constructor
 
 ; True or False
@@ -432,7 +440,6 @@
 
 ; ----------------------------------------------------------------------------
 ; Fields
-
 (field_name
   (variable) @variable.other.member)
 
@@ -441,7 +448,6 @@
   .
   (children
     (variable) @variable.other.member))
-
 
 ; ----------------------------------------------------------------------------
 ; Spell checking

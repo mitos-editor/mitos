@@ -39,16 +39,26 @@ impl ConfigSources {
     /// Read global then permitted workspace languages, preserving best-effort I/O.
     /// Diagnostics are returned even if a permitted source fails to parse.
     pub fn languages(&self) -> LanguageSources {
-        self.languages_from(crate::lang_config_file())
+        self.languages_with_defaults(&[])
     }
 
-    fn languages_from(&self, global: PathBuf) -> LanguageSources {
+    /// Merge extra defaults after the built-in configuration and before user settings.
+    /// Later defaults take precedence over earlier ones.
+    pub fn languages_with_defaults(&self, defaults: &[toml::Value]) -> LanguageSources {
+        self.languages_from(crate::lang_config_file(), defaults)
+    }
+
+    fn languages_from(&self, global: PathBuf, defaults: &[toml::Value]) -> LanguageSources {
         let local = self.workspace.root().join(".mitos/languages.toml");
         let skipped = (!self.local_allowed && local.exists()).then_some(SkippedConfig(local));
+        let base = defaults
+            .iter()
+            .cloned()
+            .fold(default_lang_config(), migration::merge_languages);
         let value = std::iter::once(global)
             .chain(self.local_file("languages.toml"))
             .filter_map(|file| std::fs::read_to_string(file).ok())
-            .try_fold(default_lang_config(), |base, source| {
+            .try_fold(base, |base, source| {
                 toml::from_str(&source).map(|layer| migration::merge_languages(base, layer))
             });
         LanguageSources { value, skipped }
@@ -98,11 +108,11 @@ mod tests {
         let trust = WorkspaceTrust::new(Default::default(), root.join("trust"));
         let sources = ConfigSources::new(&workspace, &trust);
         assert!(sources.local_file("config.toml").is_none());
-        let report = sources.languages_from(global.clone());
+        let report = sources.languages_from(global.clone(), &[]);
         assert!(report.skipped.is_some());
         assert!(report.value.is_ok()); // Invalid untrusted content was never parsed.
         std::fs::write(&global, "also invalid [toml").unwrap();
-        let report = sources.languages_from(global.clone());
+        let report = sources.languages_from(global.clone(), &[]);
         assert!(report
             .skipped
             .unwrap()
@@ -111,7 +121,7 @@ mod tests {
         assert!(report.value.is_err());
         std::fs::remove_file(&global).unwrap();
         trust.trust(workspace.root()).unwrap();
-        let report = ConfigSources::new(&workspace, &trust).languages_from(global);
+        let report = ConfigSources::new(&workspace, &trust).languages_from(global, &[]);
         assert!(report.skipped.is_none());
         assert!(report.value.is_err()); // The same content is rejected when explicitly trusted.
     }
@@ -128,17 +138,31 @@ mod tests {
         let workspace = ResolvedWorkspace::resolve(root);
         let trust = WorkspaceTrust::fully_trusted(root.join("trust"));
         let sources = ConfigSources::new(&workspace, &trust);
-        let value = sources.languages_from(global.clone()).value.unwrap();
+        let defaults = [
+            toml::from_str("[language-server.example]\ncommand='first'\nargs=['--stdio']").unwrap(),
+            toml::from_str("[language-server.example]\ncommand='second'").unwrap(),
+        ];
+        let load = |global| sources.languages_from(global, &defaults).value.unwrap();
+        let value = load(global.clone());
         assert_eq!(
             value["language-server"]["example"]["command"].as_str(),
             Some("local")
         );
+        assert_eq!(
+            value["language-server"]["example"]["args"][0].as_str(),
+            Some("--stdio")
+        );
         std::fs::remove_file(&local).unwrap();
         std::fs::create_dir(&local).unwrap();
-        let value = sources.languages_from(global).value.unwrap();
+        let value = load(global);
         assert_eq!(
             value["language-server"]["example"]["command"].as_str(),
             Some("global")
+        );
+        let value = load(root.join("missing.toml"));
+        assert_eq!(
+            value["language-server"]["example"]["command"].as_str(),
+            Some("second")
         );
     }
 }

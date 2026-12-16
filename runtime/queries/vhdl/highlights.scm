@@ -283,6 +283,9 @@
   (based_base) @type.builtin
   (based_float) @constant.numeric.float)
 
+(selected_name
+  (operator_symbol) @operator)
+
 (string_literal) @string
 
 (character_literal) @constant.character
@@ -374,4 +377,3 @@
     (_) @namespace))
 
 (library_type) @type.builtin
-

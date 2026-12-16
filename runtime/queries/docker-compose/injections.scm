@@ -8,5 +8,4 @@
   value: (block_node
     (block_scalar) @injection.content)
   (#eq? @_key "dockerfile_inline")
-  (#set! injection.language "dockerfile")
-)
+  (#set! injection.language "dockerfile"))

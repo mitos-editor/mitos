@@ -1,6 +1,5 @@
 ; SPDX-License-Identifier: Apache-2.0
 ; From aardappel/goose at 96bc6e2d0efaa1dd87ec1b645d9f6a799590c242.
-
 ; Scopes are direct parents of paired delimiters.
 [
   (block)
@@ -16,6 +15,7 @@
   (parenthesized_expression)
   (parenthesized_type)
   (function_type)
+  (yield_answers)
   (array_type)
   (slice_type)
   (array_literal)
@@ -30,15 +30,64 @@
   (const_for_initializer)
 ] @rainbow.scope
 
-["(" ")" "[" "]" "{" "}"] @rainbow.bracket
+[
+  "("
+  ")"
+  "["
+  "]"
+  "{"
+  "}"
+] @rainbow.bracket
 
 ; Angle brackets are also operators. Match them only in delimited contexts.
-(reference_type "<" ">") @rainbow.scope
-(type_parameters ["<" ">"] @rainbow.bracket)
-(type_arguments ["<" ">"] @rainbow.bracket)
-(const_for_types ["<" ">"] @rainbow.bracket)
-(const_query ["<" ">"] @rainbow.bracket)
-(reference_type ["<" ">"] @rainbow.bracket)
-(const_for_statement ["<" ">"] @rainbow.bracket)
-(const_for_initializer ["<" ">"] @rainbow.bracket)
-(const_for_arms ["<" ">"] @rainbow.bracket)
+(reference_type
+  "<"
+  ">") @rainbow.scope
+
+(type_parameters
+  [
+    "<"
+    ">"
+  ] @rainbow.bracket)
+
+(type_arguments
+  [
+    "<"
+    ">"
+  ] @rainbow.bracket)
+
+(const_for_types
+  [
+    "<"
+    ">"
+  ] @rainbow.bracket)
+
+(const_query
+  [
+    "<"
+    ">"
+  ] @rainbow.bracket)
+
+(reference_type
+  [
+    "<"
+    ">"
+  ] @rainbow.bracket)
+
+(const_for_statement
+  [
+    "<"
+    ">"
+  ] @rainbow.bracket)
+
+(const_for_initializer
+  [
+    "<"
+    ">"
+  ] @rainbow.bracket)
+
+(const_for_arms
+  [
+    "<"
+    ">"
+  ] @rainbow.bracket)

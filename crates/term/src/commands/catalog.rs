@@ -662,6 +662,13 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         args: CommandArgs::new(&[], &[]),
     },
     TypableCommand {
+        name: "recover-policy",
+        aliases: &[],
+        doc: "Choose whether to keep recovery drafts for this workspace.",
+        action: CommandAction::CommittedWithCallback(crate::application::recover_policy),
+        args: CommandArgs::new(&[], &[]),
+    },
+    TypableCommand {
         name: "buffer-close",
         aliases: &["bc", "bclose"],
         doc: "Close the current buffer.",
@@ -1062,6 +1069,13 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         doc: "Write changes only if the file has been modified.",
         action: CommandAction::Committed(super::files::typed::update),
         args: CommandArgs::new(&[], &[]).flags(&[WRITE_NO_FORMAT_FLAG]),
+    },
+    TypableCommand {
+        name: "color-presentation",
+        aliases: &[],
+        doc: "Choose an alternate representation of the color under the cursor.",
+        action: CommandAction::CommittedWithCallback(super::lsp::typed::color_presentation),
+        args: CommandArgs::new(&[], &[]),
     },
     TypableCommand {
         name: "lsp-workspace-command",

@@ -22,6 +22,14 @@ previous buffers; `ga` switches to the last accessed buffer.
 Use `:new` to create an unnamed scratch buffer. Save it with
 `:write notes.txt` when you want to keep it.
 
+### Reopen a recent file
+
+Run `:recent-files` or `:oldfiles` and choose a file to return to the last
+cursor position Mitos remembers. When you open a file from the shell with a
+line or column, that position takes precedence. Set
+[`history = false`](./configuration.md#editorfiles) under `[editor.files]` to
+turn off file history.
+
 ## Follow links
 
 Press `gf` to follow a link or open a path in your selection.
@@ -93,6 +101,9 @@ Use `:set splits.strategy balanced` to rebalance existing panes immediately.
 Closing a view can leave its buffer available in the buffer picker. Closing a
 buffer removes the document from the editor. Mitos refuses to discard unsaved
 edits unless you use a force command such as `:buffer-close!` or `:quit-all!`.
+
+See [Sessions and recovery](./sessions.md) to reopen your layout or recover
+unsaved edits after an unexpected exit.
 
 ## Changes made outside Mitos
 

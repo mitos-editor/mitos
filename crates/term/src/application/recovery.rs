@@ -2,8 +2,9 @@
 //! checkpoints from files that a live editor is still updating.
 
 use super::{
+    draft_policy::DraftAccess,
     drafts::Drafts,
-    session::{Session, SessionStore},
+    session::{is_temporary_checkpoint, remove_checkpoint, Session, SessionStore},
 };
 use crate::ui::{menu, PromptEvent, Select};
 use std::{
@@ -65,6 +66,45 @@ impl Instance {
         }
     }
 
+    pub(super) fn directories(root: &Path) -> impl Iterator<Item = PathBuf> {
+        fs::read_dir(root)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|entry| {
+                let is_instance = entry.file_type().ok()?.is_dir()
+                    && Uuid::try_parse_ascii(entry.file_name().as_encoded_bytes()).is_ok();
+                is_instance.then(|| entry.path())
+            })
+    }
+
+    fn prune_abandoned(root: &Path) {
+        for directory in Self::directories(root) {
+            let mut temporary = fs::read_dir(&directory)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter(|entry| {
+                    is_temporary_checkpoint(&entry.file_name())
+                        && entry.file_type().is_ok_and(|kind| kind.is_file())
+                })
+                .peekable();
+            // An instance can create its owner file just before acquiring its lock.
+            if temporary.peek().is_none() {
+                continue;
+            }
+            let Ok(Some(instance)) = Self::try_claim(directory) else {
+                continue;
+            };
+            for entry in temporary {
+                if let Err(error) = remove_checkpoint(&entry.path()) {
+                    log::warn!("Could not remove temporary recovery checkpoint: {error}");
+                }
+            }
+            instance.clean_if_empty();
+        }
+    }
+
     pub(super) fn clean_if_empty(self) {
         let empty = fs::read_dir(&self.directory).is_ok_and(|mut entries| {
             entries.all(|entry| entry.is_ok_and(|entry| entry.file_name() == OWNER))
@@ -79,10 +119,11 @@ impl Instance {
 }
 
 pub(super) struct Recovery {
+    // Invalidate queued writes before the instance lock is released on drop.
+    drafts: Option<Drafts>,
     instance: Instance,
     store: SessionStore,
     checkpoint_layout: bool,
-    drafts: Option<Drafts>,
     saved: Option<Session>,
     waiting: Rc<Cell<bool>>,
     pub(super) timer: Interval,
@@ -94,15 +135,27 @@ impl Recovery {
         checkpoint_layout: bool,
         recover_unsaved: bool,
     ) -> io::Result<Self> {
-        let instance = Instance::new(&session.recovery_directory())?;
+        let directory = session.recovery_directory();
+        Instance::prune_abandoned(&directory);
+        let instance = Instance::new(&directory)?;
         let store = session.checkpoint(instance.directory.join(LAYOUT));
         let mut timer = time::interval(INTERVAL);
         timer.set_missed_tick_behavior(MissedTickBehavior::Skip);
+        let drafts = session
+            .workspace()
+            .filter(|_| recover_unsaved)
+            .map(|workspace| {
+                Drafts::new(
+                    instance.directory.clone(),
+                    workspace.to_owned(),
+                    session.draft_policy_file(),
+                )
+            });
         Ok(Self {
+            drafts,
             instance,
             store,
             checkpoint_layout,
-            drafts: recover_unsaved.then(Drafts::default),
             saved: None,
             waiting: Rc::new(Cell::new(false)),
             timer,
@@ -111,7 +164,7 @@ impl Recovery {
 
     pub(super) fn checkpoint(&mut self, editor: &Editor) {
         if let Some(drafts) = &mut self.drafts {
-            drafts.checkpoint(&self.instance.directory, editor);
+            drafts.checkpoint(editor);
         }
         if !self.checkpoint_layout || self.waiting.get() {
             return;
@@ -125,17 +178,16 @@ impl Recovery {
         }
     }
 
-    pub(super) fn bind_drafts(&mut self, editor: &Editor) -> Option<PathBuf> {
+    pub(super) fn bind_drafts(&mut self, editor: &Editor) -> Option<DraftAccess> {
         let drafts = self.drafts.as_mut()?;
-        drafts.bind(&self.instance.directory, editor);
-        Some(self.instance.directory.clone())
+        Some(drafts.bind(editor))
     }
 
-    pub(super) fn quit(self) {
-        if self.drafts.is_some() {
-            Drafts::clear(&self.instance.directory);
+    pub(super) async fn quit(mut self, keep_layout: bool) {
+        if let Some(drafts) = self.drafts.take() {
+            drafts.quit().await;
         }
-        if let Err(error) = self.store.remove() {
+        if !keep_layout && let Err(error) = self.store.remove() {
             log::warn!("Could not remove workspace checkpoint: {error}");
         }
         self.instance.clean_if_empty();
@@ -143,17 +195,9 @@ impl Recovery {
 
     fn latest(&self) -> Option<(Instance, Session)> {
         let parent = self.instance.directory.parent()?;
-        let mut candidates: Vec<_> = fs::read_dir(parent)
-            .ok()?
-            .flatten()
-            .filter_map(|entry| {
-                let path = entry.path();
-                if path == self.instance.directory
-                    || Uuid::parse_str(entry.file_name().to_str()?).is_err()
-                    || !entry.file_type().ok()?.is_dir()
-                {
-                    return None;
-                }
+        let mut candidates: Vec<_> = Instance::directories(parent)
+            .filter(|path| *path != self.instance.directory)
+            .filter_map(|path| {
                 let modified = path.join(LAYOUT).metadata().ok()?.modified().ok()?;
                 Some((modified, path))
             })
@@ -179,7 +223,7 @@ impl Recovery {
         let waiting = self.waiting.clone();
         waiting.set(true);
         Some(Select::new(
-            "Mitos found a workspace checkpoint from an unexpected exit.",
+            "Mitos found a workspace recovery checkpoint.",
             [Choice::Restore, Choice::UseSaved],
             (),
             move |editor, choice, event| {
@@ -241,6 +285,50 @@ impl menu::Item for Choice {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn startup_cleans_abandoned_temporary_checkpoints() -> anyhow::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let store = SessionStore::new(directory.path(), directory.path())?;
+        let root = store.recovery_directory();
+        let live = Instance::new(&root)?;
+        let abandoned = Instance::new(&root)?;
+        let empty = Instance::new(&root)?;
+        let starting = root.join(Uuid::new_v4().to_string());
+        fs::create_dir(&starting)?;
+        let starting_owner = starting.join(OWNER);
+        File::create(&starting_owner)?;
+        let temporary = |instance: &Instance| -> anyhow::Result<PathBuf> {
+            let (_, path) = super::super::session::prepare_checkpoint(
+                &instance.directory.join(LAYOUT),
+                &"unfinished checkpoint",
+            )?
+            .keep()?;
+            Ok(path)
+        };
+        let live_temporary = temporary(&live)?;
+        let abandoned_temporary = temporary(&abandoned)?;
+        let legacy_temporary = abandoned.directory.join(".tmpAbC123");
+        fs::write(&legacy_temporary, "older interrupted checkpoint")?;
+        temporary(&empty)?;
+        let empty_directory = empty.directory.clone();
+        let kept =
+            ["draft-1.json", LAYOUT, ".tmp-keep.txt"].map(|name| abandoned.directory.join(name));
+        for path in &kept {
+            fs::write(path, "retained file")?;
+        }
+        drop(abandoned);
+        drop(empty);
+
+        let _recovery = Recovery::new(&store, true, false)?;
+        assert!(!abandoned_temporary.exists());
+        assert!(!legacy_temporary.exists());
+        assert!(!empty_directory.exists());
+        assert!(kept.iter().all(|path| path.is_file()));
+        assert!(live_temporary.is_file());
+        assert!(starting_owner.is_file());
+        Ok(())
+    }
 
     #[test]
     fn an_active_editor_owns_its_checkpoint_until_it_exits() -> io::Result<()> {

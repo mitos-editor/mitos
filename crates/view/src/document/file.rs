@@ -30,6 +30,7 @@ use vcs::DiffProviderRegistry;
 #[derive(Debug, Clone)]
 pub struct DocumentSavedEvent {
     pub revision: usize,
+    pub version: i32,
     pub save_time: SystemTime,
     pub doc_id: DocumentId,
     pub path: PathBuf,
@@ -509,6 +510,7 @@ impl Document {
 
             let event = DocumentSavedEvent {
                 revision: snapshot.revision(),
+                version: snapshot.version(),
                 save_time,
                 doc_id,
                 path,

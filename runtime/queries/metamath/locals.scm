@@ -1,5 +1,6 @@
 ; Scopes
 (block) @local.scope
+
 (database) @local.scope
 
 ; Definitions

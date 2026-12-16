@@ -1,154 +1,160 @@
 (identifier) @variable
+
 (string_literal) @string
+
 (number_literal) @constant.numeric
+
 (boolean_literal) @constant.builtin.boolean
+
 (comment) @comment
+
 (custom_directive) @keyword.directive
+
 (intrinsic_type) @type.builtin
 
 [
- "allocatable"
- "attributes"
- "device"
- "dimension"
- "endtype"
- "global"
- "grid_global"
- "host"
- "import"
- "in"
- "inout"
- "intent"
- "optional"
- "out"
- "pointer"
- "type"
- "value"
- ] @keyword.storage.modifier
+  "allocatable"
+  "attributes"
+  "device"
+  "dimension"
+  "endtype"
+  "global"
+  "grid_global"
+  "host"
+  "import"
+  "in"
+  "inout"
+  "intent"
+  "optional"
+  "out"
+  "pointer"
+  "type"
+  "value"
+] @keyword.storage.modifier
 
 [
- "contains"
- "private"
- "public"
- ] @keyword.directive
+  "contains"
+  "private"
+  "public"
+] @keyword.directive
 
 [
- (none)
- "implicit"
- ] @attribute
+  (none)
+  "implicit"
+] @attribute
 
 [
- "endfunction"
- "endprogram"
- "endsubroutine"
- "function"
- "procedure"
- "subroutine"
- ] @keyword.function
+  "endfunction"
+  "endprogram"
+  "endsubroutine"
+  "function"
+  "procedure"
+  "subroutine"
+] @keyword.function
 
 [
- (default)
- (procedure_qualifier)
- "abstract"
- "bind"
- "call"
- "class"
- "continue"
- "cycle"
- "end"
- "endenum"
- "endinterface"
- "endmodule"
- "endprocedure"
- "endprogram"
- "endsubmodule"
- "enum"
- "enumerator"
- "equivalence"
- "exit"
- "extends"
- "format"
- "goto"
- "include"
- "interface"
- "intrinsic"
- "non_intrinsic"
- "module"
- "namelist"
- "only"
- "parameter"
- "print"
- "procedure"
- "program"
- "read"
- "stop"
- "submodule"
- "use"
- "write"
- ] @keyword
+  (default)
+  (procedure_qualifier)
+  "abstract"
+  "bind"
+  "call"
+  "class"
+  "continue"
+  "cycle"
+  "end"
+  "endenum"
+  "endinterface"
+  "endmodule"
+  "endprocedure"
+  "endprogram"
+  "endsubmodule"
+  "enum"
+  "enumerator"
+  "equivalence"
+  "exit"
+  "extends"
+  "format"
+  "goto"
+  "include"
+  "interface"
+  "intrinsic"
+  "non_intrinsic"
+  "module"
+  "namelist"
+  "only"
+  "parameter"
+  "print"
+  "procedure"
+  "program"
+  "read"
+  "stop"
+  "submodule"
+  "use"
+  "write"
+] @keyword
 
 "return" @keyword.control.return
 
 [
- "else"
- "elseif"
- "elsewhere"
- "endif"
- "endwhere"
- "if"
- "then"
- "where"
- ] @keyword.control.conditional
+  "else"
+  "elseif"
+  "elsewhere"
+  "endif"
+  "endwhere"
+  "if"
+  "then"
+  "where"
+] @keyword.control.conditional
 
 [
- "do"
- "enddo"
- "forall"
- "while"
- ] @keyword.control.repeat
+  "do"
+  "enddo"
+  "forall"
+  "while"
+] @keyword.control.repeat
 
 [
- "*"
- "+"
- "-"
- "/"
- "="
- "<"
- ">"
- "<="
- ">="
- "=="
- "/="
- ] @operator
+  "*"
+  "+"
+  "-"
+  "/"
+  "="
+  "<"
+  ">"
+  "<="
+  ">="
+  "=="
+  "/="
+] @operator
 
 [
- ".and."
- ".or."
- ".lt."
- ".gt."
- ".ge."
- ".le."
- ".eq."
- ".eqv."
- ".neqv."
- ] @keyword.operator
+  ".and."
+  ".or."
+  ".lt."
+  ".gt."
+  ".ge."
+  ".le."
+  ".eq."
+  ".eqv."
+  ".neqv."
+] @keyword.operator
 
-;; Brackets
+; Brackets
 [
- "("
- ")"
- "["
- "]"
- "<<<"
- ">>>"
- ] @punctuation.bracket
+  "("
+  ")"
+  "["
+  "]"
+  "<<<"
+  ">>>"
+] @punctuation.bracket
 
-;; Delimiter
+; Delimiter
 [
- "::"
- ","
- "%"
- ] @punctuation.delimiter
+  "::"
+  ","
+  "%"
+] @punctuation.delimiter
 
 [
   "defined"
@@ -160,7 +166,7 @@
   "#ifdef"
   "#ifndef"
   "#include"
- (preproc_directive)
+  (preproc_directive)
 ] @keyword.directive
 
 (parameters
@@ -173,7 +179,8 @@
   (name) @namespace)
 
 (submodule_statement
-  (module_name) (name) @namespace)
+  (module_name)
+  (name) @namespace)
 
 (function_statement
   (name) @function.definition)

@@ -7,6 +7,7 @@
 | `:open`, `:o`, `:edit`, `:e` | Open a file from disk into the current view. |
 | `:recent-files`, `:oldfiles` | Open the recent files picker. |
 | `:recover` | Review and recover unsaved file edits from a previous editor run. |
+| `:recover-policy` | Choose whether to keep recovery drafts for this workspace. |
 | `:buffer-close`, `:bc`, `:bclose` | Close the current buffer. |
 | `:buffer-close!`, `:bc!`, `:bclose!` | Close the current buffer forcefully, ignoring unsaved changes. |
 | `:buffer-close-others`, `:bco`, `:bcloseother` | Close all buffers but the currently focused one. |
@@ -64,6 +65,7 @@
 | `:reload`, `:rl` | Reload from the source file if the buffer has no unsaved changes. |
 | `:reload-all`, `:rla` | Reload saved buffers, preserving documents with unsaved changes. |
 | `:update`, `:u` | Write changes only if the file has been modified. |
+| `:color-presentation` | Choose an alternate representation of the color under the cursor. |
 | `:lsp-workspace-command` | Open workspace command picker |
 | `:lsp-restart` | Restarts the given language servers, or all language servers that are used by the current file if no arguments are supplied |
 | `:lsp-stop` | Stops the given language servers, or all language servers that are used by the current file if no arguments are supplied |

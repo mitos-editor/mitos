@@ -1,3 +1,2 @@
 ((javascript) @injection.content
-  (#set! injection.language "javascript")
-)
+  (#set! injection.language "javascript"))

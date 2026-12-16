@@ -11,8 +11,11 @@
     ]* @class.inside)) @class.around
 
 (declaration) @entry.around @entry.movement
+
 (import) @entry.around @entry.movement
+
 (method_declaration) @function.around @function.movement
+
 (argument_name) @parameter.inside @parameter.around @parameter.movement
 
 [

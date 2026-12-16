@@ -1,5 +1,5 @@
 ((comment) @injection.content
- (#set! injection.language "comment"))
+  (#set! injection.language "comment"))
 
 ; Inject markdown into documentation comments
 ;
@@ -10,7 +10,11 @@
 ; block comments. For line comments (which are more common),
 ; upstream changes to the grammar are required.
 (source_file
-  (comment) @injection.content . (comment)* . [
+  (comment) @injection.content
+  .
+  (comment)*
+  .
+  [
     (package_clause) ; `package`
     (type_declaration) ; `type`
     (function_declaration) ; `func`
@@ -31,17 +35,21 @@
   (#set! injection.language "markdown"))
 
 ((comment) @injection.content
- (#match? @injection.content "^//go:generate")
- (#set! injection.language "bash"))
+  (#match? @injection.content "^//go:generate")
+  (#set! injection.language "bash"))
 
 (call_expression
   (selector_expression) @_function
-  (#any-of? @_function "regexp.Match" "regexp.MatchReader" "regexp.MatchString" "regexp.Compile" "regexp.CompilePOSIX" "regexp.MustCompile" "regexp.MustCompilePOSIX")
+  (#any-of? @_function
+    "regexp.Match" "regexp.MatchReader" "regexp.MatchString" "regexp.Compile" "regexp.CompilePOSIX"
+    "regexp.MustCompile" "regexp.MustCompilePOSIX")
   (argument_list
     .
     [
-      (raw_string_literal (raw_string_literal_content) @injection.content)
-      (interpreted_string_literal (interpreted_string_literal_content) @injection.content)
+      (raw_string_literal
+        (raw_string_literal_content) @injection.content)
+      (interpreted_string_literal
+        (interpreted_string_literal_content) @injection.content)
     ]
     (#set! injection.language "regex")))
 
@@ -54,9 +62,12 @@
     operand: (identifier) @_module
     field: (field_identifier) @_func)
   arguments: (argument_list
-    . [
-      (interpreted_string_literal (interpreted_string_literal_content) @injection.content)
-      (raw_string_literal (raw_string_literal_content) @injection.content)
+    .
+    [
+      (interpreted_string_literal
+        (interpreted_string_literal_content) @injection.content)
+      (raw_string_literal
+        (raw_string_literal_content) @injection.content)
     ]))
   (#eq? @_module "fmt")
   (#any-of? @_func "Printf" "Sprintf" "Scanf" "Errorf")
@@ -71,10 +82,14 @@
     operand: (identifier) @_module
     field: (field_identifier) @_func)
   arguments: (argument_list
-    . (_)
-    . [
-      (interpreted_string_literal (interpreted_string_literal_content) @injection.content)
-      (raw_string_literal (raw_string_literal_content) @injection.content)
+    .
+    (_)
+    .
+    [
+      (interpreted_string_literal
+        (interpreted_string_literal_content) @injection.content)
+      (raw_string_literal
+        (raw_string_literal_content) @injection.content)
     ]))
   (#eq? @_module "fmt")
   (#any-of? @_func "Fprintf" "Fscanf" "Sscanf" "Appendf")
@@ -91,9 +106,12 @@
     operand: (identifier)
     field: (field_identifier) @_func)
   arguments: (argument_list
-    . [
-      (interpreted_string_literal (interpreted_string_literal_content) @injection.content)
-      (raw_string_literal (raw_string_literal_content) @injection.content)
+    .
+    [
+      (interpreted_string_literal
+        (interpreted_string_literal_content) @injection.content)
+      (raw_string_literal
+        (raw_string_literal_content) @injection.content)
     ]))
   (#any-of? @_func "Printf" "Fatalf" "Panicf")
   (#set! injection.language "go-format-string"))

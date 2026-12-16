@@ -33,6 +33,8 @@ impl QuerySource {
 #[derive(Debug, Clone)]
 pub struct Resources {
     directories: Arc<[PathBuf]>,
+    query_fallbacks: Arc<[PathBuf]>,
+    language_layers: Arc<[toml::Value]>,
 }
 
 impl Default for Resources {
@@ -45,7 +47,25 @@ impl Resources {
     pub fn new(directories: Vec<PathBuf>) -> Self {
         Self {
             directories: directories.into(),
+            query_fallbacks: Arc::default(),
+            language_layers: Arc::default(),
         }
+    }
+
+    /// Use the first matching query fallback when no runtime directory supplies
+    /// the file. Merge extra language defaults in order before user settings.
+    pub fn with_language_overlays(
+        mut self,
+        query_fallbacks: Vec<PathBuf>,
+        language_layers: Vec<toml::Value>,
+    ) -> Self {
+        self.query_fallbacks = query_fallbacks.into();
+        self.language_layers = language_layers.into();
+        self
+    }
+
+    pub fn language_layers(&self) -> &[toml::Value] {
+        &self.language_layers
     }
 
     fn runtime_file(&self, relative: &Path) -> PathBuf {
@@ -68,7 +88,12 @@ impl Resources {
     }
 
     fn query_path(&self, language: &str, filename: &str) -> PathBuf {
-        self.runtime_file(&PathBuf::from("queries").join(language).join(filename))
+        let relative = PathBuf::from("queries").join(language).join(filename);
+        let runtime = self.runtime_file(&relative);
+        if self.query_fallbacks.is_empty() || runtime.exists() {
+            return runtime;
+        }
+        crate::runtime_file_in(&self.query_fallbacks, &relative)
     }
 
     /// Read one query file without inheritance, retaining I/O errors for health checks.
@@ -157,6 +182,27 @@ mod tests {
         assert_eq!(resources.query("test", "highlights.scm"), "");
         assert!(resources.query_file("missing", "highlights.scm").is_err());
         assert_eq!(resources.query("missing", "highlights.scm"), "");
+    }
+
+    #[test]
+    fn query_overlays_fill_gaps_in_runtime_queries() {
+        let runtime = tempfile::tempdir().unwrap();
+        let fallback = tempfile::tempdir().unwrap();
+        let resources = Resources::new(vec![runtime.path().into()])
+            .with_language_overlays(vec![fallback.path().into()], Vec::new());
+        write(fallback.path(), "test", "highlights.scm", "; fallback\n");
+        write(
+            fallback.path(),
+            "test",
+            "indents.scm",
+            "; fallback indents\n",
+        );
+        write(runtime.path(), "test", "highlights.scm", "; runtime\n");
+        assert_eq!(resources.query("test", "highlights.scm"), "; runtime\n");
+        assert_eq!(
+            resources.query("test", "indents.scm"),
+            "; fallback indents\n"
+        );
     }
 
     #[test]

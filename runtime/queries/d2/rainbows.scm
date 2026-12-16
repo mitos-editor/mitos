@@ -8,4 +8,11 @@
   (method_declaration)
 ] @rainbow.scope
 
-["{" "}" "[" "]" "(" ")"] @rainbow.bracket
+[
+  "{"
+  "}"
+  "["
+  "]"
+  "("
+  ")"
+] @rainbow.bracket

@@ -8,6 +8,7 @@ use tui::backend::{Backend, BackendExt};
 use view::Editor;
 
 mod configuration;
+mod draft_policy;
 mod drafts;
 mod events;
 mod input;
@@ -21,6 +22,7 @@ mod session;
 mod signals;
 mod startup;
 
+pub(crate) use draft_policy::{recover_policy, DraftAccess};
 pub(crate) use drafts::recover;
 
 use crate::{
@@ -78,7 +80,7 @@ pub struct App<B: Backend + BackendExt> {
     jobs: Jobs,
     terminal_input: Option<input::Control>,
     _presentation_hooks: event::HookRegistration,
-    _session_hook: Option<event::HookRegistration>,
+    session_hook: Option<session::SessionHook>,
     program_resume: Option<program_resume::ProgramResume>,
     recovery: Option<recovery::Recovery>,
 
@@ -365,12 +367,7 @@ where
         }
 
         let close_errs = self.close().await;
-        if self.editor.should_close()
-            && let Some(recovery) = self.recovery.take()
-        {
-            recovery.quit();
-        }
-
+        self.finish_workspace_recovery().await;
         self.restore_term()?;
 
         for err in close_errs {
@@ -379,6 +376,18 @@ where
         }
 
         Ok(self.editor.exit_code)
+    }
+
+    async fn finish_workspace_recovery(&mut self) {
+        if self.editor.should_close()
+            && let Some(recovery) = self.recovery.take()
+        {
+            let keep_layout = self
+                .session_hook
+                .as_ref()
+                .is_some_and(session::SessionHook::save_failed);
+            recovery.quit(keep_layout).await;
+        }
     }
 
     fn checkpoint_program_resume(&mut self, force: bool) {

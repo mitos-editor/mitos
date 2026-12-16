@@ -46,7 +46,7 @@
 | cylc | ✓ | ✓ | ✓ |  |  |  |  |
 | cython | ✓ |  | ✓ | ✓ |  | ✓ |  |
 | d | ✓ | ✓ | ✓ |  |  |  | `serve-d` |
-| d2 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |
+| d2 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | `d2` |
 | dart | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | `dart` |
 | dbml | ✓ |  |  |  |  |  |  |
 | debian | ✓ |  |  |  |  |  | `debian-lsp` |
@@ -112,6 +112,7 @@
 | godot-resource | ✓ | ✓ |  | ✓ |  |  |  |
 | gomod | ✓ |  |  |  |  |  | `gopls` |
 | goose | ✓ | ✓ | ✓ | ✓ | ✓ |  | `goose` |
+| gosum | ✓ |  |  |  |  |  |  |
 | gotmpl | ✓ |  |  |  |  |  | `gopls` |
 | gowork | ✓ |  |  |  |  |  | `gopls` |
 | gpr | ✓ |  |  |  |  |  | `ada_language_server` |
@@ -256,6 +257,7 @@
 | rmarkdown | ✓ |  | ✓ |  |  | ✓ | `R` |
 | robot | ✓ |  | ✓ |  |  |  | first available: `robotcode` → `robotframework_ls` |
 | robots.txt | ✓ | ✓ |  | ✓ |  |  |  |
+| roc | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | `roc` |
 | ron | ✓ |  | ✓ | ✓ | ✓ |  | `ron-lsp` |
 | rpmspec | ✓ |  |  |  |  |  |  |
 | rshtml | ✓ | ✓ |  |  |  |  | `rshtml-analyzer`, first available: `vscode-html-language-server` → `superhtml` |
@@ -317,7 +319,7 @@
 | twig | ✓ | ✓ |  |  |  |  |  |
 | typescript | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | first available: `tsc` → `typescript-language-server` → `vtsls` |
 | typespec | ✓ | ✓ | ✓ |  |  |  | `tsp-server` |
-| typst | ✓ | ✓ |  | ✓ |  |  | `tinymist` |
+| typst | ✓ | ✓ |  | ✓ | ✓ |  | `tinymist` |
 | ungrammar | ✓ |  |  |  |  |  |  |
 | unison | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |
 | uxntal | ✓ |  |  |  |  |  |  |

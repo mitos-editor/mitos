@@ -4,10 +4,16 @@
 ] @rainbow.scope
 
 ([
-   (element)
-   (script_element)
-   (style_element)
- ] @rainbow.scope
- (#set! rainbow.include-children))
+  (element)
+  (script_element)
+  (style_element)
+] @rainbow.scope
+  (#set! rainbow.include-children))
 
-["<" ">" "<!" "</" "/>"] @rainbow.bracket
+[
+  "<"
+  ">"
+  "<!"
+  "</"
+  "/>"
+] @rainbow.bracket

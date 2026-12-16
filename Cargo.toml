@@ -183,7 +183,7 @@ termini = "1"
 
 # System integration
 # Use our fork until the watcher fix for Mitos #102 is available upstream.
-filesentry = { git = "https://github.com/mitos-editor/filesentry", rev = "c4df04e37131b62eae44a195617db66e099c7431" }
+filesentry = { git = "https://github.com/mitos-editor/filesentry", rev = "40214ee240c7669035032ce2e86829e01b96cb20" }
 dunce = "1.0"
 etcetera = "0.11"
 libc = "0.2.186"

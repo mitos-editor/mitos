@@ -1,5 +1,4 @@
 ; Bracket pairs for cursor navigation
-
 [
   (for_statement)
   (for_in_statement)
@@ -28,12 +27,29 @@
   (object_type)
 ] @rainbow.scope
 
-(jsx_opening_element ["<" ">"] @rainbow.bracket) @rainbow.scope
-(jsx_closing_element ["</" ">"] @rainbow.bracket) @rainbow.scope
-(jsx_self_closing_element ["<" "/>"] @rainbow.bracket) @rainbow.scope
+(jsx_opening_element
+  [
+    "<"
+    ">"
+  ] @rainbow.bracket) @rainbow.scope
+
+(jsx_closing_element
+  [
+    "</"
+    ">"
+  ] @rainbow.bracket) @rainbow.scope
+
+(jsx_self_closing_element
+  [
+    "<"
+    "/>"
+  ] @rainbow.bracket) @rainbow.scope
 
 [
-  "(" ")"
-  "[" "]"
-  "{" "}"
+  "("
+  ")"
+  "["
+  "]"
+  "{"
+  "}"
 ] @rainbow.bracket

@@ -42,9 +42,8 @@
   function: (identifier) @function.call)
 
 (call_expression
-  function:
-    (scoped_identifier
-      (identifier) @function.call))
+  function: (scoped_identifier
+    (identifier) @function.call))
 
 (parameters
   (identifier) @variable.parameter)
@@ -209,7 +208,7 @@
 
 (command_attribute
   val: (behavior
-         _ @constant))
+    _ @constant))
 
 ; Edit command
 (plus_plus_opt
@@ -322,7 +321,9 @@
 
 (field_expression
   "." @punctuation.delimiter)
-(field_expression field: (identifier) @variable.other.member)
+
+(field_expression
+  field: (identifier) @variable.other.member)
 
 [
   ","

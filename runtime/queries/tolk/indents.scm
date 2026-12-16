@@ -1,6 +1,5 @@
 ; indent
 ; ------
-
 [
   (block_statement)
   (match_expression)
@@ -12,7 +11,6 @@
 
 ; outdent
 ; -------
-
 [
   "}"
   ")"
@@ -23,5 +21,5 @@
 ; align
 ; extend
 ; extend.prevent-once
-
-(type_parameters ">" @outdent)
+(type_parameters
+  ">" @outdent)

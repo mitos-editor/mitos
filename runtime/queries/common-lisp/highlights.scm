@@ -34,10 +34,8 @@
   "across"
   "being"
   "from"
-
   "finally"
   "initially"
-
   "with"
 ] @keyword.control
 
@@ -57,34 +55,50 @@
 (defun_header
   lambda_list: (list_lit
     (list_lit
-      . (sym_lit) @variable.parameter)
-      . (_)))
+      .
+      (sym_lit) @variable.parameter)
+    .
+    (_)))
 
 "=" @operator
 
 ; quote
 (format_specifier) @operator
 
-(quoting_lit "'" @operator)
-(syn_quoting_lit "`" @operator)
-(unquoting_lit "," @operator)
-(unquote_splicing_lit ",@" @operator)
+(quoting_lit
+  "'" @operator)
+
+(syn_quoting_lit
+  "`" @operator)
+
+(unquoting_lit
+  "," @operator)
+
+(unquote_splicing_lit
+  ",@" @operator)
 
 (var_quoting_lit
   marker: "#'" @operator)
 
 (list_lit
-  . (sym_lit) @operator
+  .
+  (sym_lit) @operator
   (#any-of? @operator "+" "*" "-" "=" "<" ">" "<=" ">=" "/="))
 
 (package_lit
   package: (_) @namespace)
+
 "cl" @namespace
 
 (str_lit) @string
 
 (num_lit) @constant.numeric
-["#c" "#C"] @constant.numeric
+
+[
+  "#c"
+  "#C"
+] @constant.numeric
+
 [
   (array_dimension)
   "#0A"
@@ -92,10 +106,23 @@
 ] @constant.numeric
 
 (nil_lit) @constant.builtin
+
 (char_lit) @constant.character
 
-[(comment) (block_comment)] @comment
+[
+  (comment)
+  (block_comment)
+] @comment
+
 (dis_expr) @comment
 
-["(" ")"] @punctuation.bracket
-[":" "::" "."] @punctuation.special
+[
+  "("
+  ")"
+] @punctuation.bracket
+
+[
+  ":"
+  "::"
+  "."
+] @punctuation.special

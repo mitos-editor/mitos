@@ -7,6 +7,7 @@ The title in the top border identifies the picker.
 | Keys | Picker |
 | --- | --- |
 | `Space f` / `Space F` | Files at the workspace root / current working directory |
+| `:recent-files` / `:oldfiles` | [Recently visited files](./files.md#reopen-a-recent-file) |
 | `Space b` | Open buffers |
 | `Space e` / `Space E` | File explorer at the workspace / current file's directory |
 | `Space /` | Project search |

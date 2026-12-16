@@ -30,6 +30,7 @@
 
 ; Comments
 (comment) @comment
+
 (rem_statement) @comment
 
 ; Function calls
@@ -37,6 +38,7 @@
 
 ; Numbers
 (line_number) @constant.numeric
+
 (number) @constant.numeric
 
 ; Strings

@@ -1,5 +1,4 @@
 ; Language injections for tree-sitter-lean.
-
 ; Doc comments are Markdown / Verso content.
 ((doc_comment) @injection.content
   (#set! injection.language "markdown"))

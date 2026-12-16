@@ -1,5 +1,8 @@
-([(line_comment) (doc_comment)] @injection.content
- (#set! injection.language "comment"))
+([
+  (line_comment)
+  (doc_comment)
+] @injection.content
+  (#set! injection.language "comment"))
 
 ; Heredocs can specify a language: <<SQL,sql
 ; The heredoc_lang node captures the language name (e.g., "sql")
