@@ -64,18 +64,6 @@ This installs Mitos with its themes and syntax highlighting, normally in `~/.car
 
 See [building from source](https://mitos.computer/docs/building-from-source.html) for custom install locations and development builds.
 
-## Very long lines
-
-Files with very long lines (minified JSON or JavaScript, one-line logs) stay responsive:
-
-- Without soft wrap, the plain text left and right of the view, and before a position looked
-  for (the cursor, a click, a column), is moved past without formatting each character: a key
-  on the 8 MB line of a minified file takes a few milliseconds, at its start or its end, instead
-  of seconds.
-- With soft wrap, a line longer than 16K characters is formatted in blocks of 16K characters,
-  each starting a new visual line (a slightly shorter visual line every 16K characters): what
-  is shown deep in such a line is found from its block, not from the line's start.
-
 ## AI Policy
 
 AI-assisted code is welcome. You are responsible for understanding, reviewing, and testing what you submit. Write discussions and opinions in your own voice. See the [AI policy](./AI_POLICY.md) for details.
