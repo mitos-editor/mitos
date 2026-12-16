@@ -1,5 +1,6 @@
 use crate::doc_formatter::{DocumentFormatter, TextFormat};
 use crate::text_annotations::{InlineAnnotation, Overlay, TextAnnotations};
+use stdx::rope::RopeSliceExt;
 
 impl TextFormat {
     fn new_test(softwrap: bool) -> Self {
@@ -376,7 +377,7 @@ fn skipping_plain_text_matches_the_walk() {
                     let skipped: usize = formatter.skip_plain_text(char_limit, col_limit);
                     let at: usize = formatter.next_char_pos();
                     assert_eq!(at, skipped);
-                    assert!(at <= char_limit.max(0), "{source:?}: past the char limit");
+                    assert!(at <= char_limit, "{source:?}: past the char limit");
                     let rest: Vec<(usize, crate::DisplayPosition, String, bool)> = formatter
                         .map(|g| (g.char_idx, g.visual_pos, g.raw.to_string(), g.is_virtual()))
                         .collect();

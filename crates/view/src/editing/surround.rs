@@ -141,7 +141,7 @@ impl Replacement {
         let (open, close) = get_pair(character);
         let mut changes: Vec<_> = self
             .positions
-            .chunks_exact(2)
+            .as_chunks::<2>().0.iter()
             .flat_map(|pair| [(pair[0], open), (pair[1], close)])
             .collect();
         changes.sort_unstable();

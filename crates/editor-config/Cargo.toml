@@ -8,7 +8,6 @@ license.workspace = true
 rust-version.workspace = true
 categories.workspace = true
 repository.workspace = true
-homepage.workspace = true
 
 [features]
 json-schema = ["dep:schemars", "clipboard/json-schema", "diagnostics/json-schema", "language-config/json-schema", "pane-layout/json-schema", "ui-core/json-schema"]
