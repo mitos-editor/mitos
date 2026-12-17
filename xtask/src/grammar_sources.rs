@@ -177,6 +177,11 @@ fn archive_url(git: &str, rev: &str) -> Result<String, DynError> {
             "https://gitlab.com/api/v4/projects/{}/repository/archive.tar.gz?sha={rev}",
             percent_encode(path)
         )),
+        // Forgejo: the web /archive route is disabled, but the API serves tarballs.
+        "opencommit.eu" => Ok(format!(
+            "https://opencommit.eu/api/v1/repos/{}/archive/{rev}.tar.gz",
+            path.strip_suffix(".git").unwrap_or(path)
+        )),
         _ => Err(format!("unsupported grammar source host: {host}").into()),
     }
 }
@@ -257,6 +262,14 @@ mod tests {
         assert_eq!(
             archive_url("https://gitlab.com/gabmus/tree-sitter-blueprint", "abc").unwrap(),
             "https://gitlab.com/api/v4/projects/gabmus%2Ftree-sitter-blueprint/repository/archive.tar.gz?sha=abc"
+        );
+        assert_eq!(
+            archive_url(
+                "https://opencommit.eu/erkinalp/tree-sitter-sudoers.git",
+                "abc"
+            )
+            .unwrap(),
+            "https://opencommit.eu/api/v1/repos/erkinalp/tree-sitter-sudoers/archive/abc.tar.gz"
         );
     }
 }

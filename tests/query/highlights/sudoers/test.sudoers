@@ -1,0 +1,121 @@
+# Sudoers highlight test
+#^ @comment
+#includedir /etc/sudoers.d
+#^ @keyword.control.import
+#           ^ @string.special.path
+@include /etc/sudoers.local
+#^ @keyword.control.import
+#        ^ @string.special.path
+
+Defaults env_reset
+#^ @keyword
+#        ^ @variable.other.member
+Defaults secure_path="/usr/local/sbin:/usr/bin:/bin"
+#^ @keyword
+#        ^ @variable.other.member
+#                   ^ @operator
+#                    ^ @string
+Defaults!/usr/bin/su !lecture
+#^ @keyword
+#       ^ @operator
+#        ^ @string.special.path
+#                   ^ @string
+
+User_Alias ADMINS = alice, bob, %sudo
+#^ @keyword
+#          ^ @type
+#                 ^ @operator
+#                   ^ @variable
+#                        ^ @punctuation.delimiter
+#                          ^ @variable
+#                             ^ @punctuation.delimiter
+#                               ^ @type.definition
+Host_Alias SERVERS = server1, 192.168.1.0/24, 2001:db8::/32
+#^ @keyword
+#          ^ @type
+#                  ^ @operator
+#                    ^ @variable
+#                           ^ @punctuation.delimiter
+#                             ^ @constant.numeric
+#                                        ^ @constant.numeric
+#                                           ^ @punctuation.delimiter
+#                                             ^ @constant.numeric
+#                                                       ^ @constant.numeric
+Cmnd_Alias SHUTDOWN = /sbin/halt, /sbin/shutdown
+#^ @keyword
+#          ^ @type
+#                   ^ @operator
+#                     ^ @string.special.path
+#                               ^ @punctuation.delimiter
+#                                 ^ @string.special.path
+Runas_Alias DB = postgres
+#^ @keyword
+#           ^ @type
+#              ^ @operator
+#                ^ @variable
+
+root ALL=(ALL:ALL) ALL
+#^ @variable
+#    ^ @constant.builtin
+#       ^ @operator
+#        ^ @punctuation.bracket
+#         ^ @constant.builtin
+#            ^ @punctuation.delimiter
+#             ^ @constant.builtin
+#                ^ @punctuation.bracket
+#                  ^ @constant.builtin
+%sudo ALL=(ALL:ALL) NOPASSWD: ALL
+#^ @type.definition
+#     ^ @constant.builtin
+#        ^ @operator
+#         ^ @punctuation.bracket
+#          ^ @constant.builtin
+#             ^ @punctuation.delimiter
+#              ^ @constant.builtin
+#                 ^ @punctuation.bracket
+#                   ^ @attribute
+#                             ^ @constant.builtin
+alice ALL=/usr/bin/apt update, /usr/bin/apt upgrade
+#^ @variable
+#     ^ @constant.builtin
+#        ^ @operator
+#         ^ @string.special.path
+#                     ^ @string
+#                            ^ @punctuation.delimiter
+#                              ^ @string.special.path
+#                                          ^ @string
+bob ALL=(root) NOEXEC: /usr/local/bin/backup
+#^ @variable
+#   ^ @constant.builtin
+#      ^ @operator
+#       ^ @punctuation.bracket
+#        ^ @variable
+#            ^ @punctuation.bracket
+#              ^ @attribute
+#                      ^ @string.special.path
+carol ALL=(ALL) sha256:abcd1234 /usr/bin/cmd arg1
+#^ @variable
+#     ^ @constant.builtin
+#        ^ @operator
+#         ^ @punctuation.bracket
+#          ^ @constant.builtin
+#             ^ @punctuation.bracket
+#               ^ @keyword
+#                     ^ @punctuation.delimiter
+#                      ^ @string.special
+#                               ^ @string.special.path
+#                                           ^ @string
+#1000 ALL=(ALL) /usr/bin/id
+#^ @constant.numeric
+#     ^ @constant.builtin
+#        ^ @operator
+#         ^ @punctuation.bracket
+#          ^ @constant.builtin
+#             ^ @punctuation.bracket
+#               ^ @string.special.path
+dave ALL=/var/log/ 
+#^ @variable
+#    ^ @constant.builtin
+#       ^ @operator
+#        ^ @string.special.path
+

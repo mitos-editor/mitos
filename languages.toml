@@ -5927,3 +5927,20 @@ language-servers = ["goose"]
 [[grammar]]
 name = "goose"
 source = { git = "https://github.com/aardappel/goose", subpath = "tree-sitter", rev = "34cdaa04f3c2577c987ac957cdbb84ceae07b7e5" }
+
+# https://www.man7.org/linux/man-pages/man5/sudoers.5.html
+[[language]]
+name = "sudoers"
+scope = "source.sudoers"
+# https://www.man7.org/linux/man-pages/man5/sudoers.5.html#:~:text=FILES,-top
+file-types = [
+  "sudoers",
+  { glob = "sudoers" },
+  { glob = "sudoers.tmp" },
+  { glob = "sudoers.d/*" },
+]
+comment-token = "#"
+
+[[grammar]]
+name = "sudoers"
+source = { git = "https://opencommit.eu/erkinalp/tree-sitter-sudoers.git", rev = "5b54713922d27974abbbecae129554cb1773512f489de7391f2ad062f3666d4f" }

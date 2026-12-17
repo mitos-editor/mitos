@@ -291,6 +291,7 @@
 | strictdoc | ✓ |  |  | ✓ |  |  |  |
 | structurizr | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | `strz` |
 | styx | ✓ | ✓ | ✓ |  | ✓ |  | `styx` |
+| sudoers | ✓ |  |  |  |  |  |  |
 | supercollider | ✓ |  |  |  |  | ✓ |  |
 | svelte | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | `svelteserver` |
 | sway | ✓ | ✓ | ✓ |  |  |  | `forc` |

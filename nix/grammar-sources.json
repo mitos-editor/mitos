@@ -1529,6 +1529,12 @@
     "url": "https://github.com/bearcove/styx/archive/5a8e4669562e560937c27308e2ece70de63e0ba8.tar.gz",
     "hash": "sha256-8F5Q6cetWtCLZ59eUOHyTa7KxKMRaQqMxv6zy+FgxEo="
   },
+  "sudoers": {
+    "git": "https://opencommit.eu/erkinalp/tree-sitter-sudoers.git",
+    "rev": "5b54713922d27974abbbecae129554cb1773512f489de7391f2ad062f3666d4f",
+    "url": "https://opencommit.eu/api/v1/repos/erkinalp/tree-sitter-sudoers/archive/5b54713922d27974abbbecae129554cb1773512f489de7391f2ad062f3666d4f.tar.gz",
+    "hash": "sha256-lTb63BvLm52mXoRivnzv9YofA3oG9cwQx6I1Y8bMwys="
+  },
   "supercollider": {
     "git": "https://github.com/madskjeldgaard/tree-sitter-supercollider",
     "rev": "2b03ff49dd19b046add072d0861c4d1ca8a384c8",
