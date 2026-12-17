@@ -1,19 +1,10 @@
-//! Very long lines: drawn and moved in from where they are looked at, not walked from their
-//! start (the plain text skipped without soft wrap, blocks of a long line with it). What is
-//! drawn must be the text, where the cursor is.
+//! The terminal cursor should stay over the selected character on long lines.
 use super::*;
 
 use stdx::rope::RopeExt as _;
 use term::application::TestApplication;
-use text_layout::doc_formatter::SOFT_WRAP_BLOCK;
 use view::current_ref;
 
-async fn send_keys(app: &mut TestApplication, keys: &str) -> anyhow::Result<()> {
-    helpers::keys(app, keys).await
-}
-
-/// The char under the cursor on the screen, and the one at the cursor in the document (a
-/// space at the end of the file).
 fn cursor_cell_and_char(app: &TestApplication) -> (String, char) {
     let (position, _) = app.editor.cursor();
     let position = position.expect("a cursor on the screen");
@@ -34,18 +25,6 @@ fn cursor_cell_and_char(app: &TestApplication) -> (String, char) {
     (shown, at)
 }
 
-fn rendered_rows(app: &TestApplication) -> Vec<String> {
-    let buffer = app.terminal_backend().buffer();
-    let area = buffer.area;
-    (area.y..area.y + area.height)
-        .map(|y| {
-            (area.x..area.x + area.width)
-                .map(|x| buffer[(x, y)].symbol())
-                .collect()
-        })
-        .collect()
-}
-
 fn app_with(
     text: &str,
     soft_wrap: bool,
@@ -60,10 +39,8 @@ fn app_with(
     Ok((app, file))
 }
 
-/// Without soft wrap: a long line scrolled far right, past a tab and wide and combining chars:
-/// its text is drawn at the right columns, the cursor on its char.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_long_line_scrolled_right_is_drawn_where_it_is() -> anyhow::Result<()> {
+async fn horizontal_scroll_preserves_cursor_alignment() -> anyhow::Result<()> {
     let line = format!(
         "{}\tmid é 名 {}MARK{}\n",
         "a".repeat(4000),
@@ -72,53 +49,37 @@ async fn a_long_line_scrolled_right_is_drawn_where_it_is() -> anyhow::Result<()>
     );
     let (mut app, _file) = app_with(&format!("{line}second\n"), false)?;
 
-    // the match selected, the cursor on its last char
-    send_keys(&mut app, "/MARK<ret>").await?;
-    let (shown, at): (String, char) = cursor_cell_and_char(&app);
+    helpers::keys(&mut app, "/MARK<ret>").await?;
+    let (shown, at) = cursor_cell_and_char(&app);
     assert_eq!((shown.as_str(), at), ("K", 'K'));
-    let rows = rendered_rows(&app);
-    assert!(
-        rows.iter().any(|row| row.contains("bbbMARKccc")),
-        "{rows:#?}"
-    );
+    assert!(helpers::screen(&app).contains("bbbMARKccc"));
 
-    // moving on the line, and to its end and back
     for keys in ["5l", "20h", "gl", "gh", "/é<ret>", "/名<ret>"] {
-        send_keys(&mut app, keys).await?;
-        let (shown, at): (String, char) = cursor_cell_and_char(&app);
+        helpers::keys(&mut app, keys).await?;
+        let (shown, at) = cursor_cell_and_char(&app);
         assert_eq!(shown, at.to_string(), "after {keys}");
     }
     assert!(app.close().await.is_empty());
     Ok(())
 }
 
-/// With soft wrap: a line of words several blocks long: deep in it, across the start of its
-/// blocks up and down, the cursor is on its char.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_long_soft_wrapped_line_is_drawn_where_it_is() -> anyhow::Result<()> {
-    let words: Vec<String> = (0..SOFT_WRAP_BLOCK)
-        .map(|i| {
-            if i == SOFT_WRAP_BLOCK / 2 {
-                "MARK".to_string()
-            } else {
-                format!("w{}", i % 97)
-            }
-        })
-        .collect();
-    let line = words.join(" ");
-    assert!(line.len() > SOFT_WRAP_BLOCK * 3);
+async fn moving_across_soft_wrap_checkpoints_preserves_cursor_alignment() -> anyhow::Result<()> {
+    let line = format!(
+        "{}MARK{}",
+        "one two ".repeat(4000),
+        "three four ".repeat(3000)
+    );
     let (mut app, _file) = app_with(&format!("{line}\nsecond\n"), true)?;
 
-    send_keys(&mut app, "/MARK<ret>").await?;
-    let (shown, at): (String, char) = cursor_cell_and_char(&app);
+    helpers::keys(&mut app, "/MARK<ret>").await?;
+    let (shown, at) = cursor_cell_and_char(&app);
     assert_eq!((shown.as_str(), at), ("K", 'K'));
-    let rows = rendered_rows(&app);
-    assert!(rows.iter().any(|row| row.contains("MARK")), "{rows:#?}");
+    assert!(helpers::screen(&app).contains("MARK"));
 
-    // up and down over the visual lines, past blocks' starts, to the end and the start
     for keys in ["300k", "700j", "1000k", "3l", "gl", "gg", "G"] {
-        send_keys(&mut app, keys).await?;
-        let (shown, at): (String, char) = cursor_cell_and_char(&app);
+        helpers::keys(&mut app, keys).await?;
+        let (shown, at) = cursor_cell_and_char(&app);
         if !at.is_whitespace() {
             assert_eq!(shown, at.to_string(), "after {keys}");
         }

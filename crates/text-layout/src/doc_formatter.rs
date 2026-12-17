@@ -179,77 +179,70 @@ impl Default for TextFormat {
     }
 }
 
-/// Whether `bytes` are all printable ASCII (`0x20..=0x7E`), checked without branching on each.
-fn is_plain(bytes: &[u8]) -> bool {
-    bytes.iter().fold(true, |plain, &byte| {
-        plain & (byte.wrapping_sub(0x20) < 0x5F)
-    })
+/// Count printable ASCII up to `limit`. Leave the last character for the
+/// grapheme iterator if a following Unicode scalar could combine with it.
+fn plain_prefix(text: RopeSlice, limit: usize) -> usize {
+    let mut skipped = 0;
+    for chunk in text.chunks() {
+        let bytes = chunk.as_bytes();
+        // Check complete chunks without early exits so the compiler can vectorize.
+        if bytes.len() < limit - skipped
+            && bytes
+                .iter()
+                .fold(true, |plain, byte| plain & (0x20..=0x7e).contains(byte))
+        {
+            skipped += bytes.len();
+            continue;
+        }
+        for &byte in bytes {
+            if !byte.is_ascii() {
+                return skipped.saturating_sub(1);
+            }
+            if skipped == limit || !(0x20..=0x7e).contains(&byte) {
+                return skipped;
+            }
+            skipped += 1;
+        }
+    }
+    skipped
 }
 
-/// With soft wrap, a line longer than this is formatted in blocks of this many chars: each
-/// block starts a new visual line, so that what is in a block is found from the block's start,
-/// not from the line's (the formatting of a long line used to be walked from its start for each
-/// render and each position, deep in a long line the editor slowed to seconds per key).
-pub const SOFT_WRAP_BLOCK: usize = 16 * 1024;
+/// Start a fresh visual row every 16K source characters on soft-wrapped lines.
+/// This bounds how much text must be formatted to recover a nearby position.
+const SOFT_WRAP_BLOCK: usize = 16 * 1024;
 
-/// The start of the block of `line` that `char_idx` is in: the line's start, or a block of a
-/// long line formatted with soft wrap (see [`SOFT_WRAP_BLOCK`]).
-fn block_start(text: RopeSlice, text_fmt: &TextFormat, line: usize, char_idx: usize) -> usize {
-    let line_start = text.line_to_char_idx(line);
-    if !text_fmt.soft_wrap || text.line(line, stdx::rope::LINE_TYPE).len_chars() <= SOFT_WRAP_BLOCK
+/// Both seeking and sequential formatting use the first whole grapheme at or
+/// after each multiple of SOFT_WRAP_BLOCK. A newline or EOF belongs to the
+/// preceding block. The last block runs until the formatter sees a newline.
+fn wrap_block(
+    text: RopeSlice,
+    line: usize,
+    line_start: usize,
+    pos: usize,
+) -> std::ops::Range<usize> {
+    use editor_core::graphemes::{
+        ensure_grapheme_boundary_next, ensure_grapheme_boundary_prev, prev_grapheme_boundary,
+    };
+
+    if text.len_chars() <= line_start + SOFT_WRAP_BLOCK
+        || line >= text.len_lines(stdx::rope::LINE_TYPE)
+        || text.line_to_char_idx(line + 1) <= line_start + SOFT_WRAP_BLOCK
     {
-        return line_start;
+        return line_start..usize::MAX;
     }
-    let block = (char_idx.saturating_sub(line_start)) / SOFT_WRAP_BLOCK;
-    (1..=block)
-        .rev()
-        .map(|block| block_boundary(text, line_start, block))
-        .find(|&start| start > line_start && start <= char_idx)
-        .unwrap_or(line_start)
-}
 
-/// The start of block `block` of the long line starting at `line_start`: at a grapheme boundary,
-/// past spaces and tabs there (a block starting with them would indent its visual lines).
-fn block_boundary(text: RopeSlice, line_start: usize, block: usize) -> usize {
-    let start = editor_core::graphemes::ensure_grapheme_boundary_prev(
-        text,
-        (line_start + block * SOFT_WRAP_BLOCK).min(text.len_chars()),
-    );
-    let blanks = text
-        .chars_at_char(start)
-        .take(64)
-        .take_while(|c| matches!(c, ' ' | '\t'))
-        .count();
-    start + blanks
-}
-
-/// The start of the next block of `line` after `char_pos` (`usize::MAX`: none, the line is not
-/// formatted in blocks or this is its last one).
-fn next_block_start(text: RopeSlice, text_fmt: &TextFormat, line: usize, char_pos: usize) -> usize {
-    if !text_fmt.soft_wrap || line >= text.len_lines(stdx::rope::LINE_TYPE) {
-        return usize::MAX;
-    }
-    let line_slice = text.line(line, stdx::rope::LINE_TYPE);
-    let line_len = line_slice.len_chars();
-    if line_len <= SOFT_WRAP_BLOCK {
-        return usize::MAX;
-    }
-    let line_start = text.line_to_char_idx(line);
-    // not the line ending: the line goes on to it (an empty last row otherwise)
-    let line_end = line_start + line_len
-        - editor_core::line_ending::get_line_ending(&line_slice)
-            .map_or(0, |ending| ending.len_chars());
-    let mut block = char_pos.saturating_sub(line_start) / SOFT_WRAP_BLOCK + 1;
-    loop {
-        let start = block_boundary(text, line_start, block);
-        if start >= line_end {
-            return usize::MAX;
-        }
-        if start > char_pos {
-            return start;
-        }
-        block += 1;
-    }
+    let end = editor_core::line_ending::line_end_char_index(&text, line);
+    let anchor = if pos >= end {
+        prev_grapheme_boundary(text, end)
+    } else {
+        ensure_grapheme_boundary_prev(text, pos)
+    };
+    let block = (anchor - line_start) / SOFT_WRAP_BLOCK;
+    let target = line_start + block * SOFT_WRAP_BLOCK;
+    let start = ensure_grapheme_boundary_next(text, target);
+    let next = ensure_grapheme_boundary_next(text, (target + SOFT_WRAP_BLOCK).min(end));
+    let block_end = if next < end { next } else { usize::MAX };
+    start..block_end
 }
 
 #[derive(Debug)]
@@ -271,11 +264,9 @@ pub struct DocumentFormatter<'t> {
 
     inline_annotation_graphemes: Option<(Graphemes<'t>, Option<Highlight>)>,
     conceal_graphemes: Option<(std::iter::Peekable<Graphemes<'t>>, usize)>,
-    /// With soft wrap, the start of the next block of a long line (see [`SOFT_WRAP_BLOCK`]),
-    /// where a new visual line starts: `usize::MAX` for none.
+    /// Next soft-wrap checkpoint, or `usize::MAX` for the rest of the line.
     block_end: usize,
-    /// After a [`Self::skip_plain_text`] that found nothing to skip: the char before which it
-    /// doesn't look again (looking costs more than walking a few graphemes).
+    /// Avoid repeatedly scanning for ASCII runs in dense Unicode text.
     skip_retry_at: usize,
 
     // softwrap specific
@@ -293,11 +284,7 @@ pub struct DocumentFormatter<'t> {
 }
 
 impl<'t> DocumentFormatter<'t> {
-    /// Creates a new formatter at the last block before `char_idx`.
-    /// A block is a chunk which always ends with a linebreak.
-    /// This is usually just a normal line break.
-    /// However very long lines are always wrapped at constant intervals that can be cheaply calculated
-    /// to avoid pathological behaviour.
+    /// Start at the preceding line break or soft-wrap checkpoint.
     pub fn new_at_prev_checkpoint(
         text: RopeSlice<'t>,
         text_fmt: &'t TextFormat,
@@ -306,21 +293,25 @@ impl<'t> DocumentFormatter<'t> {
     ) -> Self {
         let char_idx = char_idx.min(text.len_chars());
         let char_idx = annotations.checkpoint_anchor(text, char_idx);
-        // a line, or a block of a long line with soft wrap
         let block_line_idx = text.char_to_line_idx(char_idx);
-        let block_char_idx = block_start(text, text_fmt, block_line_idx, char_idx);
-        let block_byte_idx = text.char_to_byte_idx(block_char_idx);
+        let line_start = text.line_to_char_idx(block_line_idx);
+        let block = if text_fmt.soft_wrap {
+            wrap_block(text, block_line_idx, line_start, char_idx)
+        } else {
+            line_start..usize::MAX
+        };
 
         DocumentFormatter {
             text,
             text_fmt,
             annotations,
-            annotation_cursor: annotations.cursor(block_char_idx),
+            annotation_cursor: annotations.cursor(block.start),
             visual_pos: DisplayPosition { row: 0, col: 0 },
-            graphemes: text.slice(block_byte_idx..).graphemes(),
-            char_pos: block_char_idx,
+            graphemes: text.slice_chars(block.start..).graphemes(),
+            char_pos: block.start,
             exhausted: false,
-            indent_level: None,
+            // Only the start of a document line establishes indentation.
+            indent_level: (block.start != line_start).then_some(0),
             peeked_grapheme: None,
             word_buf: Vec::with_capacity(64),
             word_i: 0,
@@ -329,20 +320,24 @@ impl<'t> DocumentFormatter<'t> {
             inline_annotation_graphemes: None,
             conceal_graphemes: None,
             skip_retry_at: 0,
-            block_end: next_block_start(text, text_fmt, block_line_idx, block_char_idx),
+            block_end: block.end,
         }
     }
 
-    /// With soft wrap, at the start of a block of a long line: a new visual line, as a new
-    /// formatter starting there would begin (see [`SOFT_WRAP_BLOCK`]).
-    fn start_block(&mut self) {
-        let virtual_lines =
-            self.annotation_cursor
-                .virtual_lines_at(self.char_pos, self.visual_pos, self.line_pos);
-        self.visual_pos.row += 1 + virtual_lines;
-        self.visual_pos.col = 0;
-        self.indent_level = None;
-        self.block_end = next_block_start(self.text, self.text_fmt, self.line_pos, self.char_pos);
+    fn advance_block(&mut self) {
+        // A fold can jump over a checkpoint. Only visible breaks start a row.
+        if self.char_pos == self.block_end {
+            let virtual_lines = self.annotation_cursor.virtual_lines_at(
+                self.char_pos,
+                self.visual_pos,
+                self.line_pos,
+            );
+            self.visual_pos.row += 1 + virtual_lines;
+            self.visual_pos.col = 0;
+            self.indent_level = Some(0);
+        }
+        let line_start = self.text.line_to_char_idx(self.line_pos);
+        self.block_end = wrap_block(self.text, self.line_pos, line_start, self.char_pos).end;
     }
 
     fn next_inline_annotation_grapheme(
@@ -496,7 +491,7 @@ impl<'t> DocumentFormatter<'t> {
         loop {
             let mut col = self.visual_pos.col + word_width;
             let char_pos = self.char_pos + word_chars;
-            // a block of a long line starts here: the word ends before it
+            // Never buffer a word across a checkpoint.
             if char_pos >= self.block_end && !self.word_buf.is_empty() {
                 return;
             }
@@ -604,70 +599,36 @@ impl<'t> DocumentFormatter<'t> {
         true
     }
 
-    /// Without soft wrap: moves past the document text before `char_limit` and before the
-    /// visual column `col_limit` without yielding it, where that can be done without looking at
-    /// each grapheme: plain text (printable ASCII: a grapheme, a char and a column each) with no
-    /// annotation, overlay, fold or line annotation anchor in it. It stops before anything else
-    /// (a tab, a line break, a non-ASCII char and the ASCII char before it, which may combine
-    /// with it), from where the iteration goes on one grapheme at a time, as it would have.
-    /// Returns the number of chars moved past.
-    ///
-    /// Long lines are walked from their start (they are a single block), on every
-    /// render and every position computed in them: this makes it cheap for the text that is
-    /// not drawn or not looked at (left of the view, right of it, before a position).
+    /// Advance over unwrapped, unannotated ASCII up to either exclusive limit.
+    /// Each skipped character occupies one cell. Returns the number skipped.
     pub fn skip_plain_text(&mut self, char_limit: usize, col_limit: usize) -> usize {
+        let start = self.char_pos;
         if self.text_fmt.soft_wrap
             || self.exhausted
-            || self.peeked_grapheme.is_some()
+            || start < self.skip_retry_at
+            || start >= char_limit
+            || self.visual_pos.col >= col_limit
             || self.conceal_graphemes.is_some()
-            || self.char_pos < self.skip_retry_at
+            || self
+                .inline_annotation_graphemes
+                .as_ref()
+                .is_some_and(|(items, _)| !items.as_str().is_empty())
         {
             return 0;
         }
-        // in the middle of an inline annotation's text
-        if self
-            .inline_annotation_graphemes
-            .as_ref()
-            .is_some_and(|(graphemes, _)| graphemes.clone().next().is_some())
-        {
-            return 0;
-        }
-        let start = self.char_pos;
+
+        let anchor = self
+            .annotation_cursor
+            .next_anchor(self.annotations.conceals(), start);
         let limit = char_limit
-            .min(
-                self.annotation_cursor
-                    .next_anchor(self.annotations.conceals(), start),
-            )
-            .min(start.saturating_add(col_limit.saturating_sub(self.visual_pos.col)))
-            .min(self.text.len_chars());
-        let Some(max) = limit.checked_sub(start).filter(|&max| max > 0) else {
+            .min(anchor)
+            .saturating_sub(start)
+            .min(col_limit - self.visual_pos.col);
+        if limit == 0 {
             return 0;
-        };
-        // the plain chars, and the byte after them
-        let mut skipped = 0;
-        let mut next_byte = None;
-        'chunks: for chunk in self.text.slice_chars(start..).chunks() {
-            let bytes = chunk.as_bytes();
-            // a whole chunk at once (no early exit: vectorized), then byte by byte where
-            // the plain text or the limit ends
-            if bytes.len() < max - skipped && is_plain(bytes) {
-                skipped += bytes.len();
-                continue;
-            }
-            for &byte in bytes {
-                if skipped == max || !(0x20..=0x7E).contains(&byte) {
-                    next_byte = Some(byte);
-                    break 'chunks;
-                }
-                skipped += 1;
-            }
         }
-        // a non-ASCII char may combine with the char before it into one grapheme
-        if next_byte.is_some_and(|byte| byte >= 0x80) {
-            skipped = skipped.saturating_sub(1);
-        }
+        let skipped = plain_prefix(self.text.slice_chars(start..), limit);
         if skipped == 0 {
-            // not plain text here: walk a few graphemes before looking again
             self.skip_retry_at = start + 32;
             return 0;
         }
@@ -682,8 +643,8 @@ impl<'t> DocumentFormatter<'t> {
         self.char_pos
     }
 
-    /// returns the visual position at the end of the last yielded grapheme
-    pub fn next_visual_pos(&self) -> DisplayPosition {
+    /// Visual position immediately after the last yielded grapheme.
+    pub(crate) fn next_visual_pos(&self) -> DisplayPosition {
         self.visual_pos
     }
 }
@@ -695,7 +656,7 @@ impl<'t> Iterator for DocumentFormatter<'t> {
         let grapheme = if self.text_fmt.soft_wrap {
             if self.word_i >= self.word_buf.len() {
                 if self.char_pos >= self.block_end && self.peeked_grapheme.is_none() {
-                    self.start_block();
+                    self.advance_block();
                 }
                 self.advance_to_next_word();
                 self.word_i = 0;
@@ -739,8 +700,10 @@ impl<'t> Iterator for DocumentFormatter<'t> {
             if !grapheme.is_virtual() {
                 self.line_pos += 1;
                 self.block_line_pos = self.line_pos;
-                self.block_end =
-                    next_block_start(self.text, self.text_fmt, self.line_pos, self.char_pos);
+                if self.text_fmt.soft_wrap {
+                    self.block_end =
+                        wrap_block(self.text, self.line_pos, self.char_pos, self.char_pos).end;
+                }
             }
         } else {
             self.visual_pos.col += grapheme.width();

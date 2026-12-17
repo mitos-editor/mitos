@@ -162,7 +162,7 @@ pub fn move_vertically(
     let visual_pos = visual_offset_from_block(slice, line_start, pos, text_fmt, annotations).0;
     let (mut new_row, new_col) = range
         .old_visual_position
-        .unwrap_or((visual_pos.row as u32, visual_pos.col as u32));
+        .map_or((visual_pos.row as u32, visual_pos.col as u32), |pos| pos);
     new_row = new_row.max(visual_pos.row as u32);
 
     let mut new_line_idx =

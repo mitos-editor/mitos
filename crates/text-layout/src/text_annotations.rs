@@ -248,8 +248,12 @@ impl<'a, A, M> LayerCursor<'a, A, M> {
         }
     }
 
+    fn peek(&self) -> Option<&'a A> {
+        self.layer.annotations.get(self.current_index)
+    }
+
     fn consume(&mut self, char_idx: usize, get_char_idx: impl Fn(&A) -> usize) -> Option<&'a A> {
-        let annotation = self.layer.annotations.get(self.current_index)?;
+        let annotation = self.peek()?;
         debug_assert!(get_char_idx(annotation) >= char_idx);
         if get_char_idx(annotation) == char_idx {
             self.current_index += 1;
@@ -501,36 +505,23 @@ impl Debug for AnnotationCursor<'_> {
 }
 
 impl<'a> AnnotationCursor<'a> {
-    /// The first char at or after the current position where something is anchored: an inline
-    /// annotation, an overlay, a conceal (fold), a line annotation's anchor (`usize::MAX`: none).
-    /// The plain text before it can be moved past without looking at each grapheme.
+    /// Stop bulk advancement before any annotation that needs a grapheme.
     pub(crate) fn next_anchor(&self, conceals: &[Conceal], char_pos: usize) -> usize {
-        fn next<'a, A, M>(layers: &[LayerCursor<'a, A, M>], get: impl Fn(&A) -> usize) -> usize {
-            layers
-                .iter()
-                .filter_map(|cursor| {
-                    let annotation = cursor.layer.annotations.get(cursor.current_index)?;
-                    Some(get(annotation))
-                })
-                .min()
-                .unwrap_or(usize::MAX)
-        }
-        let line_anchors = self
-            .line_annotations
+        let next_fold = conceals.partition_point(|c| c.range.end <= char_pos);
+        let inline = self
+            .inline_annotations
             .iter()
-            .map(|(next_anchor, _)| *next_anchor)
+            .filter_map(|layer| layer.peek().map(|a| a.char_idx));
+        let overlays = self
+            .overlays
+            .iter()
+            .filter_map(|layer| layer.peek().map(|a| a.char_idx));
+        inline
+            .chain(overlays)
+            .chain(self.line_annotations.iter().map(|(anchor, _)| *anchor))
+            .chain(conceals.get(next_fold).map(|c| c.range.start))
             .min()
-            .unwrap_or(usize::MAX);
-        let conceal = {
-            let index = conceals.partition_point(|c| c.range.end <= char_pos);
-            conceals
-                .get(index)
-                .map_or(usize::MAX, |conceal| conceal.range.start)
-        };
-        next(&self.inline_annotations, |annot| annot.char_idx)
-            .min(next(&self.overlays, |annot| annot.char_idx))
-            .min(conceal)
-            .min(line_anchors)
+            .unwrap_or(usize::MAX)
     }
 
     /// Hidden inline/overlay entries are skipped without resetting line sessions.

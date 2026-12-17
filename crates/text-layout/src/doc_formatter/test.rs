@@ -1,6 +1,5 @@
 use crate::doc_formatter::{DocumentFormatter, TextFormat};
 use crate::text_annotations::{InlineAnnotation, Overlay, TextAnnotations};
-use stdx::rope::RopeSliceExt;
 
 impl TextFormat {
     fn new_test(softwrap: bool) -> Self {
@@ -326,31 +325,11 @@ fn tail_skipping_preserves_annotated_and_wrapped_traversals() {
     );
 }
 
-/// The graphemes of a whole walk: (char index, visual position, text, virtual).
-fn walk(
-    text: &str,
-    annotations: &TextAnnotations,
-) -> Vec<(usize, crate::DisplayPosition, String, bool)> {
-    use editor_core::Rope;
-    let text = Rope::from_str(text);
-    let text_fmt = TextFormat::new_test(false);
-    DocumentFormatter::new_at_prev_checkpoint(text.slice(..), &text_fmt, annotations, 0)
-        .map(|g| (g.char_idx, g.visual_pos, g.raw.to_string(), g.is_virtual()))
-        .collect()
-}
-
-/// Texts with plain runs, tabs, line breaks, combining marks, wide chars, emoji.
-const SKIP_TEXTS: &[&str] = &[
-    "plain ascii text that goes on\nand a second line\n",
-    "tab\there and e\u{301}combining, 名前 wide, 👍🏽 emoji end\n",
-    "ab\r\ncd\n\nlast",
-    "x",
-    "",
-];
-
 #[test]
-fn skipping_plain_text_matches_the_walk() {
+fn skipping_plain_text_preserves_the_remaining_graphemes() {
     use editor_core::Rope;
+
+    let fmt = TextFormat::new_test(false);
     let inline = [
         InlineAnnotation::new(5, "<hint>"),
         InlineAnnotation::new(12, "!"),
@@ -359,36 +338,31 @@ fn skipping_plain_text_matches_the_walk() {
     let mut annotated = TextAnnotations::default();
     annotated.add_inline_annotations(&inline, None);
     annotated.add_overlay(&overlays, None);
-    let plain = TextAnnotations::default();
 
-    for annotations in [&plain, &annotated] {
-        for &source in SKIP_TEXTS {
-            let full = walk(source, annotations);
-            let text = Rope::from_str(source);
-            let text_fmt = TextFormat::new_test(false);
-            for limit in 0..=text.len_chars() + 1 {
-                for (char_limit, col_limit) in [(limit, usize::MAX), (usize::MAX, limit)] {
-                    let mut formatter = DocumentFormatter::new_at_prev_checkpoint(
-                        text.slice(..),
-                        &text_fmt,
-                        annotations,
-                        0,
-                    );
-                    let skipped: usize = formatter.skip_plain_text(char_limit, col_limit);
-                    let at: usize = formatter.next_char_pos();
-                    assert_eq!(at, skipped);
-                    assert!(at <= char_limit, "{source:?}: past the char limit");
-                    let rest: Vec<(usize, crate::DisplayPosition, String, bool)> = formatter
-                        .map(|g| (g.char_idx, g.visual_pos, g.raw.to_string(), g.is_virtual()))
-                        .collect();
-                    // the walk goes on where the full walk is at that char: same graphemes,
-                    // same positions
-                    let resume = full.iter().position(|g| g.0 >= at).unwrap_or(full.len());
-                    assert_eq!(
-                        rest,
-                        full[resume..].to_vec(),
-                        "{source:?} skipping to char {char_limit} col {col_limit}"
-                    );
+    for annotations in [&TextAnnotations::default(), &annotated] {
+        for source in [
+            "plain ascii text that goes on\nand a second line\n",
+            "tab\there and e\u{301}combining, 名前 wide, 👍🏽 emoji end\n",
+            "ab\r\ncd\n\nlast",
+            "x",
+            "",
+        ] {
+            let rope = Rope::from_str(source);
+            let formatter =
+                || DocumentFormatter::new_at_prev_checkpoint(rope.slice(..), &fmt, annotations, 0);
+            let collect = |iter: DocumentFormatter<'_>| {
+                iter.map(|g| (g.char_idx, g.visual_pos, g.raw.to_string(), g.is_virtual()))
+                    .collect::<Vec<_>>()
+            };
+            let full = collect(formatter());
+            for limit in 0..=rope.len_chars() + 1 {
+                for (chars, cols) in [(limit, usize::MAX), (usize::MAX, limit)] {
+                    let mut iter = formatter();
+                    let skipped = iter.skip_plain_text(chars, cols);
+                    assert!(skipped <= limit);
+                    assert_eq!(iter.next_char_pos(), skipped);
+                    let resume = full.partition_point(|g| g.0 < skipped);
+                    assert_eq!(collect(iter), full[resume..], "{source:?}, limit {limit}");
                 }
             }
         }
@@ -396,178 +370,169 @@ fn skipping_plain_text_matches_the_walk() {
 }
 
 #[test]
-fn positions_match_the_walk_on_long_plain_lines() {
-    use crate::position::{char_idx_at_visual_block_offset, visual_offset_from_block};
-    use editor_core::{coords_at_pos, Rope};
-    use stdx::rope::RopeExt as _;
-    let text_fmt = TextFormat::new_test(false);
+fn unwrapped_positions_match_full_traversal() {
+    use crate::{
+        char_idx_at_visual_block_offset, visual_offset_from_anchor, visual_offset_from_block,
+    };
+    use editor_core::Rope;
+
+    let fmt = TextFormat::new_test(false);
     let annotations = TextAnnotations::default();
-    let source = format!("{}\n{}é\tend\n", "a".repeat(300), "b".repeat(200));
-    let text = Rope::from_str(source.as_str());
-    let full = walk(&source, &annotations);
-    for &(char_idx, visual_pos, _, _) in &full {
-        let (pos, block_start): (crate::DisplayPosition, usize) =
-            visual_offset_from_block(text.slice(..), 0, char_idx, &text_fmt, &annotations);
-        assert_eq!((pos, block_start), (visual_pos, 0), "char {char_idx}");
-        if char_idx < text.len_chars() {
-            let coords: editor_core::Position = coords_at_pos(text.slice(..), char_idx);
-            let line = text.char_to_line_idx(char_idx);
-            let graphemes = text
-                .slice_chars(text.line_to_char_idx(line)..char_idx)
-                .graphemes()
-                .count();
-            assert_eq!(
-                coords,
-                editor_core::Position::new(line, graphemes),
-                "char {char_idx}"
-            );
+    let rope = Rope::from_str(&format!(
+        "{}e\u{301}\t界\n{}é\tend\n",
+        "a".repeat(4000),
+        "b".repeat(200)
+    ));
+    let text = rope.slice(..);
+    let full: Vec<_> =
+        DocumentFormatter::new_at_prev_checkpoint(text, &fmt, &annotations, 0).collect();
+    for g in full
+        .iter()
+        .filter(|g| g.char_idx % 101 == 0 || g.char_idx >= 3999)
+    {
+        let (pos, start) = visual_offset_from_block(text, 0, g.char_idx, &fmt, &annotations);
+        assert_eq!((pos, start), (g.visual_pos, 0));
+        if pos.row == 0 {
+            let (offset, _) =
+                visual_offset_from_anchor(text, 2000, g.char_idx, &fmt, &annotations, 1).unwrap();
+            assert_eq!(offset, pos);
         }
     }
-    // the char at each column of each row: the walk's grapheme there
     for row in 0..2 {
-        for col in [0, 1, 150, 199, 200, 201, 202, 205, 299, 300, 400] {
-            let (found, virtual_rows): (usize, usize) = char_idx_at_visual_block_offset(
-                text.slice(..),
-                0,
-                row,
-                col,
-                &text_fmt,
-                &annotations,
-            );
+        for col in [
+            0, 1, 150, 199, 200, 201, 202, 205, 3999, 4000, 4003, 4005, 5000,
+        ] {
+            let hit = char_idx_at_visual_block_offset(text, 0, row, col, &fmt, &annotations);
             let expected = full
                 .iter()
-                .filter(|g| g.1.row == row && !g.3)
-                .take_while(|g| g.1.col <= col)
-                .last()
-                .map(|g| g.0)
+                .rfind(|g| g.visual_pos.row == row && g.visual_pos.col <= col)
                 .unwrap();
-            assert_eq!((found, virtual_rows), (expected, 0), "row {row} col {col}");
+            assert_eq!(hit, (expected.char_idx, 0), "row {row} col {col}");
         }
     }
 }
 
 #[test]
-fn soft_wrap_blocks_of_long_lines_match_the_walk() {
-    use super::SOFT_WRAP_BLOCK;
-    use crate::position::visual_offset_from_block;
+fn wrapped_positions_and_movement_match_full_traversal() {
+    use super::SOFT_WRAP_BLOCK as BLOCK;
+    use crate::{char_idx_at_visual_offset, visual_offset_from_block, DisplayPosition};
     use editor_core::Rope;
     use stdx::rope::RopeExt as _;
-    let text_fmt = TextFormat::new_test(true);
+
+    let fmt = TextFormat::new_test(true);
     let annotations = TextAnnotations::default();
-    // a line of words three blocks and a half long (a tab, a combining mark in it), then a short
-    // line
-    let mut long = String::new();
-    let mut i = 0;
-    while long.len() < SOFT_WRAP_BLOCK * 3 + SOFT_WRAP_BLOCK / 2 {
-        long.push_str(&format!("word{i} "));
-        if i % 1000 == 7 {
-            long.push_str("\te\u{301} ");
-        }
-        i += 1;
-    }
-    let source = format!("{long}\nshort line\n");
-    let text = Rope::from_str(source.as_str());
-    let slice = text.slice(..);
-
-    // the whole walk: where each grapheme is
-    let full: Vec<(usize, crate::DisplayPosition)> =
-        DocumentFormatter::new_at_prev_checkpoint(slice, &text_fmt, &annotations, 0)
-            .filter(|g| !g.is_virtual())
-            .map(|g| (g.char_idx, g.visual_pos))
-            .collect();
-    let row_of = |char_idx: usize| -> crate::DisplayPosition {
-        full.iter().find(|(c, _)| *c == char_idx).unwrap().1
-    };
-
-    // the blocks: a new visual line at each one's start
-    let line_end = long.chars().count();
-    let mut starts: Vec<usize> = vec![0];
-    for (char_idx, pos) in &full {
-        if *char_idx > 0 && *char_idx < line_end && pos.col == 0 {
-            let start = super::block_start(slice, &text_fmt, 0, *char_idx);
-            if start == *char_idx {
-                starts.push(start);
-            }
-        }
-    }
-    assert_eq!(starts.len(), 4, "{starts:?}");
-
-    // from a block's start, each of its graphemes is where the whole walk has it
-    let mut checked = 0;
-    for &(char_idx, pos) in full.iter().filter(|(c, _)| {
-        c % 997 == 0 || starts.iter().any(|s| s.abs_diff(*c) <= 2) || *c >= line_end
-    }) {
-        let (in_block, block): (crate::DisplayPosition, usize) =
-            visual_offset_from_block(slice, char_idx, char_idx, &text_fmt, &annotations);
-        let expected_block = *starts.iter().rfind(|&&s| s <= char_idx).unwrap();
-        // after the long line: its own line's start
-        let expected_block = if char_idx > line_end {
-            slice.line_to_char_idx(slice.char_to_line_idx(char_idx))
-        } else {
-            expected_block
-        };
-        assert_eq!(block, expected_block, "char {char_idx}");
-        let block_pos = row_of(block);
-        assert_eq!(
-            in_block,
-            crate::DisplayPosition::new(pos.row - block_pos.row, pos.col),
-            "char {char_idx}"
-        );
-        checked += 1;
-    }
-    assert!(checked > 50);
-}
-
-#[test]
-fn moving_up_across_soft_wrap_blocks_matches_the_walk() {
-    use super::SOFT_WRAP_BLOCK;
-    use crate::position::char_idx_at_visual_offset;
-    use editor_core::Rope;
-    let text_fmt = TextFormat::new_test(true);
-    let annotations = TextAnnotations::default();
-    let long: String = (0..SOFT_WRAP_BLOCK)
-        .map(|i| format!("w{} ", i % 10))
+    let rope = Rope::from_str(&format!(
+        "first\n{}\nshort\n",
+        "word\te\u{301} xx ".repeat(5500)
+    ));
+    let text = rope.slice(..);
+    let full: Vec<_> =
+        DocumentFormatter::new_at_prev_checkpoint(text, &fmt, &annotations, 0).collect();
+    let at = |idx| &full[full.partition_point(|g| g.char_idx < idx)];
+    let line = text.line_to_char_idx(1)..text.line_to_char_idx(2);
+    let starts: Vec<_> = line
+        .clone()
+        .step_by(BLOCK)
+        .map(|target| at(target).char_idx)
         .collect();
-    let text = Rope::from_str(format!("{long}\n").as_str());
-    let slice = text.slice(..);
-    let full: Vec<(usize, crate::DisplayPosition)> =
-        DocumentFormatter::new_at_prev_checkpoint(slice, &text_fmt, &annotations, 0)
-            .filter(|g| !g.is_virtual())
-            .map(|g| (g.char_idx, g.visual_pos))
-            .collect();
-    // the char at `col` of `row`: of the grapheme there or to its left, else the row's first
-    let at = |row: usize, col: usize| -> usize {
-        let on_row = || full.iter().filter(|(_, p)| p.row == row);
-        on_row()
-            .rfind(|(_, p)| p.col <= col)
-            .or_else(|| on_row().next())
-            .unwrap()
-            .0
-    };
-    // from chars around each block's start, rows up: the walk's char there
-    let starts: Vec<usize> = (1..4)
-        .map(|block| super::block_boundary(slice, 0, block))
-        .filter(|&s| s < long.len())
-        .collect();
-    assert!(!starts.is_empty());
+    assert_eq!(starts.len(), 4);
     for &start in &starts {
-        for char_idx in [start - 1, start, start + 1, start + 40] {
-            let pos = full.iter().find(|(c, _)| *c == char_idx).unwrap().1;
-            for (up, col) in [(1usize, 0usize), (1, 5), (3, 0)] {
-                let (found, virtual_rows): (usize, usize) = char_idx_at_visual_offset(
-                    slice,
-                    char_idx,
+        assert_eq!(at(start).visual_pos.col, 0);
+    }
+    for g in full.iter().filter(|g| {
+        g.char_idx % 997 == 0
+            || starts.iter().any(|s| s.abs_diff(g.char_idx) <= 2)
+            || g.char_idx >= line.end
+    }) {
+        let idx = g.char_idx;
+        let (pos, start) = visual_offset_from_block(text, idx, idx, &fmt, &annotations);
+        let expected = if line.contains(&idx) {
+            *starts.iter().rfind(|&&s| s <= idx).unwrap()
+        } else {
+            text.line_to_char_idx(g.line_idx)
+        };
+        assert_eq!(start, expected, "char {idx}");
+        let relative = DisplayPosition::new(
+            g.visual_pos.row - at(start).visual_pos.row,
+            g.visual_pos.col,
+        );
+        assert_eq!(pos, relative, "char {idx}");
+    }
+
+    for &start in &starts[1..] {
+        for g in [at(start), at(start + 1), at(start + 40)] {
+            for (up, col) in [(1usize, 0), (1, 5), (3, 0)] {
+                let row = g.visual_pos.row - up;
+                let expected = full
+                    .iter()
+                    .rfind(|g| g.visual_pos.row == row && g.visual_pos.col <= col)
+                    .unwrap();
+                let hit = char_idx_at_visual_offset(
+                    text,
+                    g.char_idx,
                     -(up as isize),
                     col,
-                    &text_fmt,
+                    &fmt,
                     &annotations,
                 );
                 assert_eq!(
-                    (found, virtual_rows),
-                    (at(pos.row - up, col), 0),
-                    "from char {char_idx}, {up} rows up, column {col}"
+                    hit,
+                    (expected.char_idx, 0),
+                    "from {}, up {up}, col {col}",
+                    g.char_idx
                 );
             }
         }
     }
+}
+
+#[test]
+fn restarting_at_a_wrap_checkpoint_preserves_the_visual_row() {
+    use super::SOFT_WRAP_BLOCK as BLOCK;
+    use crate::position::char_idx_at_visual_offset;
+    use editor_core::Rope;
+
+    let fmt = TextFormat::new_test(true);
+    let annotations = TextAnnotations::default();
+    for (prefix, suffix, anchor) in [
+        (BLOCK - 1, "e\u{301}xyz", BLOCK + 1),
+        (BLOCK, " \u{301}xyz", BLOCK + 2),
+        (BLOCK - 2, "👩🏽‍💻xyz", BLOCK + 2),
+        (BLOCK, "\n", BLOCK),
+        (BLOCK, "\r\n", BLOCK),
+        (2 * BLOCK, "", 2 * BLOCK),
+        (BLOCK - 1, "e\u{301}\n", BLOCK + 1),
+    ] {
+        let rope = Rope::from_str(&format!("{}{suffix}", "a".repeat(prefix)));
+        let text = rope.slice(..);
+        let mut row_start = 0;
+        for g in DocumentFormatter::new_at_prev_checkpoint(text, &fmt, &annotations, 0) {
+            if g.visual_pos.col == 0 {
+                row_start = g.char_idx;
+            }
+            if g.char_idx == anchor {
+                break;
+            }
+        }
+        assert_eq!(
+            char_idx_at_visual_offset(text, anchor, 0, 0, &fmt, &annotations),
+            (row_start, 0),
+            "prefix {prefix}, suffix {suffix:?}"
+        );
+    }
+}
+
+#[test]
+fn a_concealed_checkpoint_does_not_wrap_the_visible_suffix() {
+    use crate::text_annotations::Conceal;
+    use editor_core::Rope;
+
+    let text = Rope::from_str(&format!("{{{}}}", "x".repeat(super::SOFT_WRAP_BLOCK)));
+    let folds = [Conceal::new(1..text.len_chars() - 1)];
+    let mut annotations = TextAnnotations::default();
+    annotations.set_conceals(&folds);
+    let fmt = TextFormat::new_test(true);
+    let mut formatter =
+        DocumentFormatter::new_at_prev_checkpoint(text.slice(..), &fmt, &annotations, 0);
+    assert_eq!(formatter.collect_to_str(), "{…} ");
 }

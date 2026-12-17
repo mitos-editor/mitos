@@ -213,8 +213,8 @@ impl RawTokens {
     }
 
     fn into_tokens(self) -> Result<lsp::SemanticTokens> {
-        let (chunks, remainder) = self.data.as_chunks::<5>();
-        if !remainder.is_empty() {
+        let chunks = self.data.chunks_exact(5);
+        if !chunks.remainder().is_empty() {
             return Err(
                 anyhow::anyhow!("Semantic token result length is not divisible by five").into(),
             );
@@ -222,7 +222,6 @@ impl RawTokens {
         Ok(lsp::SemanticTokens {
             result_id: self.result_id,
             data: chunks
-                .iter()
                 .map(|chunk| lsp::SemanticToken {
                     delta_line: chunk[0],
                     delta_start: chunk[1],

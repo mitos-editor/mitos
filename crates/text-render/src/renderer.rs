@@ -72,33 +72,10 @@ pub fn render_text(
     let mut trailing_start = 0;
     let mut tail_skip_line = usize::MAX;
 
-    // the columns drawn (without soft wrap, lines go past them on both sides)
     let first_col = renderer.offset.col;
     let end_col = first_col.saturating_add(renderer.viewport.width as usize);
 
     loop {
-        // Without soft wrap, the plain text left of the view and right of it (a long line) is
-        // moved past without being drawn grapheme by grapheme: to the first column drawn, or to
-        // the end of the line. It stops before what decorations wait for.
-        if reached_view_top
-            && !text_fmt.soft_wrap
-            && (!renderer.draw_indent_guides
-                || (!is_in_indent_area
-                    && last_line_pos.visual_line
-                        == formatter.next_visual_pos().row.saturating_sub(row_off) as u16))
-        {
-            let col = formatter.next_visual_pos().col;
-            let col_limit = if col < first_col {
-                first_col
-            } else if col >= end_col {
-                usize::MAX
-            } else {
-                0
-            };
-            if col_limit > col {
-                formatter.skip_plain_text(decorations.next_anchor(), col_limit);
-            }
-        }
         let Some(mut grapheme) = formatter.next() else {
             break;
         };
@@ -206,16 +183,24 @@ pub fn render_text(
         );
         last_line_end = grapheme.visual_pos.col + grapheme_width;
 
-        // Width-dependent decorations and annotation sessions keep the normal
-        // traversal. Otherwise raw line checkpoints let us avoid formatting an
-        // invisible tail while retaining all following visible document lines.
-        if !text_fmt.soft_wrap
-            && tail_skip_line != grapheme.line_idx
-            && grapheme.visual_pos.col >= renderer.offset.col + renderer.viewport.width as usize
-            && !matches!(grapheme.raw, Grapheme::Newline)
-            && !grapheme.source.is_eof()
-            && (!renderer.draw_indent_guides || !is_in_indent_area)
+        if text_fmt.soft_wrap
+            || matches!(grapheme.raw, Grapheme::Newline)
+            || grapheme.source.is_eof()
+            || (renderer.draw_indent_guides && is_in_indent_area)
         {
+            continue;
+        }
+
+        if grapheme.visual_pos.col < first_col {
+            formatter.skip_plain_text(decorations.next_anchor(), first_col);
+        }
+        if grapheme.visual_pos.col < end_col {
+            continue;
+        }
+
+        // Try the whole tail first. If a decoration needs its width or an
+        // anchor, skip only plain runs between the required graphemes.
+        if tail_skip_line != grapheme.line_idx {
             tail_skip_line = grapheme.line_idx;
             let next_line = grapheme.line_idx + 1;
             let has_next_line = next_line < text.len_lines(stdx::rope::LINE_TYPE);
@@ -224,10 +209,11 @@ pub fn render_text(
             } else {
                 text.len_chars() + 1
             };
-            if decorations.can_skip_unwrapped_tail(end) {
-                formatter.skip_unwrapped_line_tail();
+            if decorations.can_skip_unwrapped_tail(end) && formatter.skip_unwrapped_line_tail() {
+                continue;
             }
         }
+        formatter.skip_plain_text(decorations.next_anchor(), usize::MAX);
     }
 
     renderer.draw_indent_guides(last_line_indent_level, last_line_pos.visual_line);

@@ -13,10 +13,7 @@ use std::cmp::Ordering;
 
 /// Returns the visual offset from the start of the first visual line
 /// in the block that contains anchor.
-/// Text is always wrapped at blocks, they usually correspond to
-/// actual line breaks but for very long lines
-/// softwrapping positions are estimated with an O(1) algorithm
-/// to ensure consistent performance for large lines (currently unimplemented)
+/// A block begins at a document line or a checkpoint within a long soft-wrapped line.
 ///
 /// Usually you want to use `visual_offset_from_anchor` instead but this function
 /// can be useful (and faster) if
@@ -36,7 +33,6 @@ pub fn visual_offset_from_block(
     let block_start = formatter.next_char_pos();
 
     loop {
-        // the plain text before `pos` (a long line), without looking at each grapheme
         formatter.skip_plain_text(pos, usize::MAX);
         let Some(grapheme) = formatter.next() else {
             break;
@@ -96,16 +92,16 @@ pub fn visual_offset_from_anchor(
     }
 
     loop {
-        // the plain text before the anchor, then before `pos` (a long line), without looking at
-        // each grapheme
-        let skip_to = if anchor_line.is_none() && found_pos.is_none() {
-            anchor.min(pos)
-        } else if found_pos.is_none() {
-            pos
-        } else {
-            anchor
-        };
-        formatter.skip_plain_text(skip_to, usize::MAX);
+        // Visit the first cell of each row for the max_rows check, then
+        // advance to whichever of the anchor and target comes next.
+        if formatter.next_visual_pos().col > 0 {
+            let skip_to = if anchor_line.is_none() && found_pos.is_none() {
+                anchor.min(pos)
+            } else {
+                anchor.max(pos)
+            };
+            formatter.skip_plain_text(skip_to, usize::MAX);
+        }
         let Some(grapheme) = formatter.next() else {
             break;
         };
@@ -284,8 +280,6 @@ fn hit_at_visual_block_offset(
     let mut found_non_virtual_on_row = false;
     let mut last_row = 0;
     loop {
-        // the plain text of rows before `row` and before `column` on it (a long line), without
-        // looking at each grapheme: as if its graphemes (real ones) had been looked at
         let visual_pos = formatter.next_visual_pos();
         let col_limit = match visual_pos.row.cmp(&row) {
             Ordering::Less => usize::MAX,
@@ -293,6 +287,7 @@ fn hit_at_visual_block_offset(
             Ordering::Greater => 0,
         };
         if formatter.skip_plain_text(usize::MAX, col_limit) > 0 {
+            // Virtual text can refer back to the last selectable cell.
             last_char_idx = formatter.next_char_pos() - 1;
             last_offset = 0;
             if visual_pos.row == row {
@@ -373,6 +368,22 @@ mod test {
     use crate::text_annotations::InlineAnnotation;
     use editor_core::Rope;
     use stdx::rope::RopeExt;
+
+    #[test]
+    fn skipping_plain_text_respects_the_row_limit() {
+        let text = Rope::from("aa\nabc");
+        assert_eq!(
+            visual_offset_from_anchor(
+                text.slice(..),
+                0,
+                4,
+                &TextFormat::default(),
+                &TextAnnotations::default(),
+                1
+            ),
+            Err(VisualOffsetError::PosAfterMaxRow)
+        );
+    }
 
     #[test]
     fn test_visual_off_from_block() {

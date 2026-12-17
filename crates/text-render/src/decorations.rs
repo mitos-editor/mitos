@@ -114,8 +114,7 @@ impl<'a> DecorationManager<'a> {
         self.update_next_anchor();
     }
 
-    /// The first char a decoration is waiting for (`usize::MAX`: none): what is before it can be
-    /// skipped without telling them.
+    /// First source position needed by a decoration.
     pub(crate) fn next_anchor(&self) -> usize {
         self.next_anchor
     }

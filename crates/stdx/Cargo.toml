@@ -9,6 +9,7 @@ license.workspace = true
 rust-version.workspace = true
 categories.workspace = true
 repository.workspace = true
+homepage.workspace = true
 
 [features]
 unicode-lines = ["ropey/metric_lines_unicode"]
