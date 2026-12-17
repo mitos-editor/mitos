@@ -3,24 +3,25 @@ use super::*;
 #[test]
 fn row_highlights_support_rgb_terminal_palettes_and_explicit_overrides() {
     use view::graphics::Color;
-    let theme = theme::Theme::from(
-        toml::from_str::<toml::Value>(
-            r##"
+    let (parent, transparent) = crate::ui::tests::transparent_variant(
+        r##"
         "ui.background" = { bg = "#101010" }
+        "ui.selection" = { bg = "#505050" }
         "diff.plus" = "#90d090"
         "diff.minus.line" = { bg = "#402020" }
     "##,
-        )
-        .unwrap(),
     );
-    assert_eq!(
-        line_style(&theme, ReviewLineKind::Added).bg,
-        Some(Color::Rgb(32, 40, 32))
-    );
-    assert_eq!(
-        line_style(&theme, ReviewLineKind::Removed).bg,
-        Some(Color::Rgb(64, 32, 32))
-    );
+    assert_eq!(transparent.get("ui.background").bg, None);
+    for theme in [&parent, &transparent] {
+        assert_eq!(
+            line_style(theme, ReviewLineKind::Added).bg,
+            Some(Color::Rgb(32, 40, 32))
+        );
+        assert_eq!(
+            line_style(theme, ReviewLineKind::Removed).bg,
+            Some(Color::Rgb(64, 32, 32))
+        );
+    }
     let theme = theme::Theme::from(
         toml::from_str::<toml::Value>(
             r##"

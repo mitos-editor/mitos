@@ -45,10 +45,8 @@ mod tests {
 
     #[test]
     fn conflict_backgrounds_tint_text_and_the_rest_of_the_row() {
-        use std::sync::Arc;
-        let theme = Theme::from(
-            toml::from_str::<toml::Value>(
-                r##"
+        let (parent, transparent) = crate::ui::tests::transparent_variant(
+            r##"
             "ui.background" = { bg = "#101010" }
             "ui.text" = "#ffffff"
             "ui.selection" = { bg = "#505050" }
@@ -57,9 +55,13 @@ mod tests {
             info = "#101090"
             "ui.virtual.conflict.base" = { fg = "#909010", bg = "#303010" }
         "##,
-            )
-            .unwrap(),
         );
+        check_conflict_backgrounds(parent, Color::Rgb(16, 16, 16));
+        check_conflict_backgrounds(transparent, Color::Reset);
+    }
+
+    fn check_conflict_backgrounds(theme: Theme, background: Color) {
+        use std::sync::Arc;
         for (source, incoming_line, end_line, neutral_lines) in [
             (
                 "<<<<<<< HEAD\n界\n=======\n界\n>>>>>>> topic\n",
@@ -117,7 +119,7 @@ mod tests {
             for &line in neutral_lines {
                 assert_eq!(surface[(x, y + line)].fg, Color::Rgb(255, 255, 255));
                 for col in [x, x + 1, x + layout.viewport.width - 1] {
-                    assert_eq!(surface[(col, y + line)].bg, Color::Rgb(16, 16, 16));
+                    assert_eq!(surface[(col, y + line)].bg, background);
                 }
             }
             if !neutral_lines.is_empty() {
