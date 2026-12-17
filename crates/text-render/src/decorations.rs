@@ -114,6 +114,11 @@ impl<'a> DecorationManager<'a> {
         self.update_next_anchor();
     }
 
+    /// First source position needed by a decoration.
+    pub(crate) fn next_anchor(&self) -> usize {
+        self.next_anchor
+    }
+
     pub(crate) fn decorate_grapheme(
         &mut self,
         renderer: &mut TextRenderer,

@@ -248,8 +248,12 @@ impl<'a, A, M> LayerCursor<'a, A, M> {
         }
     }
 
+    fn peek(&self) -> Option<&'a A> {
+        self.layer.annotations.get(self.current_index)
+    }
+
     fn consume(&mut self, char_idx: usize, get_char_idx: impl Fn(&A) -> usize) -> Option<&'a A> {
-        let annotation = self.layer.annotations.get(self.current_index)?;
+        let annotation = self.peek()?;
         debug_assert!(get_char_idx(annotation) >= char_idx);
         if get_char_idx(annotation) == char_idx {
             self.current_index += 1;
@@ -501,6 +505,25 @@ impl Debug for AnnotationCursor<'_> {
 }
 
 impl<'a> AnnotationCursor<'a> {
+    /// Stop bulk advancement before any annotation that needs a grapheme.
+    pub(crate) fn next_anchor(&self, conceals: &[Conceal], char_pos: usize) -> usize {
+        let next_fold = conceals.partition_point(|c| c.range.end <= char_pos);
+        let inline = self
+            .inline_annotations
+            .iter()
+            .filter_map(|layer| layer.peek().map(|a| a.char_idx));
+        let overlays = self
+            .overlays
+            .iter()
+            .filter_map(|layer| layer.peek().map(|a| a.char_idx));
+        inline
+            .chain(overlays)
+            .chain(self.line_annotations.iter().map(|(anchor, _)| *anchor))
+            .chain(conceals.get(next_fold).map(|c| c.range.start))
+            .min()
+            .unwrap_or(usize::MAX)
+    }
+
     /// Hidden inline/overlay entries are skipped without resetting line sessions.
     pub(crate) fn skip_concealed(&mut self, end: usize) {
         reset_pos(&mut self.inline_annotations, end, |annotation| {
