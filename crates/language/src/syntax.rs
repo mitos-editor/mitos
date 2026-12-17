@@ -602,6 +602,22 @@ pub struct Syntax {
     revision: u64,
 }
 
+/// Raw highlights at possible line-comment prefixes, scoped to the owning language.
+#[derive(Default)]
+pub struct CommentPrefixes {
+    comments: HashMap<(Language, u32), bool>,
+}
+
+impl CommentPrefixes {
+    /// Keep text-based detection when no highlight starts at the prefix.
+    pub fn is_comment(&self, language: Language, byte: usize) -> bool {
+        self.comments
+            .get(&(language, byte as u32))
+            .copied()
+            .unwrap_or(true)
+    }
+}
+
 const PARSE_TIMEOUT: Duration = Duration::from_millis(500);
 
 impl Syntax {
@@ -798,6 +814,56 @@ impl Syntax {
             |lang| loader.tag_query(lang).map(|q| &q.query),
             range,
         )
+    }
+
+    /// Classify prefixes from the original capture names, independent of theme scopes.
+    pub fn comment_prefixes(
+        &self,
+        source: RopeSlice,
+        loader: &Loader,
+        ranges: impl IntoIterator<Item = ops::Range<u32>>,
+    ) -> CommentPrefixes {
+        let mut prefixes = CommentPrefixes::default();
+        for range in ranges {
+            let mut captures = self.query_iter::<_, (), _>(
+                source,
+                |lang| {
+                    let data = loader.language(lang);
+                    data.config().comment_tokens.as_ref()?;
+                    Some(&data.syntax_config(loader)?.highlight_query.query)
+                },
+                range.clone(),
+            );
+            while let Some(event) = captures.next() {
+                let QueryIterEvent::Match(mat) = event else {
+                    continue;
+                };
+                let start = mat.node.start_byte();
+                if !range.contains(&start) {
+                    continue;
+                }
+                let lang = captures.current_language();
+                let data = loader.language(lang);
+                let Some(tokens) = &data.config().comment_tokens else {
+                    continue;
+                };
+                let suffix = source.slice(start as usize..);
+                if !tokens.iter().any(|token| suffix.starts_with(token)) {
+                    continue;
+                }
+                let config = data
+                    .syntax_config(loader)
+                    .expect("a capture requires a highlight query");
+                let name = config.highlight_query.query.capture_name(mat.capture);
+                if name.starts_with('_') || name.starts_with("local.") {
+                    continue;
+                }
+                // A comment can also have a capture for its opening punctuation.
+                let comment = name == "comment" || name.starts_with("comment.");
+                *prefixes.comments.entry((lang, start)).or_default() |= comment;
+            }
+        }
+        prefixes
     }
 
     /// Regions captured by `@fold`, including injected languages.
