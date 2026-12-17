@@ -5935,7 +5935,8 @@ scope = "source.sudoers"
 # https://www.man7.org/linux/man-pages/man5/sudoers.5.html#:~:text=FILES,-top
 file-types = [
   "sudoers",
-  { glob = "/etc/sudoers" },
+  { glob = "sudoers" },
+  { glob = "sudoers.tmp" },
   { glob = "sudoers.d/*" },
 ]
 comment-token = "#"

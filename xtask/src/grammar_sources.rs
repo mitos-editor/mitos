@@ -264,7 +264,11 @@ mod tests {
             "https://gitlab.com/api/v4/projects/gabmus%2Ftree-sitter-blueprint/repository/archive.tar.gz?sha=abc"
         );
         assert_eq!(
-            archive_url("https://opencommit.eu/erkinalp/tree-sitter-sudoers.git", "abc").unwrap(),
+            archive_url(
+                "https://opencommit.eu/erkinalp/tree-sitter-sudoers.git",
+                "abc"
+            )
+            .unwrap(),
             "https://opencommit.eu/api/v1/repos/erkinalp/tree-sitter-sudoers/archive/abc.tar.gz"
         );
     }

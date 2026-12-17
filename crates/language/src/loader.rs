@@ -239,6 +239,10 @@ language-servers = {entries}
         }
         let loader = default_lang_loader(Resources::new(Vec::new()));
         for (path, expected) in [
+            ("/etc/sudoers", "sudoers"),
+            ("/etc/sudoers.tmp", "sudoers"),
+            ("/private/etc/sudoers", "sudoers"),
+            ("/etc/sudoers.d/admins", "sudoers"),
             ("/project/docs/page.mdx", "mdx"),
             ("/project/docs/page.md", "markdown"),
             ("/project/config.yaml", "yaml"),
