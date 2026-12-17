@@ -300,7 +300,7 @@ async fn inlay_hint_server_refresh_invalidates_hidden_document_caches() -> anyho
         .document(document)
         .unwrap()
         .inlay_hints(view_id)
-        .is_none());
+        .is_some());
     assert!(f.callbacks.try_recv().is_err());
     f.app.editor.switch(document, Action::Replace);
     inlay_hints::refresh(&mut f.app.editor);
@@ -312,6 +312,39 @@ async fn inlay_hint_server_refresh_invalidates_hidden_document_caches() -> anyho
         .unwrap()
         .inlay_hints(view_id)
         .is_some());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn inlay_hint_server_refresh_keeps_hints_visible_while_typing() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut f = Fixture::with_args(dir.path(), &["--inlay-refresh"]).await?;
+    inlay_hints::refresh(&mut f.app.editor);
+    f.response().await?(&mut f.app.editor);
+    let (view, doc) = current_ref!(f.app.editor);
+    let before = doc.inlay_hints(view.id).unwrap().type_inlay_hints[0].clone();
+
+    f.refresh_inlay_hints().await?;
+    let (view, doc) = current_ref!(f.app.editor);
+    assert!(doc.inlay_hints(view.id).is_some());
+
+    // Typing before the replacement is applied rejects it, so the old hints must remain
+    // and follow the text.
+    let response = f.response().await?;
+    f.edit();
+    response(&mut f.app.editor);
+    let (view, doc) = current_ref!(f.app.editor);
+    let hint = &doc.inlay_hints(view.id).unwrap().type_inlay_hints[0];
+    assert_eq!(hint.text, before.text);
+    assert_eq!(hint.char_idx, before.char_idx + "new ".len());
+
+    // The stale hints are still replaced by the next request.
+    inlay_hints::refresh(&mut f.app.editor);
+    f.response().await?(&mut f.app.editor);
+    let (view, doc) = current_ref!(f.app.editor);
+    let hint = &doc.inlay_hints(view.id).unwrap().type_inlay_hints[0];
+    // The server always reports UTF-16 column 3, which now precedes the emoji.
+    assert_eq!(hint.char_idx, 3);
     Ok(())
 }
 
