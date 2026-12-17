@@ -40,6 +40,7 @@ fn find_line_comment(
     token: &str,
     text: RopeSlice,
     lines: impl IntoIterator<Item = usize>,
+    is_comment: impl Fn(usize) -> bool,
 ) -> (bool, Vec<usize>, usize, usize) {
     let mut commented = true;
     let mut to_change = Vec::new();
@@ -60,9 +61,8 @@ fn find_line_comment(
 
             // as soon as one of the non-blank lines doesn't have a comment, the whole block is
             // considered uncommented.
-            if fragment != token {
-                commented = false;
-            }
+            commented =
+                commented && fragment == token && is_comment(text.line_to_char_idx(line) + pos);
 
             // determine margin of 0 or 1 for uncommenting; if any comment token is not followed by a space,
             // a margin of 0 is used for all lines.
@@ -80,6 +80,17 @@ fn find_line_comment(
 
 #[must_use]
 pub fn toggle_line_comments(doc: &Rope, selection: &Selection, token: Option<&str>) -> Transaction {
+    toggle_line_comments_with(doc, selection, token, |_| true)
+}
+
+/// Check each matching prefix at its document character offset before removing it.
+#[must_use]
+pub fn toggle_line_comments_with(
+    doc: &Rope,
+    selection: &Selection,
+    token: Option<&str>,
+    is_comment: impl Fn(usize) -> bool,
+) -> Transaction {
     let text = doc.slice(..);
 
     let token = token.unwrap_or(DEFAULT_COMMENT_TOKEN);
@@ -89,7 +100,7 @@ pub fn toggle_line_comments(doc: &Rope, selection: &Selection, token: Option<&st
         .line_ranges(text)
         .flat_map(|(start, end)| start..(end + 1).min(text.len_lines(stdx::rope::LINE_TYPE)));
 
-    let (commented, to_change, min, margin) = find_line_comment(token, text, lines);
+    let (commented, to_change, min, margin) = find_line_comment(token, text, lines, is_comment);
 
     let mut changes: Vec<Change> = Vec::with_capacity(to_change.len());
 
@@ -323,7 +334,7 @@ mod test {
 
             let text = doc.slice(..);
 
-            let res = find_line_comment("//", text, 0..3);
+            let res = find_line_comment("//", text, 0..3, |_| true);
             // (commented = false, to_change = [line 0, line 2], min = col 2, margin = 0)
             assert_eq!(res, (false, vec![0, 2], 2, 0));
         }
@@ -333,7 +344,7 @@ mod test {
             // three lines where the second line is empty.
             let doc = Rope::from("// hello\n\n// there");
 
-            let res = find_line_comment("//", doc.slice(..), 0..3);
+            let res = find_line_comment("//", doc.slice(..), 0..3, |_| true);
 
             // (commented = true, to_change = [line 0, line 2], min = col 0, margin = 1)
             assert_eq!(res, (true, vec![0, 2], 0, 1));
