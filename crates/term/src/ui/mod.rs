@@ -926,6 +926,24 @@ pub mod completers {
 mod tests {
     use super::*;
 
+    pub(super) fn transparent_variant(parent: &str) -> (Theme, Theme) {
+        let dir = tempfile::tempdir().unwrap();
+        let themes = dir.path().join("themes");
+        std::fs::create_dir(&themes).unwrap();
+        std::fs::write(themes.join("parent.toml"), parent).unwrap();
+        std::fs::write(
+            themes.join("transparent.toml"),
+            r#"inherits = "parent"
+            "ui.background" = {}"#,
+        )
+        .unwrap();
+        let loader = theme::Loader::new(loader::theme::Resources::new(vec![dir.path().into()]));
+        (
+            loader.load("parent").unwrap(),
+            loader.load("transparent").unwrap(),
+        )
+    }
+
     #[test]
     fn directory_content_preserves_each_directory_level() {
         let root = tempfile::tempdir().unwrap();

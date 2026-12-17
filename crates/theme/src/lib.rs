@@ -111,7 +111,18 @@ impl Loader {
             return Ok((self.base16_default(), Vec::new()));
         }
 
-        let (theme, warnings) = Theme::from_toml(self.resources.load(name)?);
+        // An empty ui.background replaces the entire style. Keep the nearest
+        // ancestor's color for blending without painting the editor background.
+        let mut inherited_background = None;
+        let source = self.resources.load_with_parents(name, |parent| {
+            if let Some(bg) = parent
+                .get("ui.background")
+                .and_then(|style| style.get("bg"))
+            {
+                inherited_background = Some(bg.clone());
+            }
+        })?;
+        let (theme, warnings) = Theme::from_toml(source, inherited_background);
 
         let theme = Theme {
             name: name.into(),
@@ -143,6 +154,7 @@ impl Default for ThemeRevision {
 pub struct Theme {
     revision: ThemeRevision,
     name: String,
+    inherited_background: Option<Color>,
 
     // UI styles are stored in a HashMap
     styles: HashMap<String, Style>,
@@ -158,7 +170,7 @@ pub struct Theme {
 
 impl From<Value> for Theme {
     fn from(value: Value) -> Self {
-        let (theme, warnings) = Theme::from_toml(value);
+        let (theme, warnings) = Theme::from_toml(value, None);
         for warning in warnings {
             warn!("{}", warning);
         }
@@ -172,7 +184,7 @@ impl<'de> Deserialize<'de> for Theme {
         D: Deserializer<'de>,
     {
         let values = Map::<String, Value>::deserialize(deserializer)?;
-        let (theme, warnings) = Theme::from_keys(values);
+        let (theme, warnings) = Theme::from_keys(values, None);
         for warning in warnings {
             warn!("{}", warning);
         }
@@ -283,9 +295,11 @@ impl Theme {
     }
 
     /// Mix one part foreground into seven parts of the editor background.
+    /// Transparent themes can blend against an inherited RGB background.
     /// Missing or terminal-palette colors return `None`; callers choose a fallback.
     pub fn tinted_background(&self, foreground: Option<Color>) -> Option<Color> {
-        match (self.get("ui.background").bg, foreground) {
+        let background = self.get("ui.background").bg.or(self.inherited_background);
+        match (background, foreground) {
             (Some(Color::Rgb(r, g, b)), Some(Color::Rgb(fr, fg, fb))) => {
                 let mix = |base: u8, tint: u8| ((u16::from(base) * 7 + u16::from(tint)) / 8) as u8;
                 Some(Color::Rgb(mix(r, fr), mix(g, fg), mix(b, fb)))
@@ -365,16 +379,19 @@ impl Theme {
         self.rainbow_length
     }
 
-    fn from_toml(value: Value) -> (Self, Vec<String>) {
+    fn from_toml(value: Value, inherited_background: Option<Value>) -> (Self, Vec<String>) {
         if let Value::Table(table) = value {
-            Theme::from_keys(table)
+            Theme::from_keys(table, inherited_background)
         } else {
             warn!("Expected theme TOML value to be a table, found {:?}", value);
             Default::default()
         }
     }
 
-    fn from_keys(mut values: Map<String, Value>) -> (Self, Vec<String>) {
+    fn from_keys(
+        mut values: Map<String, Value>,
+        inherited_background: Option<Value>,
+    ) -> (Self, Vec<String>) {
         let mut styles = HashMap::new();
         let mut scopes = Vec::new();
         let mut highlights = Vec::new();
@@ -476,6 +493,7 @@ impl Theme {
             .collect();
 
         let theme = Self {
+            inherited_background: inherited_background.and_then(|bg| palette.parse_color(bg).ok()),
             styles,
             scopes,
             highlights,
@@ -785,6 +803,54 @@ mod tests {
             assert_eq!(
                 theme.tinted_background(Some(Color::Rgb(144, 208, 144))),
                 None
+            );
+        }
+    }
+
+    #[test]
+    fn inherited_tints_follow_the_merged_palette_and_respect_explicit_backgrounds() {
+        let dir = tempfile::tempdir().unwrap();
+        let themes = dir.path().join("themes");
+        std::fs::create_dir(&themes).unwrap();
+        std::fs::write(
+            themes.join("parent.toml"),
+            r##"
+            "ui.background" = { bg = "base" }
+            [palette]
+            base = "#ffffff"
+            "##,
+        )
+        .unwrap();
+        std::fs::write(
+            themes.join("transparent.toml"),
+            r#"inherits = "parent"
+            "ui.background" = {}"#,
+        )
+        .unwrap();
+        let loader = Loader::new(Resources::new(vec![dir.path().into()]));
+        for (style, expected) in [
+            ("{}", Some(Color::Rgb(32, 40, 32))),
+            ("{ bg = '#000000' }", Some(Color::Rgb(18, 26, 18))),
+            ("{ bg = 'black' }", None),
+            ("{ bg = 'default' }", None),
+        ] {
+            std::fs::write(
+                themes.join("child.toml"),
+                format!(
+                    r##"
+                    inherits = "transparent"
+                    "ui.background" = {style}
+                    [palette]
+                    base = "#101010"
+                    "##
+                ),
+            )
+            .unwrap();
+            let theme = loader.load("child").unwrap();
+            assert_eq!(
+                theme.tinted_background(Some(Color::Rgb(144, 208, 144))),
+                expected,
+                "{style}"
             );
         }
     }
