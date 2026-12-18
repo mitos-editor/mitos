@@ -76,14 +76,20 @@ impl EditorView {
         self.on_next_key = None;
         self.pseudo_pending.clear();
         editor.autoinfo = None;
+        self.open_sidebar(editor);
         if let Some(sidebar) = &mut self.sidebar {
             sidebar.focus();
-        } else {
+        }
+    }
+
+    fn open_sidebar(&mut self, editor: &mut Editor) {
+        if self.sidebar.is_none() {
             match super::sidebar::Sidebar::new(editor) {
                 Ok(sidebar) => self.sidebar = Some(sidebar),
                 Err(error) => editor.set_error(|| error.to_string()),
             }
         }
+        editor.sidebar_open = self.sidebar.is_some();
     }
 
     pub(crate) fn focus_visible_sidebar(&mut self, editor: &mut Editor) -> bool {
@@ -110,7 +116,7 @@ impl EditorView {
         if let Some(sidebar) = &mut self.sidebar
             && sidebar.visible()
         {
-            sidebar.hide();
+            sidebar.hide(editor);
         } else {
             self.focus_sidebar(editor);
         }
@@ -816,6 +822,10 @@ impl Component for EditorView {
     }
 
     fn update(&mut self, area: Rect, cx: &mut Context) {
+        // Restore the explorer without moving focus out of the active pane.
+        if cx.editor.sidebar_open && self.sidebar.is_none() {
+            self.open_sidebar(cx.editor);
+        }
         let (layout, sidebar_area) = self.layout(cx.editor, area);
         if sidebar_area.is_none() && self.resizing.as_ref().is_some_and(|resize| resize.sidebar) {
             self.finish_resize(cx.editor, true);

@@ -125,6 +125,8 @@ pub struct Editor {
 
     pub(crate) snippets: crate::features::snippets::SnippetStore,
 
+    /// Stays open when the terminal is temporarily too small to display it.
+    pub sidebar_open: bool,
     pub quicklist: Quicklist,
 
     pub status_msg: Option<(Cow<'static, str>, Severity)>,
@@ -265,6 +267,7 @@ impl Editor {
             theme_loader,
             last_theme: None,
             snippets: crate::features::snippets::SnippetStore::default(),
+            sidebar_open: false,
             quicklist: Quicklist::default(),
             registers: Registers::new(crate::clipboard::Clipboard::native(Box::new(
                 arc_swap::access::Map::new(Arc::clone(&config), |config: &Config| {
