@@ -18,7 +18,7 @@ pub(super) fn record_macro(cx: &mut Context) {
                 }
             })
             .collect::<String>();
-        match cx.editor.registers.write(reg, vec![s]) {
+        match cx.editor.registers.write_macro(reg, s) {
             Ok(_) => cx
                 .editor
                 .set_status(format!("Recorded to register [{}]", reg)),
