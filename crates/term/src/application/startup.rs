@@ -423,10 +423,19 @@ fn setup_integration_logging() {
 
 #[cfg(test)]
 mod tests {
+    use super::super::TerminalEvent;
     use super::*;
     use editor_core::{Range, Transaction};
     use std::{fs, path::Path};
     use view::{editor::Action, tree::Dimension, view::ViewPosition};
+
+    async fn press(app: &mut TestApplication, keys: &str) -> anyhow::Result<()> {
+        for key in ui_core::input::parse_macro(keys)? {
+            let key = TerminalEvent::Key(tui::backend::native::adapt(key));
+            app.handle_terminal_events(Ok(key)).await;
+        }
+        Ok(())
+    }
 
     fn workspace_app(
         directory: &Path,
@@ -525,6 +534,37 @@ mod tests {
         app.finish_workspace_recovery().await;
         assert!(session.load()?.is_some());
         assert_eq!(fs::read_dir(recovery_root)?.count(), 1);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn workspace_restores_sidebar_without_taking_focus() -> anyhow::Result<()> {
+        let directory = tempfile::tempdir()?;
+        fs::create_dir(directory.path().join("workspace"))?;
+        let start = |width| workspace_app(directory.path(), width, 24, false);
+        let mut app = start(80)?;
+        press(&mut app, "<C-e>").await?;
+        app.editor.quit();
+        assert!(app.close().await.is_empty());
+
+        let mut app = start(30)?;
+        app.update_components();
+        assert!(!app.interaction.sidebar_visible);
+        app.editor.quit();
+        assert!(app.close().await.is_empty());
+
+        let mut app = start(80)?;
+        app.update_components();
+        assert!(app.interaction.sidebar_visible);
+        press(&mut app, "<C-e>q").await?;
+        assert!(!app.editor.sidebar_open);
+        app.editor.quit();
+        assert!(app.close().await.is_empty());
+
+        let mut app = start(80)?;
+        app.update_components();
+        assert!(!app.interaction.sidebar_visible);
+        assert!(app.close().await.is_empty());
         Ok(())
     }
 
@@ -652,7 +692,6 @@ mod tests {
         let original_left_width = app.editor.tree.get(left).area.width;
         assert!(original_left_width > 50);
 
-        use super::super::TerminalEvent;
         let events = ui_core::input::parse_macro(":qa<ret>")?
             .into_iter()
             .map(|key| Ok(TerminalEvent::Key(tui::backend::native::adapt(key))));
@@ -732,16 +771,6 @@ mod tests {
     #[tokio::test]
     async fn workspace_restore_keeps_each_panes_jumplist_and_navigation_cursor(
     ) -> anyhow::Result<()> {
-        use super::super::TerminalEvent;
-
-        async fn press(app: &mut TestApplication, keys: &str) -> anyhow::Result<()> {
-            for key in ui_core::input::parse_macro(keys)? {
-                let key = TerminalEvent::Key(tui::backend::native::adapt(key));
-                app.handle_terminal_events(Ok(key)).await;
-            }
-            Ok(())
-        }
-
         fn cursor(editor: &Editor) -> usize {
             let (view, doc) = current_ref!(editor);
             doc.selection(view.id)

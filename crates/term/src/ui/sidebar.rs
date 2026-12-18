@@ -55,7 +55,7 @@ impl Sidebar {
         });
         Ok(Self {
             picker,
-            state: State::Navigating,
+            state: State::Visible,
             active_path: None,
             keys: KeymapState::default(),
             count: None,
@@ -88,7 +88,8 @@ impl Sidebar {
         self.reset_input();
     }
 
-    pub fn hide(&mut self) {
+    pub fn hide(&mut self, editor: &mut Editor) {
+        editor.sidebar_open = false;
         self.clear_pending_input();
         self.state = State::Hidden;
         self.reset_input();
@@ -318,7 +319,7 @@ impl Sidebar {
                     return EventResult::Consumed(None);
                 }
                 SidebarAction::FocusEditor => self.focus_buffer(),
-                SidebarAction::Hide => self.hide(),
+                SidebarAction::Hide => self.hide(cx.editor),
                 SidebarAction::NextView | SidebarAction::PreviousView => {
                     let view = if action == SidebarAction::NextView {
                         cx.editor.tree.views().next().map(|(view, _)| view.id)

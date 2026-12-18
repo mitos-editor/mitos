@@ -50,6 +50,8 @@ const CHECKPOINT_TEMP_RANDOM_LEN: usize = 6;
 
 #[derive(PartialEq, Serialize, Deserialize)]
 pub(super) struct Session {
+    #[serde(default)]
+    sidebar_open: bool,
     files: Vec<FileState>,
     active: Option<usize>,
     #[serde(default)]
@@ -156,6 +158,7 @@ impl SessionStore {
     }
 
     pub(super) fn bind(self, editor: &Editor) -> SessionHook {
+        let initial_sidebar = editor.sidebar_open;
         let initial_quicklist = editor.quicklist.revision();
         let save_failed = Arc::new(AtomicBool::new(false));
         let failed = save_failed.clone();
@@ -164,13 +167,15 @@ impl SessionStore {
             .register_owned_hook::<EditorWillExit>(Box::new(move |event| {
                 let mut session = self.capture(event.editor);
                 if session.files.is_empty() {
-                    if session.quicklist.is_empty()
+                    if session.sidebar_open == initial_sidebar
+                        && session.quicklist.is_empty()
                         && event.editor.quicklist.revision() == initial_quicklist
                     {
                         return Ok(());
                     }
-                    // A quicklist edit in a scratch pane must not erase the saved layout.
+                    // Keep the saved file layout when only the scratch pane is open.
                     if let Ok(Some(mut previous)) = self.load() {
+                        previous.sidebar_open = session.sidebar_open;
                         previous.quicklist = session.quicklist;
                         session = previous;
                     }
@@ -278,6 +283,7 @@ impl SessionStore {
             })
         });
         Session {
+            sidebar_open: editor.sidebar_open,
             files,
             active,
             layout,
@@ -286,6 +292,7 @@ impl SessionStore {
     }
 
     pub(super) fn open_files(&self, editor: &mut Editor, session: Session) -> bool {
+        editor.sidebar_open = session.sidebar_open;
         let has_quicklist = self.restore_quicklist(editor, session.quicklist);
         let documents: Vec<_> = session
             .files
@@ -299,10 +306,11 @@ impl SessionStore {
             })
             .collect();
         let Some(first) = documents.iter().flatten().next().copied() else {
-            if has_quicklist {
+            let restored = has_quicklist || session.sidebar_open;
+            if restored {
                 editor.new_file_welcome();
             }
-            return has_quicklist;
+            return restored;
         };
         let resolve = |index| documents.get(index).copied().flatten();
         let restored_layout = session.layout.is_some_and(|layout| {
@@ -455,7 +463,7 @@ pub(super) fn remove_checkpoint(file: &Path) -> io::Result<()> {
 
 impl Session {
     pub(super) fn has_content(&self) -> bool {
-        !self.files.is_empty() || !self.quicklist.is_empty()
+        self.sidebar_open || !self.files.is_empty() || !self.quicklist.is_empty()
     }
 }
 
@@ -476,6 +484,7 @@ mod tests {
         fs::write(&store.file, "{")?;
         assert!(store.load().is_err());
         store.write(&Session {
+            sidebar_open: false,
             files: Vec::new(),
             active: None,
             layout: None,
@@ -500,10 +509,12 @@ mod tests {
         let loaded = store.load()?.unwrap();
         assert_eq!(loaded.active, Some(0));
         assert!(loaded.layout.is_none());
+        assert!(!loaded.sidebar_open);
         let text = editor_core::Rope::from("abc\ndef\n");
         assert_eq!(loaded.files[0].cursor.resolve(text.slice(..)), 6);
 
         store.write(&Session {
+            sidebar_open: false,
             files: Vec::new(),
             active: None,
             layout: None,
@@ -521,6 +532,7 @@ mod tests {
         let directory = tempfile::tempdir()?;
         let store = SessionStore::resume(directory.path(), uuid::Uuid::new_v4());
         store.write(&Session {
+            sidebar_open: false,
             files: Vec::new(),
             active: None,
             layout: None,
