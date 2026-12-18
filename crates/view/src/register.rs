@@ -31,6 +31,7 @@ struct RegisterValue {
     // Registers expose regex patterns to existing consumers, while search prompts
     // restore literal input without exposing or repeatedly escaping the pattern.
     literal: Option<String>,
+    recorded_macro: bool,
 }
 
 impl From<String> for RegisterValue {
@@ -38,6 +39,7 @@ impl From<String> for RegisterValue {
         Self {
             value,
             literal: None,
+            recorded_macro: false,
         }
     }
 }
@@ -161,6 +163,47 @@ impl Registers {
         Ok(())
     }
 
+    // Never let a restored recording write to a clipboard or replace prompt history.
+    fn macro_register(name: char) -> bool {
+        !matches!(name, '_' | '#' | '.' | '%' | '*' | '+' | '/' | ':')
+    }
+
+    pub fn write_macro(&mut self, name: char, keys: String) -> Result<()> {
+        if !Self::macro_register(name) {
+            return self.write(name, vec![keys]);
+        }
+        self.insert_macro(name, keys);
+        Ok(())
+    }
+
+    fn insert_macro(&mut self, name: char, keys: String) {
+        self.inner.insert(
+            name,
+            vec![RegisterValue {
+                value: keys,
+                literal: None,
+                recorded_macro: true,
+            }],
+        );
+    }
+
+    pub fn recorded_macros(&self) -> impl Iterator<Item = (char, &str)> {
+        self.inner.iter().filter_map(|(&name, values)| {
+            let [value] = values.as_slice() else {
+                return None;
+            };
+            value.recorded_macro.then_some((name, value.value.as_str()))
+        })
+    }
+
+    pub fn restore_macros(&mut self, macros: impl IntoIterator<Item = (char, String)>) {
+        for (name, keys) in macros {
+            if Self::macro_register(name) {
+                self.insert_macro(name, keys);
+            }
+        }
+    }
+
     pub fn push(&mut self, name: char, value: String) -> Result<()> {
         if name == '/'
             && let Some(history) = &mut self.prompt_history
@@ -226,6 +269,7 @@ impl Registers {
         }
         let value = RegisterValue {
             value: entry.syntax.pattern(&entry.text).into_owned(),
+            recorded_macro: false,
             literal: (entry.syntax == SearchSyntax::Literal).then_some(entry.text),
         };
         if !matches!(name, '_' | '#' | '.' | '%' | '*' | '+') {

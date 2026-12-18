@@ -596,6 +596,37 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn workspace_restores_only_completed_macro_recordings() -> anyhow::Result<()> {
+        let directory = tempfile::tempdir()?;
+        fs::create_dir(directory.path().join("workspace"))?;
+        let start = || workspace_app(directory.path(), 80, 24, false);
+        let mut app = start()?;
+        press(&mut app, r#"Qiabc<esc>Q"aQhQ"bQjQ"cQkQ"dQj"#).await?;
+        app.editor.registers.write('b', vec!["yank".into()])?;
+        app.editor.registers.remove('c');
+        app.editor.quit();
+        assert!(app.close().await.is_empty());
+
+        let mut app = start()?;
+        press(&mut app, "q").await?;
+        assert!(doc!(app.editor).text().to_string().starts_with("abc"));
+        let registers = &mut app.editor.registers;
+        assert_eq!(registers.read('a').unwrap().next().unwrap(), "h");
+        for name in ['b', 'c', 'd'] {
+            assert!(registers.read(name).is_none());
+        }
+        registers.remove('@');
+        registers.remove('a');
+        app.editor.quit();
+        assert!(app.close().await.is_empty());
+
+        let mut app = start()?;
+        assert!(app.editor.registers.recorded_macros().next().is_none());
+        assert!(app.close().await.is_empty());
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn quicklist_survives_without_open_files_and_skips_unavailable_targets(
     ) -> anyhow::Result<()> {
         use view::quicklist::{QuicklistEntry, QuicklistPosition, QuicklistTarget};
