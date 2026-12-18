@@ -599,14 +599,10 @@ fn filename(context: &RenderContext<'_>, format: FileNameFormat) -> String {
     let doc = context.doc;
     let display = doc.display_metadata();
     let path = match format {
-        FileNameFormat::Relative => doc
-            .review()
-            .map(|review| {
-                review
-                    .path()
-                    .strip_prefix(review.workspace())
-                    .unwrap_or(review.path())
-            })
+        FileNameFormat::Relative => display
+            .source_path
+            .filter(|_| doc.review().is_some())
+            .map(|path| path.strip_prefix(doc.workspace_root()).unwrap_or(path))
             .map(Cow::Borrowed)
             .or_else(|| {
                 doc.path().map(|path| {

@@ -77,6 +77,7 @@ FLAGS:
     --log <file>                   Specify a file to use for logging
                                    (default file: mitos.log in the cache directory)
     -V, --version                  Print version information
+    --diff <before> <after>        Compare two files with the second open for editing
     --vsplit                       Open files side by side
     --hsplit                       Open files one above the other
     -w, --working-dir <path>       Specify an initial working directory
