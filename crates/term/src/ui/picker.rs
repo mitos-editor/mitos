@@ -227,6 +227,7 @@ pub struct Column<T, D> {
     name: Arc<str>,
     format: ColumnFormatFn<T, D>,
     prefix: ColumnPrefixFn<T, D>,
+    width: Option<Constraint>,
     /// Whether the column should be passed to nucleo for matching and filtering.
     /// `DynamicPicker` uses this so that the dynamic column (for example regex in
     /// global search) is not used for filtering twice.
@@ -240,6 +241,7 @@ impl<T, D> Column<T, D> {
             name: name.into(),
             format,
             prefix: |_, _| None,
+            width: None,
             filter: true,
             hidden: false,
         }
@@ -253,6 +255,7 @@ impl<T, D> Column<T, D> {
             name: name.into(),
             format,
             prefix: |_, _| None,
+            width: None,
             filter: false,
             hidden: true,
         }
@@ -260,6 +263,12 @@ impl<T, D> Column<T, D> {
 
     pub fn without_filtering(mut self) -> Self {
         self.filter = false;
+        self
+    }
+
+    /// Use a layout constraint instead of sizing the column from its contents.
+    pub(crate) fn with_width(mut self, width: Constraint) -> Self {
+        self.width = Some(width);
         self
     }
 
@@ -283,7 +292,11 @@ fn visible_column_widths<T, D>(columns: &[Column<T, D>]) -> Vec<Constraint> {
     columns
         .iter()
         .filter(|column| !column.hidden)
-        .map(|column| Constraint::Length(column.name.chars().count() as u16))
+        .map(|column| {
+            column
+                .width
+                .unwrap_or_else(|| Constraint::Length(column.name.chars().count() as u16))
+        })
         .collect()
 }
 
@@ -316,6 +329,7 @@ pub struct Picker<T: 'static + Send + Sync, D: 'static> {
     preview_area: Option<Rect>,
     /// Constraints for tabular formatting
     widths: Vec<Constraint>,
+    preserve_selection_colors: bool,
 
     callback_fn: PickerCallback<T, D>,
     open_all_target: Option<OpenTargetFn<T>>,
@@ -469,6 +483,7 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
             completion_height: 0,
             rendered_results: None,
             widths,
+            preserve_selection_colors: false,
             preview: FilePreview::default(),
             preview_scroll: FileScroll::default(),
             preview_search: None,
@@ -570,6 +585,12 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
 
     pub fn truncate_start(mut self, truncate_start: bool) -> Self {
         self.truncate_start = truncate_start;
+        self
+    }
+
+    /// Keep cell foreground colours in the selected row while applying the focus background.
+    pub(crate) fn preserve_selection_colors(mut self) -> Self {
+        self.preserve_selection_colors = true;
         self
     }
 
@@ -1085,7 +1106,7 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
     fn render_picker(&mut self, area: Rect, surface: &mut Surface, cx: &mut DrawContext) {
         let snapshot = self.results.matcher.snapshot();
         let text_style = cx.editor.theme.get("ui.text");
-        let selected = cx
+        let mut selected = cx
             .editor
             .theme
             .get(if self.on_close.is_some() && !cx.is_cursor_owner {
@@ -1093,6 +1114,9 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
             } else {
                 "ui.text.focus"
             });
+        if self.preserve_selection_colors {
+            selected.fg = None;
+        }
         let highlight_style = cx
             .editor
             .theme
@@ -1256,9 +1280,7 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
                     return None;
                 }
 
-                let Some(Constraint::Length(max_width)) = widths.next() else {
-                    unreachable!();
-                };
+                let column_width = widths.next().expect("width for each visible column");
                 let mut cell = column.format(item.data, &self.results.editor_data);
                 let mut width = if column.filter {
                     if matcher
@@ -1331,7 +1353,10 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
                     cell = cell.with_prefix(prefix);
                 }
 
-                if width as u16 > *max_width {
+                if column.width.is_none()
+                    && let Constraint::Length(max_width) = column_width
+                    && width as u16 > *max_width
+                {
                     *max_width = width as u16;
                 }
 

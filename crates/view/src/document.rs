@@ -681,6 +681,11 @@ impl Document {
         &self.syntax_loader
     }
 
+    /// Share the document's syntax loader with a plugin worker so it can read tags.
+    pub(crate) fn plugin_syntax_loader(&self) -> Arc<syntax::Loader> {
+        self.syntax_loader.clone()
+    }
+
     pub fn changes(&self) -> &ChangeSet {
         self.buffer.changes()
     }

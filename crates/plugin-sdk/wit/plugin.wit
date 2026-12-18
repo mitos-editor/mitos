@@ -1,0 +1,274 @@
+package mitos:plugin@0.1.0;
+
+/// Declare the commands and hooks a component provides. Call this interface during `setup`.
+interface registry {
+    /// Metadata for a command that users can run from the command line, palette, or a keybinding.
+    record command {
+        /// The unqualified name, such as `wrap`. Start with a lowercase ASCII letter and use only
+        /// lowercase ASCII letters, digits, and hyphens. Mitos adds the package prefix.
+        name: string,
+        /// A short, nonempty description shown in command help and the palette.
+        description: string,
+    }
+
+    /// Events that a plugin can subscribe to.
+    enum event {
+        /// A file was opened in the editor. The callback can read that document.
+        document-open,
+        /// A file was saved and the saved text is still current in the editor.
+        post-save,
+        /// The plugin is ready in the current workspace. This can also run after a workspace change,
+        /// plugin reload, or change in workspace execution trust.
+        workspace-open,
+    }
+
+    /// A named callback that runs for one or more events.
+    record hook {
+        /// An internal name. Use the same naming rules as for commands.
+        name: string,
+        /// The events that trigger the callback. List at least one event and list each event once.
+        events: list<event>,
+    }
+
+    /// Register a command. Its name must be unique among the package's commands and hooks.
+    register-command: func(spec: command);
+
+    /// Register a hook. Its name must be unique among the package's commands and hooks.
+    register-hook: func(spec: hook);
+}
+
+/// Read the invocation's editor context and queue edits, status messages, or diagnostics.
+/// Mitos applies queued effects after a successful callback if their target is still current.
+interface editor {
+    /// Metadata for the document associated with a command or document hook.
+    record buffer-metadata {
+        /// The language name when Mitos has identified one, such as `go`.
+        language: option<string>,
+        /// The filename without its directory, when available.
+        file-name: option<string>,
+    }
+
+    /// How Mitos presents a diagnostic.
+    enum severity {
+        /// A failure that needs attention.
+        error,
+        /// A potential problem.
+        warning,
+        /// An informational finding.
+        info,
+        /// A suggestion.
+        hint,
+    }
+
+    /// A span of text in the invocation's document.
+    record range {
+        /// Zero-based character offset of the first character.
+        start: u32,
+        /// Zero-based character offset just past the last character.
+        end: u32,
+    }
+
+    /// A position in a saved file used by a tool.
+    record file-position {
+        /// The name of a saved file in the tool's working directory.
+        file: string,
+        /// One-based line number.
+        line: u32,
+        /// Optional one-based UTF-8 byte column.
+        column: option<u32>,
+    }
+
+    /// Where a diagnostic appears.
+    variant location {
+        /// A range in the invocation's document snapshot.
+        document(range),
+        /// A position in a saved file after running a tool.
+        file(file-position),
+    }
+
+    /// A finding shown alongside language-server diagnostics.
+    record diagnostic {
+        /// Where Mitos should show the finding.
+        location: location,
+        /// The importance of the finding.
+        severity: severity,
+        /// The message to show. Supply a nonempty string.
+        message: string,
+    }
+
+    /// Read the nonempty selections in document order. Available during a command in a text
+    /// document. Mitos limits the number of selections and the total size returned.
+    selections: func() -> result<list<string>, string>;
+
+    /// Queue one replacement for each nonempty selection, in the order returned by `selections`.
+    /// Available during a command. Mitos applies the replacements together as one undo step.
+    replace-selections: func(replacements: list<string>) -> result<_, string>;
+
+    /// Read the document's language and filename without copying its text. Returns no value
+    /// when the invocation has no document, such as a `workspace-open` hook.
+    buffer-info: func() -> option<buffer-metadata>;
+
+    /// Read up to 256 KiB of document text as it was at the start of the invocation.
+    /// Returns an error when there is no document or it is binary or exceeds the size limit.
+    buffer-text: func() -> result<string, string>;
+
+    /// Show a status message when the command succeeds. Available during a command.
+    /// If called more than once, Mitos shows the last message.
+    message: func(text: string) -> result<_, string>;
+
+    /// Read the workspace root for the invocation. Available during commands and hooks.
+    /// Picker callbacks also have workspace context. Returns an error if the path cannot
+    /// be represented as UTF-8.
+    workspace-root: func() -> result<string, string>;
+
+    /// Replace the findings from this command or hook after the callback succeeds. Pass an empty
+    /// list to clear its findings. Mitos accepts up to 256 findings, all using document ranges or
+    /// all using file positions. For file positions, first get output from `process.run`
+    /// or `process.run-with-options`. Mitos checks that the saved files still match
+    /// the versions the tool ran against.
+    set-diagnostics: func(findings: list<diagnostic>) -> result<_, string>;
+}
+
+/// Run tools through Mitos in workspaces trusted for plugin processes.
+interface process {
+    /// Captured output and exit information from a completed tool.
+    record process-output {
+        /// A nonzero exit code is returned as part of the result, such as when a test fails.
+        /// The exit code can be absent, for example when a signal stops the process.
+        exit-code: option<s32>,
+        /// Standard output decoded as UTF-8.
+        stdout: string,
+        /// Standard error decoded as UTF-8.
+        stderr: string,
+    }
+
+    /// What to do with one output stream.
+    enum output-mode {
+        /// Return the complete output within Mitos's capture limit.
+        capture,
+        /// Discard the stream and return an empty string for it.
+        discard,
+    }
+
+    /// Capture or discard each stream independently.
+    record process-options {
+        stdout: output-mode,
+        stderr: output-mode,
+    }
+
+    /// Run an executable on `PATH`. Pass its name as the first item, followed by its arguments.
+    /// During a command or document hook, the tool runs from the saved, unmodified file's
+    /// directory. During a picker callback it runs from the workspace root. The workspace
+    /// must be trusted. Mitos captures up to 512 KiB per stream and returns an error on overflow.
+    run: func(argv: list<string>) -> result<process-output, string>;
+
+    /// Run a tool with independent output settings for stdout and stderr.
+    /// The workspace, time, and capture limits are the same as for `run`.
+    run-with-options: func(argv: list<string>, options: process-options) -> result<process-output, string>;
+
+    /// Queue a background process from a `workspace-open` hook. Pass its name as the first item,
+    /// followed by its arguments. Mitos starts it from the workspace root after the hook succeeds
+    /// and stops it on plugin reload, workspace exit, or revocation of execution trust.
+    /// Mitos discards stdout and stderr. Use `run` if the callback needs the output.
+    spawn: func(argv: list<string>) -> result<_, string>;
+}
+
+/// Look up syntax information in the invocation's document.
+interface syntax {
+    /// Find the innermost matching syntax tag containing the primary cursor. Pass a tag
+    /// kind such as `function` and a regular expression for its name. Returns an empty option
+    /// when there is no cursor, syntax information, or matching tag.
+    find-runnable: func(kind: string, name-pattern: string) -> result<option<string>, string>;
+}
+
+/// Open editor UI from a command. Mitos applies UI requests after the command succeeds.
+interface ui {
+    /// Settings for one picker, tied to the command's workspace and plugin instance.
+    record picker-spec {
+        /// The plugin's name for the callbacks that supply and accept rows. Use the same
+        /// naming rules as for commands.
+        provider: string,
+        /// The title shown above the search input.
+        title: string,
+        /// Values passed unchanged to the provider and selection callbacks.
+        args: list<string>,
+    }
+
+    /// What a secondary label communicates. Mitos picks the colour from the editor theme.
+    enum picker-tone {
+        neutral,
+        info,
+        success,
+        warning,
+        error,
+    }
+
+    /// A short secondary label, such as a status. Include its meaning in the text.
+    record picker-detail {
+        text: string,
+        tone: picker-tone,
+    }
+
+    /// A row in the picker's results. Use nonempty text without control characters.
+    record picker-item {
+        /// A unique key in this result set, passed to the selection callback.
+        id: string,
+        /// The primary text displayed in the row.
+        label: string,
+        /// Up to six secondary labels, displayed in order. Pass an empty list to omit them.
+        details: list<picker-detail>,
+    }
+
+    /// An effect to apply when the user confirms a row.
+    variant picker-action {
+        /// Show a status message in the editor.
+        message(string),
+        /// Open an HTTP or HTTPS URL in the system browser. Leave credentials out of the URL.
+        open-url(string),
+    }
+
+    /// Open a searchable picker. Call this at most once from a command callback.
+    open-picker: func(spec: picker-spec) -> result<_, string>;
+}
+
+/// The entry points Mitos calls to set up a plugin and invoke its registered callbacks.
+interface callbacks {
+    use registry.{event};
+    use ui.{picker-item, picker-action};
+
+    /// Register the same commands and hooks each time Mitos calls this function. Mitos calls it
+    /// when preparing or installing an archive and when initializing a live instance.
+    /// Commands, hooks, and picker callbacks receive editor context later.
+    setup: func();
+
+    /// Run a registered command. Mitos passes its unqualified name and the user's command
+    /// arguments. A successful result allows Mitos to apply the effects queued by the callback.
+    run-command: func(name: string, args: list<string>) -> result<_, string>;
+
+    /// Run a registered hook with its unqualified name and the triggering event. A document hook
+    /// can read the triggering document. A `workspace-open` hook has workspace context.
+    /// A newer event for the same hook and target can replace a queued event of the same kind.
+    handle-event: func(name: string, event: event) -> result<_, string>;
+
+    /// Supply up to 256 rows for the initial empty query or when the query changes. Perform any
+    /// filtering in this callback. Mitos runs it off the editor thread, shows its loading state
+    /// while it runs, and discards results for a superseded query.
+    /// The callback has workspace context. A trusted workspace can run tools from its root.
+    search-picker: func(provider: string, args: list<string>, query: string) -> result<list<picker-item>, string>;
+
+    /// Run after the user selects a row. Return an action, or no value to close the picker.
+    /// The callback has the same workspace context as `search-picker`.
+    accept-picker: func(provider: string, args: list<string>, id: string) -> result<option<picker-action>, string>;
+}
+
+/// Generate bindings for this world to build a Mitos plugin. The component exports the same
+/// entry points whether it registers commands, hooks, or both. Mitos invokes only the callbacks
+/// the plugin registers. The Rust SDK implements these exports for you.
+world plugin {
+    import registry;
+    import editor;
+    import process;
+    import syntax;
+    import ui;
+    export callbacks;
+}

@@ -22,6 +22,8 @@ mod language_servers;
 mod mode;
 mod persistence;
 mod persistent_undo;
+mod plugins;
+pub use plugins::{FinishedPlugin, PluginOutcome, PluginPicker, PluginTask};
 mod prompt_history;
 pub(crate) use prompt_history::{PromptHistory, PromptInput};
 mod saves;
@@ -124,6 +126,10 @@ pub struct Editor {
     pub theme: Theme,
 
     pub(crate) snippets: crate::features::snippets::SnippetStore,
+    plugins: ::plugins::Plugins,
+    plugin_tools: plugins::Tools,
+    plugin_background: plugins::BackgroundJobs,
+    plugin_events: plugins::PendingEvents,
 
     pub quicklist: Quicklist,
 
@@ -265,6 +271,10 @@ impl Editor {
             theme_loader,
             last_theme: None,
             snippets: crate::features::snippets::SnippetStore::default(),
+            plugins: Default::default(),
+            plugin_tools: Default::default(),
+            plugin_background: Default::default(),
+            plugin_events: Default::default(),
             quicklist: Quicklist::default(),
             registers: Registers::new(crate::clipboard::Clipboard::native(Box::new(
                 arc_swap::access::Map::new(Arc::clone(&config), |config: &Config| {
@@ -826,6 +836,8 @@ impl Editor {
                 .is_some_and(|doc| doc.text() == &event.text)
             {
                 self.debugger_source_saved(&event.path);
+                // The hook must see the same text that the write saved.
+                self.queue_plugin_event(event.doc_id, ::plugins::PluginEvent::PostSave);
             }
         } else {
             self.debugger_closed_source_written(event);
@@ -927,7 +939,8 @@ impl Editor {
     pub fn set_cwd(&mut self, path: &Path) -> std::io::Result<()> {
         self.last_cwd = stdx::env::set_current_working_dir(path)?;
         self.clear_doc_relative_paths();
-        self.workspace = workspace::ResolvedWorkspace::current();
+        let was_trusted = self.workspace_plugins_trusted();
+        self.update_plugin_workspace(workspace::ResolvedWorkspace::current(), was_trusted);
         self.file_watcher
             .reload(&self.config().files.watch.clone(), &self.workspace);
         self.refresh_vcs_watches();

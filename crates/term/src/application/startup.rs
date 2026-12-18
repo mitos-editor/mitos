@@ -34,29 +34,81 @@ use std::{
 };
 use view::{align_view, document::DocumentOpenError, graphics::Rect, tree::Layout, Align, Editor};
 
+/// The packages shared by the startup resource loaders and the editor's live registry.
+pub struct StartupPlugins {
+    plugins: plugins::Plugins,
+    errors: Vec<Error>,
+}
+
+impl StartupPlugins {
+    /// Collect usable packages and retain discovery errors for startup reporting.
+    pub fn discover() -> Self {
+        match plugins::Plugins::discover(&crate::commands::plugins::plugin_dir()) {
+            Ok((plugins, errors)) => Self { plugins, errors },
+            Err(error) => Self {
+                plugins: plugins::Plugins::default(),
+                errors: vec![error],
+            },
+        }
+    }
+
+    /// Add language defaults and fallback queries from the installed packages.
+    pub fn language_resources(&self) -> loader::syntax::Resources {
+        let (roots, mut layers): (Vec<_>, Vec<_>) = self
+            .plugins
+            .assets()
+            .iter()
+            .filter_map(|asset| {
+                asset
+                    .languages
+                    .as_ref()
+                    .map(|table| (asset.directory.clone(), table.clone()))
+            })
+            .unzip();
+        // Query lookup uses the first match. Later defaults override earlier ones.
+        layers.reverse();
+        loader::syntax::Resources::default().with_language_overlays(roots, layers)
+    }
+
+    fn extend_theme_roots(&self, roots: &mut Vec<std::path::PathBuf>) {
+        roots.extend(
+            self.plugins
+                .assets()
+                .iter()
+                .filter(|asset| asset.themes)
+                .map(|asset| asset.directory.clone()),
+        );
+    }
+}
+
 impl Application {
+    /// Start the terminal editor with a language loader built from the same
+    /// plugin discovery result.
     pub fn new(
         args: Args,
         config: Config,
         lang_loader: syntax::Loader,
         workspace_trust: workspace::trust::WorkspaceTrust,
+        startup_plugins: StartupPlugins,
     ) -> Result<Self, Error> {
         Self::new_with_handler_setup(
             args,
             config,
             lang_loader,
             workspace_trust,
+            startup_plugins,
             event::EventHub::default(),
             |_, _| {},
         )
     }
 
     /// Configure shared services before the editor owns them or opens any documents.
-    pub fn new_with_handler_setup(
+    fn new_with_handler_setup(
         args: Args,
         config: Config,
         lang_loader: syntax::Loader,
         workspace_trust: workspace::trust::WorkspaceTrust,
+        startup_plugins: StartupPlugins,
         events: event::EventHub,
         setup: impl FnOnce(&mut view::handlers::Handlers, &editor_config::Config),
     ) -> Result<Self, Error> {
@@ -96,6 +148,7 @@ impl Application {
             workspace_trust,
             events,
             setup,
+            startup_plugins,
             Some(super::input::Control::default()),
             session,
             recovery,
@@ -165,6 +218,7 @@ where
             workspace_trust,
             events,
             setup,
+            StartupPlugins::discover(),
             None,
             None,
             None,
@@ -180,6 +234,7 @@ where
         workspace_trust: workspace::trust::WorkspaceTrust,
         events: event::EventHub,
         setup: impl FnOnce(&mut view::handlers::Handlers, &editor_config::Config),
+        startup_plugins: StartupPlugins,
         terminal_input: Option<super::input::Control>,
         session: Option<SessionStore>,
         recovery: Option<super::recovery::Recovery>,
@@ -190,6 +245,7 @@ where
 
         let mut theme_parent_dirs = vec![loader::config_dir()];
         theme_parent_dirs.extend(loader::runtime_dirs().iter().cloned());
+        startup_plugins.extend_theme_roots(&mut theme_parent_dirs);
         let theme_loader = theme::Loader::new(loader::theme::Resources::new(theme_parent_dirs));
 
         let theme_mode = backend.get_theme_mode();
@@ -220,6 +276,11 @@ where
             handlers,
             workspace_trust,
         );
+        let StartupPlugins {
+            plugins,
+            errors: plugin_errors,
+        } = startup_plugins;
+        editor.set_plugins(plugins);
         if terminal_input.is_some() {
             let state_dir = loader::state_dir();
             editor.enable_file_history(&state_dir);
@@ -366,6 +427,13 @@ where
             }
         }
 
+        if let Some(error) = plugin_errors.first() {
+            editor.set_error(|| format!("Plugins: {error:#}"));
+        }
+        for error in plugin_errors {
+            log::warn!("Plugins: {error:#}");
+        }
+
         #[cfg(windows)]
         let signals = futures_util::stream::pending().boxed();
         #[cfg(not(windows))]
@@ -454,6 +522,7 @@ mod tests {
             workspace::WorkspaceTrust::fully_trusted(directory.join("trust")),
             event::EventHub::default(),
             |_, _| {},
+            StartupPlugins::discover(),
             None,
             Some(SessionStore::new(
                 &directory.join("state"),
