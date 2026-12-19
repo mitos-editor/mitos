@@ -493,6 +493,7 @@ mod join_tests {
 mod comment_tests {
     use super::*;
     use crate::editing::{insert::insert_newline, tests::document_and_view};
+    use editor_core::LineEnding;
     use std::sync::{Arc, LazyLock};
 
     fn with_language(name: &str, input: &str) -> (Document, ViewId) {
@@ -601,6 +602,7 @@ mod comment_tests {
             ("# note", "# "),
         ] {
             let (mut doc, view) = with_language("sudoers", &format!("{line}#[|]#\n"));
+            doc.line_ending = LineEnding::LF;
             insert_newline(&mut doc, view, None).unwrap();
             assert_eq!(doc.text(), format!("{line}\n{leader}\n").as_str());
         }
