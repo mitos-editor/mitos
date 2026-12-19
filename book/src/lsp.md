@@ -70,8 +70,11 @@ diagnostics running.
 
 Editing a name automatically updates its linked names, such as opening and
 closing HTML or JSX tags, when the language server supports it. Type, delete,
-or replace the name normally; Mitos keeps one cursor and groups the linked
-changes for undo. HTML LS and native TypeScript LS provide linked ranges.
+or replace the name normally. Mitos groups the linked changes for undo. With
+multiple cursors, each cursor can edit a different linked name. When cursors
+edit several occurrences of the same name, Mitos mirrors to the remaining
+occurrences only if the resulting names agree. HTML LS and native TypeScript LS
+provide linked ranges.
 
 Set `editor.lsp.linked-editing = false` to disable this behavior. Characters
 outside the server's word pattern are inserted normally without mirroring.

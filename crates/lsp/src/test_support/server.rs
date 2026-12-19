@@ -1113,6 +1113,21 @@ pub fn run() -> anyhow::Result<()> {
                 wait_for_gate(&args, "--linked-response-gate");
                 if args.iter().any(|arg| arg == "--null") {
                     Value::Null
+                } else if args.iter().any(|arg| arg == "--linked-per-line") {
+                    let line = params["position"]["line"].as_u64().unwrap();
+                    let character = params["position"]["character"].as_u64().unwrap();
+                    if line < 2 && ((4..=7).contains(&character) || (14..=17).contains(&character))
+                    {
+                        let ranges = [(4, 7), (14, 17)].map(|(from, to)| {
+                            json!({
+                                "start": {"line": line, "character": from},
+                                "end": {"line": line, "character": to}
+                            })
+                        });
+                        json!({"ranges": ranges})
+                    } else {
+                        Value::Null
+                    }
                 } else {
                     let mut ranges = vec![range(4, 7), range(14, 17)];
                     if args.iter().any(|arg| arg == "--reverse") {
