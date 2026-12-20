@@ -1,6 +1,6 @@
 //! Manage plugin lifetimes and apply plugin results to the editor.
 
-use std::path::Path;
+use std::{collections::BTreeMap, path::Path};
 
 use anyhow::Result;
 
@@ -25,7 +25,7 @@ pub(crate) struct State {
     registry: Plugins,
     events: events::PendingEvents,
     background: background::BackgroundJobs,
-    tools: tool::Tools,
+    jobs: BTreeMap<String, event::TaskController>,
     picker: Option<(String, event::TaskController)>,
 }
 
@@ -57,7 +57,9 @@ impl Editor {
         {
             self.plugins.picker = None;
         }
-        self.clear_package_tool_state(&id);
+        self.plugins
+            .jobs
+            .retain(|name, _| !plugins::belongs_to_package(name, &id));
         self.clear_plugin_diagnostics(Some(package.id()));
         self.plugins.registry.replace_package(package);
         self.queue_workspace_plugin_hooks(Some(&id));
@@ -69,7 +71,7 @@ impl Editor {
         self.plugins.events.clear();
         self.plugins.background.clear();
         self.plugins.picker = None;
-        self.clear_plugin_tools();
+        self.plugins.jobs.clear();
         self.clear_plugin_diagnostics(None);
         self.plugins.registry.replace_with(plugins);
         self.queue_workspace_plugin_hooks(None);

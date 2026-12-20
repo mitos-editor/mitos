@@ -36,7 +36,7 @@ impl BackgroundJobs {
 
     pub(super) fn remove_package(&mut self, id: &str) {
         self.jobs
-            .retain(|name, _| name.split_once('.').is_none_or(|(prefix, _)| prefix != id));
+            .retain(|name, _| !plugins::belongs_to_package(name, id));
     }
 
     /// Replace the hook's previous batch. Check trust again after waiting for

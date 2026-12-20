@@ -142,8 +142,13 @@ In a command or document hook, call `ctx.run_process(&["go", "test", "."])`
 with an executable on `PATH` followed by its arguments. Mitos runs it from
 the saved file's directory in a trusted workspace and returns the exit code
 and captured output. To annotate the tool's findings, pass positions for
-saved files in that directory to `ctx.set_diagnostics`. Use one kind of location
-per list, either document ranges or file positions.
+saved files in that directory to `ctx.set_diagnostics`. Give the file name,
+a one-based line and, optionally, a one-based UTF-8 byte column. Use one kind
+of location per list, either document ranges or file positions.
+
+File findings appear in workspace diagnostics even before you open the file.
+Mitos checks only the files you report. It skips symbolic links, unsaved edits
+and files whose modification time is at or after the start of the callback.
 
 By default, `run_process` captures stdout and stderr with a limit of 512 KiB per
 stream. Use `run_process_with` with `ProcessOptions` to discard a stream you do

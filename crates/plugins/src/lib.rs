@@ -132,6 +132,21 @@ pub struct Completion<T = CommandOutput> {
     _permits: Permits,
 }
 
+impl Completion {
+    /// Files to check on the worker before the editor accepts the callback.
+    pub fn file_findings(&self) -> &[FileFinding] {
+        match self
+            .result
+            .as_ref()
+            .ok()
+            .and_then(|output| output.diagnostics.as_ref())
+        {
+            Some(DiagnosticUpdate::Files(findings)) => findings,
+            _ => &[],
+        }
+    }
+}
+
 struct Permits {
     _editor: OwnedSemaphorePermit,
     _package: OwnedSemaphorePermit,
@@ -157,6 +172,11 @@ impl Default for Plugins {
 pub fn is_command_name(name: &str) -> bool {
     name.split_once('.')
         .is_some_and(|(package, command)| valid_identifier(package) && valid_identifier(command))
+}
+
+/// Whether a registered command or hook belongs to the given package.
+pub fn belongs_to_package(name: &str, id: &str) -> bool {
+    name.split_once('.').is_some_and(|(owner, _)| owner == id)
 }
 
 pub fn is_package_name(name: &str) -> bool {
@@ -212,15 +232,8 @@ impl Plugins {
     /// Replace a validated package and its command and hook entries together.
     pub fn replace_package(&mut self, prepared: PreparedPackage) {
         let PreparedPackage { package, _permit } = prepared;
-        let belongs_to_package = |name: &String, _: &mut _| {
-            name.split_once('.')
-                .is_none_or(|(prefix, _)| prefix != package.id)
-        };
-        Arc::make_mut(&mut self.commands).retain(belongs_to_package);
-        Arc::make_mut(&mut self.hooks).retain(|name, _| {
-            name.split_once('.')
-                .is_none_or(|(prefix, _)| prefix != package.id)
-        });
+        Arc::make_mut(&mut self.commands).retain(|name, _| !belongs_to_package(name, &package.id));
+        Arc::make_mut(&mut self.hooks).retain(|name, _| !belongs_to_package(name, &package.id));
         self.insert(package);
     }
 

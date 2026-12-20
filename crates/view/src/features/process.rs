@@ -114,7 +114,7 @@ async fn read_limited(stream: Option<(impl AsyncRead + Unpin, u64)>) -> anyhow::
     pipe.take(limit + 1).read_to_end(&mut bytes).await?;
     anyhow::ensure!(
         bytes.len() as u64 <= limit,
-        "plugin process exceeded its output limit"
+        "process exceeded its output limit"
     );
     Ok(bytes)
 }

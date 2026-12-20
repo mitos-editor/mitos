@@ -1,16 +1,17 @@
 //! Capture invocation context and apply effects returned by plugins.
 
-use std::{path::Path, sync::Arc};
+use std::{path::Path, sync::Arc, time::SystemTime};
 
 use anyhow::{Context as _, Result};
 use event::cancelable_future;
 use plugins::{
-    CommandOutput, Completion, DiagnosticUpdate, DocumentContext, ExecutionContext, Invocation,
-    PluginEvent, ToolContext,
+    CommandOutput, Completion, DocumentContext, ExecutionContext, Invocation, PluginEvent,
+    ToolContext,
 };
 
-use super::tool::{FileStamps, ToolTarget};
+use super::tool::ToolTarget;
 use super::PluginPicker;
+use crate::features::diagnostics::FileReport;
 use crate::{editing, features::request::CommandTarget, DocumentId, Editor, ViewId};
 
 /// A command or hook with the editor context it needs to run on a worker.
@@ -29,7 +30,7 @@ struct SyntaxContext {
 }
 
 struct Report {
-    stamps: FileStamps,
+    files: FileReport,
     completion: Completion,
 }
 
@@ -173,7 +174,7 @@ impl Editor {
         let Some(report) = report else {
             return Ok(None);
         };
-        let Report { stamps, completion } = report?;
+        let Report { files, completion } = report?;
         let Some(mut output) = self.plugins.registry.finish(completion).transpose()? else {
             return Ok(None);
         };
@@ -201,26 +202,8 @@ impl Editor {
                 background_processes,
             )?;
         }
-        match diagnostics {
-            Some(DiagnosticUpdate::Clear) => {
-                self.clear_tool_diagnostics(&target.name);
-                if let Some(document) = document {
-                    self.publish_buffer_plugin_diagnostics(&target.name, document, Vec::new());
-                }
-            }
-            Some(DiagnosticUpdate::Buffer(findings)) => {
-                if let Some(document) = document {
-                    self.clear_tool_diagnostics(&target.name);
-                    self.publish_buffer_plugin_diagnostics(&target.name, document, findings);
-                }
-            }
-            Some(DiagnosticUpdate::Files(findings)) if target.is_trusted() => {
-                if let Some(document) = document {
-                    self.publish_buffer_plugin_diagnostics(&target.name, document, Vec::new());
-                }
-                self.publish_plugin_file_findings(target, stamps, findings);
-            }
-            _ => (),
+        if let Some(update) = diagnostics {
+            self.publish_plugin_diagnostics(&target, document, update, files);
         }
         if interactive {
             if let Some(replacements) = replace_selections {
@@ -248,7 +231,7 @@ async fn execute(
     invocation: Invocation,
 ) -> Result<Report> {
     let source = document.as_ref().map(|doc| doc.text.clone());
-    let (run_process, capture) = target.process_runner();
+    let directory = target.directory.clone();
     let context = ExecutionContext {
         document,
         workspace: target.workspace.to_str().map(str::to_owned),
@@ -268,10 +251,18 @@ async fn execute(
                     .min_by_key(|tag| tag.end - tag.start)
                     .map(|tag| tag.name)
             }),
-            run_process,
+            run_process: target.process_runner(),
         },
     };
-    let completion = tokio::task::spawn_blocking(move || invocation.run(context)).await?;
-    let stamps = capture.unchanged_files().await?;
-    Ok(Report { stamps, completion })
+    Ok(tokio::task::spawn_blocking(move || {
+        let started = SystemTime::now();
+        let completion = invocation.run(context);
+        let files = super::diagnostics::file_report(
+            directory.as_deref(),
+            started,
+            completion.file_findings(),
+        );
+        Report { files, completion }
+    })
+    .await?)
 }

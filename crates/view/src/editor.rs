@@ -42,7 +42,7 @@ mod viewport;
 use crate::{
     document::{DocumentSavedEventResult, Mode},
     events::DocumentFocusLost,
-    features::diagnostics::LspDiagnostics,
+    features::diagnostics::{FileReports, LspDiagnostics},
     graphics::{CursorKind, Rect},
     handlers::Handlers,
     info::Info,
@@ -109,6 +109,7 @@ pub struct Editor {
     pub registers: Registers,
     pub(crate) language_servers: crate::language_servers::Registry,
     pub(crate) diagnostics: LspDiagnostics,
+    pub(crate) file_reports: FileReports,
     pub(crate) pull_diagnostics: crate::features::diagnostics::pull::PullDiagnosticResults,
     pub diff_providers: DiffProviderRegistry,
 
@@ -261,6 +262,7 @@ impl Editor {
             theme: theme_loader.default_theme(),
             language_servers,
             diagnostics: LspDiagnostics::new(),
+            file_reports: Default::default(),
             pull_diagnostics: Default::default(),
             diff_providers,
             debugger: crate::debugger::DebuggerState::default(),

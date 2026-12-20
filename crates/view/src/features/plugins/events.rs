@@ -85,12 +85,8 @@ impl PendingEvents {
     }
 
     pub(super) fn remove_package(&mut self, id: &str) {
-        self.queue.retain(|pending| {
-            pending
-                .name
-                .split_once('.')
-                .is_none_or(|(prefix, _)| prefix != id)
-        });
+        self.queue
+            .retain(|pending| !plugins::belongs_to_package(&pending.name, id));
     }
 
     fn push(&mut self, pending: Pending) {
@@ -183,8 +179,7 @@ impl Editor {
         let event = PluginEvent::WorkspaceOpen;
         for (name, hook) in hooks.iter().filter(|(name, hook)| {
             hook.events.contains(&event)
-                && package
-                    .is_none_or(|id| name.split_once('.').is_some_and(|(prefix, _)| prefix == id))
+                && package.is_none_or(|id| plugins::belongs_to_package(name, id))
         }) {
             self.plugins.events.push(Pending {
                 origin: Origin::Workspace(self.plugins.events.workspace.clone()),

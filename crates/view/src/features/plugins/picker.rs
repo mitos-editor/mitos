@@ -7,7 +7,7 @@ use event::{cancelable_future, TaskController, TaskHandle};
 use plugins::{ExecutionContext, PickerAction, PickerItem, PickerSession, ToolContext};
 use workspace::trust::{TrustQuery, WorkspaceTrust};
 
-use super::tool::picker_process_runner;
+use super::tool::process_runner;
 use crate::Editor;
 
 /// A plugin search and selection session shared by the picker frontend.
@@ -77,7 +77,8 @@ impl PluginPicker {
                 .is_trusted(),
             tools: ToolContext {
                 find_runnable: Box::new(|_, _| None),
-                run_process: picker_process_runner(
+                run_process: process_runner(
+                    Some(self.workspace.clone()),
                     self.workspace.clone(),
                     self.trust.clone(),
                     cancel,

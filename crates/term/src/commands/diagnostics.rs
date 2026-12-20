@@ -8,7 +8,7 @@ use ::diagnostics::{DiagnosticProvider, NumberOrString, Severity};
 use editor_core::{movement::Direction, Selection, Uri};
 use lsp_client::{lsp, OffsetEncoding};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     path::{Path, PathBuf},
 };
 use stdx::path;
@@ -133,7 +133,7 @@ enum DiagnosticLocation {
         path: Option<PathBuf>,
         range: ::diagnostics::Range,
     },
-    /// An LSP diagnostic for a file that is not currently open, positioned in the server's encoding.
+    /// A diagnostic for an unopened file, positioned in the provider's encoding.
     File {
         uri: Uri,
         range: lsp::Range,
@@ -203,44 +203,6 @@ fn open_document_diagnostics(doc: &Document) -> impl Iterator<Item = PickerDiagn
         source: diag.source.clone(),
         message: diag.message.clone(),
         provider: diag.provider.clone(),
-        ordinal: 0,
-        resolved: false,
-    })
-}
-
-/// Builds a picker item from an LSP diagnostic held in the editor's store. This is used for files
-/// which are not currently open; open files are sourced from the document instead.
-fn store_diagnostic(
-    editor: &Editor,
-    uri: &Uri,
-    diagnostic: &lsp::Diagnostic,
-    provider: &DiagnosticProvider,
-) -> Option<PickerDiagnostic> {
-    let offset_encoding = editor
-        .language_server_by_id(provider.language_server_id()?)?
-        .offset_encoding();
-    let severity = diagnostic.severity.and_then(|severity| match severity {
-        lsp::DiagnosticSeverity::ERROR => Some(Severity::Error),
-        lsp::DiagnosticSeverity::WARNING => Some(Severity::Warning),
-        lsp::DiagnosticSeverity::INFORMATION => Some(Severity::Info),
-        lsp::DiagnosticSeverity::HINT => Some(Severity::Hint),
-        _ => None,
-    });
-    let code = diagnostic.code.as_ref().map(|code| match code {
-        lsp::NumberOrString::Number(n) => NumberOrString::Number(*n),
-        lsp::NumberOrString::String(s) => NumberOrString::String(s.clone().into()),
-    });
-    Some(PickerDiagnostic {
-        location: DiagnosticLocation::File {
-            uri: uri.clone(),
-            range: diagnostic.range,
-            offset_encoding,
-        },
-        severity,
-        code,
-        source: diagnostic.source.clone().map(Into::into),
-        message: diagnostic.message.as_str().into(),
-        provider: provider.clone(),
         ordinal: 0,
         resolved: false,
     })
@@ -482,18 +444,20 @@ fn diagnostic_items(editor: &Editor, document: Option<DocumentId>) -> Vec<Picker
         for doc in editor.documents() {
             diagnostics.extend(open_document_diagnostics(doc));
         }
-        // The store additionally holds LSP diagnostics for files which are not currently open.
-        let open_paths: HashSet<&Path> = editor.documents().filter_map(|doc| doc.path()).collect();
-        for (uri, diags) in editor.diagnostics() {
-            if uri.as_path().is_some_and(|path| open_paths.contains(path)) {
-                continue;
-            }
-            diagnostics.extend(
-                diags
-                    .iter()
-                    .filter_map(|(diag, provider)| store_diagnostic(editor, uri, diag, provider)),
-            );
-        }
+        diagnostics.extend(editor.unopened_diagnostics().map(|diag| PickerDiagnostic {
+            location: DiagnosticLocation::File {
+                uri: diag.uri,
+                range: diag.range,
+                offset_encoding: diag.offset_encoding,
+            },
+            severity: diag.severity,
+            code: diag.code,
+            source: diag.source,
+            message: diag.message,
+            provider: diag.provider,
+            ordinal: 0,
+            resolved: false,
+        }));
     }
     diagnostics.sort_by_key(|diagnostic| std::cmp::Reverse(diagnostic.severity));
     let mut ordinals = HashMap::new();
