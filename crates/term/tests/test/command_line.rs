@@ -65,6 +65,55 @@ async fn wasm_picker_searches_and_accepts_a_provider_result() -> anyhow::Result<
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn wasm_arguments_use_command_help_completion_and_keybinding_context() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    install_text_tools(root.path(), "demo")?;
+    let (registry, errors) = plugins::Plugins::discover(root.path())?;
+    assert!(errors.is_empty());
+    let source = "[keys.normal]\nF2 = ':demo.options file --verbose'\n".to_owned();
+    let mut config = test_config();
+    config.keys = Config::load(Ok(&source), Err(term::config::ConfigLoadError::default()))
+        .unwrap()
+        .keys;
+    let mut app = AppBuilder::new().with_config(config).build()?;
+    app.editor.set_plugins(registry);
+    keys(&mut app, ":demo.options --ver<tab>").await?;
+    let prompt = screen(&app);
+    assert!(prompt.contains(":demo.options --verbose"), "{prompt}");
+    assert!(prompt.contains("<file> [--verbose]"), "{prompt}");
+    keys(&mut app, " 'a b'<ret>").await?;
+    assert_eq!(
+        app.editor.get_status().unwrap().0.as_ref(),
+        "a b true None None"
+    );
+    keys(&mut app, ":demo.options -- --verbose<ret>").await?;
+    assert_eq!(
+        app.editor.get_status().unwrap().0.as_ref(),
+        "--verbose false None None"
+    );
+    keys(&mut app, ":demo.options file --verbose --verbose<ret>").await?;
+    assert!(app
+        .editor
+        .get_status()
+        .unwrap()
+        .0
+        .contains("specified more than once"));
+    keys(&mut app, ":demo.options<ret>").await?;
+    assert!(app
+        .editor
+        .get_status()
+        .unwrap()
+        .0
+        .contains("expected exactly 1 argument"));
+    keys(&mut app, "\"a3<F2>").await?;
+    assert_eq!(
+        app.editor.get_status().unwrap().0.as_ref(),
+        "file true Some(3) Some('a')"
+    );
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn wasm_runnable_requires_a_matching_tag_at_the_cursor() -> anyhow::Result<()> {
     use std::fs;
 
@@ -89,6 +138,12 @@ async fn wasm_runnable_requires_a_matching_tag_at_the_cursor() -> anyhow::Result
         .prepare_plugin_command("tools.run".into(), vec!["inspect".into()])?;
     app.editor.finish_plugin_command(task.run().await)?;
     assert_eq!(app.editor.get_status().unwrap().0.as_ref(), "TestOne");
+    keys(&mut app, ":tools.nodes<ret>").await?;
+    let path = app.editor.get_status().unwrap().0.as_ref();
+    assert!(
+        path.starts_with("identifier/") && path.contains("function_declaration"),
+        "{path}"
+    );
     keys(&mut app, "gg").await?;
     let task = app
         .editor
@@ -1338,7 +1393,7 @@ async fn wasm_document_hooks_run_on_open_and_save() -> anyhow::Result<()> {
     std::fs::write(&file, "{}\n")?;
     let mut app = AppBuilder::new().with_file(&file, None).build()?;
     assert_eq!(view::doc!(app.editor).language_name(), Some("json"));
-    assert!(!app.editor.plugin_commands().contains_key("demo.hook-0"));
+    assert!(!app.editor.plugin_commands().contains_key("demo.check-json"));
     assert!(app.editor.plugin_work_pending());
     tokio::time::timeout(
         std::time::Duration::from_secs(10),
@@ -1349,7 +1404,7 @@ async fn wasm_document_hooks_run_on_open_and_save() -> anyhow::Result<()> {
         view::doc!(app.editor)
             .diagnostics()
             .iter()
-            .filter(|diagnostic| diagnostic.source.as_deref() == Some("demo.hook-0"))
+            .filter(|diagnostic| diagnostic.source.as_deref() == Some("demo.check-json"))
             .map(|diagnostic| diagnostic.message.to_string())
             .collect::<Vec<_>>()
     };
@@ -1364,9 +1419,51 @@ async fn wasm_document_hooks_run_on_open_and_save() -> anyhow::Result<()> {
     keys(&mut app, "gg0r[lr]:write<ret>").await?;
     assert!(messages(&app).is_empty());
 
-    std::fs::write(root.join("workspace/plain.txt"), "{}\n")?;
-    keys(&mut app, ":open plain.txt<ret>").await?;
+    let plain = root.join("workspace/plain.txt");
+    std::fs::write(&plain, "{}\n")?;
+    app.editor.open(&plain, view::editor::Action::Replace)?;
+    assert!(
+        !app.editor.plugin_work_pending(),
+        "unrelated opens should never queue the JSON hook"
+    );
     assert!(messages(&app).is_empty());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn wasm_fixed_picker_filters_locally_and_opens_a_workspace_location() -> anyhow::Result<()> {
+    let Some(root) = isolation::workspace(
+        "test::command_line::wasm_fixed_picker_filters_locally_and_opens_a_workspace_location",
+    )?
+    else {
+        return Ok(());
+    };
+    install_text_tools(&loader::config_dir().join("plugins"), "demo")?;
+    let mut app = AppBuilder::new().build()?;
+    std::fs::write(root.join("workspace/target.txt"), "one\ntwo\n")?;
+    keys(&mut app, ":demo.choose tar<tab><ret>").await?;
+    keys(&mut app, "Second").await?;
+    let results = screen(&app);
+    assert!(
+        results.contains("Second choice") && !results.contains("First choice"),
+        "{results}"
+    );
+    keys(&mut app, "<ret>").await?;
+    let (view, doc) = view::current_ref!(app.editor);
+    assert!(doc.path().unwrap().ends_with("target.txt"));
+    assert_eq!(doc.selection(view.id).primary().from(), 4);
+    keys(&mut app, ":demo.choose target.txt<ret>").await?;
+    keys(&mut app, "First").await?;
+    keys(&mut app, "<ret>").await?;
+    assert_eq!(app.editor.get_status().unwrap().0.as_ref(), "First picked");
+
+    keys(&mut app, ":demo.choose ../outside<ret>").await?;
+    assert!(app
+        .editor
+        .get_status()
+        .unwrap()
+        .0
+        .contains("workspace-relative"));
     Ok(())
 }
 

@@ -1,16 +1,17 @@
 //! Register commands, event hooks, and pickers in a setup function exported with [`export!`].
-//! Mitos supplies a [`Context`] when it calls a callback.
+//! Each callback receives only the operations available to it.
 
 mod context;
 mod picker;
 mod registry;
 
 pub use context::{
-    BufferMetadata, Context, Diagnostic, FilePosition, Location, OutputMode, ProcessOptions,
-    ProcessOutput, Range, Severity,
+    BufferMetadata, CommandContext, Diagnostic, DocumentContext, FilePosition, Location,
+    OutputMode, PickerContext, ProcessOptions, ProcessOutput, Range, Selection, SelectionRange,
+    Severity, SyntaxNode, SyntaxTag, TextEdit, WorkspaceContext,
 };
-pub use picker::{Picker, PickerAction, PickerDetail, PickerItem, PickerTone};
-pub use registry::{Event, Events, Plugin};
+pub use picker::{FileTarget, Picker, PickerAction, PickerDetail, PickerItem, PickerTone};
+pub use registry::{Argument, Command, Completion, Event, Events, Hook, Plugin};
 
 /// A callback error message for Mitos to display or log.
 pub type Result<T = ()> = std::result::Result<T, String>;
@@ -37,7 +38,7 @@ macro_rules! export {
 pub mod __private {
     use std::{cell::RefCell, marker::PhantomData};
 
-    use crate::{Context, Event, PickerAction, PickerItem, Plugin, Result};
+    use crate::{CommandContext, PickerAction, PickerItem, Plugin, Result};
 
     pub mod bindings {
         wit_bindgen::generate!({
@@ -66,12 +67,16 @@ pub mod __private {
             REGISTRY.set(editor);
         }
 
-        fn run_command(name: String, args: Vec<String>) -> Result {
-            REGISTRY.with_borrow_mut(|editor| editor.run(&name, &Context::new(), &args))
+        fn run_command(
+            name: String,
+            args: Vec<String>,
+            options: callbacks::CommandOptions,
+        ) -> Result {
+            REGISTRY.with_borrow_mut(|editor| editor.run(&name, &CommandContext(options), &args))
         }
 
-        fn handle_event(name: String, event: Event) -> Result {
-            REGISTRY.with_borrow_mut(|editor| editor.handle(&name, &Context::new(), event))
+        fn handle_event(name: String, event: callbacks::Event) -> Result {
+            REGISTRY.with_borrow_mut(|editor| editor.handle(&name, event))
         }
 
         fn search_picker(

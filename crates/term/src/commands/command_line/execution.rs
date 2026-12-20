@@ -18,7 +18,7 @@ use crate::{
 
 enum Invocation {
     Typable(&'static TypableCommand),
-    Plugin(String),
+    Plugin(String, std::sync::Arc<plugins::Command>),
     Shell(ShellBehavior),
 }
 
@@ -50,12 +50,21 @@ impl Command {
             .with_interactive_shell(interactive_shell);
         let input = self.input.clone();
         let positional = self.positional.clone();
-        let (signature, name) = match &self.invocation {
-            Invocation::Typable(command) => {
-                (command.args.signature(), Some(Cow::Borrowed(command.name)))
-            }
-            Invocation::Plugin(name) => (Signature::DEFAULT, Some(Cow::Owned(name.clone()))),
-            Invocation::Shell(_) => (SHELL_ARGS.signature(), None),
+        let (signature, name, flags) = match &self.invocation {
+            Invocation::Typable(command) => (
+                command.args.signature(),
+                Some(Cow::Borrowed(command.name)),
+                Vec::new(),
+            ),
+            Invocation::Plugin(name, spec) => (
+                Signature {
+                    positionals: spec.positionals(),
+                    ..Signature::DEFAULT
+                },
+                Some(Cow::Owned(name.clone())),
+                spec.flags.clone(),
+            ),
+            Invocation::Shell(_) => (SHELL_ARGS.signature(), None, Vec::new()),
         };
         async move {
             let mut parser = Tokenizer::new(&input, true);
@@ -65,7 +74,7 @@ impl Command {
                 .map_err(|error| anyhow::anyhow!("{error}"))?
             {
                 let value = context.expand(token, &positional).await?;
-                args.push(Cow::Owned(value.into_owned()))
+                args.push_with_flags(Cow::Owned(value.into_owned()), &flags)
                     .map_err(|error| anyhow::anyhow!("{error}"))?;
             }
             args.finish().map_err(|error| anyhow::anyhow!("{error}"))?;
@@ -102,9 +111,18 @@ impl Command {
                 }
             }
             .map_err(|error| anyhow::anyhow!("'{}': {error}", command.name)),
-            Invocation::Plugin(name) => {
+            Invocation::Plugin(name, _) => {
                 sequence.preview.abort(cx.editor);
-                super::super::plugins::execute(cx, name, args, sequence.continuation())?;
+                let options = plugins::CommandOptions {
+                    flags: args.flags().map(str::to_owned).collect(),
+                    count: sequence
+                        .keys
+                        .count
+                        .map(|n| u32::try_from(n.get()))
+                        .transpose()?,
+                    register: sequence.keys.register,
+                };
+                super::super::plugins::execute(cx, name, args, options, sequence.continuation())?;
                 Ok(None)
             }
             Invocation::Shell(behavior) => {
@@ -325,7 +343,7 @@ impl From<Entry<'_>> for Invocation {
     fn from(entry: Entry<'_>) -> Self {
         match entry {
             Entry::Builtin(command) => Self::Typable(command),
-            Entry::Plugin(name, _) => Self::Plugin(name.to_owned()),
+            Entry::Plugin(name, command) => Self::Plugin(name.to_owned(), command.clone()),
         }
     }
 }

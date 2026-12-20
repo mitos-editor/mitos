@@ -603,10 +603,16 @@ the editor's loading and compilation paths while returning errors to the caller.
 
 `view::features::plugins` owns the installed catalog, callback lifetimes, and
 workspace trust checks for one editor. It subscribes to document open and save
-events through the editor's event hub. The runtime receives a snapshot and
-returns proposed changes. The editor checks the originating view, document,
-and selection before applying an interactive command or resuming its caller.
-Replacing one package cancels only its own work.
+events through the editor's event hub and filters subscriptions before queueing
+work. The runtime receives a snapshot and accepts one document effect per
+callback. The editor checks the originating view, document, and selection
+before applying a native transaction or selection change. Replacing one
+package cancels only its own work.
+
+The command catalog supplies plugin argument metadata to the same parser,
+help and completion paths as native commands. Fixed choices use the native
+picker matcher. Dynamic pickers run their provider on a worker and share the
+same action handling as fixed choices.
 
 `view::features::diagnostics` projects saved-file reports and language-server
 results into open documents and picker previews. The workspace picker uses

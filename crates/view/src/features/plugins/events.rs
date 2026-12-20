@@ -110,9 +110,11 @@ impl Pending {
             .get(&self.name)
             .is_some_and(|hook| Arc::ptr_eq(hook, &self.hook))
             && match &self.origin {
-                Origin::Document { id, version, path } => editor
-                    .document(*id)
-                    .is_some_and(|doc| doc.version() == *version && doc.path() == Some(path)),
+                Origin::Document { id, version, path } => editor.document(*id).is_some_and(|doc| {
+                    doc.version() == *version
+                        && doc.path() == Some(path)
+                        && self.hook.matches_language(doc.language_name())
+                }),
                 Origin::Workspace(workspace) => {
                     Arc::ptr_eq(workspace, &editor.plugins.events.workspace)
                 }
@@ -155,11 +157,11 @@ impl Editor {
         };
         let hooks = self.plugin_hooks().clone();
         let version = doc.version();
+        let language = doc.language_name().map(str::to_owned);
         let path = path.to_owned();
-        for (name, hook) in hooks
-            .iter()
-            .filter(|(_, hook)| hook.events.contains(&event))
-        {
+        for (name, hook) in hooks.iter().filter(|(_, hook)| {
+            hook.events.contains(&event) && hook.matches_language(language.as_deref())
+        }) {
             self.plugins.events.push(Pending {
                 origin: Origin::Document {
                     id: document,

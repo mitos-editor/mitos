@@ -1,10 +1,15 @@
+use crate::__private::bindings::exports::mitos::plugin::callbacks::CommandOptions;
 use crate::{
     __private::bindings::mitos::plugin::{editor, process, syntax, ui},
-    Picker, Result,
+    Picker, PickerItem, Result,
 };
 
-pub use editor::{BufferMetadata, Diagnostic, FilePosition, Location, Range, Severity};
+pub use editor::{
+    BufferMetadata, Diagnostic, FilePosition, Location, Range, Selection, SelectionRange, Severity,
+    TextEdit,
+};
 pub use process::{OutputMode, ProcessOptions, ProcessOutput};
+pub use syntax::{SyntaxNode, SyntaxTag};
 
 impl Default for ProcessOptions {
     /// Capture both output streams.
@@ -16,22 +21,122 @@ impl Default for ProcessOptions {
     }
 }
 
-/// Editor context for one command, hook, or picker callback.
-pub struct Context {
-    _private: (),
+impl From<std::ops::Range<u32>> for Range {
+    fn from(range: std::ops::Range<u32>) -> Self {
+        Self {
+            start: range.start,
+            end: range.end,
+        }
+    }
 }
 
-impl Context {
-    pub(crate) fn new() -> Self {
-        Self { _private: () }
+impl TextEdit {
+    /// Replace a character range. Use an empty range for insertion or empty text for deletion.
+    pub fn new(range: impl Into<Range>, text: impl Into<String>) -> Self {
+        Self {
+            range: range.into(),
+            text: text.into(),
+        }
+    }
+}
+
+impl Selection {
+    /// A single directional range. Equal endpoints create an empty cursor.
+    pub fn single(anchor: u32, head: u32) -> Self {
+        Self {
+            ranges: vec![SelectionRange { anchor, head }],
+            primary: 0,
+        }
+    }
+}
+
+impl Diagnostic {
+    fn document(range: impl Into<Range>, severity: Severity, message: impl Into<String>) -> Self {
+        Self {
+            location: Location::Document(range.into()),
+            severity,
+            message: message.into(),
+        }
+    }
+
+    /// Report an error in a document range.
+    pub fn error(range: impl Into<Range>, message: impl Into<String>) -> Self {
+        Self::document(range, Severity::Error, message)
+    }
+
+    /// Report a warning in a document range.
+    pub fn warning(range: impl Into<Range>, message: impl Into<String>) -> Self {
+        Self::document(range, Severity::Warning, message)
+    }
+
+    /// Report information in a document range.
+    pub fn info(range: impl Into<Range>, message: impl Into<String>) -> Self {
+        Self::document(range, Severity::Info, message)
+    }
+
+    /// Report a hint in a document range.
+    pub fn hint(range: impl Into<Range>, message: impl Into<String>) -> Self {
+        Self::document(range, Severity::Hint, message)
+    }
+}
+
+/// An interactive command with the focused document and selection.
+pub struct CommandContext(pub(crate) CommandOptions);
+
+/// An open or save hook with the triggering document.
+#[non_exhaustive]
+pub struct DocumentContext;
+
+/// A workspace-open hook.
+#[non_exhaustive]
+pub struct WorkspaceContext;
+
+/// A dynamic picker callback.
+#[non_exhaustive]
+pub struct PickerContext;
+
+impl CommandContext {
+    /// True if the caller supplied this long flag. Omit the leading hyphens.
+    pub fn flag(&self, name: &str) -> bool {
+        self.0.flags.iter().any(|flag| flag == name)
+    }
+
+    /// The count supplied to the keybinding, if any.
+    pub fn count(&self) -> Option<u32> {
+        self.0.count
+    }
+
+    /// The register supplied to the keybinding, if any.
+    pub fn register(&self) -> Option<char> {
+        self.0.register
+    }
+
+    /// All original ranges, including empty cursors, and the primary index.
+    pub fn selection(&self) -> Result<Selection> {
+        editor::get_selection()
+    }
+
+    /// The primary cursor's character offset, accounting for grapheme boundaries.
+    pub fn cursor(&self) -> Result<u32> {
+        editor::cursor()
+    }
+
+    /// Queue a selection change in the original document.
+    pub fn set_selection(&self, selection: &Selection) -> Result {
+        editor::set_selection(selection)
+    }
+
+    /// Queue ordered, non-overlapping edits to the snapshot in one undo step.
+    pub fn edit(&self, edits: &[TextEdit]) -> Result {
+        editor::edit(edits)
     }
 
     /// Return the nonempty selections in document order.
-    pub fn selections(&self) -> Result<Vec<String>> {
-        editor::selections()
+    pub fn selected_texts(&self) -> Result<Vec<String>> {
+        editor::selected_texts()
     }
 
-    /// Queue one replacement per nonempty selection, in the order returned by [Self::selections].
+    /// Queue one replacement per nonempty selection, in the order returned by [Self::selected_texts].
     pub fn replace_selections(&self, replacements: &[String]) -> Result {
         editor::replace_selections(replacements)
     }
@@ -39,13 +144,64 @@ impl Context {
     /// Transform each nonempty selection. Mitos applies the changes as one undo step.
     pub fn transform_selections(&self, mut transform: impl FnMut(&str) -> String) -> Result {
         let replacements: Vec<_> = self
-            .selections()?
+            .selected_texts()?
             .iter()
             .map(|text| transform(text))
             .collect();
         self.replace_selections(&replacements)
     }
 
+    /// Show a status message after a command succeeds.
+    pub fn message(&self, text: &str) -> Result {
+        editor::message(text)
+    }
+
+    /// Find the innermost matching declaration around the primary cursor.
+    pub fn tag_at_cursor(&self, kind: &str, name_pattern: &str) -> Result<Option<SyntaxTag>> {
+        syntax::tag_at_cursor(kind, name_pattern)
+    }
+
+    /// Read named syntax nodes at a character offset, innermost first.
+    pub fn syntax_path(&self, offset: u32) -> Result<Vec<SyntaxNode>> {
+        syntax::syntax_path(offset)
+    }
+
+    /// Open a locally filtered list of choices. Each row has a unique ID and an action.
+    pub fn pick(
+        &self,
+        title: &str,
+        choices: impl IntoIterator<Item = (PickerItem, ui::PickerAction)>,
+    ) -> Result {
+        let items = choices
+            .into_iter()
+            .map(|(item, action)| ui::Choice { item, action })
+            .collect();
+        ui::open_picker(&ui::PickerSpec {
+            title: title.into(),
+            source: ui::PickerSource::Items(items),
+        })
+    }
+
+    /// Queue one dynamic picker to open after the command succeeds.
+    pub fn open_picker(&self, picker: &Picker, title: &str, args: &[String]) -> Result {
+        ui::open_picker(&ui::PickerSpec {
+            title: title.into(),
+            source: ui::PickerSource::Dynamic(ui::Provider {
+                name: picker.provider.clone(),
+                args: args.to_vec(),
+            }),
+        })
+    }
+}
+
+// Keep shared operations visible on each concrete type in Rustdoc and completion.
+macro_rules! impl_context {
+    ($($context:ty),+ => $methods:tt) => {
+        $(impl $context $methods)+
+    };
+}
+
+impl_context!(CommandContext, DocumentContext => {
     /// Read the invocation's language and filename without copying document text.
     pub fn buffer_info(&self) -> Option<BufferMetadata> {
         editor::buffer_info()
@@ -56,29 +212,30 @@ impl Context {
         editor::buffer_text()
     }
 
-    /// Show a status message after a command succeeds.
-    pub fn message(&self, text: &str) -> Result {
-        editor::message(text)
-    }
-
     /// Replace this command's or hook's findings. An empty slice clears them.
     /// For file positions, run a tool first and report against its saved files.
     pub fn set_diagnostics(&self, findings: &[Diagnostic]) -> Result {
         editor::set_diagnostics(findings)
     }
+});
 
+impl_context!(CommandContext, DocumentContext, WorkspaceContext, PickerContext => {
     /// Return the workspace root for this invocation.
     pub fn workspace_root(&self) -> Result<String> {
         editor::workspace_root()
     }
+});
 
+impl WorkspaceContext {
     /// Queue a program and its arguments to start after a successful workspace-open hook.
     /// Background processes discard stdout and stderr.
     pub fn spawn_process(&self, argv: &[impl AsRef<str>]) -> Result {
         let argv: Vec<_> = argv.iter().map(|arg| arg.as_ref().to_owned()).collect();
         process::spawn(&argv)
     }
+}
 
+impl_context!(CommandContext, DocumentContext, PickerContext => {
     /// Run a program in a trusted workspace. Picker callbacks run from the workspace root.
     /// Commands and document hooks run from the saved file's directory. Both output streams
     /// are captured, up to 512 KiB per stream.
@@ -96,18 +253,4 @@ impl Context {
         let argv: Vec<_> = argv.iter().map(|arg| arg.as_ref().to_owned()).collect();
         process::run_with_options(&argv, options)
     }
-
-    /// Look up the innermost matching syntax tag at the cursor.
-    pub fn find_runnable(&self, kind: &str, name_pattern: &str) -> Result<Option<String>> {
-        syntax::find_runnable(kind, name_pattern)
-    }
-
-    /// Queue one picker to open after the command succeeds. Its callbacks receive `args`.
-    pub fn open_picker(&self, picker: &Picker, title: &str, args: &[String]) -> Result {
-        ui::open_picker(&ui::PickerSpec {
-            provider: picker.provider.clone(),
-            title: title.to_owned(),
-            args: args.to_vec(),
-        })
-    }
-}
+});

@@ -2,10 +2,17 @@ use std::{fs, path::Path};
 
 use editor_core::{Rope, Selection};
 
-use super::{DocumentContext, ExecutionContext, Plugins, ToolContext};
+use super::{DocumentContext, ExecutionContext, Plugins};
 
 const MANIFEST: &str = "api-version = 1\n";
 const COMPONENT: &[u8] = include_bytes!("../tests/fixtures/text-tools.wasm");
+
+fn replacements(output: crate::CommandOutput) -> Vec<String> {
+    let Some(crate::DocumentEffect::ReplaceSelections(values)) = output.document else {
+        panic!("expected selection replacements")
+    };
+    values
+}
 
 fn context(text: &str) -> ExecutionContext {
     let text = Rope::from(text);
@@ -16,13 +23,11 @@ fn context(text: &str) -> ExecutionContext {
             language: None,
             file_name: None,
             binary: false,
+            syntax: None,
         }),
         workspace: None,
         workspace_trusted: false,
-        tools: ToolContext {
-            find_runnable: Box::new(|_, _| None),
-            run_process: Box::new(|_, _, _| anyhow::bail!("unexpected process")),
-        },
+        run_process: Box::new(|_, _, _| anyhow::bail!("unexpected process")),
     }
 }
 
@@ -44,7 +49,7 @@ fn install(root: &Path, id: &str) -> anyhow::Result<()> {
 }
 
 #[test]
-fn invalid_diagnostic_batch_preserves_the_previous_batch() -> anyhow::Result<()> {
+fn invalid_diagnostic_batch_stages_nothing() -> anyhow::Result<()> {
     use super::{
         context::Execution,
         runtime::editor_bindings::{Diagnostic, Location, Range},
@@ -57,16 +62,18 @@ fn invalid_diagnostic_batch_preserves_the_previous_batch() -> anyhow::Result<()>
         severity: Severity::Warning,
         message: message.to_owned(),
     };
-    execution.set_diagnostics(vec![finding(1, "previous batch")])?;
     assert!(execution
         .set_diagnostics(vec![finding(1, "valid range"), finding(2, "out of bounds")])
         .is_err());
 
-    let Some(DiagnosticUpdate::Buffer(findings)) = execution.finish().diagnostics else {
+    execution.set_diagnostics(vec![finding(1, "good batch")])?;
+    let Some(crate::DocumentEffect::Diagnostics(DiagnosticUpdate::Buffer(findings))) =
+        execution.finish().document
+    else {
         anyhow::bail!("expected a buffer diagnostic batch");
     };
     assert_eq!(findings.len(), 1);
-    assert_eq!(findings[0].message, "previous batch");
+    assert_eq!(findings[0].message, "good batch");
     Ok(())
 }
 
@@ -94,7 +101,7 @@ fn discovery_stays_lazy_and_package_failures_are_independent() -> anyhow::Result
         .prepare("text-tools.wrap", vec!["x y".to_owned()])?
         .run(context("界"));
     let output = plugins.finish(completed).unwrap()?;
-    assert_eq!(output.replace_selections.unwrap(), ["x y界]"]);
+    assert_eq!(replacements(output), ["x y界]"]);
     Ok(())
 }
 
@@ -189,19 +196,9 @@ fn targeted_reload_validates_before_replacing_only_one_package() -> anyhow::Resu
     plugins.replace_package(replacement);
 
     assert!(plugins.finish(one).is_none());
-    assert_eq!(
-        plugins.finish(two).unwrap()?.replace_selections.unwrap(),
-        ["[other]"]
-    );
+    assert_eq!(replacements(plugins.finish(two).unwrap()?), ["[other]"]);
     let restarted = plugins.prepare("one.wrap", vec![])?.run(context("new"));
-    assert_eq!(
-        plugins
-            .finish(restarted)
-            .unwrap()?
-            .replace_selections
-            .unwrap(),
-        ["[new]"]
-    );
+    assert_eq!(replacements(plugins.finish(restarted).unwrap()?), ["[new]"]);
     Ok(())
 }
 
@@ -240,11 +237,7 @@ fn commands_cannot_register_more_commands_during_execution() -> anyhow::Result<(
         .prepare("text-tools.wrap", vec![])?
         .run(context("text"));
     assert_eq!(
-        plugins
-            .finish(completed)
-            .unwrap()?
-            .replace_selections
-            .unwrap(),
+        replacements(plugins.finish(completed).unwrap()?),
         ["[text]"],
     );
     Ok(())
@@ -261,27 +254,46 @@ fn tool_command_requests_a_process_at_runtime() -> anyhow::Result<()> {
 
     for discard_stderr in [false, true] {
         let mut context = context("");
-        context.tools = ToolContext {
-            find_runnable: Box::new(|kind, pattern| {
+        struct Syntax;
+        impl crate::SyntaxProvider for Syntax {
+            fn syntax_path(
+                &self,
+                _: editor_core::RopeSlice<'_>,
+                _: usize,
+            ) -> Vec<crate::SyntaxNode> {
+                vec![]
+            }
+            fn tag_at_cursor(
+                &self,
+                _: editor_core::RopeSlice<'_>,
+                _: usize,
+                kind: &str,
+                pattern: &regex::Regex,
+            ) -> Option<crate::SyntaxTag> {
                 assert_eq!(kind, "function");
                 assert!(pattern.is_match("TestOne"));
-                Some("TestOne".into())
-            }),
-            run_process: Box::new(move |program, args, options| {
-                assert_eq!(program, "go");
-                assert_eq!(args, ["test", "-run=^TestOne$"]);
-                assert!(matches!(options.stdout, OutputMode::Capture));
-                assert_eq!(
-                    matches!(options.stderr, OutputMode::Discard),
-                    discard_stderr
-                );
-                Ok(ProcessOutput {
-                    exit_code: Some(0),
-                    stdout: "tool output".into(),
-                    stderr: String::new(),
+                Some(crate::SyntaxTag {
+                    name: "TestOne".into(),
+                    kind: kind.into(),
+                    range: crate::TextRange { start: 0, end: 7 },
                 })
-            }),
-        };
+            }
+        }
+        context.document.as_mut().unwrap().syntax = Some(Box::new(Syntax));
+        context.run_process = Box::new(move |program, args, options| {
+            assert_eq!(program, "go");
+            assert_eq!(args, ["test", "-run=^TestOne$"]);
+            assert!(matches!(options.stdout, OutputMode::Capture));
+            assert_eq!(
+                matches!(options.stderr, OutputMode::Discard),
+                discard_stderr
+            );
+            Ok(ProcessOutput {
+                exit_code: Some(0),
+                stdout: "tool output".into(),
+                stderr: String::new(),
+            })
+        });
         let args = if discard_stderr {
             vec!["discard-stderr".into()]
         } else {
@@ -327,4 +339,129 @@ fn background_processes_require_workspace_open_and_trust() -> anyhow::Result<()>
     trusted.spawn("tool".into(), vec![])?;
     assert_eq!(trusted.finish().background_processes[0].program, "tool");
     Ok(())
+}
+
+#[test]
+fn document_effects_exclude_each_other_in_either_order() -> anyhow::Result<()> {
+    use crate::{context::Execution, runtime::editor_bindings as api};
+
+    let mut command = Execution::new(context("abc"), None);
+    command.replace_selections(vec!["ABC".into()])?;
+    assert!(command.set_diagnostics(vec![]).is_err());
+    assert!(command.set_selection(command.selection()?).is_err());
+    assert!(command.replace_selections(vec!["[abc]".into()]).is_err());
+    command.message("first".into())?;
+    command.message("last".into())?;
+    let output = command.finish();
+    assert_eq!(output.status.as_deref(), Some("last"));
+    assert_eq!(replacements(output), ["ABC"]);
+
+    let mut command = Execution::new(context("abc"), None);
+    command.set_diagnostics(vec![])?;
+    assert!(command.set_diagnostics(vec![]).is_err());
+    assert!(command.replace_selections(vec!["ABC".into()]).is_err());
+    assert!(command
+        .edit(vec![api::TextEdit {
+            range: api::Range { start: 0, end: 1 },
+            text: String::new(),
+        }])
+        .is_err());
+
+    let mut picker = context("");
+    picker.document = None;
+    picker.run_process = Box::new(|_, _, _| {
+        Ok(crate::ProcessOutput {
+            stdout: String::new(),
+            stderr: String::new(),
+            exit_code: Some(0),
+        })
+    });
+    let mut picker = Execution::new(picker, None);
+    assert!(picker.set_diagnostics(vec![]).is_err());
+    picker.run_process(
+        "check".into(),
+        vec![],
+        crate::ProcessOptions {
+            stdout: crate::OutputMode::Capture,
+            stderr: crate::OutputMode::Capture,
+        },
+    )?;
+    assert!(picker
+        .set_diagnostics(vec![api::Diagnostic {
+            location: api::Location::File(api::FilePosition {
+                file: "a".into(),
+                line: 1,
+                column: None
+            }),
+            severity: api::Severity::Warning,
+            message: "problem".into(),
+        }])
+        .is_err());
+    Ok(())
+}
+
+#[test]
+fn selections_include_empty_ranges_and_respect_graphemes() -> anyhow::Result<()> {
+    use crate::{context::Execution, runtime::editor_bindings as api};
+    use editor_core::{smallvec, Range};
+
+    let mut ctx = context("e\u{301}界");
+    ctx.document.as_mut().unwrap().selection = Some(Selection::new(
+        smallvec![Range::new(0, 2), Range::new(3, 2), Range::point(3),],
+        0,
+    ));
+    let mut command = Execution::new(ctx, None);
+    assert_eq!(command.cursor()?, 0);
+    assert_eq!(command.selected_texts()?, ["e\u{301}", "界"]);
+    let mut value = command.selection()?;
+    assert_eq!(value.primary, 0);
+    assert_eq!(
+        value
+            .ranges
+            .iter()
+            .map(|r| (r.anchor, r.head))
+            .collect::<Vec<_>>(),
+        [(0, 2), (3, 2), (3, 3)]
+    );
+    let range = |anchor, head| api::SelectionRange { anchor, head };
+    for ranges in [
+        vec![],
+        vec![range(1, 2)],
+        vec![range(0, 4)],
+        vec![range(0, 3), range(2, 3)],
+        vec![range(3, 2), range(0, 2)],
+    ] {
+        assert!(command
+            .set_selection(api::Selection { ranges, primary: 0 })
+            .is_err());
+    }
+    value.primary = 3;
+    assert!(command.set_selection(value).is_err());
+    command.set_selection(command.selection()?)?;
+    Ok(())
+}
+
+#[test]
+fn invalid_edit_batches_stage_nothing() {
+    use crate::{context::Execution, runtime::editor_bindings as api};
+    let mut command = Execution::new(context("界ab"), None);
+    let edit = |start, end| api::TextEdit {
+        range: api::Range { start, end },
+        text: "x".into(),
+    };
+    for edits in [
+        vec![],
+        vec![edit(2, 1)],
+        vec![edit(0, 4)],
+        vec![edit(0, 2), edit(1, 3)],
+        vec![edit(2, 3), edit(0, 1)],
+        vec![edit(0, 0); crate::MAX_SELECTIONS + 1],
+        vec![api::TextEdit {
+            text: "x".repeat(crate::MAX_TEXT_BYTES + 1),
+            ..edit(0, 0)
+        }],
+    ] {
+        assert!(command.edit(edits).is_err());
+    }
+    assert!(command.finish().document.is_none());
 }

@@ -79,12 +79,13 @@ pub(super) fn execute(
     cx: &mut crate::compositor::Context,
     name: String,
     args: command_line::Args,
+    options: plugins::CommandOptions,
     complete: super::command_line::Continuation,
 ) -> anyhow::Result<()> {
     let args = args.into_iter().map(std::borrow::Cow::into_owned).collect();
     let invocation = cx
         .editor
-        .prepare_plugin_command(name.clone(), args)
+        .prepare_plugin_command_with(name.clone(), args, options)
         .map_err(|error| anyhow::anyhow!("'{name}': {error:#}"))?;
     let document = view::current_ref!(cx.editor).1.id();
     let activity = cx.editor.start_activity("Plugin command", Some(document));

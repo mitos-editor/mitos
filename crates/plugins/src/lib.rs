@@ -27,14 +27,17 @@ use anyhow::{ensure, Context as _, Result};
 
 pub use archive::{build_archive, install_archive};
 pub use assets::Assets;
-pub use context::{DocumentContext, ExecutionContext};
+pub use context::{DocumentContext, ExecutionContext, SyntaxProvider};
 pub use development::{DevelopmentBuild, BUILD_OUTPUT_LIMIT};
 pub use diagnostics::{BufferFinding, FileFinding};
 use package::{Package, Source};
 pub use package::{PackageLoader, PreparedPackage};
-pub use runtime::{OutputMode, ProcessOptions, ProcessOutput, Severity};
+pub use runtime::{
+    CommandOptions, OutputMode, ProcessOptions, ProcessOutput, Severity, SyntaxNode, SyntaxTag,
+    TextRange,
+};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
-pub use tool::{BackgroundProcess, RunProcess, ToolContext};
+pub use tool::{BackgroundProcess, RunProcess};
 use wasmtime::Engine;
 
 pub const MAX_SELECTIONS: usize = 1_024;
@@ -44,11 +47,47 @@ const MAX_ARGUMENTS: usize = 256;
 const MAX_STATUS_BYTES: usize = 4 * 1024;
 const MAX_IN_FLIGHT: usize = 2;
 
+impl CommandOptions {
+    /// A command invoked without flags, a count or a register.
+    pub const EMPTY: Self = Self {
+        flags: Vec::new(),
+        count: None,
+        register: None,
+    };
+}
+
 /// Command help from the catalog. The command name is the key in [`Commands`].
 #[derive(Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Command {
     pub description: String,
+    pub required: Vec<Argument>,
+    pub optional: Vec<Argument>,
+    pub flags: Vec<String>,
+}
+
+#[derive(Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Argument {
+    pub name: String,
+    pub completion: ArgumentCompletion,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ArgumentCompletion {
+    None,
+    File,
+    Directory,
+    Buffer,
+}
+
+impl Command {
+    /// Undeclared positional arguments keep the free-form command default.
+    pub fn positionals(&self) -> (usize, Option<usize>) {
+        let max = self.required.len() + self.optional.len();
+        (self.required.len(), (max != 0).then_some(max))
+    }
 }
 
 /// The subscriptions for a hook named in [`Hooks`].
@@ -56,6 +95,13 @@ pub struct Command {
 #[serde(deny_unknown_fields)]
 pub struct Hook {
     pub events: Vec<PluginEvent>,
+    pub language: Option<String>,
+}
+
+impl Hook {
+    pub fn matches_language(&self, language: Option<&str>) -> bool {
+        self.language.is_none() || self.language.as_deref() == language
+    }
 }
 
 /// The editor event that triggered a hook.
@@ -96,12 +142,19 @@ impl Runner {
     }
 }
 
+/// One change relative to the original document and selection.
+pub enum DocumentEffect {
+    Diagnostics(DiagnosticUpdate),
+    ReplaceSelections(Vec<String>),
+    SetSelection(editor_core::Selection),
+    Edit(editor_core::Transaction),
+}
+
 /// Effects staged by a successful callback for the editor to apply.
 #[derive(Default)]
 pub struct CommandOutput {
     pub status: Option<String>,
-    pub replace_selections: Option<Vec<String>>,
-    pub diagnostics: Option<DiagnosticUpdate>,
+    pub document: Option<DocumentEffect>,
     pub background_processes: Vec<BackgroundProcess>,
     picker: Option<picker::PickerSpec>,
 }
@@ -121,6 +174,7 @@ pub struct Invocation {
     runner: Arc<Runner>,
     name: String,
     args: Vec<String>,
+    options: CommandOptions,
     event: Option<PluginEvent>,
     permits: Permits,
 }
@@ -139,9 +193,9 @@ impl Completion {
             .result
             .as_ref()
             .ok()
-            .and_then(|output| output.diagnostics.as_ref())
+            .and_then(|output| output.document.as_ref())
         {
-            Some(DiagnosticUpdate::Files(findings)) => findings,
+            Some(DocumentEffect::Diagnostics(DiagnosticUpdate::Files(findings))) => findings,
             _ => &[],
         }
     }
@@ -267,8 +321,32 @@ impl Plugins {
     /// Reserve a slot for a package-qualified command. Return an error if the package
     /// or editor is busy.
     pub fn prepare(&self, name: &str, args: Vec<String>) -> Result<Invocation> {
-        ensure!(self.commands.contains_key(name), "unknown plugin command");
-        self.prepare_invocation(name, args, None)
+        self.prepare_command(name, args, CommandOptions::EMPTY)
+    }
+
+    pub fn prepare_command(
+        &self,
+        name: &str,
+        args: Vec<String>,
+        options: CommandOptions,
+    ) -> Result<Invocation> {
+        let command = self.commands.get(name).context("unknown plugin command")?;
+        let (min, max) = command.positionals();
+        ensure!(
+            args.len() >= min && max.is_none_or(|max| args.len() <= max),
+            "wrong number of arguments for '{name}'"
+        );
+        ensure!(
+            options.flags.len() <= command.flags.len()
+                && options
+                    .flags
+                    .iter()
+                    .enumerate()
+                    .all(|(i, flag)| command.flags.contains(flag)
+                        && !options.flags[..i].contains(flag)),
+            "invalid flags for '{name}'"
+        );
+        self.prepare_invocation(name, args, options, None)
     }
 
     pub fn prepare_hook(&self, name: &str, event: PluginEvent) -> Result<Invocation> {
@@ -277,13 +355,14 @@ impl Plugins {
             hook.events.contains(&event),
             "plugin hook does not subscribe to this event"
         );
-        self.prepare_invocation(name, Vec::new(), Some(event))
+        self.prepare_invocation(name, Vec::new(), CommandOptions::EMPTY, Some(event))
     }
 
     fn prepare_invocation(
         &self,
         name: &str,
         args: Vec<String>,
+        options: CommandOptions,
         event: Option<PluginEvent>,
     ) -> Result<Invocation> {
         check_strings(&args, MAX_ARGUMENTS, "command arguments")?;
@@ -308,6 +387,7 @@ impl Plugins {
             runner: self.runner.clone(),
             name: handler.to_owned(),
             args,
+            options,
             event,
             permits: Permits {
                 _editor: editor_permit,
@@ -356,7 +436,7 @@ impl Invocation {
     /// Execute on a blocking worker, compiling the component on first use.
     pub fn run(self, context: ExecutionContext) -> Completion {
         let output = self.package.call(&self.runner, |runtime| {
-            runtime.execute(&self.name, &self.args, self.event, context)
+            runtime.execute(&self.name, &self.args, &self.options, self.event, context)
         });
         self.complete(output)
     }

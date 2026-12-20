@@ -42,11 +42,10 @@ mitos_plugin::export!(setup);
 Package and command names start with a lowercase ASCII letter and can also
 contain digits and hyphens.
 
-The callback receives the command arguments and can ask Mitos for the current
-selections or document. Use `ctx.buffer_info()` to check the language or
-filename before reading text with `ctx.buffer_text()`. Mitos applies selection
-replacements as one undo step if the command succeeds and the original view,
-text, and selections are still current.
+The callback receives a `CommandContext` and the positional arguments. Use
+`ctx.buffer_info()` to check the language or filename before reading text with
+`ctx.buffer_text()`. Mitos only applies edits if the callback succeeds and the
+original view, document, and selections are still current.
 
 Mitos runs `setup` when it prepares your package and when it creates a new live
 instance. Register the same commands and hooks each time. The editor uses
@@ -56,6 +55,74 @@ life of the current plugin instance.
 
 See the [plugin API reference](./plugin-api.md) for the available calls, types,
 and events. Other languages can generate bindings directly from WIT.
+
+### Arguments and flags
+
+Declare arguments on the command to get validation, command help and native
+completion. This command accepts a file and an optional label. Try
+`:text-tools.describe README.md intro --verbose`.
+
+```rust,ignore
+use mitos_plugin::{Completion, Plugin};
+
+fn setup(editor: &mut Plugin) {
+    editor.command("describe", "Show a file label", |ctx, args| {
+        let label = args.get(1).unwrap_or(&args[0]);
+        if ctx.flag("verbose") {
+            return ctx.message(&format!("{label} ({})", args[0]));
+        }
+        ctx.message(label)
+    })
+    .required(("file", Completion::File))
+    .optional("label")
+    .flag("verbose");
+}
+
+mitos_plugin::export!(setup);
+```
+
+Each positional takes a name or a name paired with `Completion::File`,
+`Completion::Directory`, or `Completion::Buffer`. With no positional declarations
+a command accepts any number of arguments. Use `--` before a positional that
+starts with a hyphen. Keybindings can also supply `ctx.count()` and
+`ctx.register()`. Both return `None` when omitted.
+
+### Work with a snapshot
+
+Every read sees the document as it was when the callback started. Queue one
+document operation per callback. A second operation returns an error, including
+when you combine an edit with `set_diagnostics`. Propagate errors with `?` to
+discard the whole batch. You can also show a message and open a picker.
+
+- `ctx.selection()?` returns all ranges in document order and a zero-based
+  `primary` index. Each range has an `anchor` and `head`. Equal endpoints mark
+  an empty cursor. `ctx.cursor()?` gives the primary cursor's character offset,
+  including for backward selections and multi-character graphemes.
+- `ctx.set_selection(&selection)` sets ordered disjoint ranges on grapheme
+  boundaries. Mitos applies its usual block cursor rules, expanding an empty
+  cursor to the next grapheme when one exists.
+- `ctx.selected_texts()?`, `ctx.replace_selections(&texts)` and
+  `ctx.transform_selections(...)` work with nonempty ranges only.
+- `ctx.edit(&edits)` applies ordered, non-overlapping edits in one undo step.
+  Use an empty range to insert and empty text to delete. Supply up to 1024
+  edits with up to 256 KiB of replacement text in total.
+
+Offsets count Unicode scalar values from zero. The end of each range is
+exclusive. This example surrounds the whole document using two insertions
+at offsets in the original text.
+
+```rust,ignore
+use mitos_plugin::{Plugin, TextEdit};
+
+fn setup(editor: &mut Plugin) {
+    editor.command("bracket", "Bracket the document", |ctx, _| {
+        let end = ctx.buffer_text()?.chars().count() as u32;
+        ctx.edit(&[TextEdit::new(0..0, "["), TextEdit::new(end..end, "]")])
+    });
+}
+
+mitos_plugin::export!(setup);
+```
 
 ## Try it locally
 
@@ -95,32 +162,22 @@ asset changes.
 
 ## React to editor events
 
-Add event callbacks in `setup` with `editor.on`. Check the document in the
-callback if a hook applies to a particular language.
+Use `editor.on` for document events. A language filter runs before the hook
+enters the queue. Give the hook a name to keep its diagnostic source stable
+when you reorder registrations.
 
 ```rust,ignore
-use mitos_plugin::{Diagnostic, Event, Location, Plugin, Range, Severity};
+use mitos_plugin::{Diagnostic, Event, Plugin};
 
 fn setup(editor: &mut Plugin) {
     editor.on([Event::DocumentOpen, Event::PostSave], |ctx, _event| {
-        let Some(info) = ctx.buffer_info() else {
-            return Ok(());
-        };
-        if info.language.as_deref() != Some("json") {
-            return Ok(());
-        }
-        let Ok(text) = ctx.buffer_text() else {
-            return Ok(());
-        };
-        if !text.is_empty() && text.trim().is_empty() {
-            return ctx.set_diagnostics(&[Diagnostic {
-                location: Location::Document(Range { start: 0, end: 0 }),
-                severity: Severity::Warning,
-                message: "Expected a JSON value".into(),
-            }]);
+        if ctx.buffer_text()?.trim().is_empty() {
+            return ctx.set_diagnostics(&[Diagnostic::warning(0..0, "Expected a JSON value")]);
         }
         ctx.set_diagnostics(&[])
-    });
+    })
+    .name("check-json")
+    .language("json");
 }
 
 mitos_plugin::export!(setup);
@@ -155,25 +212,46 @@ stream. Use `run_process_with` with `ProcessOptions` to discard a stream you do
 not need. For example, set `stderr: OutputMode::Discard` to skip stderr while
 keeping stdout. Discarded streams are returned as empty strings.
 
-For a command like “run the test under the cursor,” call `ctx.find_runnable`
-with a syntax tag kind and a name pattern. Use the returned name to build the
-process arguments.
+To run the test under the cursor, use `ctx.tag_at_cursor("function", "^Test")?`.
+A match gives you its `name`, `kind` and character `range`. Use
+`ctx.syntax_path(ctx.cursor()?)?` for the named syntax nodes at the cursor,
+from innermost to outermost. Without syntax information the tag lookup returns
+`None` and the path is empty.
 
 ### Start a background process
 
-Register a `WorkspaceOpen` hook with `editor.on`, then use
-`ctx.spawn_process` with the executable followed by its arguments to queue
-a program to start from the workspace root.
+Register a named workspace hook with
+`editor.on_workspace_open("watch", |ctx| ctx.spawn_process(&["my-watcher"]))`.
+The process starts in the workspace root.
 Mitos starts it after the callback succeeds and the workspace is trusted.
 Mitos stops its child process when you leave the workspace, revoke its
 execution trust, reload the plugin, or exit the editor.
 
-Mitos discards stdout and stderr from background processes. Use `run_process`
-when your callback needs to read a tool's output.
+Mitos discards stdout and stderr from background processes. Workspace hooks
+can read the workspace root and queue background processes.
 
 ## Open a picker
 
-Define the search and selection callbacks with `editor.picker` during setup.
+For a fixed list use `ctx.pick`. Mitos filters the choices locally and applies
+the selected action. File targets must be existing files inside the workspace.
+Supply a relative path and optionally a one-based line number.
+
+```rust,ignore
+use mitos_plugin::{PickerAction, PickerItem, Plugin};
+
+fn setup(editor: &mut Plugin) {
+    editor.command("docs", "Jump to documentation", |ctx, _| {
+        ctx.pick("Documentation", [
+            (PickerItem::new("start", "Getting started"), PickerAction::open_file("README.md", None)),
+            (PickerItem::new("faq", "FAQ"), PickerAction::open_file("docs/faq.md", Some(5))),
+        ])
+    });
+}
+
+mitos_plugin::export!(setup);
+```
+
+For dynamic results define search and selection callbacks with `editor.picker` during setup.
 Open the picker from a command with `ctx.open_picker`.
 
 ```rust,ignore
@@ -187,11 +265,7 @@ fn setup(editor: &mut Plugin) {
             Ok(["Introduction", "Examples"]
                 .into_iter()
                 .filter(|note| note.to_lowercase().contains(&query))
-                .map(|note| PickerItem {
-                    id: note.into(),
-                    label: note.into(),
-                    details: Vec::new(),
-                })
+                .map(|note| PickerItem::new(note, note))
                 .collect())
         },
         |_ctx, _args, id| Ok(Some(PickerAction::Message(format!("Picked {id}")))),
@@ -212,8 +286,8 @@ workspace trust. Mitos cancels outstanding requests when the query changes or
 the picker closes.
 
 Use a unique ID for each row. Mitos passes the selected ID back to your
-selection callback. Return a status message, an HTTP or HTTPS link to open in
-the browser, or `None` to close the picker.
+selection callback. Return a status message, a file target, an HTTP or HTTPS link
+to open in the browser, or `None` to close the picker.
 
 Use `PickerDetail` to add short labels to a row. A `PickerTone` such as
 `Success` or `Warning` lets Mitos colour the label using the active theme.

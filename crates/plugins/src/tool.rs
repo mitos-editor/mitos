@@ -1,6 +1,6 @@
 //! Validate tool requests before invoking editor-provided callbacks.
 
-use anyhow::{ensure, Context as _, Result};
+use anyhow::{ensure, Result};
 
 use crate::{check_strings, ProcessOptions, ProcessOutput, MAX_ARGUMENTS, MAX_STATUS_BYTES};
 
@@ -13,36 +13,6 @@ pub struct BackgroundProcess {
 /// Run a native process with the current invocation's trust and cancellation rules.
 /// Called from a blocking Wasm worker.
 pub type RunProcess = dyn Fn(String, Vec<String>, ProcessOptions) -> Result<ProcessOutput> + Send;
-type FindRunnable = dyn Fn(&str, &regex::Regex) -> Option<String> + Send;
-
-/// Host callbacks that depend on the editor's document or workspace.
-pub struct ToolContext {
-    pub find_runnable: Box<FindRunnable>,
-    pub run_process: Box<RunProcess>,
-}
-
-impl ToolContext {
-    pub(super) fn run_process(
-        &self,
-        program: String,
-        args: Vec<String>,
-        options: ProcessOptions,
-    ) -> Result<ProcessOutput> {
-        validate_process(&program, &args)?;
-        (self.run_process)(program, args, options)
-    }
-
-    pub(super) fn find_runnable(&self, kind: &str, name_pattern: &str) -> Result<Option<String>> {
-        ensure!(
-            !kind.is_empty()
-                && kind.len() <= MAX_STATUS_BYTES
-                && name_pattern.len() <= MAX_STATUS_BYTES,
-            "invalid runnable selector"
-        );
-        let pattern = regex::Regex::new(name_pattern).context("invalid runnable name pattern")?;
-        Ok((self.find_runnable)(kind, &pattern))
-    }
-}
 
 /// Require an executable name on `PATH` and check the size and contents of its arguments.
 pub(super) fn validate_process(program: &str, args: &[String]) -> Result<()> {

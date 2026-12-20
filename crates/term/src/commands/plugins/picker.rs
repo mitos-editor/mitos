@@ -11,7 +11,7 @@ use tui::{
     text::{Line, Span},
     widgets::Cell,
 };
-use view::{features::plugins::PluginPicker, Editor};
+use view::{editor::Action, features::plugins::PluginPicker, Editor};
 
 use crate::{
     compositor::{Compositor, Context},
@@ -63,12 +63,16 @@ pub(in crate::commands) fn open(
     cx: &mut Context,
     picker: PluginPicker,
 ) {
-    let columns = [
-        PickerColumn::hidden("query"),
-        PickerColumn::new("result", |row: &PickerItem, _| row.label.as_str().into())
-            .with_width(Constraint::Min(10)),
-        PickerColumn::new("detail", details_cell).without_filtering(),
-    ];
+    let items = picker.items();
+    let dynamic = items.is_none();
+    let columns = dynamic
+        .then(|| PickerColumn::hidden("query"))
+        .into_iter()
+        .chain([
+            PickerColumn::new("result", |row: &PickerItem, _| row.label.as_str().into())
+                .with_width(Constraint::Min(10)),
+            PickerColumn::new("detail", details_cell).without_filtering(),
+        ]);
     let title = picker.title().to_owned();
     let selection = picker.clone();
     let theme = &cx.editor.theme;
@@ -83,19 +87,23 @@ pub(in crate::commands) fn open(
         cx.editor.redraw().clone(),
         columns,
         0,
-        [],
+        items.unwrap_or_default(),
         Source {
             picker,
             jobs: cx.jobs.sender(),
             colors,
         },
-        move |cx, row, _| accept(cx.jobs, selection.clone(), row.id.clone()),
+        move |cx, row, action| accept(cx.jobs, selection.clone(), row.id.clone(), action),
     )
     .with_title(title)
     .truncate_start(false)
     .preserve_selection_colors()
-    .with_item_key(|row| row.id.clone())
-    .with_dynamic_query(search, Some(250), cx.jobs);
+    .with_item_key(|row| row.id.clone());
+    let picker = if dynamic {
+        picker.with_dynamic_query(search, Some(250), cx.jobs)
+    } else {
+        picker
+    };
     compositor.push(Box::new(overlaid(picker)));
 }
 
@@ -135,7 +143,7 @@ fn search(
     .boxed()
 }
 
-fn accept(jobs: &mut Jobs, picker: PluginPicker, id: String) {
+fn accept(jobs: &mut Jobs, picker: PluginPicker, id: String, action: Action) {
     jobs.callback(async move {
         let selection = picker.accept(id).await;
         Ok(Callback::ui(move |_, cx| {
@@ -150,6 +158,20 @@ fn accept(jobs: &mut Jobs, picker: PluginPicker, id: String) {
                         .editor
                         .set_error(|| "Plugin picker returned an invalid web URL"),
                 },
+                Ok(Some(PickerAction::OpenFile(target))) => {
+                    match cx.editor.open(target.path.as_ref(), action) {
+                        Ok(id) if view::current_ref!(cx.editor).1.id() == id => {
+                            if let Some(line) = target.line {
+                                super::super::files::set_open_position(
+                                    cx.editor,
+                                    editor_core::Position::new(line as usize - 1, 0),
+                                );
+                            }
+                        }
+                        Ok(_) => (),
+                        Err(error) => cx.editor.set_error(|| error.to_string()),
+                    }
+                }
                 Ok(None) => (),
                 Err(error) => cx
                     .editor

@@ -5,8 +5,8 @@ use std::{path::Path, sync::Arc, time::SystemTime};
 use anyhow::{Context as _, Result};
 use event::cancelable_future;
 use plugins::{
-    CommandOutput, Completion, DocumentContext, ExecutionContext, Invocation, PluginEvent,
-    ToolContext,
+    CommandOptions, CommandOutput, Completion, DocumentContext, DocumentEffect, ExecutionContext,
+    Invocation, PluginEvent,
 };
 
 use super::tool::ToolTarget;
@@ -19,14 +19,62 @@ pub struct PluginTask {
     target: ToolTarget,
     command: Option<CommandTarget>,
     document: Option<DocumentContext>,
-    syntax: Option<SyntaxContext>,
     invocation: Invocation,
 }
 
 struct SyntaxContext {
     syntax: language::Syntax,
     loader: Arc<language::syntax::Loader>,
-    cursor: usize,
+}
+
+impl plugins::SyntaxProvider for SyntaxContext {
+    fn syntax_path(
+        &self,
+        text: editor_core::RopeSlice<'_>,
+        offset: usize,
+    ) -> Vec<plugins::SyntaxNode> {
+        let byte = text.char_to_byte_idx(offset) as u32;
+        let node = self
+            .syntax
+            .named_descendant_for_byte_range(byte, byte.saturating_add(1));
+        std::iter::successors(node, |node| node.parent())
+            .filter(|node| node.is_named())
+            .take(64)
+            .map(|node| plugins::SyntaxNode {
+                kind: node.kind().to_owned(),
+                range: plugins::TextRange {
+                    start: text.byte_to_char_idx(node.start_byte() as usize) as u32,
+                    end: text.byte_to_char_idx(node.end_byte() as usize) as u32,
+                },
+            })
+            .collect()
+    }
+
+    fn tag_at_cursor(
+        &self,
+        text: editor_core::RopeSlice<'_>,
+        cursor: usize,
+        kind: &str,
+        pattern: &editor_core::regex::Regex,
+    ) -> Option<plugins::SyntaxTag> {
+        let byte = text.char_to_byte_idx(cursor) as u32;
+        language::tags::tags_in_range(&self.syntax, &self.loader, text, None, byte..=byte)
+            .filter(|tag| {
+                tag.start <= cursor
+                    && cursor < tag.end
+                    && tag.kind.as_str() == kind
+                    && pattern.is_match(&tag.name)
+            })
+            .min_by_key(|tag| tag.end - tag.start)
+            .map(|tag| plugins::SyntaxTag {
+                name: tag.name,
+                kind: kind.to_owned(),
+                range: plugins::TextRange {
+                    start: tag.start as u32,
+                    end: tag.end as u32,
+                },
+            })
+    }
 }
 
 struct Report {
@@ -50,7 +98,7 @@ impl PluginTask {
     /// Run the callback off the editor thread and collect its effects for later application.
     pub async fn run(self) -> FinishedPlugin {
         let report = cancelable_future(
-            execute(&self.target, self.document, self.syntax, self.invocation),
+            execute(&self.target, self.document, self.invocation),
             &self.target.cancel,
         )
         .await;
@@ -69,7 +117,19 @@ impl Editor {
         name: String,
         args: Vec<String>,
     ) -> Result<PluginTask> {
-        let invocation = self.plugins.registry.prepare(&name, args)?;
+        self.prepare_plugin_command_with(name, args, CommandOptions::EMPTY)
+    }
+
+    pub fn prepare_plugin_command_with(
+        &mut self,
+        name: String,
+        args: Vec<String>,
+        options: CommandOptions,
+    ) -> Result<PluginTask> {
+        let invocation = self
+            .plugins
+            .registry
+            .prepare_command(&name, args, options)?;
         let (view, doc) = current_ref!(self);
         self.prepare_plugin_task(name, invocation, doc.id(), Some(view.id))
     }
@@ -89,7 +149,6 @@ impl Editor {
                 target: self.prepare_plugin_tool_target(name, None),
                 command: None,
                 document: None,
-                syntax: None,
                 invocation,
             })
         }
@@ -106,15 +165,14 @@ impl Editor {
             .document(document)
             .context("plugin document is closed")?;
         let selection = view.map(|view| doc.selection(view).clone());
-        let syntax = selection.as_ref().and_then(|selection| {
-            let syntax = doc.syntax()?.clone();
-            Some(SyntaxContext {
-                syntax,
-                loader: doc.plugin_syntax_loader(),
-                cursor: selection.primary().cursor(doc.text().slice(..)),
-            })
-        });
         let context = DocumentContext {
+            syntax: match (&selection, doc.syntax()) {
+                (Some(_), Some(syntax)) => Some(Box::new(SyntaxContext {
+                    syntax: syntax.clone(),
+                    loader: doc.plugin_syntax_loader(),
+                })),
+                _ => None,
+            },
             text: doc.text().clone(),
             selection,
             language: doc.language_name().map(str::to_owned),
@@ -130,7 +188,6 @@ impl Editor {
             command: view.map(|_| CommandTarget::capture(self, target.cancel.clone())),
             target,
             document: Some(context),
-            syntax,
             invocation,
         })
     }
@@ -188,8 +245,7 @@ impl Editor {
         };
         let CommandOutput {
             status,
-            replace_selections,
-            diagnostics,
+            document: effect,
             background_processes,
             ..
         } = output;
@@ -202,21 +258,37 @@ impl Editor {
                 background_processes,
             )?;
         }
-        if let Some(update) = diagnostics {
-            self.publish_plugin_diagnostics(&target, document, update, files);
-        }
-        if interactive {
-            if let Some(replacements) = replace_selections {
-                let scroll_padding = self.config().scroll.padding;
+        let refresh_view = match effect {
+            Some(DocumentEffect::Diagnostics(update)) => {
+                self.publish_plugin_diagnostics(&target, document, update, files);
+                false
+            }
+            None => false,
+            Some(_) if !interactive => false,
+            Some(DocumentEffect::ReplaceSelections(replacements)) => {
                 let (view, doc) = current!(self);
-                if editing::replace_selection_contents(doc, view.id, &replacements, 1)? {
-                    view.sync_changes(doc);
-                    view.ensure_cursor_in_view(doc, scroll_padding);
-                }
+                editing::replace_selection_contents(doc, view.id, &replacements, 1)?
             }
-            if let Some(status) = status {
-                self.set_status(status);
+            Some(DocumentEffect::SetSelection(selection)) => {
+                let (view, doc) = current!(self);
+                doc.set_selection(view.id, selection);
+                true
             }
+            Some(DocumentEffect::Edit(transaction)) => {
+                let (view, doc) = current!(self);
+                editing::apply(doc, &transaction, view.id)?;
+                doc.commit_changes();
+                true
+            }
+        };
+        if refresh_view {
+            let scroll_padding = self.config().scroll.padding;
+            let (view, doc) = current!(self);
+            view.sync_changes(doc);
+            view.ensure_cursor_in_view(doc, scroll_padding);
+        }
+        if interactive && let Some(status) = status {
+            self.set_status(status);
         }
         Ok(Some(PluginOutcome {
             picker: picker.map(|(picker, workspace)| self.start_plugin_picker(picker, workspace)),
@@ -227,32 +299,14 @@ impl Editor {
 async fn execute(
     target: &ToolTarget,
     document: Option<DocumentContext>,
-    syntax: Option<SyntaxContext>,
     invocation: Invocation,
 ) -> Result<Report> {
-    let source = document.as_ref().map(|doc| doc.text.clone());
     let directory = target.directory.clone();
     let context = ExecutionContext {
         document,
         workspace: target.workspace.to_str().map(str::to_owned),
         workspace_trusted: target.is_trusted(),
-        tools: ToolContext {
-            find_runnable: Box::new(move |kind, pattern| {
-                let ctx = syntax.as_ref()?;
-                let text = source.as_ref()?.slice(..);
-                let byte = text.char_to_byte_idx(ctx.cursor) as u32;
-                language::tags::tags_in_range(&ctx.syntax, &ctx.loader, text, None, byte..=byte)
-                    .filter(|tag| {
-                        tag.start <= ctx.cursor
-                            && ctx.cursor < tag.end
-                            && tag.kind.as_str() == kind
-                            && pattern.is_match(&tag.name)
-                    })
-                    .min_by_key(|tag| tag.end - tag.start)
-                    .map(|tag| tag.name)
-            }),
-            run_process: target.process_runner(),
-        },
+        run_process: target.process_runner(),
     };
     Ok(tokio::task::spawn_blocking(move || {
         let started = SystemTime::now();

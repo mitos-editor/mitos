@@ -465,7 +465,7 @@ pub(super) struct Catalog {
 #[derive(Clone, Copy)]
 pub(super) enum Entry<'a> {
     Builtin(&'static TypableCommand),
-    Plugin(&'a str, &'a plugins::Command),
+    Plugin(&'a str, &'a std::sync::Arc<plugins::Command>),
 }
 
 impl<'a> Entry<'a> {

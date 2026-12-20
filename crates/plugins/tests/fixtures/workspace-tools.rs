@@ -1,7 +1,7 @@
-use mitos_plugin::{Event, Plugin};
+use mitos_plugin::Plugin;
 
 fn init(editor: &mut Plugin) {
-    editor.on(Event::WorkspaceOpen, |ctx, _| {
+    editor.on_workspace_open("start", |ctx| {
         ctx.spawn_process(&["git", "init", "--quiet", "started"])
     });
 }

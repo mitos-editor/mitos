@@ -17,6 +17,51 @@ fn load(editor: &mut Editor, root: &std::path::Path, id: &str) -> anyhow::Result
 }
 
 #[tokio::test]
+async fn edits_and_selection_changes_use_the_original_snapshot() -> anyhow::Result<()> {
+    use editor_core::{smallvec, Range};
+
+    let mut fixture = Fixture::new("éab\n")?;
+    let editor = &mut fixture.editor;
+    load(editor, fixture.dir.path(), "demo")?;
+    let (view, doc) = current!(editor);
+    doc.set_selection(
+        view.id,
+        Selection::new(smallvec![Range::new(1, 0), Range::new(1, 3)], 1),
+    );
+    let result = editor
+        .prepare_plugin_command("demo.flip".into(), vec![])?
+        .run()
+        .await;
+    editor.finish_plugin_command(result)?;
+    let (view, doc) = current_ref!(editor);
+    let selection = doc.selection(view.id);
+    assert_eq!(selection.ranges(), &[Range::new(0, 1), Range::new(3, 1)]);
+    assert_eq!(selection.primary_index(), 1);
+
+    let result = editor
+        .prepare_plugin_command("demo.conflict".into(), vec![])?
+        .run()
+        .await;
+    let error = editor
+        .finish_plugin_command(result)
+        .err()
+        .expect("two transforms must fail");
+    assert!(error.to_string().contains("only one edit"), "{error:#}");
+    assert_eq!(current_ref!(editor).1.text(), "éab\n");
+
+    let result = editor
+        .prepare_plugin_command("demo.edit".into(), vec![])?
+        .run()
+        .await;
+    editor.finish_plugin_command(result)?;
+    let (view, doc) = current!(editor);
+    assert_eq!(doc.text(), "[é界]\n");
+    assert!(view::editing::undo(doc, view.id));
+    assert_eq!(doc.text(), "éab\n");
+    Ok(())
+}
+
+#[tokio::test]
 async fn stale_command_results_are_discarded() -> anyhow::Result<()> {
     let mut fixture = Fixture::new("abc\n")?;
     let editor = &mut fixture.editor;

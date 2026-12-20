@@ -176,7 +176,7 @@ pub enum ParseArgsError<'a> {
         token: Token<'a>,
     },
     DuplicatedFlag {
-        flag: &'static str,
+        flag: Cow<'a, str>,
     },
     UnknownFlag {
         text: Cow<'a, str>,
@@ -774,7 +774,7 @@ pub struct Args<'a> {
     only_positionals: bool,
     state: CompletionState,
     positionals: Vec<Cow<'a, str>>,
-    flags: HashMap<&'static str, Cow<'a, str>>,
+    flags: HashMap<Cow<'a, str>, Cow<'a, str>>,
 }
 
 impl Default for Args<'_> {
@@ -852,6 +852,15 @@ impl<'a> Args<'a> {
     /// Once all arguments have been added, `Self::finish` should be called to perform any
     /// closing validations.
     pub fn push(&mut self, arg: Cow<'a, str>) -> Result<(), ParseArgsError<'a>> {
+        self.push_with_flags(arg, &[])
+    }
+
+    /// Parse a token with additional boolean long flags supplied by a reloadable command.
+    pub fn push_with_flags(
+        &mut self,
+        arg: Cow<'a, str>,
+        flags: &[String],
+    ) -> Result<(), ParseArgsError<'a>> {
         if !self.only_positionals && arg == "--" {
             // "--" marks the end of flags, everything after is a positional even if it starts
             // with '-'.
@@ -860,7 +869,7 @@ impl<'a> Args<'a> {
         } else if let Some(flag) = self.flag_awaiting_argument() {
             // If the last token was a flag which accepts an argument, treat this token as a flag
             // argument.
-            self.flags.insert(flag.name, arg);
+            self.flags.insert(Cow::Borrowed(flag.name), arg);
             self.state = CompletionState::FlagArgument(flag);
         } else if !self.only_positionals && arg.starts_with('-') {
             // If the token starts with '-' and we are not only accepting positional arguments,
@@ -878,7 +887,14 @@ impl<'a> Args<'a> {
                 })
             };
 
-            let Some(flag) = flag else {
+            let name = if let Some(flag) = flag {
+                Cow::Borrowed(flag.name)
+            } else if let Some(name) = arg
+                .strip_prefix("--")
+                .filter(|name| flags.iter().any(|flag| flag == name))
+            {
+                Cow::Owned(name.to_owned())
+            } else {
                 if self.validate {
                     return Err(ParseArgsError::UnknownFlag { text: arg });
                 }
@@ -888,12 +904,12 @@ impl<'a> Args<'a> {
                 return Ok(());
             };
 
-            if self.validate && self.flags.contains_key(flag.name) {
-                return Err(ParseArgsError::DuplicatedFlag { flag: flag.name });
+            if self.validate && self.flags.contains_key(name.as_ref()) {
+                return Err(ParseArgsError::DuplicatedFlag { flag: name });
             }
 
-            self.flags.insert(flag.name, Cow::Borrowed(""));
-            self.state = CompletionState::Flag(Some(*flag));
+            self.flags.insert(name, Cow::Borrowed(""));
+            self.state = CompletionState::Flag(flag.copied());
         } else {
             // Otherwise this token is a positional argument.
             self.positionals.push(arg);
@@ -973,6 +989,11 @@ impl<'a> Args<'a> {
     /// Returns an iterator over all positional arguments.
     pub fn iter(&self) -> slice::Iter<'_, Cow<'_, str>> {
         self.positionals.iter()
+    }
+
+    /// Long names of the flags supplied on the command line.
+    pub fn flags(&self) -> impl Iterator<Item = &str> {
+        self.flags.keys().map(AsRef::as_ref)
     }
 
     /// Gets the value associated with a flag's long name if the flag was provided.

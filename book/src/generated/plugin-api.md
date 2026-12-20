@@ -53,6 +53,48 @@ register-hook: func(spec: hook);
 <details class="plugin-api-entry">
 <summary>
 
+### `registry.completion` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Native completion for a positional argument.
+
+```wit
+enum completion {
+  none,
+  file,
+  directory,
+  buffer,
+}
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `registry.argument` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+The argument name appears in command help.
+
+```wit
+record argument {
+  name: string,
+  completion: completion,
+}
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `registry.command` {.plugin-api-symbol}
 
 </summary>
@@ -64,6 +106,9 @@ Metadata for a command that users can run from the command line, palette, or a k
 record command {
   name: string,
   description: string,
+  required: list<argument>,
+  optional: list<argument>,
+  %flags: list<string>,
 }
 ```
 
@@ -71,6 +116,8 @@ record command {
 | --- | --- |
 | `name` | The unqualified name, such as `wrap`. Start with a lowercase ASCII letter and use only lowercase ASCII letters, digits, and hyphens. Mitos adds the package prefix. |
 | `description` | A short, nonempty description shown in command help and the palette. |
+| `required` | Positional arguments in order. With both lists empty, accept any number. |
+| `flags` | Boolean long flags without the leading two hyphens. |
 
 </div>
 </details>
@@ -116,6 +163,7 @@ A named callback that runs for one or more events.
 record hook {
   name: string,
   events: list<event>,
+  language: option<string>,
 }
 ```
 
@@ -123,6 +171,7 @@ record hook {
 | --- | --- |
 | `name` | An internal name. Use the same naming rules as for commands. |
 | `events` | The events that trigger the callback. List at least one event and list each event once. |
+| `language` | Only deliver document events for this language. Omit for all languages. |
 
 </div>
 </details>
@@ -135,7 +184,78 @@ Mitos applies queued effects after a successful callback if their target is stil
 <details class="plugin-api-entry">
 <summary>
 
-### `editor.selections` {.plugin-api-symbol}
+### `editor.get-selection` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Read the command's original selection, including empty cursors.
+
+```wit
+get-selection: func() -> result<selection, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `editor.cursor` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Read the primary cursor's character offset, accounting for grapheme boundaries.
+
+```wit
+cursor: func() -> result<u32, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `editor.set-selection` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Set a command's selection. Supply 1 to 1024 ordered, disjoint ranges on grapheme
+boundaries. Block cursors cover the next grapheme when one exists.
+
+```wit
+set-selection: func(value: selection) -> result<_, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `editor.edit` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Apply 1 to 1024 ordered, non-overlapping edits in one undo step. Replacement text
+is limited to 256 KiB in total. A command may
+queue one edit batch, selection change, replacement batch or diagnostic update.
+
+```wit
+edit: func(edits: list<text-edit>) -> result<_, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `editor.selected-texts` {.plugin-api-symbol}
 
 </summary>
 <div class="plugin-api-description">
@@ -144,7 +264,7 @@ Read the nonempty selections in document order. Available during a command in a 
 document. Mitos limits the number of selections and the total size returned.
 
 ```wit
-selections: func() -> result<list<string>, string>;
+selected-texts: func() -> result<list<string>, string>;
 ```
 
 </div>
@@ -158,7 +278,7 @@ selections: func() -> result<list<string>, string>;
 </summary>
 <div class="plugin-api-description">
 
-Queue one replacement for each nonempty selection, in the order returned by `selections`.
+Queue one replacement for each nonempty selection, in the order returned by `selected-texts`.
 Available during a command. Mitos applies the replacements together as one undo step.
 
 ```wit
@@ -249,6 +369,7 @@ workspace-root: func() -> result<string, string>;
 </summary>
 <div class="plugin-api-description">
 
+Available once per command or document hook. Cannot be combined with edits or a selection change.
 Replace the findings from this command or hook after the callback succeeds. Pass an empty
 list to clear its findings. Mitos accepts up to 256 findings, all using document ranges or
 all using file positions. For file positions, first get output from `process.run`
@@ -420,6 +541,67 @@ record diagnostic {
 </div>
 </details>
 
+<details class="plugin-api-entry">
+<summary>
+
+### `editor.selection-range` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+A directional selection in zero-based Unicode scalar offsets. Equal endpoints
+represent an empty cursor. A head before the anchor selects backwards.
+
+```wit
+record selection-range {
+  anchor: u32,
+  head: u32,
+}
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `editor.selection` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+All ranges in document order, including empty cursors, and the zero-based primary index.
+
+```wit
+record selection {
+  ranges: list<selection-range>,
+  primary: u32,
+}
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `editor.text-edit` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+A replacement in the original snapshot. An empty span inserts, empty text deletes.
+
+```wit
+record text-edit {
+  range: range,
+  text: string,
+}
+```
+
+</div>
+</details>
+
 ## `process`
 
 Run tools through Mitos in workspaces trusted for plugin processes.
@@ -473,7 +655,7 @@ run-with-options: func(argv: list<string>, options: process-options) -> result<p
 Queue a background process from a `workspace-open` hook. Pass its name as the first item,
 followed by its arguments. Mitos starts it from the workspace root after the hook succeeds
 and stops it on plugin reload, workspace exit, or revocation of execution trust.
-Mitos discards stdout and stderr. Use `run` if the callback needs the output.
+Mitos discards stdout and stderr.
 
 ```wit
 spawn: func(argv: list<string>) -> result<_, string>;
@@ -561,17 +743,75 @@ Look up syntax information in the invocation's document.
 <details class="plugin-api-entry">
 <summary>
 
-### `syntax.find-runnable` {.plugin-api-symbol}
+### `syntax.tag-at-cursor` {.plugin-api-symbol}
 
 </summary>
 <div class="plugin-api-description">
 
-Find the innermost matching syntax tag containing the primary cursor. Pass a tag
-kind such as `function` and a regular expression for its name. Returns an empty option
-when there is no cursor, syntax information, or matching tag.
+Find the innermost tag containing the primary cursor in a command. Pass a kind
+such as `function` and a regular expression for its name. Returns none if unavailable.
 
 ```wit
-find-runnable: func(kind: string, name-pattern: string) -> result<option<string>, string>;
+tag-at-cursor: func(kind: string, name-pattern: string) -> result<option<syntax-tag>, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `syntax.syntax-path` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Up to 64 named nodes at a character offset, innermost first. Returns an empty list
+without a syntax tree. Available during a command.
+
+```wit
+syntax-path: func(offset: u32) -> result<list<syntax-node>, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `syntax.syntax-tag` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+A named declaration and its extent in the document.
+
+```wit
+record syntax-tag {
+  name: string,
+  kind: string,
+  range: range,
+}
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `syntax.syntax-node` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+A named node from the active syntax tree.
+
+```wit
+record syntax-node {
+  kind: string,
+  range: range,
+}
 ```
 
 </div>
@@ -594,33 +834,6 @@ Open a searchable picker. Call this at most once from a command callback.
 ```wit
 open-picker: func(spec: picker-spec) -> result<_, string>;
 ```
-
-</div>
-</details>
-
-<details class="plugin-api-entry">
-<summary>
-
-### `ui.picker-spec` {.plugin-api-symbol}
-
-</summary>
-<div class="plugin-api-description">
-
-Settings for one picker, tied to the command's workspace and plugin instance.
-
-```wit
-record picker-spec {
-  provider: string,
-  title: string,
-  args: list<string>,
-}
-```
-
-| Field | Description |
-| --- | --- |
-| `provider` | The plugin's name for the callbacks that supply and accept rows. Use the same naming rules as for commands. |
-| `title` | The title shown above the search input. |
-| `args` | Values passed unchanged to the provider and selection callbacks. |
 
 </div>
 </details>
@@ -698,6 +911,26 @@ record picker-item {
 <details class="plugin-api-entry">
 <summary>
 
+### `ui.file-target` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+A workspace-relative file and an optional one-based line to visit.
+
+```wit
+record file-target {
+  path: string,
+  line: option<u32>,
+}
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `ui.picker-action` {.plugin-api-symbol}
 
 </summary>
@@ -709,6 +942,7 @@ An effect to apply when the user confirms a row.
 variant picker-action {
   message(string),
   open-url(string),
+  open-file(file-target),
 }
 ```
 
@@ -716,6 +950,87 @@ variant picker-action {
 | --- | --- |
 | `message` | Show a status message in the editor. |
 | `open-url` | Open an HTTP or HTTPS URL in the system browser. Leave credentials out of the URL. |
+| `open-file` | Open an existing file in the current workspace, respecting the chosen split. |
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `ui.choice` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+A fixed choice with an action to apply on confirmation.
+
+```wit
+record choice {
+  item: picker-item,
+  action: picker-action,
+}
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `ui.provider` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+The registered provider and arguments passed unchanged to its callbacks.
+
+```wit
+record provider {
+  name: string,
+  args: list<string>,
+}
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `ui.picker-source` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Mitos filters fixed choices locally. A dynamic provider performs its own search.
+
+```wit
+variant picker-source {
+  items(list<choice>),
+  dynamic(provider),
+}
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `ui.picker-spec` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+A titled picker tied to the command's workspace and plugin instance.
+
+```wit
+record picker-spec {
+  title: string,
+  source: picker-source,
+}
+```
 
 </div>
 </details>
@@ -755,7 +1070,7 @@ Run a registered command. Mitos passes its unqualified name and the user's comma
 arguments. A successful result allows Mitos to apply the effects queued by the callback.
 
 ```wit
-run-command: func(name: string, args: list<string>) -> result<_, string>;
+run-command: func(name: string, args: list<string>, options: command-options) -> result<_, string>;
 ```
 
 </div>
@@ -813,6 +1128,27 @@ The callback has the same workspace context as `search-picker`.
 
 ```wit
 accept-picker: func(provider: string, args: list<string>, id: string) -> result<option<picker-action>, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `callbacks.command-options` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Explicit flags and optional count and register from a keybinding.
+
+```wit
+record command-options {
+  %flags: list<string>,
+  count: option<u32>,
+  register: option<char>,
+}
 ```
 
 </div>

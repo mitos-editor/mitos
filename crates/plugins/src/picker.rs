@@ -2,7 +2,8 @@
 
 use std::{collections::HashSet, sync::Arc};
 
-use anyhow::{ensure, Result};
+use crate::runtime::ui::{PickerSource, Provider};
+use anyhow::{ensure, Context as _, Result};
 
 use crate::{
     check_strings, package::Package, runtime::Runtime, valid_identifier, ExecutionContext, Runner,
@@ -41,6 +42,16 @@ impl PickerSession {
         &self.spec.title
     }
 
+    /// Fixed choices use the native picker matcher and never start a worker.
+    pub fn items(&self) -> Option<Vec<PickerItem>> {
+        match &self.spec.source {
+            PickerSource::Items(choices) => {
+                Some(choices.iter().map(|choice| choice.item.clone()).collect())
+            }
+            PickerSource::Dynamic(_) => None,
+        }
+    }
+
     /// Wait for a worker and validate the returned batch before passing it to the frontend.
     pub async fn search(
         &self,
@@ -54,7 +65,7 @@ impl PickerSession {
         let rows = self
             .run(move |runtime, spec| runtime.search_picker(spec, &query, context))
             .await?;
-        validate_rows(&rows)?;
+        validate_rows(rows.iter())?;
         Ok(rows)
     }
 
@@ -64,21 +75,25 @@ impl PickerSession {
         id: String,
         context: ExecutionContext,
     ) -> Result<Option<PickerAction>> {
+        if let PickerSource::Items(choices) = &self.spec.source {
+            let choice = choices
+                .iter()
+                .find(|choice| choice.item.id == id)
+                .context("unknown plugin picker row")?;
+            return Ok(Some(choice.action.clone()));
+        }
         let action = self
             .run(move |runtime, spec| runtime.accept_picker(spec, &id, context))
             .await?;
-        match &action {
-            Some(PickerAction::Message(text) | PickerAction::OpenUrl(text)) => {
-                ensure!(valid_field(text), "invalid plugin picker action");
-            }
-            None => (),
+        if let Some(action) = &action {
+            validate_action(action)?;
         }
         Ok(action)
     }
 
     async fn run<T: Send + 'static>(
         &self,
-        callback: impl FnOnce(&mut Runtime, &PickerSpec) -> wasmtime::Result<std::result::Result<T, String>>
+        callback: impl FnOnce(&mut Runtime, &Provider) -> wasmtime::Result<std::result::Result<T, String>>
             + Send
             + 'static,
     ) -> Result<T> {
@@ -90,22 +105,61 @@ impl PickerSession {
         tokio::task::spawn_blocking(move || {
             // Hold the slots until Wasm returns, even if the request is dropped.
             let _permits = (package_permit, editor_permit);
-            package.call(&runner, |runtime| callback(runtime, &spec))
+            let PickerSource::Dynamic(provider) = &spec.source else {
+                anyhow::bail!("fixed plugin choices are filtered locally");
+            };
+            package.call(&runner, |runtime| callback(runtime, provider))
         })
         .await?
     }
 }
 
 pub(super) fn validate_spec(spec: &PickerSpec) -> Result<()> {
-    ensure!(
-        valid_identifier(&spec.provider) && spec.provider.len() <= MAX_STATUS_BYTES,
-        "invalid plugin picker name"
-    );
     ensure!(valid_field(&spec.title), "invalid plugin picker title");
-    check_strings(&spec.args, MAX_ARGUMENTS, "picker arguments")
+    match &spec.source {
+        PickerSource::Dynamic(provider) => {
+            ensure!(
+                valid_identifier(&provider.name) && provider.name.len() <= MAX_STATUS_BYTES,
+                "invalid plugin picker name"
+            );
+            check_strings(&provider.args, MAX_ARGUMENTS, "picker arguments")
+        }
+        PickerSource::Items(choices) => {
+            let mut bytes = validate_rows(choices.iter().map(|choice| &choice.item))?;
+            for choice in choices {
+                bytes += validate_action(&choice.action)?;
+                ensure!(
+                    bytes <= MAX_TEXT_BYTES,
+                    "plugin picker choices exceed their byte limit"
+                );
+            }
+            Ok(())
+        }
+    }
 }
 
-fn validate_rows(rows: &[PickerItem]) -> Result<()> {
+fn validate_action(action: &PickerAction) -> Result<usize> {
+    let field = match action {
+        PickerAction::Message(text) | PickerAction::OpenUrl(text) => text,
+        PickerAction::OpenFile(target) => {
+            ensure!(
+                target.line != Some(0)
+                    && std::path::Path::new(&target.path)
+                        .components()
+                        .all(|part| matches!(
+                            part,
+                            std::path::Component::Normal(_) | std::path::Component::CurDir
+                        )),
+                "expected a workspace-relative file and one-based line"
+            );
+            &target.path
+        }
+    };
+    ensure!(valid_field(field), "invalid plugin picker action");
+    Ok(field.len())
+}
+
+fn validate_rows<'a>(rows: impl ExactSizeIterator<Item = &'a PickerItem>) -> Result<usize> {
     ensure!(rows.len() <= MAX_ITEMS, "too many plugin picker rows");
     let mut ids = HashSet::new();
     let mut bytes = 0;
@@ -130,7 +184,7 @@ fn validate_rows(rows: &[PickerItem]) -> Result<()> {
             "plugin picker rows exceed their byte limit"
         );
     }
-    Ok(())
+    Ok(bytes)
 }
 
 fn valid_field(text: &str) -> bool {

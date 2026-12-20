@@ -21,7 +21,10 @@ wasmtime::component::bindgen!({
     },
 });
 
-pub use editor_bindings::Severity;
+pub use editor_bindings::{Range as TextRange, Severity};
+pub use exports::mitos::plugin::callbacks::CommandOptions;
+pub use syntax::{SyntaxNode, SyntaxTag};
+
 pub(super) use mitos::plugin::editor as editor_bindings;
 pub use mitos::plugin::registry as catalog_bindings;
 pub(super) use mitos::plugin::ui;
@@ -85,8 +88,24 @@ fn host_error(error: anyhow::Error) -> String {
 }
 
 impl editor_bindings::Host for PluginState {
-    fn selections(&mut self) -> Result<Vec<String>, String> {
-        self.executing()?.selections().map_err(host_error)
+    fn get_selection(&mut self) -> Result<editor_bindings::Selection, String> {
+        self.executing()?.selection().map_err(host_error)
+    }
+
+    fn cursor(&mut self) -> Result<u32, String> {
+        self.executing()?.cursor().map_err(host_error)
+    }
+
+    fn set_selection(&mut self, value: editor_bindings::Selection) -> Result<(), String> {
+        self.executing()?.set_selection(value).map_err(host_error)
+    }
+
+    fn edit(&mut self, edits: Vec<editor_bindings::TextEdit>) -> Result<(), String> {
+        self.executing()?.edit(edits).map_err(host_error)
+    }
+
+    fn selected_texts(&mut self) -> Result<Vec<String>, String> {
+        self.executing()?.selected_texts().map_err(host_error)
     }
 
     fn replace_selections(&mut self, replacements: Vec<String>) -> Result<(), String> {
@@ -156,15 +175,19 @@ fn split_command(argv: Vec<String>) -> Result<(String, Vec<String>), String> {
 }
 
 impl syntax::Host for PluginState {
-    fn find_runnable(
+    fn tag_at_cursor(
         &mut self,
         kind: String,
         name_pattern: String,
-    ) -> Result<Option<String>, String> {
+    ) -> Result<Option<SyntaxTag>, String> {
         self.executing()?
-            .context
-            .tools
-            .find_runnable(&kind, &name_pattern)
+            .tag_at_cursor(&kind, &name_pattern)
+            .map_err(host_error)
+    }
+
+    fn syntax_path(&mut self, offset: u32) -> Result<Vec<SyntaxNode>, String> {
+        self.executing()?
+            .syntax_path(offset as usize)
             .map_err(host_error)
     }
 }
@@ -234,6 +257,7 @@ impl Runtime {
         &mut self,
         name: &str,
         args: &[String],
+        options: &CommandOptions,
         event: Option<PluginEvent>,
         context: ExecutionContext,
     ) -> wasmtime::Result<Result<CommandOutput, String>> {
@@ -247,7 +271,7 @@ impl Runtime {
                 };
                 callbacks.call_handle_event(store, name, event)
             } else {
-                callbacks.call_run_command(store, name, args)
+                callbacks.call_run_command(store, name, args, options)
             }
         })?;
         Ok(result.map(|()| execution.finish()))
@@ -255,34 +279,28 @@ impl Runtime {
 
     pub fn search_picker(
         &mut self,
-        spec: &ui::PickerSpec,
+        spec: &ui::Provider,
         query: &str,
         context: ExecutionContext,
     ) -> wasmtime::Result<Result<Vec<ui::PickerItem>, String>> {
         self.invoke(context, None, |plugin, store| {
-            plugin.mitos_plugin_callbacks().call_search_picker(
-                store,
-                &spec.provider,
-                &spec.args,
-                query,
-            )
+            plugin
+                .mitos_plugin_callbacks()
+                .call_search_picker(store, &spec.name, &spec.args, query)
         })
         .map(|(result, _)| result)
     }
 
     pub fn accept_picker(
         &mut self,
-        spec: &ui::PickerSpec,
+        spec: &ui::Provider,
         id: &str,
         context: ExecutionContext,
     ) -> wasmtime::Result<Result<Option<ui::PickerAction>, String>> {
         self.invoke(context, None, |plugin, store| {
-            plugin.mitos_plugin_callbacks().call_accept_picker(
-                store,
-                &spec.provider,
-                &spec.args,
-                id,
-            )
+            plugin
+                .mitos_plugin_callbacks()
+                .call_accept_picker(store, &spec.name, &spec.args, id)
         })
         .map(|(result, _)| result)
     }

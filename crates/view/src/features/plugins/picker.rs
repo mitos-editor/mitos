@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use anyhow::{Context as _, Result};
 use event::{cancelable_future, TaskController, TaskHandle};
-use plugins::{ExecutionContext, PickerAction, PickerItem, PickerSession, ToolContext};
+use plugins::{ExecutionContext, PickerAction, PickerItem, PickerSession};
 use workspace::trust::{TrustQuery, WorkspaceTrust};
 
 use super::tool::process_runner;
@@ -44,6 +44,10 @@ impl PluginPicker {
         self.session.title()
     }
 
+    pub fn items(&self) -> Option<Vec<PickerItem>> {
+        self.session.items()
+    }
+
     /// Check the session's lifetime before applying an asynchronous result.
     pub fn is_active(&self) -> bool {
         !self.lifetime.is_canceled()
@@ -62,9 +66,22 @@ impl PluginPicker {
     pub async fn accept(&self, id: String) -> Result<Option<PickerAction>> {
         let mut request = TaskController::new();
         let selection = self.session.accept(id, self.context(request.restart()));
-        cancelable_future(selection, &self.lifetime)
+        let mut action = cancelable_future(selection, &self.lifetime)
             .await
-            .context("plugin picker is closed")?
+            .context("plugin picker is closed")??;
+        if let Some(PickerAction::OpenFile(target)) = &mut action {
+            let root = tokio::fs::canonicalize(&self.workspace).await?;
+            let path = tokio::fs::canonicalize(root.join(&target.path)).await?;
+            anyhow::ensure!(
+                path.starts_with(&root) && tokio::fs::metadata(&path).await?.is_file(),
+                "expected a file in the current workspace"
+            );
+            target.path = path
+                .into_os_string()
+                .into_string()
+                .map_err(|_| anyhow::anyhow!("file path is not UTF-8"))?;
+        }
+        Ok(action)
     }
 
     fn context(&self, cancel: TaskHandle) -> ExecutionContext {
@@ -75,15 +92,12 @@ impl PluginPicker {
                 .trust
                 .query(&self.workspace, TrustQuery::PluginProcess)
                 .is_trusted(),
-            tools: ToolContext {
-                find_runnable: Box::new(|_, _| None),
-                run_process: process_runner(
-                    Some(self.workspace.clone()),
-                    self.workspace.clone(),
-                    self.trust.clone(),
-                    cancel,
-                ),
-            },
+            run_process: process_runner(
+                Some(self.workspace.clone()),
+                self.workspace.clone(),
+                self.trust.clone(),
+                cancel,
+            ),
         }
     }
 }

@@ -62,8 +62,28 @@ fn command_line_doc<'a>(input: &'a str, catalog: &Catalog) -> Option<Cow<'a, str
         return (!command.hidden).then(|| Cow::Owned(custom_command_prompt(command)));
     }
     let entry = catalog.provider(name)?;
-    let Entry::Builtin(command) = entry else {
-        return Some(Cow::Owned(entry.description().to_owned()));
+    let command = match entry {
+        Entry::Builtin(command) => command,
+        Entry::Plugin(name, command) => {
+            let mut doc = command.description.clone();
+            if !command.required.is_empty()
+                || !command.optional.is_empty()
+                || !command.flags.is_empty()
+            {
+                write!(doc, "\n`:{name}").unwrap();
+                for arg in &command.required {
+                    write!(doc, " <{}>", arg.name).unwrap();
+                }
+                for arg in &command.optional {
+                    write!(doc, " [{}]", arg.name).unwrap();
+                }
+                for flag in &command.flags {
+                    write!(doc, " [--{flag}]").unwrap();
+                }
+                doc.push('`');
+            }
+            return Some(Cow::Owned(doc));
+        }
     };
     let flags = command.args.signature().flags;
 
@@ -186,13 +206,44 @@ fn complete_command_line(editor: &Editor, input: &str) -> CompletionResult {
             .custom(command)
             .and_then(|custom| custom.completer.as_deref())
             .unwrap_or(command);
-        TYPABLE_COMMAND_MAP.get(completer_command).map_or(
-            CompletionResult::Immediate(Vec::new()),
-            |cmd| {
-                let args_offset = command.len() + 1;
-                complete_command_args(editor, &cmd.args, rest, args_offset)
-            },
-        )
+        let offset = command.len() + 1;
+        match catalog.provider(completer_command) {
+            Some(Entry::Builtin(cmd)) => complete_command_args(editor, &cmd.args, rest, offset),
+            Some(Entry::Plugin(_, cmd)) => {
+                complete_args(editor, Declaration::Plugin(cmd), rest, offset)
+            }
+            None => CompletionResult::Immediate(Vec::new()),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Declaration<'a> {
+    Builtin(&'a CommandArgs),
+    Plugin(&'a plugins::Command),
+}
+
+impl Declaration<'_> {
+    fn complete(self, editor: &Editor, n: usize, input: &str) -> CompletionResult {
+        use crate::ui::completers;
+        use plugins::ArgumentCompletion;
+        match self {
+            Self::Builtin(args) => args.complete(editor, n, input),
+            Self::Plugin(command) => {
+                let completion = command
+                    .required
+                    .iter()
+                    .chain(&command.optional)
+                    .nth(n)
+                    .map(|arg| arg.completion);
+                match completion {
+                    Some(ArgumentCompletion::File) => completers::filename(editor, input),
+                    Some(ArgumentCompletion::Directory) => completers::directory(editor, input),
+                    Some(ArgumentCompletion::Buffer) => completers::buffer(editor, input),
+                    _ => completers::none(editor, input),
+                }
+            }
+        }
     }
 }
 
@@ -202,8 +253,26 @@ pub fn complete_command_args(
     input: &str,
     offset: usize,
 ) -> CompletionResult {
-    use command_line::{CompletionState, ExpansionKind, Tokenizer};
-    let signature = declaration.signature();
+    complete_args(editor, Declaration::Builtin(declaration), input, offset)
+}
+
+fn complete_args(
+    editor: &Editor,
+    declaration: Declaration<'_>,
+    input: &str,
+    offset: usize,
+) -> CompletionResult {
+    use command_line::{CompletionState, ExpansionKind, Signature, Tokenizer};
+    let (signature, flags): (_, &[String]) = match declaration {
+        Declaration::Builtin(args) => (args.signature(), &[]),
+        Declaration::Plugin(command) => (
+            Signature {
+                positionals: command.positionals(),
+                ..Signature::DEFAULT
+            },
+            &command.flags,
+        ),
+    };
 
     // TODO: completion should depend on the location of the cursor instead of the end of the
     // string. This refactor is left for the future but the below completion code should respect
@@ -220,7 +289,7 @@ pub fn complete_command_args(
         .expect("arg parsing cannot fail when validation is turned off")
     {
         final_token = Some(token.clone());
-        args.push(token.content)
+        args.push_with_flags(token.content, flags)
             .expect("arg parsing cannot fail when validation is turned off");
         if tokenizer.pos() >= cursor {
             is_last_token = false;
@@ -234,7 +303,7 @@ pub fn complete_command_args(
     // `"README.md "`.
     let token = if is_last_token {
         let token = Token::empty_at(prefix.len());
-        args.push(token.content.clone()).unwrap();
+        args.push_with_flags(token.content.clone(), flags).unwrap();
         token
     } else {
         final_token.unwrap()
@@ -267,7 +336,11 @@ pub fn complete_command_args(
                 }
                 CompletionState::Flag(_) => fuzzy_match(
                     token.content.trim_start_matches('-'),
-                    signature.flags.iter().map(|flag| flag.name),
+                    signature
+                        .flags
+                        .iter()
+                        .map(|flag| flag.name)
+                        .chain(flags.iter().map(String::as_str)),
                     MatchKind::Text,
                 )
                 .into_iter()
@@ -362,7 +435,7 @@ fn quote_completion<'a>(
 fn complete_expand(
     editor: &Editor,
     token: &Token,
-    completer: Option<(&CommandArgs, usize)>,
+    completer: Option<(Declaration<'_>, usize)>,
     offset: usize,
 ) -> CompletionResult {
     use command_line::{ExpansionKind, Tokenizer};
