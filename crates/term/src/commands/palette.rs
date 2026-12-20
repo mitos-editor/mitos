@@ -80,30 +80,28 @@ pub fn command_palette(cx: &mut Context) {
                 binding_style: cx.editor.theme.get("markup.raw.inline"),
             };
 
-            let config = cx.editor.config();
-            // A custom command with the same name takes precedence in execution.
-            let plugins = cx
-                .editor
-                .plugin_commands()
-                .iter()
-                .filter(|(name, _)| config.commands.get(name).is_none())
-                .map(|(name, command)| MappableCommand::Typable {
-                    name: name.clone(),
+            let catalog = catalog::Catalog::new(cx.editor);
+            let providers = catalog.providers().map(|entry| MappableCommand::Typable {
+                name: entry.name().to_owned(),
+                args: String::new(),
+                doc: entry.description().to_owned(),
+            });
+            let custom = catalog
+                .custom
+                .visible()
+                .map(|cmd| MappableCommand::Typable {
+                    name: cmd.name.clone(),
                     args: String::new(),
-                    doc: command.description.clone(),
+                    doc: cmd
+                        .description
+                        .clone()
+                        .unwrap_or_else(|| cmd.commands.join(" → ")),
                 });
-            let commands =
-                MappableCommand::STATIC_COMMAND_LIST
-                    .iter()
-                    .cloned()
-                    .chain(catalog::TYPABLE_COMMAND_LIST.iter().map(|cmd| {
-                        MappableCommand::Typable {
-                            name: cmd.name.to_owned(),
-                            args: String::new(),
-                            doc: cmd.doc.to_owned(),
-                        }
-                    }))
-                    .chain(plugins);
+            let commands = MappableCommand::STATIC_COMMAND_LIST
+                .iter()
+                .cloned()
+                .chain(providers)
+                .chain(custom);
 
             let columns = [
                 ui::PickerColumn::new("name", command_palette_name),

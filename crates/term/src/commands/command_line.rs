@@ -6,13 +6,13 @@ pub(super) use execution::{execute_keybinding, execute_shell};
 use std::{borrow::Cow, fmt::Write, ops};
 
 use ::command_line::{self, Args, Flag, Token, TokenKind};
-use editor_config::{CustomCommand, CustomCommands};
+use editor_config::CustomCommand;
 use fuzzy::{fuzzy_match, MatchKind};
 use tui::text::Span;
 use view::{expansion, Editor};
 
 use super::{
-    catalog::{CommandArgs, TYPABLE_COMMAND_LIST, TYPABLE_COMMAND_MAP},
+    catalog::{Catalog, CommandArgs, Entry, TYPABLE_COMMAND_LIST, TYPABLE_COMMAND_MAP},
     context::Context,
 };
 use crate::{
@@ -20,6 +20,9 @@ use crate::{
     ui::completers::CompletionResult,
     ui::{Prompt, PromptEvent},
 };
+
+pub(super) type Continuation =
+    Box<dyn FnOnce(&mut compositor::Compositor, &mut compositor::Context) + Send>;
 
 #[allow(clippy::unnecessary_unwrap)]
 pub(super) fn command_mode(cx: &mut Context) {
@@ -45,23 +48,23 @@ pub(super) fn command_mode(cx: &mut Context) {
         },
     );
 
-    let custom_commands = cx.editor.config().commands.clone();
-    let plugin_commands = cx.editor.plugin_commands().clone();
-    prompt.doc_fn = Box::new(move |input| {
-        command_line_doc_with_extensions(input, &custom_commands, &plugin_commands)
-    });
+    let catalog = Catalog::new(cx.editor);
+    prompt.doc_fn = Box::new(move |input| command_line_doc(input, &catalog));
 
     // Calculate initial completion
     prompt.recalculate_completion(cx.editor);
     cx.push_layer(Box::new(prompt));
 }
 
-fn command_line_doc(input: &str) -> Option<Cow<'_, str>> {
-    let (command, _, _) = command_line::split(input);
-    let command = command
-        .strip_prefix(CustomCommand::ESCAPE)
-        .unwrap_or(command);
-    let command = TYPABLE_COMMAND_MAP.get(command)?;
+fn command_line_doc<'a>(input: &'a str, catalog: &Catalog) -> Option<Cow<'a, str>> {
+    let (name, _, _) = command_line::split(input);
+    if let Some(command) = catalog.custom(name) {
+        return (!command.hidden).then(|| Cow::Owned(custom_command_prompt(command)));
+    }
+    let entry = catalog.provider(name)?;
+    let Entry::Builtin(command) = entry else {
+        return Some(Cow::Owned(entry.description().to_owned()));
+    };
     let flags = command.args.signature().flags;
 
     if command.aliases.is_empty() && flags.is_empty() {
@@ -138,29 +141,9 @@ fn command_line_doc(input: &str) -> Option<Cow<'_, str>> {
     Some(Cow::Owned(doc))
 }
 
-/// Look up help in command resolution order. The built-in escape also bypasses
-/// plugin help.
-fn command_line_doc_with_extensions<'a>(
-    input: &'a str,
-    custom_commands: &CustomCommands,
-    plugin_commands: &plugins::Commands,
-) -> Option<Cow<'a, str>> {
-    let (command, _, _) = command_line::split(input);
-    if command.starts_with(CustomCommand::ESCAPE) {
-        return command_line_doc(input);
-    }
-    if let Some(command) = custom_commands.get(command) {
-        return (!command.hidden).then(|| Cow::Owned(custom_command_prompt(command)));
-    }
-    command_line_doc(input).or_else(|| {
-        let command = plugin_commands.get(command)?;
-        Some(Cow::Owned(command.description.clone()))
-    })
-}
-
 fn complete_command_line(editor: &Editor, input: &str) -> CompletionResult {
     let (command, rest, complete_command) = command_line::split(input);
-    let config = editor.config();
+    let catalog = Catalog::new(editor);
     let (escaped, command) = command
         .strip_prefix(CustomCommand::ESCAPE)
         .map_or((false, command), |command| (true, command));
@@ -178,27 +161,18 @@ fn complete_command_line(editor: &Editor, input: &str) -> CompletionResult {
         } else {
             // PERF: prompt completions require `'static` spans, so names from reloadable config
             // must be copied. Revisit if the prompt can accept completion spans tied to config.
-            let custom = config
-                .commands
-                .visible_names()
-                .map(|name| Cow::Owned(name.to_owned()));
-            let builtins = TYPABLE_COMMAND_LIST
-                .iter()
-                .map(|command| Cow::Borrowed(command.name));
-            let plugins = editor
-                .plugin_commands()
-                .keys()
-                .filter(|name| config.commands.get(name).is_none())
-                .map(|name| Cow::Owned(name.clone()));
-
-            fuzzy_match(
-                command,
-                custom.chain(builtins).chain(plugins),
-                MatchKind::Text,
-            )
-            .into_iter()
-            .map(|(name, _)| (0.., name.into()))
-            .collect()
+            let custom = catalog
+                .custom
+                .visible()
+                .map(|command| Cow::Owned(command.name.clone()));
+            let providers = catalog.providers().map(|entry| match entry {
+                Entry::Builtin(command) => Cow::Borrowed(command.name),
+                Entry::Plugin(name, _) => Cow::Owned(name.to_owned()),
+            });
+            fuzzy_match(command, custom.chain(providers), MatchKind::Text)
+                .into_iter()
+                .map(|(name, _)| (0.., name.into()))
+                .collect()
         }
     } else if escaped {
         TYPABLE_COMMAND_MAP
@@ -208,9 +182,8 @@ fn complete_command_line(editor: &Editor, input: &str) -> CompletionResult {
                 complete_command_args(editor, &cmd.args, rest, args_offset)
             })
     } else {
-        let completer_command = config
-            .commands
-            .get(command)
+        let completer_command = catalog
+            .custom(command)
             .and_then(|custom| custom.completer.as_deref())
             .unwrap_or(command);
         TYPABLE_COMMAND_MAP.get(completer_command).map_or(
@@ -523,19 +496,19 @@ mod command_line_doc_tests {
 
     #[test]
     fn formats_command_metadata_as_markdown() {
-        let exit_doc = command_line_doc("exit").unwrap();
+        let exit_doc = command_line_doc("exit", &Catalog::default()).unwrap();
         assert!(exit_doc.contains("(`:exit some/path.txt`)"));
         assert!(exit_doc.contains("Aliases: `:x`, `:xit`"));
         assert!(exit_doc.contains("\n  `--no-format`"));
 
-        let sort_doc = command_line_doc("sort").unwrap();
+        let sort_doc = command_line_doc("sort", &Catalog::default()).unwrap();
         assert!(sort_doc.contains("\n  `--insensitive/-i`"));
         assert!(sort_doc.contains("\n  `--reverse/-r`"));
     }
 
     #[test]
     fn formats_custom_command_docs_as_markdown() {
-        let commands = CustomCommands::new(vec![CustomCommand {
+        let commands = editor_config::CustomCommands::new(vec![CustomCommand {
             name: "save-and-close".into(),
             description: Some("Save *and* close the buffer".into()),
             commands: vec![":write".into(), ":buffer-close".into()],
@@ -543,9 +516,11 @@ mod command_line_doc_tests {
             ..CustomCommand::default()
         }]);
 
-        let doc =
-            command_line_doc_with_extensions("save-and-close", &commands, &Default::default())
-                .unwrap();
+        let catalog = Catalog {
+            custom: commands,
+            ..Default::default()
+        };
+        let doc = command_line_doc("save-and-close", &catalog).unwrap();
         assert!(doc.starts_with("`:save-and-close` `<path>` — Save *and* close"));
         assert!(doc.contains("Maps to: `:write` → `:buffer-close`"));
     }

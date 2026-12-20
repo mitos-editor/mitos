@@ -63,7 +63,15 @@ impl MappableCommand {
     }
 
     pub fn execute(&self, cx: &mut Context) {
-        self.execute_inner(cx);
+        self.execute_in_sequence(cx, &mut Default::default());
+    }
+
+    pub(crate) fn execute_in_sequence(
+        &self,
+        cx: &mut Context,
+        remaining: &mut std::vec::IntoIter<Self>,
+    ) {
+        self.execute_inner(cx, remaining);
         if cx.editor.mode() == view::document::Mode::Insert && !self.preserves_completion() {
             cx.editor.cancel_completions();
         }
@@ -80,11 +88,10 @@ impl MappableCommand {
         )
     }
 
-    fn execute_inner(&self, cx: &mut Context) {
+    fn execute_inner(&self, cx: &mut Context, remaining: &mut std::vec::IntoIter<Self>) {
         match &self {
             Self::Typable { name, args, doc: _ } => {
-                let mut context = cx.as_ui();
-                match execute_keybinding(&mut context, name, args) {
+                match execute_keybinding(cx, name, args, remaining) {
                     Ok(callbacks) => cx.callback.extend(callbacks),
                     Err(error) => cx.editor.set_error(|| error.to_string()),
                 }

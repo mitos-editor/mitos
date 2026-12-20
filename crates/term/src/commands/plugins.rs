@@ -1,4 +1,4 @@
-//! Terminal commands for reloading installed packages and trying local builds.
+//! Terminal commands for running, reloading and developing plugins.
 
 use std::path::{Path, PathBuf};
 
@@ -72,4 +72,37 @@ fn finish_package(editor: &mut Editor, result: anyhow::Result<plugins::PreparedP
             editor.set_error(|| format!("WASM plugin: {error:#}"));
         }
     }
+}
+
+/// Continue the command sequence after the editor accepts the worker result.
+pub(super) fn execute(
+    cx: &mut crate::compositor::Context,
+    name: String,
+    args: command_line::Args,
+    complete: super::command_line::Continuation,
+) -> anyhow::Result<()> {
+    let args = args.into_iter().map(std::borrow::Cow::into_owned).collect();
+    let invocation = cx
+        .editor
+        .prepare_plugin_command(name.clone(), args)
+        .map_err(|error| anyhow::anyhow!("'{name}': {error:#}"))?;
+    let document = view::current_ref!(cx.editor).1.id();
+    let activity = cx.editor.start_activity("Plugin command", Some(document));
+    cx.jobs.callback(async move {
+        let finished = invocation.run().await;
+        Ok(crate::job::Callback::ui(move |compositor, cx| {
+            let _activity = activity;
+            match cx.editor.finish_plugin_command(finished) {
+                Ok(Some(outcome)) => {
+                    if let Some(picker) = outcome.picker {
+                        picker::open(compositor, cx, picker);
+                    }
+                    complete(compositor, cx);
+                }
+                Ok(None) => (),
+                Err(error) => cx.editor.set_error(|| format!("'{name}': {error:#}")),
+            }
+        }))
+    });
+    Ok(())
 }

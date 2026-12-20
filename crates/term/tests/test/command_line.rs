@@ -53,14 +53,14 @@ async fn wasm_picker_searches_and_accepts_a_provider_result() -> anyhow::Result<
 
     keys(&mut app, ":demo.browse flag<ret>").await?;
     wait_for(&mut app, "Initial row").await?;
-    assert!(screen(&mut app).contains("Plugin picker"));
+    assert!(screen(&app).contains("Plugin picker"));
     keys(&mut app, "very-specific-query").await?;
     wait_for(&mut app, "Remote match").await?;
-    assert!(screen(&mut app).contains("flag"));
-    assert!(!screen(&mut app).contains("Initial row"));
+    assert!(screen(&app).contains("flag"));
+    assert!(!screen(&app).contains("Initial row"));
     keys(&mut app, "<ret>").await?;
     wait_for(&mut app, "Picked very-specific-query:row").await?;
-    assert!(!screen(&mut app).contains("Plugin picker"));
+    assert!(!screen(&app).contains("Plugin picker"));
     Ok(())
 }
 
@@ -99,6 +99,49 @@ async fn wasm_runnable_requires_a_matching_tag_at_the_cursor() -> anyhow::Result
         .err()
         .expect("cursor outside a runnable should fail");
     assert!(error.to_string().contains("no matching runnable"));
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn deferred_commands_resume_named_and_bound_sequences_only_on_success() -> anyhow::Result<()>
+{
+    let root = tempfile::tempdir()?;
+    install_text_tools(root.path(), "demo")?;
+    let source = r#"
+[commands]
+":wrap-right" = [":demo.wrap", "move_char_right", ":echo finished"]
+[keys.normal]
+F2 = [":demo.wrap", "move_char_right", ":echo finished"]
+F3 = ":wrap-right"
+F4 = [":demo.invalid", "move_char_right", ":echo finished"]
+"#
+    .to_owned();
+    for key in ["<F2>", "<F3>", "<F4>"] {
+        let (registry, errors) = plugins::Plugins::discover(root.path())?;
+        assert!(errors.is_empty());
+        let loaded =
+            Config::load(Ok(&source), Err(term::config::ConfigLoadError::default())).unwrap();
+        let mut config = test_config();
+        config.keys = loaded.keys;
+        config.editor.commands = loaded.editor.commands;
+        let mut app = AppBuilder::new()
+            .with_config(config)
+            .with_input_text("#[a|]#bc\n")
+            .build()?;
+        app.editor.set_plugins(registry);
+        app.editor.commit_changes();
+        keys(&mut app, key).await?;
+        let (view, doc) = view::current_ref!(app.editor);
+        let status = app.editor.get_status().unwrap().0.as_ref();
+        if key == "<F4>" {
+            assert_eq!(doc.text(), "abc\n");
+            assert_eq!(doc.selection(view.id).primary().from(), 0);
+            assert!(status.contains("invalid command"), "{status}");
+        } else {
+            assert_eq!(doc.text(), "[a]bc\n", "{key}");
+            assert_eq!(status, "finished", "{key}");
+        }
+    }
     Ok(())
 }
 

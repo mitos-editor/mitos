@@ -455,6 +455,74 @@ impl MappableCommand {
     );
 }
 
+/// A consistent snapshot for command lookup, help, completion and the palette.
+#[derive(Default)]
+pub(super) struct Catalog {
+    pub custom: editor_config::CustomCommands,
+    pub plugins: plugins::Commands,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Entry<'a> {
+    Builtin(&'static TypableCommand),
+    Plugin(&'a str, &'a plugins::Command),
+}
+
+impl<'a> Entry<'a> {
+    pub fn name(self) -> &'a str {
+        match self {
+            Self::Builtin(command) => command.name,
+            Self::Plugin(name, _) => name,
+        }
+    }
+
+    pub fn description(self) -> &'a str {
+        match self {
+            Self::Builtin(command) => command.doc,
+            Self::Plugin(_, command) => &command.description,
+        }
+    }
+}
+
+impl Catalog {
+    pub fn new(editor: &view::Editor) -> Self {
+        Self {
+            custom: editor.config().commands.clone(),
+            plugins: editor.plugin_commands().clone(),
+        }
+    }
+
+    /// Custom commands may shadow a provider. Their own definitions resolve
+    /// directly against providers so a custom command can call its namesake.
+    pub fn custom(&self, name: &str) -> Option<&editor_config::CustomCommand> {
+        if name.starts_with(editor_config::CustomCommand::ESCAPE) {
+            return None;
+        }
+        self.custom.get(name)
+    }
+
+    pub fn provider(&self, name: &str) -> Option<Entry<'_>> {
+        let builtin = name.strip_prefix(editor_config::CustomCommand::ESCAPE);
+        if let Some(command) = TYPABLE_COMMAND_MAP.get(builtin.unwrap_or(name)) {
+            return Some(Entry::Builtin(command));
+        }
+        let (name, command) = self.plugins.get_key_value(name)?;
+        Some(Entry::Plugin(name, command))
+    }
+
+    pub fn providers(&self) -> impl Iterator<Item = Entry<'_>> {
+        TYPABLE_COMMAND_LIST
+            .iter()
+            .map(Entry::Builtin)
+            .chain(
+                self.plugins
+                    .iter()
+                    .map(|(name, command)| Entry::Plugin(name, command)),
+            )
+            .filter(|entry| self.custom(entry.name()).is_none())
+    }
+}
+
 #[derive(Clone)]
 pub struct TypableCommand {
     pub name: &'static str,

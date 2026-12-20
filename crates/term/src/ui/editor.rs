@@ -36,6 +36,54 @@ use tui::{
     widgets::{Paragraph, Widget},
 };
 
+/// Keymap actions following a deferred command run through the same mode and repeat handling.
+#[derive(Default)]
+pub(crate) struct RemainingKeys {
+    pub commands: std::vec::IntoIter<commands::MappableCommand>,
+    pub count: Option<NonZeroUsize>,
+    pub register: Option<char>,
+}
+
+impl RemainingKeys {
+    pub(crate) fn resume(
+        mut self,
+        compositor: &mut crate::compositor::Compositor,
+        cx: &mut Context,
+    ) {
+        let Some(first) = self.commands.next() else {
+            return;
+        };
+        if cx.editor.should_close() {
+            return;
+        }
+        let Some(editor) = compositor.find::<EditorView>() else {
+            return;
+        };
+        let mut context = commands::Context::from_ui(cx);
+        context.count = self.count;
+        context.register = self.register;
+        editor.execute_keys(&mut context, first, self.commands);
+        if let Some(next) = context.on_next_key_callback.take() {
+            editor.set_next_key_callback(next);
+        }
+        let callback = context.take_callback();
+        if !cx.editor.should_close() {
+            finish_input(cx.editor);
+            if let Some(callback) = callback {
+                callback(compositor, cx);
+            }
+        }
+    }
+}
+
+/// Keep insert-mode edits together until the user leaves insert mode.
+fn finish_input(editor: &mut Editor) {
+    editor.ensure_cursor_in_view(editor.tree.focus());
+    if editor.mode() != Mode::Insert {
+        editor.commit_changes();
+    }
+}
+
 pub struct EditorView {
     pub(super) sidebar: Option<super::sidebar::Sidebar>,
     sidebar_area: Option<Rect>,
@@ -155,16 +203,43 @@ impl EditorView {
         cxt: &mut commands::Context,
         event: KeyEvent,
     ) -> Option<KeymapResult> {
-        let mut last_mode = mode;
         self.pseudo_pending.extend(self.keymaps.pending());
         let key_result = self.keymaps.get(mode, event);
         cxt.editor.autoinfo = self.keymaps.sticky();
         self.pending_auto_info_since = None;
 
-        let mut execute_command = |command: &commands::MappableCommand| {
-            command.execute(cxt);
+        match key_result {
+            KeymapResult::Matched(command) => {
+                self.execute_keys(cxt, command, Default::default());
+            }
+            KeymapResult::Pending(node) => {
+                if !node.is_sticky {
+                    self.pending_auto_info_since = Some(Instant::now());
+                }
+                cxt.editor.autoinfo = Some(node.infobox());
+            }
+            KeymapResult::MatchedSequence(commands) => {
+                let mut commands = commands.into_iter();
+                if let Some(first) = commands.next() {
+                    self.execute_keys(cxt, first, commands);
+                }
+            }
+            KeymapResult::NotFound | KeymapResult::Cancelled(_) => return Some(key_result),
+        }
+        None
+    }
+
+    fn execute_keys(
+        &mut self,
+        cxt: &mut commands::Context,
+        mut command: commands::MappableCommand,
+        mut commands: std::vec::IntoIter<commands::MappableCommand>,
+    ) {
+        let mut last_mode = cxt.editor.mode();
+        loop {
+            command.execute_in_sequence(cxt, &mut commands);
             if cxt.editor.should_close() {
-                return false;
+                return;
             }
 
             let current_mode = cxt.editor.mode();
@@ -184,34 +259,14 @@ impl EditorView {
                 if current_mode == Mode::Insert {
                     // how we entered insert mode is important, and we should track that so
                     // we can repeat the side effect.
-                    self.repeat.start_insert(command.clone());
+                    self.repeat.start_insert(command);
                 }
             }
 
             last_mode = current_mode;
-            true
-        };
-
-        match &key_result {
-            KeymapResult::Matched(command) => {
-                execute_command(command);
-            }
-            KeymapResult::Pending(node) => {
-                if !node.is_sticky {
-                    self.pending_auto_info_since = Some(Instant::now());
-                }
-                cxt.editor.autoinfo = Some(node.infobox());
-            }
-            KeymapResult::MatchedSequence(commands) => {
-                for command in commands {
-                    if !execute_command(command) {
-                        break;
-                    }
-                }
-            }
-            KeymapResult::NotFound | KeymapResult::Cancelled(_) => return Some(key_result),
+            let Some(next) = commands.next() else { break };
+            command = next;
         }
-        None
     }
 
     pub(crate) fn insert_mode(
@@ -666,17 +721,7 @@ impl Component for EditorView {
                 cx.count = cx.interaction.count.take();
                 commands::paste_bracketed_value(&mut cx, contents.clone());
 
-                let config = cx.editor.config();
-                let mode = cx.editor.mode();
-                let (view, doc) = current!(cx.editor);
-                view.ensure_cursor_in_view(doc, config.scroll.padding);
-
-                // Store a history state if not in insert mode. Otherwise wait till we exit insert
-                // to include any edits to the paste in the history state.
-                if mode != Mode::Insert {
-                    cx.editor.commit_changes();
-                }
-
+                finish_input(cx.editor);
                 EventResult::Consumed(None)
             }
             Event::Resize(_width, _height) => {
@@ -792,17 +837,7 @@ impl Component for EditorView {
                     return EventResult::Ignored(None);
                 }
 
-                let config = cx.editor.config();
-                let mode = cx.editor.mode();
-                let (view, doc) = current!(cx.editor);
-
-                view.ensure_cursor_in_view(doc, config.scroll.padding);
-
-                // Store a history state if not in insert mode. This also takes care of
-                // committing changes when leaving insert mode.
-                if mode != Mode::Insert {
-                    cx.editor.commit_changes();
-                }
+                finish_input(cx.editor);
                 EventResult::Consumed(callback)
             }
 
