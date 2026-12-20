@@ -126,6 +126,36 @@ impl SelectionRequest {
     }
 }
 
+/// A submitted command may resume only on the same focused view and selection.
+/// Rebinding a view invalidates the command even if the user switches back.
+pub struct CommandTarget {
+    request: SelectionRequest,
+    binding: u64,
+    owner: crate::callbacks::EditorCallbackSender,
+}
+
+impl CommandTarget {
+    pub fn capture(editor: &Editor, cancel: event::TaskHandle) -> Self {
+        let (view, doc) = current_ref!(editor);
+        Self {
+            request: SelectionRequest::new(doc, view.id, cancel, Vec::new()),
+            binding: view.binding_revision(),
+            owner: editor.callback_sender().clone(),
+        }
+    }
+
+    pub fn document_id(&self) -> DocumentId {
+        self.request.document_id()
+    }
+
+    pub fn is_current(&self, editor: &Editor) -> bool {
+        self.owner.same_destination(editor.callback_sender())
+            && self.request.get(editor).is_some_and(|(view, _)| {
+                view.binding_revision() == self.binding && editor.tree.focus() == view.id
+            })
+    }
+}
+
 /// Gather successful provider results, abandoning all publication when canceled.
 pub(crate) async fn collect_responses<T, E: std::fmt::Display>(
     mut responses: impl futures_util::Stream<Item = Result<Vec<T>, E>> + Unpin,

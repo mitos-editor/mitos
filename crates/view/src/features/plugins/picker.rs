@@ -26,11 +26,15 @@ impl Editor {
         session: PickerSession,
         workspace: PathBuf,
     ) -> PluginPicker {
+        let (_, controller) = self
+            .plugins
+            .picker
+            .insert((session.package_id().to_owned(), TaskController::new()));
         PluginPicker {
             session,
             workspace,
             trust: self.workspace_trust.clone(),
-            lifetime: self.plugin_tools.picker.restart(),
+            lifetime: controller.restart(),
         }
     }
 }

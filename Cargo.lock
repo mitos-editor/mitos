@@ -3787,6 +3787,7 @@ dependencies = [
  "language-config",
  "regex",
  "serde",
+ "serde_json",
  "sha2 0.11.1",
  "tar",
  "tempfile",

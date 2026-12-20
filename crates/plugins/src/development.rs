@@ -1,16 +1,13 @@
-//! Build a trusted local Rust package before replacing its live plugin.
-
-use std::path::{Path, PathBuf};
-
+//! Compile and package a Rust plugin from a local source directory.
+use crate::{PackageLoader, PreparedPackage};
 use anyhow::{ensure, Context as _, Result};
-use plugins::{PackageLoader, PreparedPackage};
 use serde::Deserialize;
-use tokio::process::Command;
-use workspace::{trust::TrustQuery, ResolvedWorkspace};
+use std::{
+    path::PathBuf,
+    process::{Command, Output},
+};
 
-use crate::{features::process, Editor};
-
-const CARGO_OUTPUT_LIMIT: u64 = 8 * 1024 * 1024;
+pub const BUILD_OUTPUT_LIMIT: u64 = 8 * 1024 * 1024;
 
 /// A checked source directory and package ID ready to build in the background.
 pub struct DevelopmentBuild {
@@ -19,38 +16,19 @@ pub struct DevelopmentBuild {
     loader: PackageLoader,
 }
 
-impl Editor {
-    /// Check trust for the source workspace, which may differ from the active workspace.
-    pub fn prepare_plugin_development(
-        &self,
-        source: &Path,
-        id: Option<&str>,
-    ) -> Result<DevelopmentBuild> {
-        let directory = stdx::path::canonicalize_existing(source);
-        ensure!(directory.is_dir(), "expected a plugin source directory");
-        let id = id
-            .or_else(|| directory.file_name()?.to_str())
-            .context("choose a plugin package name")?;
-        ensure!(plugins::is_package_name(id), "invalid plugin package name");
-        let workspace = ResolvedWorkspace::resolve(&directory);
-        ensure!(
-            self.workspace_trust
-                .query(workspace.root(), TrustQuery::PluginProcess)
-                .is_trusted(),
-            "trust the plugin source workspace before building it"
-        );
-        let id = id.to_owned();
-        Ok(DevelopmentBuild {
-            id,
+impl PackageLoader {
+    /// Prepare a local Cargo build. The editor authorizes the directory and owns the child.
+    pub fn build(self, directory: PathBuf, id: String) -> DevelopmentBuild {
+        DevelopmentBuild {
             directory,
-            loader: self.plugin_package_loader()?,
-        })
+            id,
+            loader: self,
+        }
     }
 }
 
 impl DevelopmentBuild {
-    /// Build the manifest's single Wasm library and validate it for loading.
-    pub async fn run(self) -> Result<PreparedPackage> {
+    pub fn command(&self) -> Command {
         let manifest = self.directory.join("Cargo.toml");
         let mut cargo = Command::new("cargo");
         cargo
@@ -68,10 +46,12 @@ impl DevelopmentBuild {
             // A parent Cargo process may be holding the editor target directory lock.
             .arg("--target-dir")
             .arg(self.directory.join("target"));
-        let output =
-            process::limited_output(cargo, process::OutputLimits::capture(CARGO_OUTPUT_LIMIT))
-                .await
-                .context("building Rust plugin with cargo")?;
+        cargo
+    }
+
+    /// Validate the single cdylib artifact and its registrations on a blocking worker.
+    pub fn finish(self, output: Output) -> Result<PreparedPackage> {
+        let manifest = self.directory.join("Cargo.toml");
         let cargo_output = String::from_utf8_lossy(&output.stdout);
         let messages = cargo_output
             .lines()
@@ -95,7 +75,7 @@ impl DevelopmentBuild {
                     manifest_path,
                     target,
                     filenames,
-                } if stdx::path::canonicalize_existing(&manifest_path) == manifest
+                } if manifest_path.canonicalize().as_ref().ok() == Some(&manifest)
                     && target.crate_types.iter().any(|kind| kind == "cdylib") =>
                 {
                     filenames
@@ -113,12 +93,9 @@ impl DevelopmentBuild {
             wasm_files.next().is_none(),
             "Cargo produced more than one plugin component"
         );
-        tokio::task::spawn_blocking(move || {
-            let bytes = plugins::pack_core_module(&artifact)
-                .with_context(|| format!("packaging {}", artifact.display()))?;
-            self.loader.development(&self.directory, &self.id, bytes)
-        })
-        .await?
+        let bytes = crate::pack_core_module(&artifact)
+            .with_context(|| format!("packaging {}", artifact.display()))?;
+        self.loader.development(&self.directory, &self.id, bytes)
     }
 }
 

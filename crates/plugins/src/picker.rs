@@ -33,6 +33,10 @@ impl PickerSession {
         }
     }
 
+    pub fn package_id(&self) -> &str {
+        &self.package.id
+    }
+
     pub fn title(&self) -> &str {
         &self.spec.title
     }

@@ -22,8 +22,6 @@ mod language_servers;
 mod mode;
 mod persistence;
 mod persistent_undo;
-mod plugins;
-pub use plugins::{FinishedPlugin, PluginOutcome, PluginPicker, PluginTask};
 mod prompt_history;
 pub(crate) use prompt_history::{PromptHistory, PromptInput};
 mod saves;
@@ -126,10 +124,7 @@ pub struct Editor {
     pub theme: Theme,
 
     pub(crate) snippets: crate::features::snippets::SnippetStore,
-    plugins: ::plugins::Plugins,
-    plugin_tools: plugins::Tools,
-    plugin_background: plugins::BackgroundJobs,
-    plugin_events: plugins::PendingEvents,
+    pub(crate) plugins: crate::features::plugins::State,
 
     /// Stays open when the terminal is temporarily too small to display it.
     pub sidebar_open: bool,
@@ -275,9 +270,6 @@ impl Editor {
             snippets: crate::features::snippets::SnippetStore::default(),
             sidebar_open: false,
             plugins: Default::default(),
-            plugin_tools: Default::default(),
-            plugin_background: Default::default(),
-            plugin_events: Default::default(),
             quicklist: Quicklist::default(),
             registers: Registers::new(crate::clipboard::Clipboard::native(Box::new(
                 arc_swap::access::Map::new(Arc::clone(&config), |config: &Config| {
@@ -767,6 +759,7 @@ impl Editor {
     }
 
     pub async fn wait_event(&mut self) -> EditorEvent {
+        self.dispatch_plugin_events();
         if let Some(update) = crate::features::blame::next_update(self) {
             return EditorEvent::BlameDetails(update);
         }
@@ -839,8 +832,6 @@ impl Editor {
                 .is_some_and(|doc| doc.text() == &event.text)
             {
                 self.debugger_source_saved(&event.path);
-                // The hook must see the same text that the write saved.
-                self.queue_plugin_event(event.doc_id, ::plugins::PluginEvent::PostSave);
             }
         } else {
             self.debugger_closed_source_written(event);
@@ -849,7 +840,11 @@ impl Editor {
             reservation.release();
         }
         self.events()
-            .dispatch(crate::events::DocumentDidSave { write: event })
+            .clone()
+            .dispatch(crate::events::DocumentDidSave {
+                editor: self,
+                write: event,
+            })
             .report_to(self.status_sender());
     }
 

@@ -279,4 +279,5 @@ fn register_hooks(events: &event::EventHub, document_hooks: DocumentHooks) {
     inline_completion::register_hooks(events);
     spelling::register_hooks(events, document_hooks);
     workspace_trust::register_hooks(events);
+    crate::features::plugins::register_hooks(events);
 }

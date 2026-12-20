@@ -5,13 +5,32 @@ use std::{collections::VecDeque, path::PathBuf, sync::Arc};
 use plugins::{Hook, PluginEvent};
 
 use super::Editor;
-use crate::{callbacks::CallbackOutcome, DocumentId};
+use crate::{
+    callbacks::CallbackOutcome,
+    events::{DocumentDidOpen, DocumentDidSave},
+    DocumentId,
+};
+
+pub(crate) fn register_hooks(events: &event::EventHub) {
+    event::register_hook!(events => move |event: &mut DocumentDidOpen<'_>| {
+        event.editor.queue_plugin_event(event.doc, PluginEvent::DocumentOpen);
+        Ok(())
+    });
+    event::register_hook!(events => move |event: &mut DocumentDidSave<'_>| {
+        let write = event.write;
+        // A save may finish after another edit or after the document was closed.
+        if event.editor.document(write.doc_id).is_some_and(|doc| doc.text() == &write.text) {
+            event.editor.queue_plugin_event(write.doc_id, PluginEvent::PostSave);
+        }
+        Ok(())
+    });
+}
 
 const MAX_PENDING_EVENTS: usize = 32;
 
 /// Keep the newest pending event per hook, event kind, and target.
 #[derive(Default)]
-pub(in crate::editor) struct PendingEvents {
+pub(super) struct PendingEvents {
     queue: VecDeque<Pending>,
     workspace: Arc<()>,
 }
@@ -99,7 +118,7 @@ impl Pending {
                     .document(*id)
                     .is_some_and(|doc| doc.version() == *version && doc.path() == Some(path)),
                 Origin::Workspace(workspace) => {
-                    Arc::ptr_eq(workspace, &editor.plugin_events.workspace)
+                    Arc::ptr_eq(workspace, &editor.plugins.events.workspace)
                 }
             }
     }
@@ -131,11 +150,7 @@ impl Pending {
 
 impl Editor {
     /// Queue matching hooks for a file-backed document at its current version.
-    pub(in crate::editor) fn queue_plugin_event(
-        &mut self,
-        document: DocumentId,
-        event: PluginEvent,
-    ) {
+    fn queue_plugin_event(&mut self, document: DocumentId, event: PluginEvent) {
         let Some(doc) = self.document(document) else {
             return;
         };
@@ -149,7 +164,7 @@ impl Editor {
             .iter()
             .filter(|(_, hook)| hook.events.contains(&event))
         {
-            self.plugin_events.push(Pending {
+            self.plugins.events.push(Pending {
                 origin: Origin::Document {
                     id: document,
                     version,
@@ -171,8 +186,8 @@ impl Editor {
                 && package
                     .is_none_or(|id| name.split_once('.').is_some_and(|(prefix, _)| prefix == id))
         }) {
-            self.plugin_events.push(Pending {
-                origin: Origin::Workspace(self.plugin_events.workspace.clone()),
+            self.plugins.events.push(Pending {
+                origin: Origin::Workspace(self.plugins.events.workspace.clone()),
                 name: name.clone(),
                 hook: hook.clone(),
                 event,
@@ -181,20 +196,20 @@ impl Editor {
     }
 
     /// Start ready hooks and leave busy packages in the queue for the next event-loop pass.
-    pub fn dispatch_plugin_events(&mut self) {
-        for _ in 0..self.plugin_events.queue.len() {
-            let Some(pending) = self.plugin_events.queue.pop_front() else {
+    pub(crate) fn dispatch_plugin_events(&mut self) {
+        for _ in 0..self.plugins.events.queue.len() {
+            let Some(pending) = self.plugins.events.queue.pop_front() else {
                 break;
             };
             if !pending.is_current(self) {
                 continue;
             }
-            if self.plugins.can_prepare(&pending.name) {
+            if self.plugins.registry.can_prepare(&pending.name) {
                 if let Err(error) = pending.start(self) {
                     log::debug!("Skipping plugin event: {error:#}");
                 }
             } else {
-                self.plugin_events.queue.push_back(pending);
+                self.plugins.events.queue.push_back(pending);
             }
         }
     }

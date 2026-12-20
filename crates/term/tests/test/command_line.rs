@@ -87,7 +87,7 @@ async fn wasm_runnable_requires_a_matching_tag_at_the_cursor() -> anyhow::Result
     let task = app
         .editor
         .prepare_plugin_command("tools.run".into(), vec!["inspect".into()])?;
-    app.editor.finish_plugin_command(task.run().await, true)?;
+    app.editor.finish_plugin_command(task.run().await)?;
     assert_eq!(app.editor.get_status().unwrap().0.as_ref(), "TestOne");
     keys(&mut app, "gg").await?;
     let task = app
@@ -95,7 +95,7 @@ async fn wasm_runnable_requires_a_matching_tag_at_the_cursor() -> anyhow::Result
         .prepare_plugin_command("tools.run".into(), vec!["inspect".into()])?;
     let error = app
         .editor
-        .finish_plugin_command(task.run().await, true)
+        .finish_plugin_command(task.run().await)
         .err()
         .expect("cursor outside a runnable should fail");
     assert!(error.to_string().contains("no matching runnable"));

@@ -17,6 +17,7 @@ flate2 = "1"
 language-config.workspace = true
 regex.workspace = true
 serde = { workspace = true, features = ["rc"] }
+serde_json.workspace = true
 sha2.workspace = true
 tokio = { workspace = true, features = ["rt", "sync"] }
 tar = { version = "0.4.46", default-features = false }

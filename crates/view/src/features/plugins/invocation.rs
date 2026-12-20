@@ -11,11 +11,12 @@ use plugins::{
 
 use super::tool::{FileStamps, ToolTarget};
 use super::PluginPicker;
-use crate::{editing, DocumentId, Editor, ViewId};
+use crate::{editing, features::request::CommandTarget, DocumentId, Editor, ViewId};
 
 /// A command or hook with the editor context it needs to run on a worker.
 pub struct PluginTask {
     target: ToolTarget,
+    command: Option<CommandTarget>,
     document: Option<DocumentContext>,
     syntax: Option<SyntaxContext>,
     invocation: Invocation,
@@ -35,6 +36,7 @@ struct Report {
 /// A completed or cancelled task to finish on the editor thread.
 pub struct FinishedPlugin {
     target: ToolTarget,
+    command: Option<CommandTarget>,
     report: Option<Result<Report>>,
 }
 
@@ -53,6 +55,7 @@ impl PluginTask {
         .await;
         FinishedPlugin {
             target: self.target,
+            command: self.command,
             report,
         }
     }
@@ -65,7 +68,7 @@ impl Editor {
         name: String,
         args: Vec<String>,
     ) -> Result<PluginTask> {
-        let invocation = self.plugins.prepare(&name, args)?;
+        let invocation = self.plugins.registry.prepare(&name, args)?;
         let (view, doc) = current_ref!(self);
         self.prepare_plugin_task(name, invocation, doc.id(), Some(view.id))
     }
@@ -77,12 +80,13 @@ impl Editor {
         document: Option<DocumentId>,
         event: PluginEvent,
     ) -> Result<PluginTask> {
-        let invocation = self.plugins.prepare_hook(&name, event)?;
+        let invocation = self.plugins.registry.prepare_hook(&name, event)?;
         if let Some(document) = document {
             self.prepare_plugin_task(name, invocation, document, None)
         } else {
             Ok(PluginTask {
                 target: self.prepare_plugin_tool_target(name, None),
+                command: None,
                 document: None,
                 syntax: None,
                 invocation,
@@ -122,6 +126,7 @@ impl Editor {
         };
         let target = self.prepare_plugin_tool_target(name, Some(document));
         Ok(PluginTask {
+            command: view.map(|_| CommandTarget::capture(self, target.cancel.clone())),
             target,
             document: Some(context),
             syntax,
@@ -129,15 +134,21 @@ impl Editor {
         })
     }
 
-    /// Apply the command's effects. Set `current` when the original view, text,
-    /// and selections still match. File findings have their own validity checks.
+    /// Only a current command may update the selection or resume its caller.
+    /// Saved-file diagnostics have their own version checks even after focus changes.
     pub fn finish_plugin_command(
         &mut self,
         finished: FinishedPlugin,
-        current: bool,
     ) -> Result<Option<PluginOutcome>> {
-        let document = current.then(|| current_ref!(self).1.id());
-        self.finish_plugin_task(finished, document, current)
+        let command = finished.command.as_ref().expect("interactive command");
+        let current = command.is_current(self);
+        let document = current.then(|| command.document_id());
+        let outcome = self.finish_plugin_task(finished, document, current);
+        if current {
+            outcome
+        } else {
+            Ok(None)
+        }
     }
 
     pub(super) fn finish_plugin_hook(
@@ -155,7 +166,7 @@ impl Editor {
         document: Option<DocumentId>,
         interactive: bool,
     ) -> Result<Option<PluginOutcome>> {
-        let FinishedPlugin { target, report } = finished;
+        let FinishedPlugin { target, report, .. } = finished;
         if target.cancel.is_canceled() {
             return Ok(None);
         }
@@ -163,11 +174,12 @@ impl Editor {
             return Ok(None);
         };
         let Report { stamps, completion } = report?;
-        let Some(mut output) = self.plugins.finish(completion).transpose()? else {
+        let Some(mut output) = self.plugins.registry.finish(completion).transpose()? else {
             return Ok(None);
         };
         let picker = if interactive {
             self.plugins
+                .registry
                 .take_picker(&target.name, &mut output)
                 .map(|picker| (picker, target.workspace.clone()))
         } else {
@@ -182,7 +194,7 @@ impl Editor {
         } = output;
 
         if !background_processes.is_empty() {
-            self.plugin_background.start(
+            self.plugins.background.start(
                 &target.name,
                 &target.workspace,
                 self.workspace_trust.clone(),

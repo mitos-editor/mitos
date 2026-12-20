@@ -1,0 +1,68 @@
+//! Plugin callbacks and package replacement with no terminal event loop.
+use super::Fixture;
+use editor_core::Selection;
+use view::{current, current_ref, editor::Action, Editor};
+
+fn load(editor: &mut Editor, root: &std::path::Path, id: &str) -> anyhow::Result<()> {
+    let dir = root.join(id);
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(dir.join("plugin.toml"), "api-version = 1")?;
+    std::fs::write(
+        dir.join("plugin.wasm"),
+        include_bytes!("../../../plugins/tests/fixtures/text-tools.wasm"),
+    )?;
+    let package = editor.plugin_package_loader()?.installed(root, id)?;
+    editor.set_plugin_package(package);
+    Ok(())
+}
+
+#[tokio::test]
+async fn stale_command_results_are_discarded() -> anyhow::Result<()> {
+    let mut fixture = Fixture::new("abc\n")?;
+    let editor = &mut fixture.editor;
+    load(editor, fixture.dir.path(), "demo")?;
+    let (view, doc) = current!(editor);
+    doc.set_selection(view.id, Selection::single(0, 1));
+    let original = doc.id();
+    let result = editor
+        .prepare_plugin_command("demo.wrap".into(), vec![])?
+        .run()
+        .await;
+    editor.new_file(Action::Replace);
+    editor.switch(original, Action::Replace);
+    assert!(editor.finish_plugin_command(result)?.is_none());
+
+    let result = editor
+        .prepare_plugin_command("demo.wrap".into(), vec![])?
+        .run()
+        .await;
+    let (view, doc) = current!(editor);
+    doc.set_selection(view.id, Selection::single(1, 2));
+    assert!(editor.finish_plugin_command(result)?.is_none());
+    assert_eq!(current_ref!(editor).1.text(), "abc\n");
+    Ok(())
+}
+
+#[tokio::test]
+async fn targeted_reload_only_cancels_the_owning_picker() -> anyhow::Result<()> {
+    let mut fixture = Fixture::new("")?;
+    let editor = &mut fixture.editor;
+    let root = fixture.dir.path();
+    load(editor, root, "demo")?;
+    load(editor, root, "other")?;
+    let result = editor
+        .prepare_plugin_command("demo.browse".into(), vec![])?
+        .run()
+        .await;
+    let picker = editor
+        .finish_plugin_command(result)?
+        .unwrap()
+        .picker
+        .unwrap();
+    load(editor, root, "other")?;
+    assert!(picker.is_active());
+    assert_eq!(picker.search(String::new()).await?[0].label, "Initial row");
+    load(editor, root, "demo")?;
+    assert!(!picker.is_active());
+    Ok(())
+}

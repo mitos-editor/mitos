@@ -52,7 +52,7 @@ pub(super) fn develop(
     let build = cx.editor.prepare_plugin_development(&source, args.get(1))?;
     let activity = cx.editor.start_activity("Building plugin", None);
     cx.jobs.callback(async move {
-        let result = build.run().await;
+        let result = build.await;
         Ok(crate::job::Callback::editor(move |editor| {
             let _activity = activity;
             finish_package(editor, result);

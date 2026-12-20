@@ -4,7 +4,10 @@ use command_line::{Args, Signature, Tokenizer};
 use editor_config::CustomCommand;
 use futures_util::{future::BoxFuture, FutureExt};
 use std::{borrow::Cow, collections::VecDeque};
-use view::{editor::PluginTask, expansion, features::shell::ShellBehavior, Editor};
+use view::{
+    expansion, features::plugins::PluginTask, features::request::CommandTarget,
+    features::shell::ShellBehavior, Editor,
+};
 
 use super::super::{
     catalog::{CommandAction, TypableCommand, SHELL_ARGS, TYPABLE_COMMAND_MAP},
@@ -43,42 +46,6 @@ enum Step {
 struct Sequence {
     steps: VecDeque<Step>,
     preview: GotoLinePreview,
-}
-
-/// Capture target identity as well as text/selection. Switching away and back
-/// cannot make a command valid against a replacement binding.
-struct Target {
-    owner: view::callbacks::EditorCallbackSender,
-    view: view::ViewId,
-    binding: u64,
-    document: view::DocumentId,
-    version: i32,
-    selection: editor_core::Selection,
-}
-
-impl Target {
-    fn capture(editor: &Editor) -> Self {
-        let (view, doc) = view::current_ref!(editor);
-        Self {
-            owner: editor.callback_sender().clone(),
-            view: view.id,
-            binding: view.binding_revision(),
-            document: doc.id(),
-            version: doc.version(),
-            selection: doc.selection(view.id).clone(),
-        }
-    }
-
-    fn is_current(&self, editor: &Editor) -> bool {
-        self.owner.same_destination(editor.callback_sender())
-            && editor.tree.focus() == self.view
-            && editor.tree.try_get(self.view).is_some_and(|view| {
-                view.document_id() == self.document && view.binding_revision() == self.binding
-            })
-            && editor.document(self.document).is_some_and(|doc| {
-                doc.version() == self.version && doc.selection(self.view) == &self.selection
-            })
-    }
 }
 
 impl Command {
@@ -212,16 +179,16 @@ impl Sequence {
                         }
                         continue;
                     }
-                    let target = Target::capture(cx.editor);
+                    let cancel = cx.jobs.command_expansion.restart();
+                    let target = CommandTarget::capture(cx.editor, cancel.clone());
                     let activity = cx
                         .editor
-                        .start_activity("Expanding command", Some(target.document));
-                    let cancel = cx.jobs.command_expansion.restart();
+                        .start_activity("Expanding command", Some(target.document_id()));
                     cx.jobs.callback(async move {
                         let result = event::cancelable_future(args, &cancel).await;
                         Ok(job::Callback::ui(move |compositor, cx| {
                             let _activity = activity;
-                            if cancel.is_canceled() || !target.is_current(cx.editor) {
+                            if !target.is_current(cx.editor) {
                                 return;
                             }
                             let Some(result) = result else {
@@ -264,17 +231,14 @@ impl Sequence {
 
     /// Resume the command sequence only if the original editor target is still current.
     fn start_plugin(self, cx: &mut compositor::Context, name: String, invocation: PluginTask) {
-        let target = Target::capture(cx.editor);
-        let activity = cx
-            .editor
-            .start_activity("Plugin command", Some(target.document));
+        let document = view::current_ref!(cx.editor).1.id();
+        let activity = cx.editor.start_activity("Plugin command", Some(document));
         cx.jobs.callback(async move {
             let finished = invocation.run().await;
             Ok(job::Callback::ui(move |compositor, cx| {
                 let _activity = activity;
-                let current = target.is_current(cx.editor);
-                match cx.editor.finish_plugin_command(finished, current) {
-                    Ok(Some(outcome)) if current => {
+                match cx.editor.finish_plugin_command(finished) {
+                    Ok(Some(outcome)) => {
                         if let Some(picker) = outcome.picker {
                             super::super::plugins::picker::open(compositor, cx, picker);
                         }
@@ -287,7 +251,7 @@ impl Sequence {
                             Err(error) => cx.editor.set_error(|| error.to_string()),
                         }
                     }
-                    Err(error) if current => cx.editor.set_error(|| format!("'{name}': {error:#}")),
+                    Err(error) => cx.editor.set_error(|| format!("'{name}': {error:#}")),
                     _ => (),
                 }
             }))

@@ -168,7 +168,6 @@ where
                 return false;
             }
 
-            self.editor.dispatch_plugin_events();
             let mut frame_deadline = None;
             if self.render_state.requested.is_some() {
                 let area = self.update_components();

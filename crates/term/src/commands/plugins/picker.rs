@@ -11,7 +11,7 @@ use tui::{
     text::{Line, Span},
     widgets::Cell,
 };
-use view::{editor::PluginPicker, Editor};
+use view::{features::plugins::PluginPicker, Editor};
 
 use crate::{
     compositor::{Compositor, Context},

@@ -14,7 +14,7 @@ use crate::features::process;
 const MAX_BACKGROUND_PROCESSES: usize = 8;
 
 /// Own cancellation by hook name and share a process limit across all plugins.
-pub(in crate::editor) struct BackgroundJobs {
+pub(super) struct BackgroundJobs {
     jobs: BTreeMap<String, TaskController>,
     available: Arc<Semaphore>,
 }

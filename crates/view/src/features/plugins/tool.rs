@@ -31,10 +31,9 @@ type Files = BTreeMap<PathBuf, FileFindings>;
 
 /// Cancel in-flight tool requests by callback name and retain their latest file reports.
 #[derive(Default)]
-pub(in crate::editor) struct Tools {
+pub(super) struct Tools {
     jobs: BTreeMap<String, TaskController>,
     reports: BTreeMap<String, Files>,
-    pub(super) picker: TaskController,
 }
 
 /// On-disk size and modification time used to check whether a report still applies.
@@ -98,7 +97,8 @@ impl Editor {
             })
             .unwrap_or_default();
         let cancel = self
-            .plugin_tools
+            .plugins
+            .tools
             .jobs
             .entry(name.clone())
             .or_default()
@@ -155,14 +155,14 @@ impl Editor {
                 changed.push(doc.id());
             }
         }
-        self.plugin_tools.reports.insert(target.name, files);
+        self.plugins.tools.reports.insert(target.name, files);
         self.notify_plugin_diagnostics(changed);
     }
 
     /// Restore cached findings on open when the file still matches the report.
-    pub(in crate::editor) fn restore_tool_diagnostics(&self, doc: &mut Document) {
+    pub(crate) fn restore_tool_diagnostics(&self, doc: &mut Document) {
         if let Some(path) = doc.path().map(Path::to_path_buf) {
-            for (name, files) in &self.plugin_tools.reports {
+            for (name, files) in &self.plugins.tools.reports {
                 if let Some(findings) = files.get(&path) {
                     apply_findings(
                         doc,
@@ -175,24 +175,22 @@ impl Editor {
     }
 
     pub(super) fn clear_package_tool_state(&mut self, id: &str) {
-        self.plugin_tools.picker.cancel();
         let belongs = |name: &str| {
             name.split_once('.')
                 .is_some_and(|(package, _)| package == id)
         };
-        self.plugin_tools.jobs.retain(|name, _| !belongs(name));
-        self.plugin_tools.reports.retain(|name, _| !belongs(name));
+        self.plugins.tools.jobs.retain(|name, _| !belongs(name));
+        self.plugins.tools.reports.retain(|name, _| !belongs(name));
     }
 
     pub(super) fn clear_plugin_tools(&mut self) {
-        self.plugin_tools.picker.cancel();
-        self.plugin_tools.jobs.clear();
-        self.plugin_tools.reports.clear();
+        self.plugins.tools.jobs.clear();
+        self.plugins.tools.reports.clear();
     }
 
     /// Remove the callback's cached file report and its findings in open buffers.
     pub(super) fn clear_tool_diagnostics(&mut self, name: &str) {
-        if self.plugin_tools.reports.remove(name).is_some() {
+        if self.plugins.tools.reports.remove(name).is_some() {
             let provider = DiagnosticProvider::Plugin(Arc::from(name));
             let changed: Vec<_> = self
                 .documents_mut()
