@@ -1312,6 +1312,9 @@ async fn wasm_document_hooks_run_on_open_and_save() -> anyhow::Result<()> {
     };
     assert_eq!(messages(&app), ["Opened JSON object"]);
 
+    keys(&mut app, ":config-reload<ret>").await?;
+    assert_eq!(messages(&app), ["Opened JSON object"]);
+
     keys(&mut app, "A <esc>:write<ret>").await?;
     assert_eq!(messages(&app), ["Saved JSON object"]);
 

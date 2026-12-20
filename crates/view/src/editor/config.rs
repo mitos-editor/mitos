@@ -73,7 +73,7 @@ impl Editor {
             document.refresh_settings();
             let diagnostics =
                 Self::doc_diagnostics(&self.language_servers, &self.diagnostics, document);
-            document.replace_diagnostics(diagnostics, &[], None);
+            document.replace_language_server_diagnostics(diagnostics);
         }
         theme_result
     }
