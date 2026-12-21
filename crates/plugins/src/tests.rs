@@ -216,6 +216,36 @@ fn release() -> super::Release {
 }
 
 #[test]
+fn release_update_only_replaces_the_expected_installation() -> anyhow::Result<()> {
+    use super::InstallMode::{Missing, Update};
+
+    let source = tempfile::tempdir()?;
+    let installed = tempfile::tempdir()?;
+    stage(source.path(), "example.ms")?;
+    let archive = source.path().join("example.tar.gz");
+    super::build_archive(&source.path().join("example.ms"), &archive)?;
+    let root = installed.path();
+    let install = |release, mode| {
+        super::install_release(fs::File::open(&archive)?, root, "example", release, mode)
+    };
+    let next = super::Release {
+        tag: "v2".into(),
+        ..release()
+    };
+    install(release(), Missing)?;
+    install(next.clone(), Update(release()))?;
+    assert!(install(release(), Update(release())).is_err());
+    assert_eq!(
+        super::installed_release(root, "example")?,
+        Some(next.clone())
+    );
+    super::uninstall(root, "example")?;
+    assert!(install(release(), Update(next)).is_err());
+    assert!(!root.join("example").exists());
+    Ok(())
+}
+
+#[test]
 fn release_must_match_the_repository_before_replacing_a_plugin() -> anyhow::Result<()> {
     let source = tempfile::tempdir()?;
     let installed = tempfile::tempdir()?;

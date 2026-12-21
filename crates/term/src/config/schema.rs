@@ -138,6 +138,8 @@ pub struct ConfigRaw {
 pub(super) struct PluginConfig {
     /// Public GitHub repository (OWNER/NAME.ms) to install with ms --sync-plugins.
     pub source: String,
+    /// Exact GitHub release tag, including any leading v.
+    pub version: Option<String>,
 }
 
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
