@@ -903,7 +903,7 @@ args = { processId = "{0}" }
 
 [[grammar]]
 name = "c-sharp"
-source = { git = "https://github.com/tree-sitter/tree-sitter-c-sharp", rev = "e3971fcb53bf5573a7e0d4ff6db46d2a77a4bf71" }
+source = { git = "https://github.com/tree-sitter/tree-sitter-c-sharp", rev = "518386407102cbc9413dd232cc8032dc59746d66" }
 
 [[language]]
 name = "c3"
@@ -944,7 +944,7 @@ args = { console = "internalConsole", attachCommands = [ "platform select remote
 
 [[grammar]]
 name = "c3"
-source = { git = "https://github.com/c3lang/tree-sitter-c3", rev = "a279a2fe3c3ed07b40ded315cf72de8a76236dae" }
+source = { git = "https://github.com/c3lang/tree-sitter-c3", rev = "c2545c2817e5c43a2caf1a7c455ce86737eb3959" }
 
 [[language]]
 name = "cel"
@@ -2339,7 +2339,7 @@ language-servers = [ "metals" ]
 
 [[grammar]]
 name = "scala"
-source = { git = "https://github.com/tree-sitter/tree-sitter-scala", rev = "d25364a65370fdee4416774c61a9d56f17cfa2fe" }
+source = { git = "https://github.com/tree-sitter/tree-sitter-scala", rev = "f1a92e8da826ef8125bc20bd89cecd284d467195" }
 
 [[language]]
 name = "dockerfile"
@@ -3063,7 +3063,7 @@ language-servers = ["svlangserver", "verible-verilog-ls"]
 
 [[grammar]]
 name = "systemverilog"
-source = { git = "https://github.com/gmlarumbe/tree-sitter-systemverilog", rev = "ad3921ba232ba50cf95935bf07554b63b39a1e39" }
+source = { git = "https://github.com/gmlarumbe/tree-sitter-systemverilog", rev = "2cb57bd63138f79f9c96ba59f7ac168c44550500" }
 
 [[language]]
 name = "edoc"
@@ -3763,7 +3763,7 @@ language-servers = ["d2"]
 
 [[grammar]]
 name = "d2"
-source = { git = "https://github.com/ravsii/tree-sitter-d2", rev = "7bba28221d8c466d28b725124494bf89219326fd" }
+source = { git = "https://github.com/ravsii/tree-sitter-d2", rev = "6268cff492e3e5579a30ae81feffbe7e222f0a04" }
 
 [[language]]
 name = "matlab"
@@ -3777,7 +3777,7 @@ language-servers = ["matlab-language-server"]
 
 [[grammar]]
 name = "matlab"
-source = { git = "https://github.com/acristoffers/tree-sitter-matlab", rev = "1bdb8cf5e73620892a199f659ceb9c06d02e4b2f" }
+source = { git = "https://github.com/acristoffers/tree-sitter-matlab", rev = "04fc94a9e317dc012e209b9370ec753e69c89834" }
 
 [[language]]
 name = "ponylang"
@@ -4329,7 +4329,7 @@ indent = { tab-width = 4, unit = "    " }
 
 [[grammar]]
 name = "unison"
-source = { git = "https://github.com/kylegoetz/tree-sitter-unison", rev = "bd385224a50baa039d0390fc749be0a0a3071b75" }
+source = { git = "https://github.com/kylegoetz/tree-sitter-unison", rev = "b08375429ed3a226fd9ed2376c59960bfd3d70b5" }
 
 [[language]]
 name = "todotxt"
@@ -4398,7 +4398,7 @@ language-servers = [ "templ" ]
 
 [[grammar]]
 name = "templ"
-source = { git = "https://github.com/vrischmann/tree-sitter-templ", rev = "825362ec1c6974e5403bf1a9f8773a6ad1ecd492" }
+source = { git = "https://github.com/vrischmann/tree-sitter-templ", rev = "14b3c846ca3a48df7c6f56be9b72bba3f855e86f" }
 
 [[language]]
 name = "dbml"
@@ -4640,7 +4640,7 @@ comment-token = "#"
 
 [[grammar]]
 name = "rpmspec"
-source = { git = "https://gitlab.com/cryptomilk/tree-sitter-rpmspec", rev = "dad8553c2698b491a7a809b746874d37c566d3fa", subpath = "rpmspec" }
+source = { git = "https://gitlab.com/cryptomilk/tree-sitter-rpmspec", rev = "34b61f20b36efb237b2d7fcf6e064feec1dc95b9", subpath = "rpmspec" }
 
 [[language]]
 name = "pkgbuild"
@@ -4722,7 +4722,7 @@ language-servers = ["earthlyls"]
 
 [[grammar]]
 name = "earthfile"
-source = { git = "https://github.com/glehmann/tree-sitter-earthfile", rev = "5baef88717ad0156fd29a8b12d0d8245bb1096a8" }
+source = { git = "https://github.com/glehmann/tree-sitter-earthfile", rev = "19724a996d344665aac0a3901badb2e278796bf7" }
 
 [[language]]
 name = "adl"
@@ -4866,7 +4866,7 @@ grammar = "glimmer-typescript"
 
 [[grammar]]
 name = "glimmer-typescript"
-source = { git = "https://github.com/ember-tooling/tree-sitter-glimmer-typescript", rev = "12d98944c1d5077b957cbdb90d663a7c4d50118c" }
+source = { git = "https://github.com/ember-tooling/tree-sitter-glimmer-typescript", rev = "d4485f6d69392428cd8bbb4cbc035ddea5520ad5" }
 
 [[language]]
 name = "gherkin"
@@ -4988,7 +4988,7 @@ language-servers = ["amber-lsp"]
 
 [[grammar]]
 name = "amber"
-source = { git = "https://github.com/amber-lang/tree-sitter-amber", rev = "3dbffc618499fa684a7fbd1fa07e53fd1ea9b552" }
+source = { git = "https://github.com/amber-lang/tree-sitter-amber", rev = "258055584785afd219e36a6497141ebe7230c11a" }
 
 [[language]]
 name = "koto"
@@ -5104,7 +5104,7 @@ indent = { tab-width = 4, unit = "    " }
 
 [[grammar]]
 name = "tera"
-source = { git = "https://github.com/uncenter/tree-sitter-tera", rev = "5fff1363a3e474765ee8dfd546630c2a8a7c6cc4" }
+source = { git = "https://github.com/uncenter/tree-sitter-tera", rev = "72c5edefc3cb0a1be52a5722dc1daf5e1dab0629" }
 
 [[language]]
 name = "fga"
@@ -5242,7 +5242,7 @@ indent = { tab-width = 2, unit = "  " }
 
 [[grammar]]
 name = "pug"
-source = { git = "https://github.com/zealot128/tree-sitter-pug", rev = "13e9195370172c86a8b88184cc358b23b677cc46" }
+source = { git = "https://github.com/zealot128/tree-sitter-pug", rev = "27d9808b06cd63b3ec0f04aa4ea2e1932bd334aa" }
 
 [[language]]
 name = "dunstrc"
@@ -5335,7 +5335,7 @@ auto-format = true
 
 [[grammar]]
 name = "caddyfile"
-source = { git = "https://github.com/caddyserver/tree-sitter-caddyfile", rev = "65ed35dd8a7938e4f5cf330e336b49f94cab4b2b" }
+source = { git = "https://github.com/caddyserver/tree-sitter-caddyfile", rev = "2cf2bf529928e4b3dd1f43d80504cf5635eb6a41" }
 
 [[language]]
 name = "properties"
@@ -5801,7 +5801,7 @@ auto-format = true
 
 [[grammar]]
 name = "moonbit"
-source = { git = "https://github.com/moonbitlang/tree-sitter-moonbit", rev = "dfd97c9a2556bea9b1a72b193f8c61fb447aba52" }
+source = { git = "https://github.com/moonbitlang/tree-sitter-moonbit", rev = "98afc8aa436f1dba3eb7f8bcd8a77322a5af7d33" }
 
 [[language]]
 name = "concerto"
@@ -5926,7 +5926,7 @@ language-servers = ["goose"]
 
 [[grammar]]
 name = "goose"
-source = { git = "https://github.com/aardappel/goose", subpath = "tree-sitter", rev = "34cdaa04f3c2577c987ac957cdbb84ceae07b7e5" }
+source = { git = "https://github.com/aardappel/goose", subpath = "tree-sitter", rev = "a051413df07af42c1bcfb1fa2c75883c438b0c7f" }
 
 # https://www.man7.org/linux/man-pages/man5/sudoers.5.html
 [[language]]
