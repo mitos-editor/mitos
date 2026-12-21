@@ -1,6 +1,6 @@
-//! Half-page scrolling shared by file, directory, and Git previews.
+//! Half-page scrolling shared by picker previews.
 
-use tui::buffer::Buffer;
+use tui::{buffer::Buffer, text::Text, widgets::Widget};
 use view::graphics::Rect;
 
 #[derive(Default)]
@@ -11,6 +11,21 @@ pub(crate) struct PreviewScroll {
 }
 
 impl PreviewScroll {
+    pub fn render_text(
+        &mut self,
+        text: Text<'_>,
+        area: Rect,
+        surface: &mut Buffer,
+        theme: &theme::Theme,
+    ) {
+        let text_area = text_area(area);
+        let text = crate::ui::text::paragraph(text);
+        self.update(area.height, text.line_count(text_area.width));
+        text.scroll((self.offset.min(u16::MAX as usize) as u16, 0))
+            .render(text_area, surface);
+        self.render(area, surface, theme);
+    }
+
     pub fn update(&mut self, height: u16, content_height: usize) {
         self.height = height;
         self.content_height = content_height;

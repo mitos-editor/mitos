@@ -6,6 +6,9 @@ use view::Editor;
 
 pub(super) mod picker;
 
+mod installed;
+pub(super) use installed::browse;
+
 /// The user configuration directory is the source of installed packages.
 pub(crate) fn plugin_dir() -> PathBuf {
     loader::config_dir().join("plugins")
@@ -30,13 +33,16 @@ pub(super) fn reload(
     cx: &mut crate::compositor::Context,
     args: command_line::Args,
 ) -> anyhow::Result<()> {
+    reload_installed(cx, args.first().map(ToString::to_string))
+}
+
+fn reload_installed(cx: &mut crate::compositor::Context, id: Option<String>) -> anyhow::Result<()> {
     anyhow::ensure!(
         cx.jobs.plugin_reload.is_none(),
         "a plugin is already being loaded"
     );
     let loader = cx.editor.plugin_package_loader()?;
     let directory = plugin_dir();
-    let id = args.first().map(ToString::to_string);
     cx.jobs.plugin_reload = Some(Reload {
         id: id.clone(),
         resume: None,
@@ -58,7 +64,7 @@ pub(super) fn reload(
                         resume(compositor, cx);
                     }
                 }
-                Err(error) => report_error(cx.editor, error),
+                Err(error) => cx.editor.report_plugin_load_error(error),
             }
         }))
     });
@@ -100,16 +106,11 @@ pub(super) fn develop(
             let _activity = activity;
             match result {
                 Ok(package) => Replacement::One(package).apply(editor),
-                Err(error) => report_error(editor, error),
+                Err(error) => editor.report_plugin_load_error(error),
             }
         }))
     });
     Ok(())
-}
-
-fn report_error(editor: &mut Editor, error: anyhow::Error) {
-    log::warn!("WASM plugin: {error:#}");
-    editor.set_error(|| format!("WASM plugin: {error:#}"));
 }
 
 /// Run a registered command chosen from a menu.

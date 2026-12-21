@@ -43,6 +43,9 @@ pub(super) fn run(operation: PluginOperation) -> Result<()> {
             let mut plugins = plugins::Plugins::default();
             if let Some(package) = plugins.package_loader()?.inspect(root, &id)? {
                 plugins.replace_package(package);
+                for provider in plugins.providers().values() {
+                    println!("{provider}");
+                }
                 for (name, command) in plugins.commands().iter() {
                     println!(":{name}\t{}", command.description.escape_default());
                 }

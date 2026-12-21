@@ -1404,9 +1404,16 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         action: CommandAction::Committed(super::snippets::typed::open_workspace), args: CommandArgs::new(&[], &[completers::none]),
     },
     TypableCommand {
+        name: "plugins",
+        aliases: &[],
+        doc: "Browse installed plugins, inspect commands and loading errors, or reload a plugin.",
+        action: CommandAction::Committed(super::plugins::browse),
+        args: CommandArgs::new(&[], &[]),
+    },
+    TypableCommand {
         name: "plugin-reload",
         aliases: &[],
-        doc: "Reload commands and hooks for all installed plugins or one named plugin.",
+        doc: "Reload all installed plugins or one named plugin.",
         action: CommandAction::Committed(super::plugins::reload),
         args: CommandArgs::new(&[], &[completers::none]),
     },
