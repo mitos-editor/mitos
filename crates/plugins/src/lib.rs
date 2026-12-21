@@ -174,9 +174,11 @@ pub struct CommandOutput {
     pub document: Option<DocumentEffect>,
     pub background_processes: Vec<BackgroundProcess>,
     picker: Option<picker::PickerSpec>,
+    layout: picker::Layout,
+    rows: picker::RowData,
 }
 
-pub use picker::{PickerAction, PickerItem, PickerSession, PickerTone};
+pub use picker::{PickerAction, PickerItem, PickerRow, PickerSession, PickerTone};
 
 /// Replace the callback's diagnostic batch. An absent update keeps the prior batch.
 pub enum DiagnosticUpdate {
@@ -442,6 +444,8 @@ impl Plugins {
             self.packages.get(package)?.clone(),
             self.runner.clone(),
             spec,
+            std::mem::take(&mut output.layout),
+            std::mem::take(&mut output.rows),
         ))
     }
 

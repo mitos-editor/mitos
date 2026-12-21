@@ -106,7 +106,10 @@ async fn targeted_reload_only_cancels_the_owning_picker() -> anyhow::Result<()> 
         .unwrap();
     load(editor, root, "other")?;
     assert!(picker.is_active());
-    assert_eq!(picker.search(String::new()).await?[0].label, "Initial row");
+    assert_eq!(
+        picker.search(String::new(), 0).await?.0[0].label,
+        "Initial row"
+    );
     load(editor, root, "demo")?;
     assert!(!picker.is_active());
     Ok(())

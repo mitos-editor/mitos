@@ -58,7 +58,7 @@ pub(super) struct Execution {
     pub(super) event: Option<PluginEvent>,
     selections: Option<Vec<String>>,
     ran_process: bool,
-    output: CommandOutput,
+    pub(super) output: CommandOutput,
 }
 
 impl Execution {

@@ -15,6 +15,104 @@ pub use crate::runtime::ui::{PickerAction, PickerItem, PickerTone};
 
 const MAX_ITEMS: usize = 256;
 const MAX_DETAILS: usize = 6;
+pub(super) type Page = (Vec<PickerItem>, RowData);
+
+#[derive(Default)]
+pub(super) struct Layout {
+    columns: Vec<String>,
+    preview: bool,
+}
+
+impl Layout {
+    pub fn new(columns: Vec<String>, preview: bool) -> Result<Self> {
+        ensure!(
+            columns.len() <= 3
+                && columns.iter().enumerate().all(|(i, c)| valid_field(c)
+                    && c.len() <= 48
+                    && !columns[..i].contains(c)
+                    && !matches!(c.as_str(), "detail" | "result" | "query")),
+            "invalid picker columns"
+        );
+        Ok(Self { columns, preview })
+    }
+}
+
+#[derive(Default)]
+pub(super) struct RowData {
+    options: std::collections::BTreeMap<String, crate::runtime::ui::RowOptions>,
+    bytes: usize,
+    pub more: bool,
+}
+
+impl RowData {
+    pub fn add(&mut self, id: String, options: crate::runtime::ui::RowOptions) -> Result<()> {
+        ensure!(
+            self.options.len() < MAX_ITEMS && !self.options.contains_key(&id) && valid_field(&id),
+            "invalid picker row ID"
+        );
+        ensure!(
+            options.cells.len() <= 3
+                && options.cells.iter().all(|c| !c.contains(char::is_control))
+                && options.actions.len() <= 8,
+            "invalid picker cells or actions"
+        );
+        let preview = options.preview.as_deref().unwrap_or_default();
+        ensure!(
+            !preview
+                .chars()
+                .any(|c| c.is_control() && !matches!(c, '\n' | '\t' | '\r')),
+            "invalid picker preview"
+        );
+        let mut bytes =
+            id.len() + preview.len() + options.cells.iter().map(String::len).sum::<usize>();
+        for (label, action) in &options.actions {
+            ensure!(valid_field(label), "invalid picker action title");
+            bytes += label.len() + validate_action(action)?;
+        }
+        if let Some(target) = &options.location {
+            bytes += validate_action(&PickerAction::OpenFile(target.clone()))?;
+        }
+        ensure!(
+            self.bytes + bytes <= MAX_TEXT_BYTES,
+            "picker details exceed their byte limit"
+        );
+        self.bytes += bytes;
+        self.options.insert(id, options);
+        Ok(())
+    }
+    fn row(&self, item: PickerItem, default: Option<&PickerAction>) -> PickerRow {
+        let options = self.options.get(&item.id);
+        let location = options
+            .and_then(|o| o.location.clone())
+            .or_else(|| match default {
+                Some(PickerAction::OpenFile(file)) => Some(file.clone()),
+                _ => None,
+            });
+        PickerRow {
+            item,
+            location,
+            cells: options.map(|o| o.cells.clone()).unwrap_or_default(),
+            preview: options.and_then(|o| o.preview.clone()),
+            actions: options.map(|o| o.actions.clone()).unwrap_or_default(),
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct PickerRow {
+    pub item: PickerItem,
+    pub cells: Vec<String>,
+    pub preview: Option<String>,
+    pub actions: Vec<(String, PickerAction)>,
+    pub location: Option<crate::runtime::ui::FileTarget>,
+}
+
+impl std::ops::Deref for PickerRow {
+    type Target = PickerItem;
+    fn deref(&self) -> &PickerItem {
+        &self.item
+    }
+}
 
 /// A provider bound to the package instance and arguments that opened the picker.
 /// The frontend owns cancellation and decides whether a result is still current.
@@ -23,14 +121,24 @@ pub struct PickerSession {
     package: Arc<Package>,
     runner: Arc<Runner>,
     spec: Arc<PickerSpec>,
+    layout: Arc<Layout>,
+    rows: Arc<RowData>,
 }
 
 impl PickerSession {
-    pub(super) fn new(package: Arc<Package>, runner: Arc<Runner>, spec: PickerSpec) -> Self {
+    pub(super) fn new(
+        package: Arc<Package>,
+        runner: Arc<Runner>,
+        spec: PickerSpec,
+        layout: Layout,
+        rows: RowData,
+    ) -> Self {
         Self {
             package,
             runner,
             spec: Arc::new(spec),
+            layout: Arc::new(layout),
+            rows: Arc::new(rows),
         }
     }
 
@@ -43,11 +151,20 @@ impl PickerSession {
     }
 
     /// Fixed choices use the native picker matcher and never start a worker.
-    pub fn items(&self) -> Option<Vec<PickerItem>> {
+    pub fn columns(&self) -> &[String] {
+        &self.layout.columns
+    }
+    pub fn preview(&self) -> bool {
+        self.layout.preview
+    }
+    pub fn items(&self) -> Option<Vec<PickerRow>> {
         match &self.spec.source {
-            PickerSource::Items(choices) => {
-                Some(choices.iter().map(|choice| choice.item.clone()).collect())
-            }
+            PickerSource::Items(choices) => Some(
+                choices
+                    .iter()
+                    .map(|choice| self.rows.row(choice.item.clone(), Some(&choice.action)))
+                    .collect(),
+            ),
             PickerSource::Dynamic(_) => None,
         }
     }
@@ -56,17 +173,22 @@ impl PickerSession {
     pub async fn search(
         &self,
         query: String,
+        page: u32,
         context: ExecutionContext,
-    ) -> Result<Vec<PickerItem>> {
+    ) -> Result<(Vec<PickerRow>, bool)> {
         ensure!(
             query.len() <= MAX_STATUS_BYTES,
             "plugin picker query is too long"
         );
-        let rows = self
-            .run(move |runtime, spec| runtime.search_picker(spec, &query, context))
+        let (rows, data) = self
+            .run(move |runtime, spec| runtime.search_picker(spec, &query, page, context))
             .await?;
         validate_rows(rows.iter())?;
-        Ok(rows)
+        let more = data.more && !rows.is_empty();
+        Ok((
+            rows.into_iter().map(|row| data.row(row, None)).collect(),
+            more,
+        ))
     }
 
     /// Resolve a row by its plugin-supplied ID. The frontend applies any returned action.

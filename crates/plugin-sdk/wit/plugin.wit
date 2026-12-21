@@ -378,6 +378,21 @@ interface ui {
         open-file(file-target),
     }
 
+    /// Additional values for a row in a fixed picker or one search page.
+    record row-options {
+        cells: list<string>,
+        preview: option<string>,
+        actions: list<tuple<string,picker-action>>,
+        location: option<file-target>,
+    }
+    /// Configure up to three additional columns and an optional text preview.
+    picker-layout: func(columns:list<string>, preview:bool) -> result<_,string>;
+    /// Attach details to a row by ID before returning it.
+    describe-row: func(id:string, options:row-options) -> result<_, string>;
+    /// Dynamic searches start on page zero. Request another page with more-results.
+    page-index: func() -> u32;
+    more-results: func();
+
     /// A fixed choice with an action to apply on confirmation.
     record choice {
         item: picker-item,

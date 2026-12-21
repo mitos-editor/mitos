@@ -14,7 +14,9 @@ pub use context::{
     SelectionRange, Severity, Storage, StorageScope, SyntaxNode, SyntaxTag, TextEdit,
     WorkspaceContext,
 };
-pub use picker::{FileTarget, Picker, PickerAction, PickerDetail, PickerItem, PickerTone};
+pub use picker::{
+    FileTarget, Picker, PickerAction, PickerDetail, PickerItem, PickerTone, RowOptions,
+};
 pub use registry::{Argument, Command, Completion, Event, Events, Hook, Plugin};
 
 /// A callback error message for Mitos to display or log.

@@ -260,6 +260,7 @@ pub(super) fn resolve_keymaps(
     components.buffer_picker = components.picker.clone();
     components.buffer_picker.merge(buffer_overrides);
     components.quicklist_picker = quicklist_picker_keymap(&components.picker);
+    components.plugin_picker = ComponentKeymaps::plugin_picker(components.picker.clone());
     components.quicklist_picker.merge(quicklist_overrides);
     components.git_picker = ComponentKeymaps::git_picker(components.picker.clone());
     components.git_picker.merge(git_overrides);
