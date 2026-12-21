@@ -198,7 +198,7 @@ impl ui::Host for PluginState {
     }
 }
 
-/// Compare the component model's compatibility tracks, e.g. 0.2 for 0.2.1.
+/// Compare the component model's compatibility tracks, e.g. 0.1 for 0.1.1.
 /// Wasmtime still checks the actual types when linking.
 pub(super) fn check_api_version(version: &str) -> Result<()> {
     use wasmparser::names::split_canonical_version;

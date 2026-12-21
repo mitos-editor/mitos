@@ -83,7 +83,7 @@ fn component_versions_are_checked_before_setup() -> anyhow::Result<()> {
     fn targeting(version: &[u8; 5]) -> Vec<u8> {
         let mut bytes = COMPONENT.to_vec();
         for (i, name) in COMPONENT.windows(6).enumerate() {
-            if name == b"@0.2.0" {
+            if name == b"@0.1.0" {
                 bytes[i + 1..i + 6].copy_from_slice(version);
             }
         }
@@ -92,8 +92,8 @@ fn component_versions_are_checked_before_setup() -> anyhow::Result<()> {
 
     let engine = crate::runtime::engine()?;
     let load = |version| crate::runtime::Runtime::initialize(&engine, &targeting(version));
-    load(b"0.2.1")?;
-    for version in [b"0.1.0", b"0.3.0"] {
+    load(b"0.1.1")?;
+    for version in [b"0.0.1", b"0.2.0"] {
         let error = load(version)
             .err()
             .expect("incompatible component")
@@ -112,12 +112,12 @@ fn discovery_skips_incompatible_installs_without_loading_wasm() -> anyhow::Resul
     let path = root.path().join("old").join(crate::catalog::FILE_NAME);
     let mut catalog: toml::Table = toml::from_str(&fs::read_to_string(&path)?)?;
     assert_eq!(catalog["api_version"].as_str(), Some(crate::API_VERSION));
-    catalog.insert("api_version".into(), "0.1.0".into());
+    catalog.insert("api_version".into(), "0.2.0".into());
     fs::write(&path, toml::to_string(&catalog)?)?;
     let (plugins, errors) = Plugins::discover(root.path())?;
     assert!(!plugins.commands().contains_key("old.wrap"));
     assert_eq!(errors.len(), 1);
-    assert!(format!("{:#}", errors[0]).contains("API 0.1.0"));
+    assert!(format!("{:#}", errors[0]).contains("API 0.2.0"));
 
     // Pre-versioned catalogs still use lazy component validation.
     catalog.remove("api_version");

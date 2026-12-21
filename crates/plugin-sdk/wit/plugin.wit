@@ -1,4 +1,4 @@
-package mitos:plugin@0.2.0;
+package mitos:plugin@0.1.0;
 
 /// Register commands and hooks during `setup`.
 interface registry {

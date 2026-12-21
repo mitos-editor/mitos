@@ -1,14 +1,12 @@
 # Write a plugin
 
-Build a command that wraps each selection in brackets. You'll try it in
-Mitos, change it, and package it so you can use it in other projects.
-
-If you only want to [share a theme or language](#share-a-theme-or-language),
-you can skip the Rust setup.
+Write a command that wraps each selection in brackets, then try it in
+Mitos. To [share a theme or language](#share-a-theme-or-language), you can
+skip the Rust setup.
 
 > [!WARNING]
-> The plugin API is experimental. Run `ms --health --summary` to see
-> which [plugin API version](./plugin-api.md#compatibility) your editor supports.
+> The plugin API is experimental. Use the
+> [SDK for your version of Mitos](./plugin-api.md#compatibility).
 
 ## Create the project
 
@@ -21,21 +19,19 @@ cargo new --lib text-tools
 cd text-tools
 ```
 
-Mitos uses the directory name as the plugin name. Start plugin and command
-names with a lowercase letter. Use only lowercase ASCII letters, digits,
+The directory name becomes the plugin name. Plugin and command names start
+with a lowercase letter and can contain lowercase ASCII letters, digits,
 and hyphens.
 
-Create `plugin.toml` next to `Cargo.toml`. This number tells Mitos how to
-read the file. It stays the same when you update the SDK.
+Create `plugin.toml` next to `Cargo.toml` with this one line.
 
 ```toml
 manifest-version = 1
 ```
 
-Run `ms --version` and copy the commit ID in parentheses. In `Cargo.toml`,
-keep the `[package]` section and replace the empty `[dependencies]` section
-with the following. Substitute the commit ID for `COMMIT` to use the same
-version of the SDK as your editor.
+In `Cargo.toml`, keep `[package]` and replace the empty `[dependencies]`
+section with the following. Replace `COMMIT` with the ID in parentheses
+from `ms --version`.
 
 ```toml
 [lib]
@@ -45,9 +41,9 @@ crate-type = ["cdylib"]
 mitos-plugin = { git = "https://github.com/mitos-editor/mitos", rev = "COMMIT" }
 ```
 
-If `ms --version` shows no commit ID or you [built Mitos from source](./building-from-source.md),
-you can use a local copy of the matching Mitos source code. If `mitos`
-and `text-tools` are side by side, replace the `mitos-plugin` line with this one.
+If you [built Mitos from source](./building-from-source.md) or see no commit
+ID, you can use a local copy of the SDK. With `mitos` and `text-tools` side
+by side, replace the `mitos-plugin` line with this one.
 
 ```toml
 mitos-plugin = { path = "../mitos/crates/plugin-sdk" }
@@ -69,13 +65,10 @@ fn setup(editor: &mut Plugin) {
 mitos_plugin::export!(setup);
 ```
 
-`export!` tells Mitos to call `setup` when it loads your plugin.
-`editor.command` gives the command a name, a description for the command
-palette, and a function to run. Mitos adds the plugin name, so `wrap` becomes
-`:text-tools.wrap`.
-
-`transform_selections` calls `|text| format!("[{text}]")` for each nonempty
-selection. The returned string replaces the selected text.
+Mitos calls `setup` to register the command. It adds the plugin name,
+so `wrap` becomes `:text-tools.wrap`. When you run the command,
+`transform_selections` replaces each nonempty selection with the string
+your function returns.
 
 ## Try it in Mitos
 
@@ -96,29 +89,25 @@ all three replacements.
 
 ## Change the command
 
-Run `:open src/lib.rs`. Change `format!("[{text}]")` to
-`format!("({text})")`, save the file, and run `:plugin-dev .` again. Switch
-back to `sample.txt` with `Space b` and try the command. It now wraps words
-in parentheses. To follow the remaining examples, change it back to brackets
-and save.
+Run `:open src/lib.rs` and change `format!("[{text}]")` to `format!("({text})")`.
+Save and run `:plugin-dev .` again. Press `Space b`, choose `sample.txt`,
+and run `:text-tools.wrap`. You should see parentheses around each selection.
+Change the code back to brackets before packaging the example.
 
-`:plugin-dev` loads the plugin for this session. If a build fails, the last
-successful build stays available. Run `:plugin-reload` to return to your
-installed plugins.
+`:plugin-dev` lasts for one session. If a build fails, the previous build
+keeps working. Run `:plugin-reload` to return to your installed plugins.
 
 To try the plugin in another project, run `:plugin-dev /path/to/text-tools`
-there. The project containing the source must be trusted.
+there. The project containing the source must be [trusted](./workspace-trust.md).
 
 See [Plugin examples](./plugin-examples.md) to add arguments, check a file
 when it's saved, or open a picker.
 
 ## Share your plugin
 
-To use the command after restarting Mitos or share it with someone else,
-build an archive. You'll need `wasm-tools` for this step. If you don't have
-it, run `cargo install wasm-tools --locked`.
-
-Run these commands from the `text-tools` directory.
+To keep the command after a restart or share it with others, build an
+archive. Install `wasm-tools` with `cargo install wasm-tools --locked`,
+then run these commands from `text-tools`.
 
 ```sh
 cargo build --release --target wasm32-unknown-unknown
@@ -126,14 +115,12 @@ wasm-tools component new target/wasm32-unknown-unknown/release/text_tools.wasm -
 ms --package-plugin . text-tools.tar.gz
 ```
 
-Cargo uses an underscore in `text_tools.wasm`. The second command turns that
-file into the `plugin.wasm` Mitos expects. The archive contains `plugin.toml`
-and `plugin.wasm`. Choose a new archive name if `text-tools.tar.gz` already
-exists.
+Cargo uses an underscore in `text_tools.wasm`. The second command converts
+it to `plugin.wasm`. Mitos packages that file and `plugin.toml` together.
+Choose a new archive name if `text-tools.tar.gz` already exists.
 
-[Install the archive](./plugins.md#install-or-update-a-plugin) and try the
-command in a new session. When you publish the archive, tell users which
-commands it adds and which external programs they need.
+[Install the archive](./plugins.md#install-or-update-a-plugin) or attach it
+to a release on GitHub.
 
 ## Share a theme or language
 

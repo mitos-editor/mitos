@@ -12,12 +12,11 @@ Mitos has one application version from `workspace.package.version`; internal
 crates inherit it. The vendored `crates/lsp-types` and the Rust plugin SDK
 have independent versions. No crates are published to crates.io.
 
-Keep `crates/plugin-sdk/Cargo.toml` and the `mitos:plugin` package in
-`crates/plugin-sdk/wit/plugin.wit` at the same version. While the API is
-experimental, use patch releases for compatible SDK fixes. Bump the minor
-version for interface changes, rebuild the [test components](../crates/plugins/tests/fixtures/README.md)
-and run `cargo xtask docgen`. The format of `plugin.toml` has its own
-`manifest-version`.
+Keep the [Rust SDK](../crates/plugin-sdk/Cargo.toml) and
+[WIT](../crates/plugin-sdk/wit/plugin.wit) versions in sync. Bump the patch
+version for compatible fixes and the minor version for interface changes.
+After each bump, rebuild the [test plugins](../crates/plugins/tests/fixtures/README.md)
+and run `cargo xtask docgen`.
 
 ## Prepare a release PR
 

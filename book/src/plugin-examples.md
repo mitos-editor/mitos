@@ -33,17 +33,15 @@ fn setup(editor: &mut Plugin) {
 mitos_plugin::export!(setup);
 ```
 
-Mitos shows the argument names in command help and checks the number of
-arguments before running your command. `args` contains only the positional arguments. Use
-`ctx.flag("upper")` to check for `--upper`. To pass a value that starts with
-a hyphen, put `--` before it. See [Command mode syntax](./command-line.md).
+Mitos shows argument names in command help and checks how many you pass.
+`args` contains the positional arguments. Use `ctx.flag("upper")` to check
+for `--upper`. Put [`--`](./command-line.md#flags) before a value that
+starts with a hyphen.
 
 ## Edit several parts of a document
 
-Use `ctx.edit` when the pieces of text you want to change are outside the
-selection. This command inserts a Markdown heading before the first character
-and a footer after the last. Run `:text-tools.notes`, then press `u` to undo
-both insertions.
+Use `ctx.edit` to change text outside the selection. Run `:text-tools.notes`
+to add a Markdown heading and footer. Press `u` to undo both changes.
 
 ```rust,ignore
 use mitos_plugin::{Plugin, TextEdit};
@@ -67,9 +65,9 @@ need to account for the length of the heading.
 
 ## Check a file on open and save
 
-A hook runs when something happens in the editor. This one warns you when a
-JSON file is empty. Open an empty `sample.json`. You should see
-`Expected a JSON value`. Type `{}` and save the file to clear the warning.
+This hook checks JSON files when you open or save them. Open an empty
+`sample.json` to see the warning `Expected a JSON value`. Type `{}` and
+save the file to clear it.
 
 ```rust,ignore
 use mitos_plugin::{Diagnostic, Event, Plugin};
@@ -89,9 +87,8 @@ fn setup(editor: &mut Plugin) {
 mitos_plugin::export!(setup);
 ```
 
-`.language("json")` limits the check to JSON files. `.name("check-json")`
-gives the warning a source, `text-tools.check-json`. The same hook handles
-both events, so the empty list on save clears the warning from opening the file.
+`.name("check-json")` gives the warning a source, `text-tools.check-json`.
+Passing `&[]` clears the previous warnings from that hook.
 
 ## Open a picker
 
@@ -121,10 +118,9 @@ inside it. You can also show a message or open an HTTP or HTTPS link.
 
 ### Search as the user types
 
-Use `editor.picker` when the results depend on the query, for example when
-you search with an external tool. The first function returns matching rows.
-The second receives the chosen row's ID and returns an action, or `None` to
-close the picker.
+Use `editor.picker` to search as the user types. The first function returns
+matching rows. The second takes the chosen row's ID and returns an action
+or `None` to close the picker.
 
 ```rust,ignore
 use mitos_plugin::{PickerAction, PickerItem, Plugin};
@@ -181,7 +177,6 @@ fn setup(editor: &mut Plugin) {
 mitos_plugin::export!(setup);
 ```
 
-Pass the program and each argument separately. A nonzero exit code is part
-of the result, so you can handle it yourself. See the [Plugin API](./plugin-api.md)
-for output limits, reporting problems in other files, and starting a
-background process.
+Pass each argument separately and check `output.exit_code` for failures.
+See [External programs](./plugin-api.md#external-programs) for output limits
+and background processes.

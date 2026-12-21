@@ -1,32 +1,26 @@
 # Plugin API
 
-For a working Rust project, start with [Write a plugin](./writing-plugins.md).
-See [Plugin examples](./plugin-examples.md) for commands, file checks, pickers,
-and external tools.
+> [!WARNING]
+> The plugin API is experimental and may change between Mitos releases.
+
+Start with [Write a plugin](./writing-plugins.md) or try the
+[examples](./plugin-examples.md).
 
 ## Compatibility
 
-Run `ms --health --summary` and look for **plugin API**. The Rust SDK
-(`mitos-plugin`) and the WebAssembly interface (WIT) share that version.
-The editor has its own version.
+Run `ms --health --summary` and look for **plugin API**. The Rust SDK and
+the WebAssembly interface (WIT) share this version.
 
-While the API is experimental, patch releases keep the same interface.
-For example, a plugin built with SDK `0.2.1` works with API `0.2.0` and
-vice versa. A change from `0.2` to `0.3` requires a new build. Update your
-[SDK dependency](./writing-plugins.md#create-the-project) or regenerate
-bindings from the matching WIT file, then rebuild and reinstall the plugin.
+Patch releases such as `0.1.0` and `0.1.1` work together. When the minor
+version changes, update your [SDK](./writing-plugins.md#create-the-project)
+or WIT bindings, then rebuild and reinstall your plugin.
 
-`manifest-version = 1` describes the format of `plugin.toml`. Keep it when
-you update the SDK. Mitos also accepts the earlier spelling `api-version = 1`.
-Plugins that only provide themes or language definitions don't need to match
-the WebAssembly API version.
+Leave `manifest-version = 1` in `plugin.toml`. It describes the file format.
 
 ## Rust callbacks
 
-Use `setup` to tell Mitos which commands and hooks your plugin provides.
-Register the same names each time. Read the document, run tools, or edit text
-in the functions that Mitos calls later. Each function receives a context
-(`ctx`) with the operations it can use.
+Register commands and hooks in `setup`. Mitos passes each callback a context
+(`ctx`) with the methods it can use.
 
 | Register with | Context | What you can do |
 | --- | --- | --- |
@@ -38,11 +32,12 @@ in the functions that Mitos calls later. Each function receives a context
 All four can call `ctx.workspace_root()?`. Run `cargo doc --open` in your
 Rust project to browse the SDK.
 
-Use a unique name for each command and hook. A hook can listen to several
-events, for example `[Event::DocumentOpen, Event::PostSave]`. Use `.name("check")`
-to give it a stable name and `.language("json")` to limit it to one language.
-Keep hooks short. Mitos may combine or skip events if it falls behind.
-If a command reports that the plugin is busy, try again when the hook finishes.
+Give each command and hook a unique name and keep it the same across runs.
+A [hook](./plugin-examples.md#check-a-file-on-open-and-save) can listen to
+several events. Use `.language("json")` to limit it to one language.
+
+Keep hooks short. Busy plugins can miss events. If a command reports that
+the plugin is busy, try again when the hook finishes.
 
 ## Command arguments
 
@@ -61,15 +56,13 @@ positional values in order.
 
 ## Text and selections
 
-Reads see the text and selections from the start of the command or hook.
-Use **one** of `edit`, `set_selection`, `replace_selections`,
-`transform_selections`, or `set_diagnostics` per call. A second change returns
-an error. Use `?` to pass the error back to Mitos and discard the pending
-change. A command can also open one picker and call `ctx.message`. Only the
-last message appears.
+Each command reads the text and selections as they were when it started.
+It can edit text, change selections, or report diagnostics once. A second
+change returns an error. Use `?` to return the error and discard pending edits.
 
-Mitos applies edits after the command succeeds, provided you're still in the
-same view with the same document, text, and selections.
+Mitos applies edits only if the command succeeds and the view, document,
+text, and selections are unchanged. A command can also open one picker and
+call `ctx.message`. Only the last message appears.
 
 | Method | Result |
 | --- | --- |
@@ -87,11 +80,9 @@ Offsets count Unicode scalar values from zero. The end of a text range is
 exclusive. For example, `1..2` in `aéz` covers `é`. An empty edit range inserts
 text. An empty replacement deletes the range.
 
-A selection has an `anchor` and a `head`. If the head comes first, the
-selection runs backward. Equal offsets place a cursor. As in normal editing,
-a block cursor covers the next grapheme when one exists. Put selection ends
-on grapheme boundaries so you don't split a character such as an accented
-letter.
+A selection runs backward if its `head` comes before its `anchor`. Equal
+offsets place a cursor. Keep both ends on grapheme boundaries to avoid
+splitting characters. A block cursor covers the next grapheme if there is one.
 
 Supply up to 1,024 non-overlapping ranges or edits in document order. The
 limit for selected text or replacement text is 256 KiB in total.
@@ -149,11 +140,10 @@ To start a watcher in the workspace root, register a workspace hook in `setup`.
 editor.on_workspace_open("watch", |ctx| ctx.spawn_process(&["my-watcher"]));
 ```
 
-Replace `my-watcher` with an executable on `PATH`. Mitos runs the hook when
-you open a workspace, reload the plugin, or change workspace trust. The
-watcher starts only in a trusted workspace. Mitos discards its output and
-stops it when you leave the workspace, revoke trust, reload the plugin, or
-exit the editor.
+Replace `my-watcher` with a program on `PATH`. The hook runs when you open a
+workspace, reload the plugin, or change workspace trust. Mitos discards the
+watcher's output and stops it when you leave the workspace, revoke trust,
+reload the plugin, or exit.
 
 ## WebAssembly reference
 
