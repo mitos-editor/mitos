@@ -33,9 +33,8 @@ env:
 
 jobs:
   test:
-    name: Test Suite
-    # Keep the required macOS check name while using the Intel runner pool.
-    runs-on: ${{ matrix.os == 'macos-latest' && 'macos-15-intel' || matrix.os }}
+    name: Test Suite (${{ matrix.check || matrix.os }})
+    runs-on: ${{ matrix.os }}
     if: github.repository == 'mitos-editor/mitos' || github.event_name != 'schedule'
     timeout-minutes: 60
     env:
@@ -79,7 +78,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(github.event_name == 'schedule' && '["ubuntu-latest", "macos-latest", "windows-latest", "ubuntu-24.04-arm", "windows-11-arm"]' || '["ubuntu-latest", "macos-latest", "windows-latest"]') }}
+        os: ${{ fromJSON(github.event_name == 'schedule' && '["ubuntu-latest", "windows-latest", "ubuntu-24.04-arm", "windows-11-arm"]' || '["ubuntu-latest", "windows-latest"]') }}
+        include:
+          - os: macos-15-intel
+            check: macos-latest
 
   dap-smoke:
     name: Real DAP adapter
