@@ -32,6 +32,10 @@ fn assert_information_output(args: &[&str], output: &Output) {
     if args.contains(&"--help") || args.contains(&"-h") {
         assert!(stdout.contains("USAGE:"), "{args:?}: {stdout}");
         assert!(stdout.contains("--log <file>"), "{args:?}: {stdout}");
+        assert!(
+            stdout.contains("--diff <before> <after>"),
+            "{args:?}: {stdout}"
+        );
     } else {
         assert_eq!(stdout, format!("mitos {}\n", loader::VERSION_AND_GIT_HASH));
     }

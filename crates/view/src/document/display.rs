@@ -109,7 +109,10 @@ impl Document {
             ),
         };
         DocumentDisplay {
-            source_path: self.source_path(),
+            source_path: self
+                .review()
+                .and_then(|review| review.file_base())
+                .or_else(|| self.source_path()),
             kind,
             revision,
         }
