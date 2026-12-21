@@ -67,6 +67,7 @@ fn publish_settings(
     mut settings: Box<EditorSettings>,
 ) -> anyhow::Result<()> {
     settings.editor.commands = cx.editor.config().commands.clone();
+    settings.editor.plugin_settings = cx.editor.config().plugin_settings.clone();
     cx.config.updates.send(ConfigEvent::Update(settings))?;
     Ok(())
 }

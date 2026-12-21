@@ -14,6 +14,7 @@ use crate::Editor;
 #[derive(Clone)]
 pub struct PluginPicker {
     session: PickerSession,
+    settings: Option<std::sync::Arc<str>>,
     workspace: PathBuf,
     trust: WorkspaceTrust,
     lifetime: TaskHandle,
@@ -26,12 +27,18 @@ impl Editor {
         session: PickerSession,
         workspace: PathBuf,
     ) -> PluginPicker {
+        let settings = self
+            .config()
+            .plugin_settings
+            .get(session.package_id())
+            .cloned();
         let (_, controller) = self
             .plugins
             .picker
             .insert((session.package_id().to_owned(), TaskController::new()));
         PluginPicker {
             session,
+            settings,
             workspace,
             trust: self.workspace_trust.clone(),
             lifetime: controller.restart(),
@@ -86,6 +93,7 @@ impl PluginPicker {
 
     fn context(&self, cancel: TaskHandle) -> ExecutionContext {
         ExecutionContext {
+            settings: self.settings.clone(),
             document: None,
             workspace: self.workspace.to_str().map(str::to_owned),
             workspace_trusted: self

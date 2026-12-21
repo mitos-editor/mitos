@@ -17,6 +17,7 @@ fn replacements(output: crate::CommandOutput) -> Vec<String> {
 fn context(text: &str) -> ExecutionContext {
     let text = Rope::from(text);
     ExecutionContext {
+        settings: None,
         document: Some(DocumentContext {
             selection: Some(Selection::single(0, text.len_chars())),
             text,

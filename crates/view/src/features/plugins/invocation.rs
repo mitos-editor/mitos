@@ -303,6 +303,7 @@ async fn execute(
 ) -> Result<Report> {
     let directory = target.directory.clone();
     let context = ExecutionContext {
+        settings: target.settings.clone(),
         document,
         workspace: target.workspace.to_str().map(str::to_owned),
         workspace_trusted: target.is_trusted(),

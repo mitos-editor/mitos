@@ -471,6 +471,9 @@ pub struct Config {
     /// Commands defined in the top-level `[commands]` configuration table.
     #[serde(skip)]
     pub commands: CustomCommands,
+    /// Per-plugin JSON from the user's top-level `[plugins]` tables.
+    #[serde(skip)]
+    pub plugin_settings: std::collections::BTreeMap<String, std::sync::Arc<str>>,
     pub scroll: ScrollConfig,
     pub mouse: MouseConfig,
     pub cursor: CursorConfig,
@@ -1437,6 +1440,7 @@ impl Default for Config {
             buffer_picker: BufferPickerConfig::default(),
             workspace_trust: WorkspaceTrustConfig::default(),
             commands: CustomCommands::default(),
+            plugin_settings: Default::default(),
             scroll: ScrollConfig::default(),
             mouse: MouseConfig::default(),
             cursor: CursorConfig::default(),

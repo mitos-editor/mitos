@@ -15,6 +15,37 @@ impl Config {
 }
 
 #[test]
+fn plugin_settings_exclude_sources_and_workspace_overrides() {
+    let user = r#"
+[plugins.flash]
+source = "author/flash.ms"
+labels = "asdf"
+[plugins.go]
+args = ["-race"]
+[plugins.go.test]
+enabled = true
+"#
+    .to_owned();
+    let local = "[plugins.flash]\nlabels = 'project'".to_owned();
+    let config = Config::load(Ok(&user), Ok(local.clone())).unwrap();
+    let settings = &config.editor.plugin_settings;
+    assert_eq!(&*settings["flash"], r#"{"labels":"asdf"}"#);
+    let go: serde_json::Value = serde_json::from_str(&settings["go"]).unwrap();
+    assert_eq!(
+        go,
+        serde_json::json!({"args":["-race"], "test":{"enabled":true}})
+    );
+    let sources = Config::plugin_sources(&user).unwrap();
+    assert_eq!(sources.len(), 1);
+    assert_eq!(sources["flash"], "author/flash.ms");
+    let config = Config::load(Err(ConfigLoadError::default()), Ok(local)).unwrap();
+    assert!(config.editor.plugin_settings.is_empty());
+    assert!(Config::load_test_result("[plugins.Bad]\nlabels = 'asdf'").is_err());
+    let oversized = format!("[plugins.flash]\nlabels = '{}'", "a".repeat(65536));
+    assert!(Config::load_test_result(&oversized).is_err());
+}
+
+#[test]
 fn parsing_keymaps_config_file() {
     use crate::keymap;
     use editor_core::hashmap;

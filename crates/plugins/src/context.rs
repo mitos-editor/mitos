@@ -40,6 +40,8 @@ pub struct DocumentContext {
 
 /// Owned context and host tool callbacks supplied by the editor for one invocation.
 pub struct ExecutionContext {
+    /// JSON for this plugin only, captured when the callback or picker starts.
+    pub settings: Option<std::sync::Arc<str>>,
     pub document: Option<DocumentContext>,
     pub workspace: Option<String>,
     pub workspace_trusted: bool,
@@ -378,6 +380,10 @@ impl Execution {
         let output = (self.context.run_process)(program, args, options)?;
         self.ran_process = true;
         Ok(output)
+    }
+
+    pub fn settings(&self) -> String {
+        self.context.settings.as_deref().unwrap_or("{}").to_owned()
     }
 
     pub fn workspace_root(&self) -> Result<String> {

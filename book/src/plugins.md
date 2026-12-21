@@ -44,6 +44,20 @@ Sync leaves installed plugins alone. If a name is taken by a different
 source, Mitos asks you to check it first. Opening a project never installs
 plugins, even if its own config lists them.
 
+## Configure a plugin
+
+Use the same table for the settings a plugin supports. For example, a plugin
+named `flash` could let you choose its jump labels.
+
+```toml
+[plugins.flash]
+labels = "asdfghjkl"
+```
+
+You can omit `source` for plugins you install yourself. Run `:config-reload`
+to apply changes to new commands, hooks and pickers. Each plugin sees only
+its own settings from your user config.
+
 ## Check or update a plugin
 
 Run `ms --list-plugins` to see installed names, GitHub repositories and release
