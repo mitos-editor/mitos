@@ -81,11 +81,17 @@ pub fn command_palette(cx: &mut Context) {
             };
 
             let catalog = catalog::Catalog::new(cx.editor);
-            let providers = catalog.providers().map(|entry| MappableCommand::Typable {
-                name: entry.name().to_owned(),
-                args: String::new(),
-                doc: entry.description().to_owned(),
-            });
+            let providers = catalog
+                .providers()
+                .filter(|entry| match entry {
+                    catalog::Entry::Plugin(_, spec) => cx.editor.plugin_command_available(spec),
+                    _ => true,
+                })
+                .map(|entry| MappableCommand::Typable {
+                    name: entry.name().to_owned(),
+                    args: String::new(),
+                    doc: entry.description().to_owned(),
+                });
             let custom = catalog
                 .custom
                 .visible()

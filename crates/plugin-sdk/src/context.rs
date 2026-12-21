@@ -98,7 +98,15 @@ pub struct PickerContext;
 impl CommandContext {
     /// True if the caller supplied this long flag. Omit the leading hyphens.
     pub fn flag(&self, name: &str) -> bool {
-        self.0.flags.iter().any(|flag| flag == name)
+        self.0.flags.iter().any(|flag| flag == name) || self.flag_value(name).is_some()
+    }
+
+    /// Return the value supplied with `--name=value`.
+    pub fn flag_value(&self, name: &str) -> Option<&str> {
+        self.0.flags.iter().find_map(|s| {
+            let (key, value) = s.split_once('=')?;
+            (key == name).then_some(value)
+        })
     }
 
     /// The count supplied to the keybinding, if any.

@@ -63,9 +63,23 @@ impl CommandOptions {
     };
 }
 
+/// Optional command constraints declared by the provider.
+#[derive(Clone, PartialEq, Eq, Default)]
+pub struct CommandRules {
+    pub no_args: bool,
+    pub aliases: Vec<String>,
+    pub language: Option<String>,
+    pub filename: Option<String>,
+    pub selection: bool,
+    pub key: Option<String>,
+    pub integers: Vec<String>,
+    pub choices: BTreeMap<String, Vec<String>>,
+}
+
 /// Command help from the catalog. The command name is the key in [`Commands`].
 #[derive(Clone, PartialEq, Eq)]
 pub struct Command {
+    pub rules: CommandRules,
     pub description: String,
     pub required: Vec<Argument>,
     pub optional: Vec<Argument>,
@@ -90,7 +104,10 @@ impl Command {
     /// Undeclared positional arguments keep the free-form command default.
     pub fn positionals(&self) -> (usize, Option<usize>) {
         let max = self.required.len() + self.optional.len();
-        (self.required.len(), (max != 0).then_some(max))
+        (
+            self.required.len(),
+            (self.rules.no_args || max != 0).then_some(max),
+        )
     }
 }
 
@@ -326,16 +343,41 @@ impl Plugins {
             args.len() >= min && max.is_none_or(|max| args.len() <= max),
             "wrong number of arguments for '{name}'"
         );
-        ensure!(
-            options.flags.len() <= command.flags.len()
-                && options
-                    .flags
-                    .iter()
-                    .enumerate()
-                    .all(|(i, flag)| command.flags.contains(flag)
-                        && !options.flags[..i].contains(flag)),
-            "invalid flags for '{name}'"
-        );
+        for (spec, value) in command.required.iter().chain(&command.optional).zip(&args) {
+            if command.rules.integers.contains(&spec.name) {
+                ensure!(
+                    value.parse::<i64>().is_ok(),
+                    "expected an integer for '{}'",
+                    spec.name
+                );
+            }
+            if let Some(choices) = command.rules.choices.get(&spec.name) {
+                ensure!(
+                    choices.contains(value),
+                    "expected one of {} for '{}'",
+                    choices.join(", "),
+                    spec.name
+                );
+            }
+        }
+        check_strings(&options.flags, MAX_ARGUMENTS, "flags")?;
+        let mut seen = std::collections::BTreeSet::new();
+        for flag in &options.flags {
+            let (key, has_value) = flag
+                .split_once('=')
+                .map_or((flag.as_str(), false), |(key, value)| {
+                    (key, !value.is_empty())
+                });
+            ensure!(
+                seen.insert(key)
+                    && command.flags.iter().any(|spec| if has_value {
+                        spec.strip_suffix('=') == Some(key)
+                    } else {
+                        spec == key && flag == key
+                    }),
+                "invalid flags for '{name}'"
+            );
+        }
         self.prepare_invocation(name, args, options, None)
     }
 

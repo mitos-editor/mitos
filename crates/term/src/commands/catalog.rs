@@ -506,7 +506,13 @@ impl Catalog {
         if let Some(command) = TYPABLE_COMMAND_MAP.get(builtin.unwrap_or(name)) {
             return Some(Entry::Builtin(command));
         }
-        let (name, command) = self.plugins.get_key_value(name)?;
+        let (name, command) = self.plugins.get_key_value(name).or_else(|| {
+            let (package, alias) = name.split_once('.')?;
+            self.plugins.iter().find(|(key, spec)| {
+                plugins::belongs_to_package(key, package)
+                    && spec.rules.aliases.iter().any(|s| s == alias)
+            })
+        })?;
         Some(Entry::Plugin(name, command))
     }
 
