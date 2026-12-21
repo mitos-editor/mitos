@@ -12,6 +12,20 @@ workloads = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(workloads)
 
 
+class PluginTests(unittest.TestCase):
+    def test_installs_only_the_requested_plugins_in_the_disposable_config(self):
+        with tempfile.TemporaryDirectory() as directory:
+            config = Path(directory)
+            workloads.install_plugins(config, 0)
+            self.assertFalse((config / "plugins").exists())
+            workloads.install_plugins(config, 2)
+            packages = sorted((config / "plugins").iterdir())
+            self.assertEqual([p.name for p in packages], ["demo0", "demo1"])
+            for package in packages:
+                self.assertTrue((package / "plugin.toml").is_file())
+                self.assertTrue((package / "plugin.wasm").read_bytes().startswith(b"\0asm"))
+
+
 class FrameTests(unittest.TestCase):
     def test_frame_markers_survive_every_read_boundary(self):
         stream = workloads.FRAME_START + b"rendered text" + workloads.FRAME_END

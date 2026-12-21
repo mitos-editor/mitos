@@ -324,6 +324,18 @@ def binary_hash(binary):
         return hashlib.file_digest(source, "sha256").hexdigest()
 
 
+def install_plugins(config_dir, count):
+    if not count:
+        return
+    fixture = Path(__file__).resolve().parents[2] / "crates/plugins/tests/fixtures/text-tools.wasm"
+    component = fixture.read_bytes()
+    for index in range(count):
+        package = config_dir / "plugins" / f"demo{index}"
+        package.mkdir(parents=True)
+        (package / "plugin.toml").write_text("manifest-version = 1\n")
+        (package / "plugin.wasm").write_bytes(component)
+
+
 def run(args):
     binary, runtime = args.binary.resolve(), args.runtime.resolve()
     results = []
@@ -334,6 +346,7 @@ def run(args):
         fixtures(root, args.files, args.commits)
         config = base / "config" / "config.toml"
         config.parent.mkdir()
+        install_plugins(config.parent, args.plugins)
         config.write_text('''[editor.completion]
 auto-trigger = false
 [editor.lsp]
@@ -389,7 +402,7 @@ F7 = "file_picker"
     return {"schema_version": 1, "platform": platform.platform(), "binary": str(binary),
             "binary_sha256": binary_hash(binary),
             "version": version, "runtime": str(runtime), "terminal": [120, 40],
-            "fixtures": {"files": args.files, "commits": args.commits,
+            "fixtures": {"files": args.files, "commits": args.commits, "plugins": args.plugins,
                          "previews_requested": args.previews, "previews": min(args.previews, args.files - 1)},
             "measurements": results, "summary": {name: {"samples": len(values),
                 **{metric: {f"p{p}_ns": percentile([row[metric] for row in values], p) for p in [50, 95, 99]}
@@ -402,9 +415,12 @@ def main():
     parser.add_argument("--binary", type=Path, required=True)
     parser.add_argument("--runtime", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--plugins", type=int, default=0, help="copies of the text-tools fixture to install")
     for name, default in [("samples", 5), ("files", 10_000), ("commits", 1000), ("previews", 20)]:
         parser.add_argument(f"--{name}", type=int, default=default)
     args = parser.parse_args()
+    if args.plugins < 0:
+        parser.error("plugin count cannot be negative")
     if any(getattr(args, name) < 1 for name in ["samples", "files", "commits", "previews"]):
         parser.error("workload sizes and sample count must be positive")
     args.output.parent.mkdir(parents=True, exist_ok=True)
