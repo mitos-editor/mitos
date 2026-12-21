@@ -112,6 +112,25 @@ fn report_error(editor: &mut Editor, error: anyhow::Error) {
     editor.set_error(|| format!("WASM plugin: {error:#}"));
 }
 
+/// Run a registered command chosen from a menu.
+pub(super) fn invoke(
+    compositor: &mut crate::compositor::Compositor,
+    cx: &mut crate::compositor::Context,
+    name: String,
+) {
+    match execute(
+        cx,
+        name,
+        command_line::Args::empty(),
+        plugins::CommandOptions::EMPTY,
+        Box::new(|_, _| {}),
+    ) {
+        Ok(Some(callback)) => callback(compositor, cx),
+        Ok(None) => (),
+        Err(error) => cx.editor.set_error(|| error.to_string()),
+    }
+}
+
 /// Continue the command sequence after the editor accepts the worker result.
 pub(super) fn execute(
     cx: &mut crate::compositor::Context,
@@ -119,8 +138,76 @@ pub(super) fn execute(
     args: command_line::Args,
     options: plugins::CommandOptions,
     complete: super::command_line::Continuation,
+) -> anyhow::Result<Option<crate::compositor::Callback>> {
+    let args: Vec<_> = args.into_iter().map(std::borrow::Cow::into_owned).collect();
+    let command = cx
+        .editor
+        .plugin_commands()
+        .get(&name)
+        .cloned()
+        .ok_or_else(|| anyhow::anyhow!("unknown command '{name}'"))?;
+    anyhow::ensure!(
+        cx.editor.plugin_command_available(&command),
+        "'{name}' is unavailable here"
+    );
+    let confirm = command.rules.confirm;
+    if let Some(label) = command.rules.prompt.clone()
+        && (confirm || args.len() == command.required.len())
+    {
+        use crate::ui::{completers, Prompt, PromptEvent};
+        // A prompt waits for input. It must not keep command expansion busy.
+        let mut controller = event::TaskController::new();
+        let target =
+            view::features::request::CommandTarget::capture(cx.editor, controller.restart());
+        let mut pending = Some((controller, name, args, options, complete));
+        let suffix = if confirm { " [y/N] " } else { ": " };
+        let prompt = Prompt::new_with_callback(
+            format!("{label}{suffix}").into(),
+            (!confirm).then_some('@'),
+            completers::none,
+            move |cx, answer, event| {
+                if event != PromptEvent::Validate
+                    || (confirm
+                        && !matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes"))
+                {
+                    return None;
+                }
+                let (_controller, name, mut args, options, complete) = pending.take()?;
+                if !confirm {
+                    args.push(answer.to_owned());
+                }
+                let command = command.clone();
+                if !target.is_current(cx.editor)
+                    || !cx
+                        .editor
+                        .plugin_commands()
+                        .get(&name)
+                        .is_some_and(|live| std::sync::Arc::ptr_eq(live, &command))
+                {
+                    return None;
+                }
+                Some(Box::new(move |_, cx| {
+                    if let Err(error) = run(cx, name, args, options, complete) {
+                        cx.editor.set_error(|| error.to_string());
+                    }
+                }))
+            },
+        );
+        return Ok(Some(Box::new(move |compositor, _| {
+            compositor.push(Box::new(prompt))
+        })));
+    }
+    run(cx, name, args, options, complete)?;
+    Ok(None)
+}
+
+fn run(
+    cx: &mut crate::compositor::Context,
+    name: String,
+    args: Vec<String>,
+    options: plugins::CommandOptions,
+    complete: super::command_line::Continuation,
 ) -> anyhow::Result<()> {
-    let args = args.into_iter().map(std::borrow::Cow::into_owned).collect();
     let invocation = cx
         .editor
         .prepare_plugin_command_with(name.clone(), args, options)

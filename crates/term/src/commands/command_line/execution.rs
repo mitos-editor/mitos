@@ -130,8 +130,7 @@ impl Command {
                         .transpose()?,
                     register: sequence.keys.register,
                 };
-                super::super::plugins::execute(cx, name, args, options, sequence.continuation())?;
-                Ok(None)
+                super::super::plugins::execute(cx, name, args, options, sequence.continuation())
             }
             Invocation::Shell(behavior) => {
                 cx.editor

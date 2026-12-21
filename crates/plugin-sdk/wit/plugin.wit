@@ -57,6 +57,11 @@ interface registry {
     /// Optional rules for the command just registered. Aliases stay in the same package.
     record command-rules {
         no-args: bool,
+        /// Offer this command in the code action menu.
+        action: option<string>,
+        /// Ask for one argument or for confirmation before starting the command.
+        prompt: option<string>,
+        confirm: bool,
         aliases: list<string>,
         language: option<string>,
         filename: option<string>,

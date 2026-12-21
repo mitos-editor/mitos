@@ -1617,3 +1617,33 @@ async fn wasm_workspace_hook_starts_a_process_after_trust() -> anyhow::Result<()
     .await?;
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn wasm_code_action_uses_native_prompts_and_resumes_once() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    install_plugin(
+        root.path(),
+        "demo",
+        include_bytes!("../../../plugins/tests/fixtures/interactions.wasm"),
+    )?;
+    let mut app = AppBuilder::new().build()?;
+    load_plugins(&mut app, root.path()).await?;
+    keys(&mut app, "<space>a").await?;
+    assert!(screen(&app).contains("Greet someone"), "{}", screen(&app));
+    keys(&mut app, "<ret>").await?;
+    assert!(screen(&app).contains("Name:"), "{}", screen(&app));
+    keys(&mut app, "Ada Lovelace<ret>").await?;
+    assert_eq!(
+        app.editor.get_status().unwrap().0.as_ref(),
+        "Hello Ada Lovelace"
+    );
+    keys(&mut app, ":demo.hello Lin<ret>").await?;
+    assert_eq!(app.editor.get_status().unwrap().0.as_ref(), "Hello Lin");
+    keys(&mut app, ":demo.approve<ret>").await?;
+    keys(&mut app, "n<ret>").await?;
+    assert!(!screen(&app).contains("Approved"));
+    keys(&mut app, ":demo.approve<ret>").await?;
+    keys(&mut app, "yes<ret>").await?;
+    assert_eq!(app.editor.get_status().unwrap().0.as_ref(), "Approved");
+    Ok(())
+}

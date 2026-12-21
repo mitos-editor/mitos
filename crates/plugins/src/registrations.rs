@@ -69,6 +69,18 @@ impl Registrations {
                 && rules.choices.len() <= args.len(),
             "too many command rules"
         );
+        ensure!(
+            rules.action.is_none() || cmd.required.is_empty(),
+            "code actions cannot require positional arguments"
+        );
+        ensure!(
+            !rules.confirm || rules.prompt.is_some(),
+            "missing confirmation question"
+        );
+        ensure!(
+            rules.prompt.is_none() || rules.confirm || cmd.optional.len() == 1,
+            "a prompt needs one optional argument"
+        );
         for alias in &rules.aliases {
             validate_name(alias)?;
         }
@@ -90,6 +102,8 @@ impl Registrations {
             .aliases
             .iter()
             .chain(&rules.language)
+            .chain(&rules.action)
+            .chain(&rules.prompt)
             .chain(&rules.filename)
             .chain(&rules.key)
             .chain(&rules.integers)
@@ -115,6 +129,9 @@ impl Registrations {
         }
         cmd.rules = crate::CommandRules {
             no_args: rules.no_args,
+            action: rules.action,
+            prompt: rules.prompt,
+            confirm: rules.confirm,
             aliases: rules.aliases,
             language: rules.language,
             filename: rules.filename,

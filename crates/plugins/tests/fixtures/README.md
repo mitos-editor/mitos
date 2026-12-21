@@ -1,6 +1,6 @@
 # Plugin test components
 
-Rebuild `text-tools.wasm` and `workspace-tools.wasm` when the plugin API changes.
+Rebuild `text-tools.wasm`, `workspace-tools.wasm` and `interactions.wasm` when the plugin API changes.
 
 1. For each plugin, copy the matching `.rs` file to `src/lib.rs` in a standalone
    Rust `cdylib`. Use `crates/plugin-sdk` as a path dependency for `mitos-plugin`.

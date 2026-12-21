@@ -92,6 +92,20 @@ editor.command("list", "List items", |ctx, args| {
 Try `:text-tools.list open 10 --owner=team`. Mitos completes the choices
 and checks the state and integer before running the command.
 
+## Code actions and prompts
+
+Use the same command from the command line and the code action menu.
+
+```rust,ignore
+editor.command("rename", "Rename the branch", |ctx, args| {
+    ctx.message(&format!("New name: {}", args[0]))
+}).optional("name").prompt("New name").code_action("Rename branch");
+```
+
+If you pass a name on the command line, Mitos skips the prompt. Press Escape
+to cancel. Use `.confirm("Delete branch?")` instead to require a yes before
+running a command. Language and selection filters also apply in the menu.
+
 ## Text and selections
 
 Each command reads the text and selections as they were when it started.

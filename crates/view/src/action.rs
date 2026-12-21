@@ -28,8 +28,10 @@ pub struct Action {
     llm_generated: bool,
     /// Sort key; higher priority actions are shown first. See `lsp_code_action_priority`.
     pub priority: u8,
-    action: Box<dyn Fn(&mut Editor) + Send + Sync + 'static>,
+    action: ActionHandler,
 }
+
+type ActionHandler = Box<dyn Fn(&mut Editor) -> Option<String> + Send + Sync>;
 
 impl fmt::Debug for Action {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -51,7 +53,10 @@ impl Action {
             tooltip: None,
             llm_generated: false,
             priority,
-            action: Box::new(action),
+            action: Box::new(move |editor| {
+                action(editor);
+                None
+            }),
         }
     }
 
@@ -73,8 +78,34 @@ impl Action {
         self
     }
 
-    pub fn execute(&self, editor: &mut Editor) {
-        (self.action)(editor);
+    pub(crate) fn plugin(
+        title: String,
+        name: String,
+        command: Arc<plugins::Command>,
+        target: Arc<crate::features::request::SelectionRequest>,
+    ) -> Self {
+        Self {
+            title: title.into(),
+            tooltip: Some(name.clone()),
+            llm_generated: false,
+            priority: 0,
+            action: Box::new(move |editor| {
+                let current = target
+                    .get(editor)
+                    .is_some_and(|(view, _)| editor.tree.focus() == view.id)
+                    && editor
+                        .plugin_commands()
+                        .get(&name)
+                        .is_some_and(|live| Arc::ptr_eq(live, &command))
+                    && editor.plugin_command_available(&command);
+                current.then(|| name.clone())
+            }),
+        }
+    }
+
+    /// Apply an editor action or return a command for the frontend to dispatch.
+    pub fn execute(&self, editor: &mut Editor) -> Option<String> {
+        (self.action)(editor)
     }
 
     /// Resolve all occurrences against the same snapshot before applying any edits.

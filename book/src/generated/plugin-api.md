@@ -203,6 +203,9 @@ Optional rules for the command just registered. Aliases stay in the same package
 ```wit
 record command-rules {
   no-args: bool,
+  action: option<string>,
+  prompt: option<string>,
+  confirm: bool,
   aliases: list<string>,
   language: option<string>,
   filename: option<string>,
@@ -212,6 +215,11 @@ record command-rules {
   choices: list<tuple<string, list<string>>>,
 }
 ```
+
+| Field | Description |
+| --- | --- |
+| `action` | Offer this command in the code action menu. |
+| `prompt` | Ask for one argument or for confirmation before starting the command. |
 
 </div>
 </details>
