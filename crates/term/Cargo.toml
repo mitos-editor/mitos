@@ -88,6 +88,7 @@ command-line.workspace = true
 plugins.workspace = true
 stdx.workspace = true
 tempfile.workspace = true
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls"] }
 core.workspace = true
 buffer.workspace = true
 event.workspace = true

@@ -37,7 +37,7 @@ pub struct Args {
 #[derive(Debug, PartialEq, Eq)]
 pub enum PluginArchive {
     Package { directory: PathBuf, output: PathBuf },
-    Install { archive: PathBuf },
+    Install { source: PathBuf },
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -139,10 +139,12 @@ impl Args {
                             })?;
                         PluginArchive::Package { directory, output }
                     } else {
-                        let archive = path.ok_or_else(|| {
-                            anyhow::anyhow!("--install-plugin requires an archive path")
+                        let source = path.ok_or_else(|| {
+                            anyhow::anyhow!(
+                                "--install-plugin requires an archive path or OWNER/NAME.ms"
+                            )
                         })?;
-                        PluginArchive::Install { archive }
+                        PluginArchive::Install { source }
                     });
                 }
                 "--stdout" => args.stdout = true,

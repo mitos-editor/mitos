@@ -14,10 +14,13 @@ impl Editor {
     ) -> Result<impl std::future::Future<Output = Result<PreparedPackage>> + Send + use<>> {
         let directory = stdx::path::canonicalize_existing(source);
         ensure!(directory.is_dir(), "expected a plugin source directory");
-        let id = id
-            .or_else(|| directory.file_name()?.to_str())
-            .context("choose a plugin package name")?;
-        ensure!(plugins::is_package_name(id), "invalid plugin package name");
+        let id = match id {
+            Some(id) => {
+                ensure!(plugins::is_package_name(id), "invalid plugin package name");
+                id
+            }
+            None => plugins::package_name(&directory)?,
+        };
         let workspace = ResolvedWorkspace::resolve(&directory);
         ensure!(
             self.workspace_trust

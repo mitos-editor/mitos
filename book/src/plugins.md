@@ -9,30 +9,39 @@ own, start with [Write a plugin](./writing-plugins.md).
 
 ## Install or update a plugin
 
-Download the plugin's `.tar.gz` archive from a source you trust. Run
-`ms --install-plugin` in your terminal with the path to the archive.
-This example installs the [tutorial plugin](./writing-plugins.md).
+Only install plugins from authors you trust. To install the latest public
+release of a plugin from GitHub, use its repository name. For example,
+these commands install the [GitHub pickers](https://github.com/mitos-editor/github.ms)
+and [Go tests](https://github.com/mitos-editor/go.ms).
+
+```sh
+ms --install-plugin mitos-editor/github.ms
+ms --install-plugin mitos-editor/go.ms
+```
+
+You can also install a local archive, such as the
+[tutorial plugin](./writing-plugins.md).
 
 ```sh
 ms --install-plugin text-tools.tar.gz
 ```
 
-You should see `Installed plugin text-tools`. To update it, install the new
-archive the same way. If the update is [incompatible](./plugin-api.md#compatibility),
+To update a plugin, run the same command again with the repository name or
+the new archive. If the update is [incompatible](./plugin-api.md#compatibility),
 Mitos keeps the previous version.
 
-If Mitos is open, run `:plugin-reload text-tools` to load its commands and
-hooks. Use `:plugin-reload` for all plugins. Restart Mitos to pick up themes,
+If Mitos is open, run `:plugin-reload` to load new commands and hooks, or
+`:plugin-reload github` to reload just the GitHub plugin. Restart Mitos to pick up themes,
 language settings, or syntax highlighting.
 
 ## Run a command
 
 Mitos loads plugins in the background when it starts. Each plugin's commands
-appear as soon as it finishes loading. Type `:text-tools.` to see its commands
-or press `Space ?` to search the command palette.
+appear as soon as it finishes loading. Press `Space ?` to search the command
+palette or type the plugin name followed by a dot, such as `:github.`.
 
-Select a word with `miw` and run `:text-tools.wrap` to put brackets around
-it. Press `u` to undo.
+With the tutorial plugin installed, select a word with `miw` and run
+`:text-tools.wrap` to put brackets around it. Press `u` to undo.
 
 To [bind the command to a key](./remapping.md), run `:config-open` and add
 this binding to `config.toml`.

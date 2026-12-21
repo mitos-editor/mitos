@@ -19,9 +19,10 @@ cargo new --lib text-tools
 cd text-tools
 ```
 
-The directory name becomes the plugin name. Plugin and command names start
-with a lowercase letter and can contain lowercase ASCII letters, digits,
-and hyphens.
+The directory name becomes the plugin name. Mitos drops a trailing `.ms`,
+so `text-tools` and `text-tools.ms` both produce `text-tools`. Plugin and command
+names start with a lowercase letter and can contain lowercase ASCII letters,
+digits, and hyphens.
 
 Create `plugin.toml` next to `Cargo.toml` with this one line.
 
@@ -119,8 +120,11 @@ Cargo uses an underscore in `text_tools.wasm`. The second command converts
 it to `plugin.wasm`. Mitos packages that file and `plugin.toml` together.
 Choose a new archive name if `text-tools.tar.gz` already exists.
 
-[Install the archive](./plugins.md#install-or-update-a-plugin) or attach it
-to a release on GitHub.
+[Install the archive](./plugins.md#install-or-update-a-plugin) to try it.
+To share it on GitHub, create a public repository named `text-tools.ms` and
+attach `text-tools.tar.gz` to its latest release. People can then run
+`ms --install-plugin OWNER/text-tools.ms` with your GitHub username or
+organization in place of `OWNER`.
 
 ## Share a theme or language
 
