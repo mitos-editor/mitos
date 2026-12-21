@@ -1,52 +1,67 @@
 # Plugins
 
+Plugins add commands, themes, and language support to Mitos. Some also check
+your files when you open or save them. To make your own, start with
+[Write a plugin](./writing-plugins.md).
+
 > [!WARNING]
-> Plugins are experimental. Changes to the plugin API or package format may
-> break existing plugins.
+> Plugins are experimental. After updating Mitos, you may need a newer
+> version of a plugin.
 
-Plugins can add commands, themes, and language support to Mitos. A command
-might change selected text, run a test, or show problems in a file. Some
-plugins check files automatically when you open or save them.
+## Install or update a plugin
 
-## Install a plugin
+Download the plugin's `.tar.gz` archive from a source you trust. In your
+terminal, run `ms --install-plugin` with the path to the archive. This
+example installs the `text-tools` plugin from the [tutorial](./writing-plugins.md).
 
-1. Download the plugin's `.tar.gz` release archive.
-2. Run this in your terminal, using the name of the downloaded file.
+```sh
+ms --install-plugin text-tools.tar.gz
+```
 
-   ```sh
-   ms --install-plugin text-tools.tar.gz
-   ```
+You should see `Installed plugin text-tools`. Installing another archive with
+the same plugin name replaces the previous version.
 
-3. If Mitos is open, run `:plugin-reload` to make its commands available.
-   Restart Mitos to pick up themes, language settings, or syntax highlighting.
+If Mitos is already open, run `:plugin-reload text-tools` to load its commands
+and hooks. Use `:plugin-reload` to reload all installed plugins. Restart Mitos
+to pick up changes to themes, languages, or syntax highlighting.
 
-To update a plugin, install its new archive using the same command.
+## Run a command
 
-## Use a plugin
+Type `:text-tools.` to see the plugin's commands, or press `Space ?` to search
+the command palette. Command names start with the plugin name followed by a
+dot. For example, select a word with `miw` and run `:text-tools.wrap` to put
+brackets around it. Press `u` to undo the change.
 
-Plugin commands start with the package name. For example, a command called
-`wrap` from the `text-tools` package runs as `:text-tools.wrap`. Type the
-package name after `:` to see its available commands, or search for the command
-in the palette (`Space ?`). A command may require a particular type of file.
-Check the plugin's instructions for where to run it.
+To [bind the command to a key](./remapping.md), run `:config-open` and add
+the binding to `[keys.normal]` in `config.toml`.
 
-You can [bind a plugin command to a key](./remapping.md) by using its full name,
-including the leading `:`, in your keymap.
+```toml
+[keys.normal]
+F6 = ":text-tools.wrap"
+```
 
-To try an installed theme, run `:theme <name>`. To keep it, set `theme` in your
-[configuration](./themes.md). Mitos applies installed language definitions to
-matching files. If the plugin configures a language server, follow the plugin's
-instructions to install the server executable.
+Save the file and run `:config-reload`. Now pressing `F6` in normal mode wraps
+each selection. You can also give the command a
+[shorter name](./custom-commands.md) such as `:wrap`.
 
-Commands that run an external tool require a saved file and a
-[trusted workspace](./workspace-trust.md). Check the plugin's instructions for
-any tools it needs.
+If a command runs an external program, install the program, save your changes,
+and check [workspace trust](./workspace-trust.md). Only grant trust if you
+are comfortable running programs in that project.
+
+## Use a theme or language
+
+Run `:theme <name>` to try an installed theme. To keep it, set `theme` in
+[`config.toml`](./themes.md). Mitos uses installed language definitions when
+you open a matching file. If the plugin configures a language server, follow
+its instructions to install the server.
 
 ## Remove a plugin
 
-Delete its folder from `plugins/` in your [Mitos configuration
-directory](./editor.md). Run `:plugin-reload` to remove its commands from an
-open session, or restart Mitos to remove its themes and language settings.
-If you set a theme from the plugin in your configuration, choose another theme.
+Delete the plugin's folder from `plugins/` in your
+[Mitos configuration directory](./editor.md). For example, the default path
+for `text-tools` is `~/.config/mitos/plugins/text-tools/` on Linux and macOS
+or `%AppData%\mitos\plugins\text-tools\` on Windows.
 
-To build and share your own plugin, see [Write a plugin](./writing-plugins.md).
+Remove any keybindings or shortcuts that use the plugin and choose another
+theme if needed. Run `:plugin-reload` to remove its commands and hooks,
+or restart Mitos to remove its themes and languages too.

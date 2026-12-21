@@ -48,6 +48,7 @@
 - [Custom commands](./custom-commands.md)
 - [Plugins](./plugins.md)
   - [Write a plugin](./writing-plugins.md)
+  - [Plugin examples](./plugin-examples.md)
   - [Plugin API](./plugin-api.md)
 - [User-defined snippets](./snippets.md)
 - [Languages](./languages.md)

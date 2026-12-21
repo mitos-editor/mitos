@@ -1400,14 +1400,14 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
     TypableCommand {
         name: "plugin-reload",
         aliases: &[],
-        doc: "Reload all installed WASM plugins or replace one package by name.",
+        doc: "Reload commands and hooks for all installed plugins or one named plugin.",
         action: CommandAction::Committed(super::plugins::reload),
         args: CommandArgs::new(&[], &[completers::none]),
     },
     TypableCommand {
         name: "plugin-dev",
         aliases: &[],
-        doc: "Build and load a local Rust WASM plugin for this session.",
+        doc: "Build and load a Rust plugin from a directory for this session. Optionally supply a plugin name.",
         action: CommandAction::Committed(super::plugins::develop),
         args: CommandArgs::new(&[completers::directory], &[completers::none]),
     },
