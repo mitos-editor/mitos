@@ -26,7 +26,8 @@ permissions:
 
 jobs:
   test:
-    runs-on: ${{ matrix.os }}
+    # Keep the check name stable and use the same macOS runner pool as the build.
+    runs-on: ${{ matrix.os == 'macos-latest' && 'macos-15-intel' || matrix.os }}
     strategy:
       fail-fast: false
       matrix:
