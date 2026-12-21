@@ -4,7 +4,7 @@ use anyhow::{Context, Error, Result};
 use loader::VERSION_AND_GIT_HASH;
 use std::{ffi::OsString, io::IsTerminal};
 use term::application::{Application, StartupPlugins};
-use term::args::{Args, PluginArchive};
+use term::args::Args;
 use term::config::{Config, ConfigLoadError};
 
 fn setup_logging(verbosity: u64) -> Result<()> {
@@ -79,6 +79,10 @@ FLAGS:
                                    Package a plugin directory as a .tar.gz release
     --install-plugin <source>      Install or update a plugin from a local archive or
                                    a GitHub release (OWNER/NAME.ms)
+    --list-plugins                 List installed plugins and their sources
+    --inspect-plugin <name>        Check a plugin and show its commands and hooks
+    --update-plugin <name>         Update a plugin from its GitHub repository
+    --uninstall-plugin <name>      Remove an installed plugin
     -v                             Increase logging verbosity each use for up to 3 times
     --log <file>                   Specify a file to use for logging
                                    (default file: mitos.log in the cache directory)
@@ -120,20 +124,8 @@ FLAGS:
         return Ok(0);
     }
 
-    if let Some(operation) = args.plugin_archive {
-        match operation {
-            PluginArchive::Package { directory, output } => {
-                plugins::build_archive(&directory, &output)?;
-                println!("{}", output.display());
-            }
-            PluginArchive::Install { source } => {
-                let root = loader::config_dir().join("plugins");
-                let id =
-                    tokio::task::spawn_blocking(move || plugin_install::install(&source, &root))
-                        .await??;
-                println!("Installed plugin {id}");
-            }
-        }
+    if let Some(operation) = args.plugin_operation {
+        tokio::task::spawn_blocking(move || plugin_install::run(operation)).await??;
         return Ok(0);
     }
 

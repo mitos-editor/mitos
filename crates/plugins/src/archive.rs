@@ -9,7 +9,42 @@ use std::{
 use anyhow::{bail, ensure, Context as _, Result};
 use flate2::{read::GzDecoder, write::GzEncoder, Compression};
 
+use serde::{Deserialize, Serialize};
+
 use crate::{manifest, package_name, read_bounded, read_component, runtime, valid_identifier};
+
+const RECEIPT: &str = ".mitos-install.json";
+
+/// The public GitHub release that supplied an installed archive.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct Release {
+    pub repository: String,
+    pub tag: String,
+}
+
+#[derive(Deserialize, Serialize)]
+struct Receipt {
+    release: Option<Release>,
+    files: Vec<PathBuf>,
+}
+
+fn receipt(directory: &Path) -> Result<Option<Receipt>> {
+    let path = directory.join(RECEIPT);
+    if !path.try_exists()? {
+        return Ok(None);
+    }
+    ensure!(path.symlink_metadata()?.is_file(), "invalid plugin receipt");
+    Ok(Some(serde_json::from_slice(&read_bounded(
+        &path,
+        MAX_FILE_BYTES,
+    )?)?))
+}
+
+/// Archives installed before Mitos recorded release information have no known source.
+pub fn installed_release(root: &Path, id: &str) -> Result<Option<Release>> {
+    ensure!(valid_identifier(id), "invalid plugin package name");
+    Ok(receipt(&root.join(id))?.and_then(|receipt| receipt.release))
+}
 
 const MAX_FILES: usize = 512;
 const MAX_FILE_BYTES: u64 = 1024 * 1024;
@@ -58,15 +93,73 @@ pub fn install_archive(archive: &Path, root: &Path) -> Result<String> {
         file.metadata()?.len() <= MAX_STREAM_BYTES,
         "plugin archive is too large"
     );
-    install(file, root, None)
+    install(file, root, None, None)
 }
 
 /// Install a downloaded release only if it contains the requested plugin.
-pub fn install_release(reader: impl Read, root: &Path, expected: &str) -> Result<String> {
-    install(reader, root, Some(expected))
+pub fn install_release(
+    reader: impl Read,
+    root: &Path,
+    expected: &str,
+    release: Release,
+) -> Result<String> {
+    install(reader, root, Some(expected), Some(release))
 }
 
-fn install(reader: impl Read, root: &Path, expected: Option<&str>) -> Result<String> {
+fn lock(root: &Path, id: &str) -> Result<File> {
+    let locks = root.join(".install-locks");
+    fs::create_dir_all(&locks)?;
+    let lock = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(locks.join(id))?;
+    lock.try_lock()
+        .with_context(|| format!("another operation is updating '{id}'"))?;
+    Ok(lock)
+}
+
+// Never remove unrelated files, even if a source checkout has a plugin.toml.
+// Older installations have no receipt. Check their declared files without running setup.
+fn check_destination(directory: &Path) -> Result<()> {
+    ensure!(
+        directory.symlink_metadata()?.is_dir() && directory.join("plugin.toml").is_file(),
+        "destination is not an installed plugin"
+    );
+    let files = match receipt(directory)? {
+        Some(receipt) => receipt.files,
+        None => declared_files(directory)?.1,
+    };
+    let mut actual = list_files(directory, 0)?;
+    actual.retain(|file| file != Path::new(RECEIPT));
+    ensure!(
+        actual.iter().all(|file| files.contains(file)),
+        "{} contains extra files; move them before continuing",
+        directory.display()
+    );
+    Ok(())
+}
+
+pub fn uninstall(root: &Path, id: &str) -> Result<()> {
+    ensure!(valid_identifier(id), "invalid plugin package name");
+    let _lock = lock(root, id)?;
+    let directory = root.join(id);
+    check_destination(&directory).with_context(|| format!("cannot uninstall '{id}'"))?;
+    let staging = tempfile::Builder::new()
+        .prefix(".plugin-remove-")
+        .tempdir_in(root)?;
+    fs::rename(directory, staging.path().join(id))?;
+    staging.close()?;
+    Ok(())
+}
+
+fn install(
+    reader: impl Read,
+    root: &Path,
+    expected: Option<&str>,
+    release: Option<Release>,
+) -> Result<String> {
     fs::create_dir_all(root)?;
     let staging = tempfile::Builder::new()
         .prefix(".plugin-stage-")
@@ -85,25 +178,17 @@ fn install(reader: impl Read, root: &Path, expected: Option<&str>) -> Result<Str
         "plugin archive contains files outside its declared contributions"
     );
 
-    let locks = root.join(".install-locks");
-    fs::create_dir_all(&locks)?;
-    let lock = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(locks.join(&id))?;
-    lock.try_lock()
-        .with_context(|| format!("another install is updating '{id}'"))?;
-
+    // The receipt belongs to the installer. Archives cannot supply or override it.
+    fs::write(
+        directory.join(RECEIPT),
+        serde_json::to_vec(&Receipt { release, files })?,
+    )?;
+    let _lock = lock(root, &id)?;
     let destination = root.join(&id);
     let backup = staging.path().join(".previous");
     match destination.symlink_metadata() {
-        Ok(metadata) => {
-            ensure!(
-                metadata.is_dir() && destination.join("plugin.toml").is_file(),
-                "destination is not an installed plugin"
-            );
+        Ok(_) => {
+            check_destination(&destination)?;
             fs::rename(&destination, &backup)?;
         }
         Err(error) if error.kind() == io::ErrorKind::NotFound => (),
@@ -169,15 +254,22 @@ fn unpack(file: impl Read, staging: &Path) -> Result<String> {
 
 /// Find the declared files and validate a component by running its setup.
 fn package_files(directory: &Path) -> Result<(manifest::PackageManifest, Vec<PathBuf>)> {
+    let (package, files) = declared_files(directory)?;
+    if files.contains(&PathBuf::from("plugin.wasm")) {
+        let bytes = read_component(&directory.join("plugin.wasm"))?;
+        runtime::Runtime::compile(&runtime::engine()?, &bytes)
+            .and_then(|component| runtime::Runtime::initialize(&component))
+            .with_context(|| format!("loading plugin '{}'", package.id))?;
+    }
+    Ok((package, files))
+}
+
+fn declared_files(directory: &Path) -> Result<(manifest::PackageManifest, Vec<PathBuf>)> {
     let id = package_name(directory)?;
     let package = manifest::read_package(directory, id)?.context("missing plugin.toml")?;
     let mut files = vec![PathBuf::from("plugin.toml")];
     let component = directory.join("plugin.wasm");
     if component.try_exists()? {
-        let bytes = read_component(&component)?;
-        runtime::Runtime::compile(&runtime::engine()?, &bytes)
-            .and_then(|component| runtime::Runtime::initialize(&component))
-            .with_context(|| format!("loading plugin '{id}'"))?;
         files.push(PathBuf::from("plugin.wasm"));
     } else {
         ensure!(
@@ -250,7 +342,7 @@ fn list_files(root: &Path, depth: usize) -> Result<Vec<PathBuf>> {
             files.push(name);
         }
         ensure!(
-            files.len() <= MAX_FILES,
+            files.len() <= MAX_FILES + 1,
             "plugin package contains too many files"
         );
     }

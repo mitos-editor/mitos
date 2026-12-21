@@ -208,6 +208,13 @@ fn repository_suffix_is_only_removed_from_source_directory_names() -> anyhow::Re
     Ok(())
 }
 
+fn release() -> super::Release {
+    super::Release {
+        repository: "owner/example.ms".into(),
+        tag: "v1".into(),
+    }
+}
+
 #[test]
 fn release_must_match_the_repository_before_replacing_a_plugin() -> anyhow::Result<()> {
     let source = tempfile::tempdir()?;
@@ -217,15 +224,54 @@ fn release_must_match_the_repository_before_replacing_a_plugin() -> anyhow::Resu
     super::build_archive(&source.path().join("example.ms"), &archive)?;
     let download = || fs::File::open(&archive);
     assert_eq!(
-        super::install_release(download()?, installed.path(), "example")?,
+        super::install_release(download()?, installed.path(), "example", release())?,
         "example"
+    );
+    assert_eq!(
+        super::installed_release(installed.path(), "example")?,
+        Some(release())
     );
     let existing = installed.path().join("example/plugin.toml");
     fs::write(&existing, "previous")?;
-    let error = super::install_release(download()?, installed.path(), "other").unwrap_err();
+    let error =
+        super::install_release(download()?, installed.path(), "other", release()).unwrap_err();
     assert!(error.to_string().contains("expected plugin 'other'"));
     assert_eq!(fs::read_to_string(existing)?, "previous");
     assert!(!installed.path().join("other").exists());
+    assert_eq!(
+        super::installed_release(installed.path(), "example")?,
+        Some(release())
+    );
+    assert_eq!(super::installed_names(installed.path())?, ["example"]);
+    super::install_archive(&archive, installed.path())?;
+    assert_eq!(super::installed_release(installed.path(), "example")?, None);
+    super::uninstall(installed.path(), "example")?;
+    assert!(super::installed_names(installed.path())?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn plugin_management_preserves_source_trees_and_extra_files() -> anyhow::Result<()> {
+    let source = tempfile::tempdir()?;
+    let installed = tempfile::tempdir()?;
+    stage(source.path(), "example")?;
+    let archive = source.path().join("example.tar.gz");
+    super::build_archive(&source.path().join("example"), &archive)?;
+    stage(installed.path(), "example")?;
+    let extra = installed.path().join("example/Cargo.toml");
+    for _ in 0..2 {
+        fs::write(&extra, "local changes")?;
+        assert!(super::install_archive(&archive, installed.path()).is_err());
+        assert!(super::uninstall(installed.path(), "example").is_err());
+        assert_eq!(fs::read_to_string(&extra)?, "local changes");
+        fs::remove_file(&extra)?;
+        super::install_archive(&archive, installed.path())?;
+    }
+    assert!(super::uninstall(installed.path(), "../example").is_err());
+    let _lock = fs::File::open(installed.path().join(".install-locks/example"))?;
+    _lock.lock()?;
+    assert!(super::uninstall(installed.path(), "example").is_err());
+    assert!(installed.path().join("example/plugin.toml").exists());
     Ok(())
 }
 
@@ -242,7 +288,8 @@ fn release_download_size_includes_data_after_the_archive() -> anyhow::Result<()>
     let archive = source.path().join("example.tar.gz");
     super::build_archive(&source.path().join("example"), &archive)?;
     let oversized = fs::File::open(archive)?.chain(std::io::repeat(0).take(18 * 1024 * 1024));
-    let error = super::install_release(oversized, installed.path(), "example").unwrap_err();
+    let error =
+        super::install_release(oversized, installed.path(), "example", release()).unwrap_err();
     assert!(error.to_string().contains("too large"));
     assert_eq!(fs::read_to_string(previous)?, "previous");
     Ok(())
