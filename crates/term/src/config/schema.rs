@@ -127,6 +127,19 @@ pub struct ConfigRaw {
     #[cfg_attr(feature = "json-schema", schemars(with = "Option<TerminalConfig>"))]
     pub terminal: Option<toml::Value>,
     pub(super) commands: Option<Commands>,
+    /// Plugins declared in the user configuration.
+    #[serde(default)]
+    pub(super) plugins: BTreeMap<String, PluginConfig>,
+}
+
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct PluginConfig {
+    /// Public GitHub repository (OWNER/NAME.ms) to install with ms --sync-plugins.
+    pub source: String,
+    /// Exact GitHub release tag, including any leading v.
+    pub version: Option<String>,
 }
 
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]

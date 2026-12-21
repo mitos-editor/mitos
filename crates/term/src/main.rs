@@ -80,8 +80,9 @@ FLAGS:
     --install-plugin <source>      Install or update a plugin from a local archive or
                                    a GitHub release (OWNER/NAME.ms)
     --list-plugins                 List installed plugins and their sources
+    --sync-plugins                 Install missing plugins and apply version pins
     --inspect-plugin <name>        Check a plugin and show its commands and hooks
-    --update-plugin <name>         Update a plugin from its GitHub repository
+    --update-plugin <name>         Install the pinned or latest GitHub release
     --uninstall-plugin <name>      Remove an installed plugin
     -v                             Increase logging verbosity each use for up to 3 times
     --log <file>                   Specify a file to use for logging

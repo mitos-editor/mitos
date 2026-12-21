@@ -26,14 +26,38 @@ You can also install a local archive, such as the
 ms --install-plugin text-tools.tar.gz
 ```
 
+## Keep your plugin list in config.toml
+
+Add the repositories you trust to your [user configuration](./editor.md).
+Use the repository name without `.ms` as the table name.
+
+```toml
+[plugins.github]
+source = "mitos-editor/github.ms"
+version = "v0.1.0"
+
+[plugins.go]
+source = "mitos-editor/go.ms"
+```
+
+Run `ms --sync-plugins` on each computer. In this example, Mitos installs
+the GitHub plugin at `v0.1.0`, even if you have a newer release. It installs
+the latest Go plugin only if it's missing.
+
+To pin a plugin, copy the exact release tag from GitHub, including any
+leading `v`. Change `version` and run sync again to switch releases.
+If a name is taken by a different source, Mitos asks you to check it first.
+Opening a project never installs plugins.
+
 ## Check or update a plugin
 
 Run `ms --list-plugins` to see installed names, GitHub repositories and release
 tags. Listing plugins doesn't run them. To check for loading errors and see
 the commands and hooks a plugin registers, run `ms --inspect-plugin github`.
 
-Run `ms --update-plugin github` to get its latest release. For a local
-archive or an older installation with an unknown source, run
+Run `ms --update-plugin github` to install the pinned release. Remove
+`version` first to get the latest release. For a local archive or an
+older installation with an unknown source, run
 `ms --install-plugin` again with a new archive or repository name.
 If the update fails, Mitos keeps the previous installation.
 
@@ -74,6 +98,7 @@ a matching file. You may need to install a language server separately.
 
 ## Remove a plugin
 
+Remove the plugin's entry from your config so sync won't reinstall it.
 Run `ms --uninstall-plugin github`. If you've added files to the plugin
 directory, move them elsewhere first.
 

@@ -1,7 +1,7 @@
 //! Parse and compose user and workspace layers without filesystem effects.
 use super::{keymaps::resolve_keymaps, Config, ConfigRaw, EditorSettings};
 use loader::config::migration;
-use std::{fmt::Display, io::Error as IOError};
+use std::{collections::BTreeMap, fmt::Display, io::Error as IOError};
 use toml::de::Error as TomlError;
 
 #[derive(Debug)]
@@ -60,7 +60,34 @@ fn settings_from_sources(
     editor.try_into().map_err(ConfigLoadError::BadConfig)
 }
 
+/// Installation instructions from the user file, separate from a plugin's own settings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PluginSource {
+    pub repository: String,
+    pub version: Option<String>,
+}
+
 impl Config {
+    /// Sync and update read only the selected user file, never a workspace.
+    pub fn plugin_sources(source: &str) -> Result<BTreeMap<String, PluginSource>, ConfigLoadError> {
+        let config = parse_source(source)?;
+        let sources = config
+            .plugins
+            .iter()
+            .map(|(id, plugin)| {
+                (
+                    id.clone(),
+                    PluginSource {
+                        repository: plugin.source.clone(),
+                        version: plugin.version.clone(),
+                    },
+                )
+            })
+            .collect();
+        Self::from_layers(Ok(config), Ok(ConfigRaw::default()))?;
+        Ok(sources)
+    }
+
     pub fn editor_settings(&self) -> EditorSettings {
         EditorSettings {
             editor: self.editor.clone(),

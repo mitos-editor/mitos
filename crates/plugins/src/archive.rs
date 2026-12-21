@@ -93,7 +93,15 @@ pub fn install_archive(archive: &Path, root: &Path) -> Result<String> {
         file.metadata()?.len() <= MAX_STREAM_BYTES,
         "plugin archive is too large"
     );
-    install(file, root, None, None)
+    install(file, root, None, None, InstallMode::Replace)
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum InstallMode {
+    Replace,
+    Missing,
+    /// Only replace the release we saw before starting the download.
+    Update(Release),
 }
 
 /// Install a downloaded release only if it contains the requested plugin.
@@ -102,8 +110,9 @@ pub fn install_release(
     root: &Path,
     expected: &str,
     release: Release,
+    mode: InstallMode,
 ) -> Result<String> {
-    install(reader, root, Some(expected), Some(release))
+    install(reader, root, Some(expected), Some(release), mode)
 }
 
 fn lock(root: &Path, id: &str) -> Result<File> {
@@ -122,14 +131,14 @@ fn lock(root: &Path, id: &str) -> Result<File> {
 
 // Never remove unrelated files, even if a source checkout has a plugin.toml.
 // Older installations have no receipt. Check their declared files without running setup.
-fn check_destination(directory: &Path) -> Result<()> {
+fn check_destination(directory: &Path) -> Result<Option<Release>> {
     ensure!(
         directory.symlink_metadata()?.is_dir() && directory.join("plugin.toml").is_file(),
         "destination is not an installed plugin"
     );
-    let files = match receipt(directory)? {
-        Some(receipt) => receipt.files,
-        None => declared_files(directory)?.1,
+    let (files, release) = match receipt(directory)? {
+        Some(receipt) => (receipt.files, receipt.release),
+        None => (declared_files(directory)?.1, None),
     };
     let mut actual = list_files(directory, 0)?;
     actual.retain(|file| file != Path::new(RECEIPT));
@@ -138,7 +147,7 @@ fn check_destination(directory: &Path) -> Result<()> {
         "{} contains extra files; move them before continuing",
         directory.display()
     );
-    Ok(())
+    Ok(release)
 }
 
 pub fn uninstall(root: &Path, id: &str) -> Result<()> {
@@ -159,6 +168,7 @@ fn install(
     root: &Path,
     expected: Option<&str>,
     release: Option<Release>,
+    mode: InstallMode,
 ) -> Result<String> {
     fs::create_dir_all(root)?;
     let staging = tempfile::Builder::new()
@@ -188,10 +198,20 @@ fn install(
     let backup = staging.path().join(".previous");
     match destination.symlink_metadata() {
         Ok(_) => {
-            check_destination(&destination)?;
+            ensure!(mode != InstallMode::Missing, "plugin '{id}' already exists");
+            let installed = check_destination(&destination)?;
+            if let InstallMode::Update(previous) = mode {
+                ensure!(
+                    installed == Some(previous),
+                    "plugin '{id}' changed during download, try again"
+                );
+            }
             fs::rename(&destination, &backup)?;
         }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => (),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => ensure!(
+            !matches!(mode, InstallMode::Update(_)),
+            "plugin '{id}' was removed during download"
+        ),
         Err(error) => return Err(error.into()),
     }
     if let Err(error) = fs::rename(&directory, &destination) {

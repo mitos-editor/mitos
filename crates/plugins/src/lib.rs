@@ -26,7 +26,8 @@ use std::{
 use anyhow::{ensure, Context as _, Result};
 
 pub use archive::{
-    build_archive, install_archive, install_release, installed_release, uninstall, Release,
+    build_archive, install_archive, install_release, installed_release, uninstall, InstallMode,
+    Release,
 };
 pub use assets::Assets;
 pub use context::{DocumentContext, ExecutionContext, SyntaxProvider};
