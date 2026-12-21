@@ -1,0 +1,31 @@
+name: Plugin SDK
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - crates/plugin-sdk/**
+      - Cargo.toml
+      - Cargo.lock
+      - .github/workflows/plugin-sdk.yml
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup target add wasm32-unknown-unknown
+      - name: Build the packaged SDK and extract its interface
+        run: |
+          cargo package --locked -p mitos-plugin --target wasm32-unknown-unknown
+          cp target/package/mitos-plugin-*/wit/plugin.wit target/package/plugin.wit
+          cmp crates/plugin-sdk/wit/plugin.wit target/package/plugin.wit
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mitos-plugin
+          path: |
+            target/package/*.crate
+            target/package/plugin.wit
+          if-no-files-found: error

@@ -2,6 +2,7 @@
 name = "mitos-plugin"
 description = "Rust SDK for Mitos WebAssembly plugins"
 version = "0.1.0"
+include = ["src/**", "wit/**", "README.md"]
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
