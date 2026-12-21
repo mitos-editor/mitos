@@ -513,6 +513,9 @@ impl PaneRenderer {
             overlays.push(overlay);
         }
 
+        if doc.is_live() {
+            doc.source().plugin_highlights(theme, &mut overlays);
+        }
         overlays.push(highlights::overlay_highlights(layout, ranges));
 
         // Diagnostics and search matches take precedence over symbol references.

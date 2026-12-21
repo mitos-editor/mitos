@@ -217,6 +217,10 @@ impl editor_bindings::Host for PluginState {
         self.executing()?.workspace_root().map_err(host_error)
     }
 
+    fn set_decorations(&mut self, items: Vec<editor_bindings::Decoration>) -> Result<(), String> {
+        self.executing()?.set_decorations(items).map_err(host_error)
+    }
+
     fn set_diagnostics(
         &mut self,
         findings: Vec<editor_bindings::Diagnostic>,

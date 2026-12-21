@@ -189,6 +189,22 @@ busy. Document hooks can read the focused selection. A `DocumentClose`
 hook can still read the final text. Use `on_config_change` to refresh
 settings and `on_workspace_close` when switching to another workspace.
 
+## Decorate text
+
+Use theme names to highlight ranges, add text between characters or put
+a one-cell marker beside a line. Offsets count characters from zero.
+
+```rust,ignore
+ctx.set_decorations(&[
+    Decoration::highlight(0..3, "warning"),
+    Decoration::virtual_text(3, " needs review", "comment"),
+    Decoration::gutter(0, '!', "warning"),
+])?;
+```
+
+A new batch replaces the current callback’s decorations in that document.
+Pass `&[]` to clear them. Mitos also clears them on edits and plugin reload.
+
 ## Diagnostics
 
 Use `Diagnostic::error`, `warning`, `info`, or `hint` with a document range and

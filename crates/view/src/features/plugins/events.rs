@@ -35,6 +35,7 @@ pub(crate) fn register_hooks(events: &event::EventHub) -> Changes {
     let changes = Changes::default();
     let pending = changes.clone();
     event::register_hook!(events => move |event: &mut DocumentDidChange<'_>| {
+        event.doc.plugin_decorations.clear();
         pending.push(event.doc.id(), PluginEvent::DocumentChange);
         Ok(())
     });

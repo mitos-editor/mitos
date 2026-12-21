@@ -5,8 +5,8 @@ use crate::{
 };
 
 pub use editor::{
-    Diagnostic, DocumentInfo as BufferMetadata, FilePosition, Location, Position, Range, Selection,
-    SelectionRange, Severity, TextEdit,
+    Decoration, Diagnostic, DocumentInfo as BufferMetadata, FilePosition, Location, Position,
+    Range, Selection, SelectionRange, Severity, TextEdit,
 };
 pub use process::{OutputMode, ProcessOptions, ProcessOutput};
 pub use syntax::{SyntaxNode, SyntaxTag};
@@ -50,6 +50,32 @@ impl Selection {
     }
 }
 
+impl Decoration {
+    pub fn highlight(span: impl Into<Range>, scope: &str) -> Self {
+        Self {
+            kind: editor::DecorationKind::Highlight,
+            span: span.into(),
+            scope: scope.into(),
+            text: String::new(),
+        }
+    }
+    pub fn virtual_text(offset: u32, text: &str, scope: &str) -> Self {
+        Self {
+            kind: editor::DecorationKind::VirtualText,
+            span: (offset..offset).into(),
+            scope: scope.into(),
+            text: text.into(),
+        }
+    }
+    pub fn gutter(offset: u32, marker: char, scope: &str) -> Self {
+        Self {
+            kind: editor::DecorationKind::Gutter,
+            span: (offset..offset).into(),
+            scope: scope.into(),
+            text: marker.to_string(),
+        }
+    }
+}
 impl Diagnostic {
     fn document(range: impl Into<Range>, severity: Severity, message: impl Into<String>) -> Self {
         Self {
@@ -250,6 +276,9 @@ impl PickerContext {
 }
 
 impl_context!(CommandContext, DocumentContext => {
+    /// Replace the plugin's document decorations until the next edit.
+    pub fn set_decorations(&self,items:&[Decoration])->Result{editor::set_decorations(items)}
+
     /// The editor mode for a focused view.
     pub fn mode(&self)->Option<String>{editor::mode()}
 

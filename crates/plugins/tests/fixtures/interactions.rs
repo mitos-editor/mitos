@@ -1,6 +1,15 @@
 use mitos_plugin::Plugin;
 
 fn setup(editor: &mut Plugin) {
+    editor.command("decorate", "Mark first word", |ctx, _| {
+        use mitos_plugin::Decoration;
+        ctx.set_decorations(&[
+            Decoration::highlight(0..3, "warning"),
+            Decoration::gutter(0, '!', "error"),
+            Decoration::virtual_text(3, " review", "comment"),
+        ])
+    });
+
     use mitos_plugin::{PickerAction, PickerItem, RowOptions};
     let issues = editor.picker(
         "issues",

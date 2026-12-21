@@ -408,12 +408,21 @@ fn diagnostics_or_breakpoints<'doc>(
     let mut breakpoints = breakpoints(editor, doc, view, theme, is_focused);
     let mut execution_pause_indicator = execution_pause_indicator(editor, doc, theme, is_focused);
     let mut lenses = code_lens(editor, doc, theme);
+    let markers = doc.is_live().then(|| doc.source());
 
     Box::new(move |line, selected, first_visual_line: bool, out| {
         execution_pause_indicator(line, selected, first_visual_line, out)
             .or_else(|| breakpoints(line, selected, first_visual_line, out))
             .or_else(|| diagnostics(line, selected, first_visual_line, out))
             .or_else(|| lenses(line, selected, first_visual_line, out))
+            .or_else(|| {
+                if !first_visual_line {
+                    return None;
+                }
+                let (text, style) = markers?.plugin_marker(line, &editor.theme)?;
+                out.push_str(text);
+                Some(style)
+            })
     })
 }
 

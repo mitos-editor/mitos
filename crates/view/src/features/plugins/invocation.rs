@@ -304,6 +304,12 @@ impl Editor {
                 background_processes,
             )?;
         }
+        if let Some(items) = output.decorations
+            && let Some(id) = document
+            && let Some(doc) = self.document_mut(id)
+        {
+            doc.set_plugin_decorations(&target.name, items);
+        }
         let refresh_view = match effect {
             Some(DocumentEffect::Diagnostics(update)) => {
                 self.publish_plugin_diagnostics(&target, document, update, files);

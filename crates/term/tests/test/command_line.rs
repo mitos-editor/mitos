@@ -1686,3 +1686,22 @@ async fn wasm_picker_columns_pages_and_actions() -> anyhow::Result<()> {
     assert!(screen(&app).contains("Copy title"), "{}", screen(&app));
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn wasm_decorations_clear_after_editing() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    install_plugin(
+        root.path(),
+        "notes",
+        include_bytes!("../../../plugins/tests/fixtures/interactions.wasm"),
+    )?;
+    let mut app = AppBuilder::new().build()?;
+    load_plugins(&mut app, root.path()).await?;
+    keys(&mut app, "ione<esc>").await?;
+    keys(&mut app, ":notes.decorate<ret>").await?;
+    assert!(screen(&app).contains("review"), "{}", screen(&app));
+    assert_eq!(view::current_ref!(&app.editor).1.text(), "one\n");
+    keys(&mut app, "itwo<esc>").await?;
+    assert!(!screen(&app).contains("review"));
+    Ok(())
+}
