@@ -68,9 +68,15 @@ Run `:config-reload` to apply settings to new commands, hooks and pickers.
 
 ## Check or update a plugin
 
+Run `:plugins` in Mitos and type a plugin name to find it. The preview
+shows its commands, hooks, language features and any loading errors.
+Press Enter to reload that plugin. If the reload fails, the previous
+version keeps working. Restart Mitos to pick up themes, language settings
+or syntax highlighting.
+
 Run `ms --list-plugins` to see installed names, GitHub repositories and release
 tags. Listing plugins doesn't run them. To check for loading errors and see
-the commands and hooks a plugin registers, run `ms --inspect-plugin github`.
+what a plugin provides, run `ms --inspect-plugin github`.
 
 Run `ms --update-plugin github` to install the pinned release. Remove
 `version` first to get the latest release. For a local archive or an
@@ -78,9 +84,8 @@ older installation with an unknown source, run
 `ms --install-plugin` again with a new archive or repository name.
 If the update fails, Mitos keeps the previous installation.
 
-If Mitos is open, run `:plugin-reload` to load new commands and hooks, or
-`:plugin-reload github` to reload just the GitHub plugin. Restart Mitos to pick up themes,
-language settings, or syntax highlighting.
+If Mitos is open, run `:plugin-reload` to reload all plugins, or
+`:plugin-reload github` to reload just the GitHub plugin.
 
 ## Run a command
 
@@ -120,5 +125,5 @@ Run `ms --uninstall-plugin github`. If you've added files to the plugin
 directory, move them elsewhere first.
 
 Remove any shortcuts that use the plugin and choose another theme if needed.
-Run `:plugin-reload` to remove its commands and hooks, or restart Mitos to
+Run `:plugin-reload` to remove its features, or restart Mitos to
 remove its themes and languages too.

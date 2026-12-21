@@ -27,11 +27,20 @@ pub(crate) use events::{register_hooks, Changes};
 pub use invocation::{FinishedPlugin, PluginOutcome, PluginTask};
 pub use picker::PluginPicker;
 
+/// Active registrations for one installed plugin.
+pub struct PluginDetails<'a> {
+    pub commands: Vec<(&'a str, &'a str)>,
+    pub providers: Vec<&'a plugins::Provider>,
+    pub hooks: Vec<&'a str>,
+    pub load_error: Option<&'a str>,
+}
+
 /// One editor owns the catalog and all work derived from it.
 #[derive(Default)]
 pub(crate) struct State {
     registry: Plugins,
     provider_tasks: std::sync::Arc<()>,
+    load_errors: BTreeMap<String, String>,
     events: events::PendingEvents,
     background: background::BackgroundJobs,
     jobs: BTreeMap<String, Job>,
@@ -87,6 +96,42 @@ impl Editor {
         self.plugins.registry.hooks()
     }
 
+    /// Report active registrations even when the last reload failed.
+    pub fn plugin_details(&self, id: &str) -> PluginDetails<'_> {
+        PluginDetails {
+            commands: self
+                .plugin_commands()
+                .iter()
+                .filter(|(name, _)| plugins::belongs_to_package(name, id))
+                .map(|(name, command)| (name.as_str(), command.description.as_str()))
+                .collect(),
+            providers: self
+                .plugin_providers()
+                .iter()
+                .filter(|(name, _)| plugins::belongs_to_package(name, id))
+                .map(|(_, provider)| provider.as_ref())
+                .collect(),
+            hooks: self
+                .plugin_hooks()
+                .keys()
+                .filter(|name| plugins::belongs_to_package(name, id))
+                .map(String::as_str)
+                .collect(),
+            load_error: self.plugins.load_errors.get(id).map(String::as_str),
+        }
+    }
+
+    pub fn report_plugin_load_error(&mut self, error: anyhow::Error) {
+        let message = format!("{error:#}");
+        if let Some(component) = error.downcast_ref::<plugins::InstalledComponent>() {
+            self.plugins
+                .load_errors
+                .insert(component.id().to_owned(), message.clone());
+        }
+        log::warn!("Plugins: {message}");
+        self.set_error(|| format!("Plugins: {message}"));
+    }
+
     /// Get a loader that can prepare packages off the editor thread before replacement.
     pub fn plugin_package_loader(&self) -> Result<plugins::PackageLoader> {
         self.plugins.registry.package_loader()
@@ -110,14 +155,12 @@ impl Editor {
                     .send(move |editor| match result {
                         Ok(package) => {
                             let id = package.id().to_owned();
+                            editor.plugins.load_errors.remove(&id);
                             editor.plugins.registry.replace_package(package);
                             editor.queue_workspace_plugin_hooks(Some(&id));
                             editor.queue_open_documents(Some(&id));
                         }
-                        Err(error) => {
-                            log::warn!("Plugins: {error:#}");
-                            editor.set_error(|| format!("Plugins: {error:#}"));
-                        }
+                        Err(error) => editor.report_plugin_load_error(error),
                     })
                     .await;
             }
@@ -128,6 +171,7 @@ impl Editor {
     /// Replace a validated package, clearing its old jobs and findings before queueing workspace hooks.
     pub fn set_plugin_package(&mut self, package: plugins::PreparedPackage) {
         let id = package.id().to_owned();
+        self.plugins.load_errors.remove(&id);
         self.plugins.events.remove_package(&id);
         self.plugins.background.remove_package(&id);
         if self
@@ -155,6 +199,7 @@ impl Editor {
     /// Replace the live catalog and reset plugin work. Theme and language loaders
     /// use the resources selected at startup.
     pub fn set_plugins(&mut self, plugins: plugins::PreparedPlugins) {
+        self.plugins.load_errors.clear();
         self.plugins.events.clear();
         self.plugins.background.clear();
         self.plugins.picker = None;
