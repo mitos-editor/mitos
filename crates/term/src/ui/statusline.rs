@@ -3,7 +3,6 @@ use editor_core::indent::IndentStyle;
 use editor_core::search::statistics::Count;
 use editor_core::{coords_at_pos, encoding, Position};
 
-use lsp_client::lsp::DiagnosticSeverity;
 use theme::icons::ICONS;
 use theme::Style;
 use view::document::DEFAULT_LANGUAGE_NAME;
@@ -11,7 +10,7 @@ use view::graphics::RectExt as _;
 use view::{document::Mode, graphics::Rect, Document, Editor, View};
 
 use crate::{compositor::DrawContext, ui::ProgressSpinners};
-use std::{borrow::Cow, collections::HashSet, path::Path};
+use std::{borrow::Cow, path::Path};
 use tokio::time::Instant;
 
 use editor_config::StatusLineElement as StatusLineElementID;
@@ -361,75 +360,38 @@ fn render_lsp_spinner(context: &mut RenderContext<'_>) {
 }
 
 fn render_diagnostics(context: &mut RenderContext<'_>) {
-    use ::diagnostics::Severity;
-    let (hints, info, warnings, errors) =
-        context
-            .doc
-            .diagnostics()
-            .iter()
-            .fold((0, 0, 0, 0), |mut counts, diag| {
-                match diag.severity {
-                    Some(Severity::Hint) | None => counts.0 += 1,
-                    Some(Severity::Info) => counts.1 += 1,
-                    Some(Severity::Warning) => counts.2 += 1,
-                    Some(Severity::Error) => counts.3 += 1,
-                }
-                counts
-            });
-
+    let counts = diagnostic_counts(context.doc.diagnostics().iter().map(|diag| diag.severity));
     render_diagnostic_counts(
         context,
-        (hints, info, warnings, errors),
+        counts,
         &context.editor.config().statusline.diagnostics,
         "",
     );
 }
 
 fn render_workspace_diagnostics(context: &mut RenderContext<'_>) {
-    use ::diagnostics::Severity;
-    let editor = context.editor;
-    let (mut hints, mut info, mut warnings, mut errors) = (0u32, 0u32, 0u32, 0u32);
-
-    // Open documents carry diagnostics from every provider (spelling included), edit-mapped.
-    for doc in editor.documents() {
-        for diag in doc.diagnostics() {
-            match diag.severity {
-                Some(Severity::Warning) => warnings += 1,
-                Some(Severity::Error) => errors += 1,
-                Some(Severity::Info) => info += 1,
-                Some(Severity::Hint) | None => hints += 1,
-            }
-        }
-    }
-
-    // The store additionally holds LSP diagnostics for files which are not currently open.
-    let open_paths: HashSet<&Path> = editor.documents().filter_map(|doc| doc.path()).collect();
-    for (uri, diags) in editor.diagnostics() {
-        if uri.as_path().is_some_and(|path| open_paths.contains(path)) {
-            continue;
-        }
-        for (diag, _) in diags {
-            // PERF: For large workspace diagnostics, this loop can be very tight.
-            //
-            // Most often the diagnostics will be for warnings and errors.
-            // Errors should tend to be fixed fast, leaving warnings as the most common.
-            match diag.severity {
-                Some(DiagnosticSeverity::WARNING) => warnings += 1,
-                Some(DiagnosticSeverity::ERROR) => errors += 1,
-                Some(DiagnosticSeverity::HINT) => hints += 1,
-                Some(DiagnosticSeverity::INFORMATION) => info += 1,
-                // Fallback to `hint`.
-                _ => hints += 1,
-            }
-        }
-    }
-
+    let counts = diagnostic_counts(context.editor.workspace_diagnostic_severities());
     render_diagnostic_counts(
         context,
-        (hints, info, warnings, errors),
+        counts,
         &context.editor.config().statusline.workspace_diagnostics,
         " W ",
     );
+}
+
+fn diagnostic_counts(
+    severities: impl Iterator<Item = Option<::diagnostics::Severity>>,
+) -> (u32, u32, u32, u32) {
+    use ::diagnostics::Severity;
+    severities.fold((0, 0, 0, 0), |mut counts, severity| {
+        match severity {
+            Some(Severity::Hint) | None => counts.0 += 1,
+            Some(Severity::Info) => counts.1 += 1,
+            Some(Severity::Warning) => counts.2 += 1,
+            Some(Severity::Error) => counts.3 += 1,
+        }
+        counts
+    })
 }
 
 fn render_diagnostic_counts(

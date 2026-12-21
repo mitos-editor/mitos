@@ -23,11 +23,8 @@ impl CustomCommands {
         self.0.get(name)
     }
 
-    pub fn visible_names(&self) -> impl Iterator<Item = &str> {
-        self.0
-            .values()
-            .filter(|command| !command.hidden)
-            .map(|command| command.name.as_str())
+    pub fn visible(&self) -> impl Iterator<Item = &CustomCommand> {
+        self.0.values().filter(|command| !command.hidden)
     }
 }
 

@@ -1,0 +1,428 @@
+//! Validate guest requests against the invocation's snapshot and stage editor effects.
+
+use anyhow::{ensure, Context as _, Result};
+use editor_core::{Range, Rope, Selection, Transaction};
+
+use crate::{
+    picker::{validate_spec, PickerSpec},
+    runtime::editor_bindings::{self as api, BufferMetadata, Diagnostic, Location},
+    tool::validate_process,
+    BackgroundProcess, BufferFinding, CommandOutput, DiagnosticUpdate, DocumentEffect, FileFinding,
+    PluginEvent, ProcessOptions, ProcessOutput, RunProcess, SyntaxNode, SyntaxTag, MAX_SELECTIONS,
+    MAX_STATUS_BYTES, MAX_TEXT_BYTES,
+};
+
+const MAX_DIAGNOSTICS: usize = 256;
+const MAX_BACKGROUND_PROCESSES: usize = 4;
+
+/// Read a syntax tree captured with the document snapshot.
+pub trait SyntaxProvider: Send {
+    fn tag_at_cursor(
+        &self,
+        text: editor_core::RopeSlice<'_>,
+        cursor: usize,
+        kind: &str,
+        pattern: &regex::Regex,
+    ) -> Option<SyntaxTag>;
+    fn syntax_path(&self, text: editor_core::RopeSlice<'_>, offset: usize) -> Vec<SyntaxNode>;
+}
+
+/// The triggering document as it was when the callback was prepared.
+pub struct DocumentContext {
+    pub text: Rope,
+    /// Selections from the active view, supplied for interactive commands.
+    pub selection: Option<Selection>,
+    pub language: Option<String>,
+    pub file_name: Option<String>,
+    pub binary: bool,
+    pub syntax: Option<Box<dyn SyntaxProvider>>,
+}
+
+/// Owned context and host tool callbacks supplied by the editor for one invocation.
+pub struct ExecutionContext {
+    pub document: Option<DocumentContext>,
+    pub workspace: Option<String>,
+    pub workspace_trusted: bool,
+    pub run_process: Box<RunProcess>,
+}
+
+/// The snapshot, cached selections, and effects collected during a single callback.
+pub(super) struct Execution {
+    context: ExecutionContext,
+    event: Option<PluginEvent>,
+    selections: Option<Vec<String>>,
+    ran_process: bool,
+    output: CommandOutput,
+}
+
+impl Execution {
+    pub fn new(context: ExecutionContext, event: Option<PluginEvent>) -> Self {
+        Self {
+            context,
+            event,
+            selections: None,
+            ran_process: false,
+            output: CommandOutput::default(),
+        }
+    }
+
+    fn is_command(&self) -> bool {
+        self.event.is_none()
+            && self
+                .context
+                .document
+                .as_ref()
+                .is_some_and(|doc| doc.selection.is_some())
+    }
+
+    fn command_document(&self) -> Result<(&DocumentContext, &Selection)> {
+        let doc = self
+            .context
+            .document
+            .as_ref()
+            .context("this invocation has no document")?;
+        ensure!(self.event.is_none(), "only commands have selections");
+        let selection = doc
+            .selection
+            .as_ref()
+            .context("this invocation has no selections")?;
+        ensure!(!doc.binary, "plugins require a text document");
+        Ok((doc, selection))
+    }
+
+    pub fn selection(&self) -> Result<api::Selection> {
+        let (_, selection) = self.command_document()?;
+        ensure!(
+            selection.len() <= MAX_SELECTIONS,
+            "too many plugin selections"
+        );
+        let ranges = selection
+            .iter()
+            .map(|range| {
+                Ok(api::SelectionRange {
+                    anchor: range.anchor.try_into()?,
+                    head: range.head.try_into()?,
+                })
+            })
+            .collect::<Result<_>>()?;
+        Ok(api::Selection {
+            ranges,
+            primary: selection.primary_index() as u32,
+        })
+    }
+
+    pub fn cursor(&self) -> Result<u32> {
+        let (doc, selection) = self.command_document()?;
+        Ok(selection.primary().cursor(doc.text.slice(..)).try_into()?)
+    }
+
+    pub fn tag_at_cursor(&self, kind: &str, name_pattern: &str) -> Result<Option<SyntaxTag>> {
+        let (doc, selection) = self.command_document()?;
+        ensure!(
+            !kind.is_empty()
+                && kind.len() <= MAX_STATUS_BYTES
+                && name_pattern.len() <= MAX_STATUS_BYTES,
+            "invalid syntax tag selector"
+        );
+        let pattern = regex::Regex::new(name_pattern).context("invalid syntax tag name pattern")?;
+        let text = doc.text.slice(..);
+        Ok(doc.syntax.as_ref().and_then(|syntax| {
+            syntax.tag_at_cursor(text, selection.primary().cursor(text), kind, &pattern)
+        }))
+    }
+
+    pub fn syntax_path(&self, offset: usize) -> Result<Vec<SyntaxNode>> {
+        let (doc, _) = self.command_document()?;
+        ensure!(
+            offset <= doc.text.len_chars(),
+            "syntax offset is out of bounds"
+        );
+        Ok(doc
+            .syntax
+            .as_ref()
+            .map(|syntax| syntax.syntax_path(doc.text.slice(..), offset))
+            .unwrap_or_default())
+    }
+
+    fn check_document_effect(&self) -> Result<()> {
+        ensure!(
+            self.output.document.is_none(),
+            "a callback can queue only one edit, selection change or diagnostic batch"
+        );
+        Ok(())
+    }
+
+    pub fn set_selection(&mut self, value: api::Selection) -> Result<()> {
+        self.check_document_effect()?;
+        let (doc, _) = self.command_document()?;
+        let primary = value.primary as usize;
+        ensure!(
+            value.ranges.len() <= MAX_SELECTIONS && primary < value.ranges.len(),
+            "invalid plugin selection size or primary index"
+        );
+        let mut previous: Option<Range> = None;
+        let ranges = value
+            .ranges
+            .into_iter()
+            .map(|range| {
+                let range = Range::new(range.anchor as usize, range.head as usize);
+                ensure!(
+                    range.to() <= doc.text.len_chars()
+                        && range.grapheme_aligned(doc.text.slice(..)) == range,
+                    "plugin selection must be on grapheme boundaries within the document"
+                );
+                ensure!(
+                    previous
+                        .is_none_or(|prev| prev.from() < range.from() && !prev.overlaps(&range)),
+                    "plugin selections must be ordered and disjoint"
+                );
+                previous = Some(range);
+                Ok(range)
+            })
+            .collect::<Result<_>>()?;
+        self.output.document = Some(DocumentEffect::SetSelection(Selection::new(
+            ranges, primary,
+        )));
+        Ok(())
+    }
+
+    pub fn edit(&mut self, edits: Vec<api::TextEdit>) -> Result<()> {
+        self.check_document_effect()?;
+        let (doc, _) = self.command_document()?;
+        ensure!(
+            !edits.is_empty() && edits.len() <= MAX_SELECTIONS,
+            "invalid plugin edit count"
+        );
+        let mut previous_end = 0;
+        let mut bytes = 0;
+        for edit in &edits {
+            let api::Range { start, end } = edit.range;
+            ensure!(
+                previous_end <= start && start <= end && end as usize <= doc.text.len_chars(),
+                "plugin edits must be ordered, non-overlapping and within the document"
+            );
+            previous_end = end;
+            bytes += edit.text.len();
+            ensure!(
+                bytes <= MAX_TEXT_BYTES,
+                "plugin edits exceed their byte limit"
+            );
+        }
+        let changes = edits.into_iter().map(|edit| {
+            (
+                edit.range.start as usize,
+                edit.range.end as usize,
+                (!edit.text.is_empty()).then(|| edit.text.into()),
+            )
+        });
+        self.output.document = Some(DocumentEffect::Edit(Transaction::change(
+            &doc.text, changes,
+        )));
+        Ok(())
+    }
+
+    /// Reuse the same nonempty selections for reads and replacement validation.
+    fn selected_text(&mut self) -> Result<&Vec<String>> {
+        if self.selections.is_none() {
+            let (doc, selection) = self.command_document()?;
+            let mut selected = Vec::new();
+            let mut bytes_remaining = MAX_TEXT_BYTES;
+            for range in selection.iter().filter(|range| !range.is_empty()) {
+                let text = range.slice(doc.text.slice(..));
+                ensure!(
+                    selected.len() < MAX_SELECTIONS && text.len() <= bytes_remaining,
+                    "too much selected text for a plugin"
+                );
+                bytes_remaining -= text.len();
+                selected.push(text.to_string());
+            }
+            self.selections = Some(selected);
+        }
+        Ok(self.selections.as_ref().unwrap())
+    }
+
+    pub fn selected_texts(&mut self) -> Result<Vec<String>> {
+        Ok(self.selected_text()?.clone())
+    }
+
+    pub fn replace_selections(&mut self, replacements: Vec<String>) -> Result<()> {
+        self.check_document_effect()?;
+        ensure!(
+            self.selected_text()?.len() == replacements.len(),
+            "expected one replacement per nonempty selection"
+        );
+        ensure!(
+            replacements.iter().map(String::len).sum::<usize>() <= MAX_TEXT_BYTES,
+            "plugin replacements exceed their byte limit"
+        );
+        self.output.document = Some(DocumentEffect::ReplaceSelections(replacements));
+        Ok(())
+    }
+
+    pub fn buffer_info(&self) -> Option<BufferMetadata> {
+        self.context.document.as_ref().map(|doc| BufferMetadata {
+            language: doc.language.clone(),
+            file_name: doc.file_name.clone(),
+        })
+    }
+
+    pub fn buffer_text(&self) -> Result<String> {
+        let doc = self
+            .context
+            .document
+            .as_ref()
+            .context("this invocation has no document")?;
+        ensure!(!doc.binary, "plugins require a text document");
+        ensure!(
+            doc.text.len() <= MAX_TEXT_BYTES,
+            "document is too large for a plugin snapshot"
+        );
+        Ok(doc.text.to_string())
+    }
+
+    pub fn message(&mut self, text: String) -> Result<()> {
+        ensure!(self.is_command(), "only commands can show a status message");
+        ensure!(
+            text.len() <= MAX_STATUS_BYTES,
+            "plugin message exceeds its byte limit"
+        );
+        self.output.status = Some(text);
+        Ok(())
+    }
+
+    /// Validate the whole replacement batch before changing the pending findings.
+    pub fn set_diagnostics(&mut self, findings: Vec<Diagnostic>) -> Result<()> {
+        let doc = self
+            .context
+            .document
+            .as_ref()
+            .context("only commands and document hooks can report diagnostics")?;
+        self.check_document_effect()?;
+        ensure!(
+            findings.len() <= MAX_DIAGNOSTICS,
+            "too many plugin diagnostics"
+        );
+        let mut bytes = 0;
+        let mut buffer_findings = Vec::new();
+        let mut file_findings = Vec::new();
+        for finding in findings {
+            ensure!(
+                !finding.message.is_empty() && finding.message.len() <= MAX_STATUS_BYTES,
+                "invalid plugin diagnostic message length"
+            );
+            bytes += finding.message.len();
+            match finding.location {
+                Location::Document(range) => {
+                    let (start, end) = (range.start as usize, range.end as usize);
+                    ensure!(
+                        start <= end && end <= doc.text.len_chars(),
+                        "plugin diagnostic is out of bounds"
+                    );
+                    buffer_findings.push(BufferFinding {
+                        start,
+                        end,
+                        severity: finding.severity,
+                        message: finding.message,
+                    });
+                }
+                Location::File(position) => {
+                    ensure!(
+                        self.ran_process,
+                        "run a process before reporting file diagnostics"
+                    );
+                    ensure!(
+                        !position.file.is_empty()
+                            && position.line > 0
+                            && position.column != Some(0),
+                        "invalid plugin diagnostic file location"
+                    );
+                    bytes += position.file.len();
+                    file_findings.push(FileFinding {
+                        file: position.file,
+                        line: position.line as usize,
+                        column: position.column.map(|value| value as usize),
+                        severity: finding.severity,
+                        message: finding.message,
+                    });
+                }
+            }
+            ensure!(
+                bytes <= MAX_TEXT_BYTES,
+                "plugin diagnostics exceed their byte limit"
+            );
+        }
+        self.output.document = Some(DocumentEffect::Diagnostics(
+            match (buffer_findings.is_empty(), file_findings.is_empty()) {
+                (true, true) => DiagnosticUpdate::Clear,
+                (false, true) => DiagnosticUpdate::Buffer(buffer_findings),
+                (true, false) => DiagnosticUpdate::Files(file_findings),
+                (false, false) => {
+                    anyhow::bail!("use document ranges or file positions in one list")
+                }
+            },
+        ));
+        Ok(())
+    }
+
+    pub fn run_process(
+        &mut self,
+        program: String,
+        args: Vec<String>,
+        options: ProcessOptions,
+    ) -> Result<ProcessOutput> {
+        ensure!(
+            self.event != Some(PluginEvent::WorkspaceOpen),
+            "workspace hooks can only spawn background processes"
+        );
+        validate_process(&program, &args)?;
+        let output = (self.context.run_process)(program, args, options)?;
+        self.ran_process = true;
+        Ok(output)
+    }
+
+    pub fn workspace_root(&self) -> Result<String> {
+        self.context
+            .workspace
+            .clone()
+            .context("workspace path is not representable as UTF-8")
+    }
+
+    /// Stage a background launch for the editor to start after the workspace hook succeeds.
+    pub fn spawn(&mut self, program: String, args: Vec<String>) -> Result<()> {
+        ensure!(
+            self.event == Some(PluginEvent::WorkspaceOpen),
+            "background processes require a workspace-open hook"
+        );
+        ensure!(
+            self.context.workspace_trusted,
+            "trust this workspace with :workspace-trust to start plugin processes"
+        );
+        ensure!(
+            self.output.background_processes.len() < MAX_BACKGROUND_PROCESSES,
+            "too many background processes requested by this hook"
+        );
+        validate_process(&program, &args)?;
+        self.output
+            .background_processes
+            .push(BackgroundProcess { program, args });
+        Ok(())
+    }
+
+    pub fn open_picker(&mut self, spec: PickerSpec) -> Result<()> {
+        ensure!(
+            self.is_command(),
+            "a picker can only be opened by a command"
+        );
+        ensure!(
+            self.output.picker.is_none(),
+            "a command can open one picker"
+        );
+        validate_spec(&spec)?;
+        self.output.picker = Some(spec);
+        Ok(())
+    }
+
+    pub fn finish(self) -> CommandOutput {
+        self.output
+    }
+}

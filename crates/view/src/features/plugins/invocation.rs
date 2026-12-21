@@ -1,0 +1,322 @@
+//! Capture invocation context and apply effects returned by plugins.
+
+use std::{path::Path, sync::Arc, time::SystemTime};
+
+use anyhow::{Context as _, Result};
+use event::cancelable_future;
+use plugins::{
+    CommandOptions, CommandOutput, Completion, DocumentContext, DocumentEffect, ExecutionContext,
+    Invocation, PluginEvent,
+};
+
+use super::tool::ToolTarget;
+use super::PluginPicker;
+use crate::features::diagnostics::FileReport;
+use crate::{editing, features::request::CommandTarget, DocumentId, Editor, ViewId};
+
+/// A command or hook with the editor context it needs to run on a worker.
+pub struct PluginTask {
+    target: ToolTarget,
+    command: Option<CommandTarget>,
+    document: Option<DocumentContext>,
+    invocation: Invocation,
+}
+
+struct SyntaxContext {
+    syntax: language::Syntax,
+    loader: Arc<language::syntax::Loader>,
+}
+
+impl plugins::SyntaxProvider for SyntaxContext {
+    fn syntax_path(
+        &self,
+        text: editor_core::RopeSlice<'_>,
+        offset: usize,
+    ) -> Vec<plugins::SyntaxNode> {
+        let byte = text.char_to_byte_idx(offset) as u32;
+        let node = self
+            .syntax
+            .named_descendant_for_byte_range(byte, byte.saturating_add(1));
+        std::iter::successors(node, |node| node.parent())
+            .filter(|node| node.is_named())
+            .take(64)
+            .map(|node| plugins::SyntaxNode {
+                kind: node.kind().to_owned(),
+                range: plugins::TextRange {
+                    start: text.byte_to_char_idx(node.start_byte() as usize) as u32,
+                    end: text.byte_to_char_idx(node.end_byte() as usize) as u32,
+                },
+            })
+            .collect()
+    }
+
+    fn tag_at_cursor(
+        &self,
+        text: editor_core::RopeSlice<'_>,
+        cursor: usize,
+        kind: &str,
+        pattern: &editor_core::regex::Regex,
+    ) -> Option<plugins::SyntaxTag> {
+        let byte = text.char_to_byte_idx(cursor) as u32;
+        language::tags::tags_in_range(&self.syntax, &self.loader, text, None, byte..=byte)
+            .filter(|tag| {
+                tag.start <= cursor
+                    && cursor < tag.end
+                    && tag.kind.as_str() == kind
+                    && pattern.is_match(&tag.name)
+            })
+            .min_by_key(|tag| tag.end - tag.start)
+            .map(|tag| plugins::SyntaxTag {
+                name: tag.name,
+                kind: kind.to_owned(),
+                range: plugins::TextRange {
+                    start: tag.start as u32,
+                    end: tag.end as u32,
+                },
+            })
+    }
+}
+
+struct Report {
+    files: FileReport,
+    completion: Completion,
+}
+
+/// A completed or cancelled task to finish on the editor thread.
+pub struct FinishedPlugin {
+    target: ToolTarget,
+    command: Option<CommandTarget>,
+    report: Option<Result<Report>>,
+}
+
+/// The UI request returned after the editor applies a plugin's effects.
+pub struct PluginOutcome {
+    pub picker: Option<PluginPicker>,
+}
+
+impl PluginTask {
+    /// Run the callback off the editor thread and collect its effects for later application.
+    pub async fn run(self) -> FinishedPlugin {
+        let report = cancelable_future(
+            execute(&self.target, self.document, self.invocation),
+            &self.target.cancel,
+        )
+        .await;
+        FinishedPlugin {
+            target: self.target,
+            command: self.command,
+            report,
+        }
+    }
+}
+
+impl Editor {
+    /// Capture the focused document and selections for an interactive command.
+    pub fn prepare_plugin_command(
+        &mut self,
+        name: String,
+        args: Vec<String>,
+    ) -> Result<PluginTask> {
+        self.prepare_plugin_command_with(name, args, CommandOptions::EMPTY)
+    }
+
+    pub fn prepare_plugin_command_with(
+        &mut self,
+        name: String,
+        args: Vec<String>,
+        options: CommandOptions,
+    ) -> Result<PluginTask> {
+        let invocation = self
+            .plugins
+            .registry
+            .prepare_command(&name, args, options)?;
+        let (view, doc) = current_ref!(self);
+        self.prepare_plugin_task(name, invocation, doc.id(), Some(view.id))
+    }
+
+    /// Use the triggering document for a document hook and the workspace for a workspace hook.
+    pub(super) fn prepare_plugin_hook(
+        &mut self,
+        name: String,
+        document: Option<DocumentId>,
+        event: PluginEvent,
+    ) -> Result<PluginTask> {
+        let invocation = self.plugins.registry.prepare_hook(&name, event)?;
+        if let Some(document) = document {
+            self.prepare_plugin_task(name, invocation, document, None)
+        } else {
+            Ok(PluginTask {
+                target: self.prepare_plugin_tool_target(name, None),
+                command: None,
+                document: None,
+                invocation,
+            })
+        }
+    }
+
+    fn prepare_plugin_task(
+        &mut self,
+        name: String,
+        invocation: Invocation,
+        document: DocumentId,
+        view: Option<ViewId>,
+    ) -> Result<PluginTask> {
+        let doc = self
+            .document(document)
+            .context("plugin document is closed")?;
+        let selection = view.map(|view| doc.selection(view).clone());
+        let context = DocumentContext {
+            syntax: match (&selection, doc.syntax()) {
+                (Some(_), Some(syntax)) => Some(Box::new(SyntaxContext {
+                    syntax: syntax.clone(),
+                    loader: doc.plugin_syntax_loader(),
+                })),
+                _ => None,
+            },
+            text: doc.text().clone(),
+            selection,
+            language: doc.language_name().map(str::to_owned),
+            file_name: doc
+                .path()
+                .and_then(Path::file_name)
+                .and_then(|name| name.to_str())
+                .map(str::to_owned),
+            binary: doc.is_binary(),
+        };
+        let target = self.prepare_plugin_tool_target(name, Some(document));
+        Ok(PluginTask {
+            command: view.map(|_| CommandTarget::capture(self, target.cancel.clone())),
+            target,
+            document: Some(context),
+            invocation,
+        })
+    }
+
+    /// Only a current command may update the selection or resume its caller.
+    /// Saved-file diagnostics have their own version checks even after focus changes.
+    pub fn finish_plugin_command(
+        &mut self,
+        finished: FinishedPlugin,
+    ) -> Result<Option<PluginOutcome>> {
+        let command = finished.command.as_ref().expect("interactive command");
+        let current = command.is_current(self);
+        let document = current.then(|| command.document_id());
+        let outcome = self.finish_plugin_task(finished, document, current);
+        if current {
+            outcome
+        } else {
+            Ok(None)
+        }
+    }
+
+    pub(super) fn finish_plugin_hook(
+        &mut self,
+        finished: FinishedPlugin,
+        document: Option<DocumentId>,
+    ) -> Result<bool> {
+        self.finish_plugin_task(finished, document, false)
+            .map(|outcome| outcome.is_some())
+    }
+
+    fn finish_plugin_task(
+        &mut self,
+        finished: FinishedPlugin,
+        document: Option<DocumentId>,
+        interactive: bool,
+    ) -> Result<Option<PluginOutcome>> {
+        let FinishedPlugin { target, report, .. } = finished;
+        if target.cancel.is_canceled() {
+            return Ok(None);
+        }
+        let Some(report) = report else {
+            return Ok(None);
+        };
+        let Report { files, completion } = report?;
+        let Some(mut output) = self.plugins.registry.finish(completion).transpose()? else {
+            return Ok(None);
+        };
+        let picker = if interactive {
+            self.plugins
+                .registry
+                .take_picker(&target.name, &mut output)
+                .map(|picker| (picker, target.workspace.clone()))
+        } else {
+            None
+        };
+        let CommandOutput {
+            status,
+            document: effect,
+            background_processes,
+            ..
+        } = output;
+
+        if !background_processes.is_empty() {
+            self.plugins.background.start(
+                &target.name,
+                &target.workspace,
+                self.workspace_trust.clone(),
+                background_processes,
+            )?;
+        }
+        let refresh_view = match effect {
+            Some(DocumentEffect::Diagnostics(update)) => {
+                self.publish_plugin_diagnostics(&target, document, update, files);
+                false
+            }
+            None => false,
+            Some(_) if !interactive => false,
+            Some(DocumentEffect::ReplaceSelections(replacements)) => {
+                let (view, doc) = current!(self);
+                editing::replace_selection_contents(doc, view.id, &replacements, 1)?
+            }
+            Some(DocumentEffect::SetSelection(selection)) => {
+                let (view, doc) = current!(self);
+                doc.set_selection(view.id, selection);
+                true
+            }
+            Some(DocumentEffect::Edit(transaction)) => {
+                let (view, doc) = current!(self);
+                editing::apply(doc, &transaction, view.id)?;
+                doc.commit_changes();
+                true
+            }
+        };
+        if refresh_view {
+            let scroll_padding = self.config().scroll.padding;
+            let (view, doc) = current!(self);
+            view.sync_changes(doc);
+            view.ensure_cursor_in_view(doc, scroll_padding);
+        }
+        if interactive && let Some(status) = status {
+            self.set_status(status);
+        }
+        Ok(Some(PluginOutcome {
+            picker: picker.map(|(picker, workspace)| self.start_plugin_picker(picker, workspace)),
+        }))
+    }
+}
+
+async fn execute(
+    target: &ToolTarget,
+    document: Option<DocumentContext>,
+    invocation: Invocation,
+) -> Result<Report> {
+    let directory = target.directory.clone();
+    let context = ExecutionContext {
+        document,
+        workspace: target.workspace.to_str().map(str::to_owned),
+        workspace_trusted: target.is_trusted(),
+        run_process: target.process_runner(),
+    };
+    Ok(tokio::task::spawn_blocking(move || {
+        let started = SystemTime::now();
+        let completion = invocation.run(context);
+        let files = super::diagnostics::file_report(
+            directory.as_deref(),
+            started,
+            completion.file_findings(),
+        );
+        Report { files, completion }
+    })
+    .await?)
+}

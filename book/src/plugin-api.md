@@ -1,0 +1,155 @@
+# Plugin API
+
+> [!WARNING]
+> The plugin API is experimental and may change between Mitos releases.
+
+Start with [Write a plugin](./writing-plugins.md) or try the
+[examples](./plugin-examples.md).
+
+## Compatibility
+
+Run `ms --health --summary` and look for **plugin API**. The Rust SDK and
+the WebAssembly interface (WIT) share this version.
+
+Patch releases such as `0.1.0` and `0.1.1` work together. When the minor
+version changes, update your [SDK](./writing-plugins.md#create-the-project)
+or WIT bindings, then rebuild and reinstall your plugin.
+
+Leave `manifest-version = 1` in `plugin.toml`. It describes the file format.
+
+## Rust callbacks
+
+Register commands and hooks in `setup`. Mitos passes each callback a context
+(`ctx`) with the methods it can use.
+
+| Register with | Context | What you can do |
+| --- | --- | --- |
+| `editor.command` | `&CommandContext` | Read and edit text, change selections, inspect syntax, run tools, report diagnostics, show a message, or open a picker |
+| `editor.on` | `&DocumentContext` | Read the file being opened or saved, run tools, or report diagnostics |
+| `editor.on_workspace_open` | `&WorkspaceContext` | Start a background process |
+| `editor.picker` | `&PickerContext` | Run tools, return matching rows, or choose an action |
+
+All four can call `ctx.workspace_root()?`. Run `cargo doc --open` in your
+Rust project to browse the SDK.
+
+Give each command and hook a unique name and keep it the same across runs.
+A [hook](./plugin-examples.md#check-a-file-on-open-and-save) can listen to
+several events. Use `.language("json")` to limit it to one language.
+
+Keep hooks short. Busy plugins can miss events. If a command reports that
+the plugin is busy, try again when the hook finishes.
+
+## Command arguments
+
+| Method | Effect |
+| --- | --- |
+| `.required("name")` | Require one positional argument |
+| `.optional("name")` | Accept another argument after the required ones |
+| `.required(("path", Completion::File))` | Complete file paths for this argument |
+| `.flag("verbose")` | Accept `--verbose` and expose it through `ctx.flag("verbose")` |
+| `ctx.count()`, `ctx.register()` | Read the count or register supplied with a keybinding, or `None` if omitted |
+
+Use `Completion::File`, `Completion::Directory`, or `Completion::Buffer` with
+either `required` or `optional`. With no positional arguments declared, Mitos
+accepts any number. The second argument to a command, `args`, contains the
+positional values in order.
+
+## Text and selections
+
+Each command reads the text and selections as they were when it started.
+It can edit text, change selections, or report diagnostics once. A second
+change returns an error. Use `?` to return the error and discard pending edits.
+
+Mitos applies edits only if the command succeeds and the view, document,
+text, and selections are unchanged. A command can also open one picker and
+call `ctx.message`. Only the last message appears.
+
+| Method | Result |
+| --- | --- |
+| `ctx.buffer_info()` | Language and file name, when known |
+| `ctx.buffer_text()?` | The whole document, up to 256 KiB |
+| `ctx.selection()?` | All ranges in document order, including empty cursors, and the zero-based `primary` index |
+| `ctx.cursor()?` | The primary cursor's character offset |
+| `ctx.selected_texts()?` | Text of each nonempty selection |
+| `ctx.transform_selections(f)` | Apply `f` to each nonempty selection |
+| `ctx.replace_selections(&texts)` | Replace each nonempty selection with the corresponding string |
+| `ctx.set_selection(&selection)` | Set the ranges and choose the primary one |
+| `ctx.edit(&edits)` | Apply a list of `TextEdit` values in one undo step |
+
+Offsets count Unicode scalar values from zero. The end of a text range is
+exclusive. For example, `1..2` in `aéz` covers `é`. An empty edit range inserts
+text. An empty replacement deletes the range.
+
+A selection runs backward if its `head` comes before its `anchor`. Equal
+offsets place a cursor. Keep both ends on grapheme boundaries to avoid
+splitting characters. A block cursor covers the next grapheme if there is one.
+
+Supply up to 1,024 non-overlapping ranges or edits in document order. The
+limit for selected text or replacement text is 256 KiB in total.
+
+## Inspect syntax
+
+`ctx.tag_at_cursor("function", "^Test")?` finds the innermost matching
+function around the cursor. The second argument is a regular expression
+matched against the name. A match gives you the `name`, `kind`, and `range`.
+
+`ctx.syntax_path(ctx.cursor()?)?` returns up to 64 named syntax nodes at the
+cursor, starting with the innermost. Each has a `kind` and a `range`.
+Without syntax information the tag lookup returns `None` and the path is
+empty.
+
+## Diagnostics
+
+Use `Diagnostic::error`, `warning`, `info`, or `hint` with a document range and
+a message. `ctx.set_diagnostics(&findings)` replaces the previous results for
+that command or hook. Pass `&[]` to clear them. Report up to 256 findings at
+once, all using document ranges or all using file positions.
+
+After [running a tool](./plugin-examples.md#run-a-tool), use `Location::File`
+with a `FilePosition` for saved files in the tool's working directory. Supply
+the file name, a one-based line number, and optionally a one-based UTF-8 byte
+column. These findings appear in workspace diagnostics even for unopened files.
+Mitos skips symbolic links, unsaved edits, and files modified at or after
+the start of the check.
+
+## Pickers
+
+Use `ctx.pick` for a [fixed list](./plugin-examples.md#open-a-picker) or
+`editor.picker` and `ctx.open_picker` for [live search](./plugin-examples.md#search-as-the-user-types).
+Pass up to 256 rows with unique IDs. To display extra information, add up to
+six `PickerDetail` labels per row. Include the meaning in the label text so
+the row makes sense without colour.
+
+| Action | Result |
+| --- | --- |
+| `PickerAction::Message(text)` | Show a status message |
+| `PickerAction::open_file(path, line)` | Open a workspace file, optionally at a one-based line |
+| `PickerAction::OpenUrl(url)` | Open an HTTP or HTTPS link without credentials in the browser |
+
+## External programs
+
+[Trust the workspace](./workspace-trust.md) before running a program. Use
+`ctx.run_process` for a command, document hook, or picker. Mitos captures
+up to 512 KiB each from standard output and standard error. Exceeding either
+limit returns an error. To ignore a stream, use `ctx.run_process_with` and
+set the corresponding field in `ProcessOptions` to `OutputMode::Discard`.
+
+To start a watcher in the workspace root, register a workspace hook in `setup`.
+
+```rust,ignore
+editor.on_workspace_open("watch", |ctx| ctx.spawn_process(&["my-watcher"]));
+```
+
+Replace `my-watcher` with a program on `PATH`. The hook runs when you open a
+workspace, reload the plugin, or change workspace trust. Mitos discards the
+watcher's output and stops it when you leave the workspace, revoke trust,
+reload the plugin, or exit.
+
+## WebAssembly reference
+
+If you're using a language other than Rust, generate bindings from the
+[interface file](https://github.com/mitos-editor/mitos/blob/main/crates/plugin-sdk/wit/plugin.wit).
+Use the file from the same revision as your editor. Expand an entry below
+to see its signature or fields.
+
+{{#include generated/plugin-api.md}}

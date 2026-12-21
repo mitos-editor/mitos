@@ -31,6 +31,8 @@ Features live with the state they change; frontends adapt input and present resu
 | `workspace` | Workspace discovery, trust policy and persistence with an explicit store directory |
 | `file-watch` | Native watches, ignore filtering, coverage, and metadata polling |
 | `spelling` | Dictionary operations, scanning, suggestions, and word persistence |
+| `plugins` | Plugin packages, local builds, discovery, and the WebAssembly runtime |
+| `mitos-plugin` in `crates/plugin-sdk` | Rust bindings and helpers for plugin authors |
 | `lsp`, `dap`, `vcs` | Language-server, debugger, and repository integration |
 | `lsp-types` | Vendored Language Server Protocol data types and wire-format tests |
 | `debugger` | Session membership and selection history, thread/frame transitions, and breakpoint models |
@@ -126,8 +128,8 @@ writing a selected file.
 
 Keep helpers beside their callers and share them when concrete consumers need
 the same policy. Introduce a feature crate when it has useful explicit inputs and
-outputs independent of editor coordination, as `spelling` does. Existing command
-catalogs and feature wiring are static; this organization does not require a plugin API.
+outputs independent of editor coordination, as `spelling` does. A plugin that
+contributes an existing editor feature uses that feature's normal entry points.
 
 The `workspace` crate depends only on `stdx`; applications supply its trust-store
 directory. Configuration migration
@@ -588,8 +590,8 @@ tooling; release CI uses the small `grammar-fetch` executable.
 `loader::syntax::Resources` owns the ordered runtime paths used to load native
 grammars and query sources, including inheritance. Reads stay lazy and resolve
 each file independently, so partial overrides preserve lower-priority resources.
-Missing grammars remain optional; unreadable query files remain empty. Existing
-health-check entry points retain raw-file I/O errors and process-default paths.
+Missing grammars remain optional. The health checks use the same plugin language
+defaults and query paths as startup and report file I/O errors.
 
 `language::queries` compiles supplied grammars and source text without file
 I/O. `language::Loader` holds an explicit resource source and per-language
@@ -598,6 +600,24 @@ caches. `view::Editor::load_language_config` refreshes trust and retains the act
 loader's resource paths; `apply_language_config` installs the replacement before
 refreshing documents. `xtask query-check` uses `Loader::validate_queries`, sharing
 the editor's loading and compilation paths while returning errors to the caller.
+
+`view::features::plugins` owns the installed catalog, callback lifetimes, and
+workspace trust checks for one editor. It subscribes to document open and save
+events through the editor's event hub and filters subscriptions before queueing
+work. The runtime receives a snapshot and accepts one document effect per
+callback. The editor checks the originating view, document, and selection
+before applying a native transaction or selection change. Replacing one
+package cancels only its own work.
+
+The command catalog supplies plugin argument metadata to the same parser,
+help and completion paths as native commands. Fixed choices use the native
+picker matcher. Dynamic pickers run their provider on a worker and share the
+same action handling as fixed choices.
+
+`view::features::diagnostics` projects saved-file reports and language-server
+results into open documents and picker previews. The workspace picker uses
+those documents plus `Editor::unopened_diagnostics` for the remaining files.
+Each provider replaces its own findings.
 
 `view::features::syntax` schedules background syntax initialization and publishes
 results through an explicit `view::callbacks::EditorCallbackSender`. The editor
@@ -1206,7 +1226,8 @@ when its keymap continues. Semantic mode and register contents remain in `Editor
 | --- | --- |
 | `context.rs` | Command context, next-key callbacks, and job/compositor adapters |
 | `mappable.rs` | Command representation, parsing, deserialization, and execution |
-| `catalog.rs` | Static and typable declarations, names, aliases, signatures, and handler paths |
+| `catalog.rs` | Native declarations and lookup across built-in, custom, and plugin commands |
+| `plugins.rs` | Terminal adapters for plugin commands, package reloads, local builds, and pickers |
 | `command_line.rs` | Prompt phases, completion, help, custom-command expansion, and dispatch |
 | `editing.rs`, `insert.rs`, `selection.rs`, `movement.rs` | Text transformations, insertion, selections, and cursor movement |
 | `mode.rs`, `history.rs`, `formatting.rs` | Mode adaptation, edit-history commands, and formatting jobs |
@@ -1248,7 +1269,12 @@ focus-loss policy, and save submission through `view::save::auto_save`. Document
 schedule changes through weak handles to their editor's coordinator; callbacks
 return through its explicit sender and reject replaced handlers, newer edits, and
 disabled autosave. `term` forwards mode changes and focus loss and renders editor
-errors. The command catalog remains static.
+errors.
+
+The prompt, help, palette, and executor use the same command catalog. A custom
+command can shadow a provider and call the underlying command in its definition.
+A deferred command takes the rest of the sequence, including any remaining
+keybinding actions, and resumes it on success.
 
 `keymap.rs` links commands to key combinations.
 

@@ -30,7 +30,7 @@ events! {
         doc: Document
     }
     // The editor has applied the successful save to its document state.
-    DocumentDidSave<'a> { write: &'a crate::document::DocumentSavedEvent }
+    DocumentDidSave<'a> { editor: &'a mut Editor, write: &'a crate::document::DocumentSavedEvent }
     // Selection invariants and snippet validity have already been checked.
     SelectionDidChange<'a> { doc: &'a mut Document, view: ViewId }
     DiagnosticsDidChange<'a> { editor: &'a mut Editor, doc: DocumentId }

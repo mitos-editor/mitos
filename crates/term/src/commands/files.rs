@@ -10,6 +10,14 @@ use stdx::Url;
 use view::{editor::Action, Editor};
 use workspace::ResolvedWorkspace;
 
+/// Apply an explicit file location before remembered positions can take effect.
+pub(super) fn set_open_position(editor: &mut Editor, position: editor_core::Position) {
+    let (view, doc) = view::current!(editor);
+    let offset = editor_core::pos_at_coords(doc.text().slice(..), position, true);
+    doc.set_open_selection(view.id, editor_core::Selection::point(offset));
+    view::align_view(doc, view, view::Align::Center);
+}
+
 fn recent_files_picker(
     editor: &mut Editor,
 ) -> ui::Picker<(PathBuf, usize), super::picker::PathStyleConfig> {
@@ -250,7 +258,7 @@ pub(super) mod typed {
     use editor_core::{
         encoding, graphemes,
         indent::{IndentStyle, MAX_INDENT},
-        pos_at_coords, LineEnding, Selection, Tendril, Transaction,
+        LineEnding, Tendril, Transaction,
     };
     use std::{
         fmt::Write,
@@ -258,7 +266,7 @@ pub(super) mod typed {
         path::{Path, PathBuf},
     };
     use text_io::read_to_string;
-    use view::{align_view, document::DEFAULT_LANGUAGE_NAME, editor::Action, Align, Editor};
+    use view::{document::DEFAULT_LANGUAGE_NAME, editor::Action, Editor};
 
     #[cold]
     pub(in crate::commands) fn open(
@@ -376,10 +384,7 @@ pub(super) mod typed {
                             }
                         }
                         if let Some(position) = position {
-                            let (view, doc) = view::current!(editor);
-                            let position = pos_at_coords(doc.text().slice(..), position, true);
-                            doc.set_open_selection(view.id, Selection::point(position));
-                            align_view(doc, view, Align::Center);
+                            super::set_open_position(editor, position);
                         }
                     }
                     Ok(())

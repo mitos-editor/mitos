@@ -32,10 +32,11 @@ to `config.toml` to keep them for later sessions. For example,
 
 ## Configuration files
 
-| File | Purpose |
+| File or directory | Purpose |
 | --- | --- |
 | `config.toml` | Editor preferences, themes, keybindings, and custom commands |
 | `languages.toml` | Language servers, formatters, and language-specific settings |
+| `plugins/` | [Installed plugins](./plugins.md) in your user configuration directory |
 | `.editorconfig` | Shared conventions for matching file paths |
 
 A project's `.mitos/config.toml` and `.mitos/languages.toml` override your user

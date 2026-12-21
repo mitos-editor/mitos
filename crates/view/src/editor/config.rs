@@ -39,16 +39,17 @@ impl Editor {
     }
 
     /// Update trust before loading global and workspace language configuration.
-    /// A load failure preserves the active language loader and documents, while
-    /// retaining the trust update and cache invalidation.
+    /// A load failure preserves the active language loader and documents. The
+    /// workspace and trust changes still take effect, including workspace hook restarts.
     pub fn load_language_config(
         &mut self,
         config: &Config,
         workspace: workspace::ResolvedWorkspace,
     ) -> Result<syntax::Loader, LanguageLoaderError> {
+        let was_trusted = self.workspace_plugins_trusted();
         self.workspace_trust
             .set_config((&config.workspace_trust).into());
-        self.workspace = workspace;
+        self.update_plugin_workspace(workspace, was_trusted);
         language::loader::user_lang_loader(
             &loader::config::ConfigSources::new(&self.workspace, &self.workspace_trust),
             self.syn_loader.load().resources().clone(),
@@ -72,7 +73,7 @@ impl Editor {
             document.refresh_settings();
             let diagnostics =
                 Self::doc_diagnostics(&self.language_servers, &self.diagnostics, document);
-            document.replace_diagnostics(diagnostics, &[], None);
+            document.replace_language_server_diagnostics(diagnostics);
         }
         theme_result
     }

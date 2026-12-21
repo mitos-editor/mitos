@@ -80,15 +80,28 @@ pub fn command_palette(cx: &mut Context) {
                 binding_style: cx.editor.theme.get("markup.raw.inline"),
             };
 
-            let commands = MappableCommand::STATIC_COMMAND_LIST.iter().cloned().chain(
-                catalog::TYPABLE_COMMAND_LIST
-                    .iter()
-                    .map(|cmd| MappableCommand::Typable {
-                        name: cmd.name.to_owned(),
-                        args: String::new(),
-                        doc: cmd.doc.to_owned(),
-                    }),
-            );
+            let catalog = catalog::Catalog::new(cx.editor);
+            let providers = catalog.providers().map(|entry| MappableCommand::Typable {
+                name: entry.name().to_owned(),
+                args: String::new(),
+                doc: entry.description().to_owned(),
+            });
+            let custom = catalog
+                .custom
+                .visible()
+                .map(|cmd| MappableCommand::Typable {
+                    name: cmd.name.clone(),
+                    args: String::new(),
+                    doc: cmd
+                        .description
+                        .clone()
+                        .unwrap_or_else(|| cmd.commands.join(" → ")),
+                });
+            let commands = MappableCommand::STATIC_COMMAND_LIST
+                .iter()
+                .cloned()
+                .chain(providers)
+                .chain(custom);
 
             let columns = [
                 ui::PickerColumn::new("name", command_palette_name),

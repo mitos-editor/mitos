@@ -4,9 +4,9 @@ use lsp_client::UriExt as _;
 use std::collections::BTreeMap;
 use stdx::rope::RopeExt as _;
 
-use crate::{events::DiagnosticsDidChange, Document, DocumentId, Editor};
+use crate::{Document, DocumentId, Editor};
 use ::diagnostics::Diagnostic;
-use ::diagnostics::{DiagnosticProvider, NumberOrString};
+use ::diagnostics::{DiagnosticProvider, NumberOrString, Severity};
 use editor_core::{chars::char_is_word, Range, Rope, Uri};
 use language_config::{LanguageConfiguration, LanguageServerFeature};
 use lsp_client::{
@@ -72,6 +72,27 @@ pub fn diagnostic_to_lsp_diagnostic(
     }
 }
 
+pub(super) fn diagnostic_severity(diagnostic: &lsp::Diagnostic) -> Option<Severity> {
+    use Severity::*;
+    diagnostic.severity.and_then(|severity| match severity {
+        lsp::DiagnosticSeverity::ERROR => Some(Error),
+        lsp::DiagnosticSeverity::WARNING => Some(Warning),
+        lsp::DiagnosticSeverity::INFORMATION => Some(Info),
+        lsp::DiagnosticSeverity::HINT => Some(Hint),
+        severity => {
+            log::error!("unrecognized diagnostic severity: {:?}", severity);
+            None
+        }
+    })
+}
+
+fn diagnostic_code(diagnostic: &lsp::Diagnostic) -> Option<NumberOrString> {
+    diagnostic.code.clone().map(|code| match code {
+        lsp::NumberOrString::Number(value) => NumberOrString::Number(value),
+        lsp::NumberOrString::String(value) => NumberOrString::String(value.into()),
+    })
+}
+
 fn convert_diagnostic(
     text: &Rope,
     language_config: Option<&LanguageConfiguration>,
@@ -79,7 +100,7 @@ fn convert_diagnostic(
     provider: DiagnosticProvider,
     offset_encoding: lsp_client::OffsetEncoding,
 ) -> Option<Diagnostic> {
-    use ::diagnostics::{Range, Severity::*};
+    use ::diagnostics::Range;
 
     let start = if let Some(start) = lsp_pos_to_pos(text, diagnostic.range.start, offset_encoding) {
         start
@@ -95,29 +116,16 @@ fn convert_diagnostic(
         return None;
     };
 
-    let severity = diagnostic.severity.and_then(|severity| match severity {
-        lsp::DiagnosticSeverity::ERROR => Some(Error),
-        lsp::DiagnosticSeverity::WARNING => Some(Warning),
-        lsp::DiagnosticSeverity::INFORMATION => Some(Info),
-        lsp::DiagnosticSeverity::HINT => Some(Hint),
-        severity => {
-            log::error!("unrecognized diagnostic severity: {:?}", severity);
-            None
-        }
-    });
-
+    let severity = diagnostic_severity(diagnostic);
     if let Some(lang_conf) = language_config
         && let Some(severity) = severity
         && severity < lang_conf.diagnostic_severity
     {
         return None;
     };
-    use ::diagnostics::{DiagnosticTag, NumberOrString};
+    use ::diagnostics::DiagnosticTag;
 
-    let code = diagnostic.code.clone().map(|code| match code {
-        lsp::NumberOrString::Number(value) => NumberOrString::Number(value),
-        lsp::NumberOrString::String(value) => NumberOrString::String(value.into()),
-    });
+    let code = diagnostic_code(diagnostic);
 
     let tags = if let Some(tags) = &diagnostic.tags {
         tags.iter()
@@ -164,13 +172,7 @@ impl Editor {
         };
         let diagnostics = Self::doc_diagnostics(&self.language_servers, &self.diagnostics, doc);
         doc.replace_language_server_diagnostics(diagnostics);
-        self.events()
-            .clone()
-            .dispatch(DiagnosticsDidChange {
-                editor: self,
-                doc: doc_id,
-            })
-            .report_to(self.status_sender());
+        self.notify_diagnostics_changed([doc_id]);
     }
 
     /// Validate a push notification before applying the shared diagnostic update policy.
@@ -278,20 +280,29 @@ impl Editor {
             doc.replace_diagnostics(diagnostics, &unchanged_diag_sources, Some(provider));
 
             let doc = doc.id();
-            self.events()
-                .clone()
-                .dispatch(DiagnosticsDidChange { editor: self, doc })
-                .report_to(self.status_sender());
+            self.notify_diagnostics_changed([doc]);
         }
     }
 
-    /// Project cached protocol diagnostics onto a supplied document, including
-    /// unregistered picker previews, using this editor's providers and settings.
-    pub fn diagnostics_for_document<'a>(
-        &'a self,
-        document: &Document,
-    ) -> impl Iterator<Item = ::diagnostics::Diagnostic> + 'a + use<'a> {
-        Self::doc_diagnostics(&self.language_servers, &self.diagnostics, document)
+    pub(super) fn unopened_lsp_diagnostic(
+        &self,
+        uri: &Uri,
+        diagnostic: &lsp::Diagnostic,
+        provider: &DiagnosticProvider,
+    ) -> Option<super::UnopenedDiagnostic> {
+        let offset_encoding = self
+            .language_server_by_id(provider.language_server_id()?)?
+            .offset_encoding();
+        Some(super::UnopenedDiagnostic {
+            uri: uri.clone(),
+            range: diagnostic.range,
+            offset_encoding,
+            severity: diagnostic_severity(diagnostic),
+            code: diagnostic_code(diagnostic),
+            source: diagnostic.source.clone().map(Into::into),
+            message: diagnostic.message.as_str().into(),
+            provider: provider.clone(),
+        })
     }
 
     /// Returns all supported diagnostics for the document

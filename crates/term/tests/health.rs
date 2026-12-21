@@ -61,3 +61,51 @@ fn language_health_respects_workspace_trust() -> anyhow::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn language_health_includes_installed_plugin_defaults_and_queries() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    let config = root.path().join("config/mitos");
+    let package = config.join("plugins/demo");
+    fs::create_dir_all(package.join("queries/contributed-json"))?;
+    fs::write(config.join("config.toml"), "")?;
+    fs::write(
+        package.join("plugin.toml"),
+        "manifest-version = 1\n[contributes]\nlanguages = true",
+    )?;
+    fs::write(
+        package.join("languages.toml"),
+        r#"
+[[language]]
+name = "contributed-json"
+scope = "source.contributed-json"
+file-types = ["contribjson"]
+grammar = "json"
+"#,
+    )?;
+    fs::write(
+        package.join("queries/contributed-json/highlights.scm"),
+        "; inherits: json\n",
+    )?;
+    for category in ["contributed-json", "all-languages"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_ms"))
+            .arg("--config")
+            .arg(config.join("config.toml"))
+            .args(["--health", category])
+            .current_dir(root.path())
+            .env_remove("MITOS_CONFIG_DIR")
+            .env("XDG_CONFIG_HOME", root.path().join("config"))
+            .env("APPDATA", root.path().join("config"))
+            .env("LOCALAPPDATA", root.path().join("cache"))
+            .output()?;
+        assert!(output.status.success(), "{output:?}");
+        let stdout = String::from_utf8(output.stdout)?;
+        if category == "contributed-json" {
+            assert!(stdout.contains("Language: contributed-json"), "{stdout}");
+            assert!(stdout.contains("queries found"), "{stdout}");
+        } else {
+            assert!(stdout.contains("contributed-json"), "{stdout}");
+        }
+    }
+    Ok(())
+}

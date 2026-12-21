@@ -1,0 +1,547 @@
+use std::{fs, path::Path};
+
+use editor_core::{Rope, Selection};
+
+use super::{DocumentContext, ExecutionContext, Plugins};
+
+const MANIFEST: &str = "manifest-version = 1\n";
+const COMPONENT: &[u8] = include_bytes!("../tests/fixtures/text-tools.wasm");
+
+fn replacements(output: crate::CommandOutput) -> Vec<String> {
+    let Some(crate::DocumentEffect::ReplaceSelections(values)) = output.document else {
+        panic!("expected selection replacements")
+    };
+    values
+}
+
+fn context(text: &str) -> ExecutionContext {
+    let text = Rope::from(text);
+    ExecutionContext {
+        document: Some(DocumentContext {
+            selection: Some(Selection::single(0, text.len_chars())),
+            text,
+            language: None,
+            file_name: None,
+            binary: false,
+            syntax: None,
+        }),
+        workspace: None,
+        workspace_trusted: false,
+        run_process: Box::new(|_, _, _| anyhow::bail!("unexpected process")),
+    }
+}
+
+fn stage(root: &Path, id: &str) -> anyhow::Result<()> {
+    let path = root.join(id);
+    fs::create_dir(&path)?;
+    fs::write(path.join("plugin.toml"), MANIFEST)?;
+    fs::write(path.join("plugin.wasm"), COMPONENT)?;
+    Ok(())
+}
+
+fn install(root: &Path, id: &str) -> anyhow::Result<()> {
+    let source = tempfile::tempdir()?;
+    stage(source.path(), id)?;
+    let archive = source.path().join("plugin.tar.gz");
+    super::build_archive(&source.path().join(id), &archive)?;
+    super::install_archive(&archive, root)?;
+    Ok(())
+}
+
+#[test]
+fn rust_sdk_version_matches_the_wit_package() -> anyhow::Result<()> {
+    let sdk: toml::Table = toml::from_str(include_str!("../../plugin-sdk/Cargo.toml"))?;
+    assert_eq!(sdk["package"]["version"].as_str(), Some(crate::API_VERSION));
+    Ok(())
+}
+
+#[test]
+fn manifest_format_is_independent_of_the_component_api() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    let manifest = root.path().join("plugin.toml");
+    let read = || crate::manifest::read_package(root.path(), "example");
+    fs::write(&manifest, "api-version = 1")?;
+    assert!(read()?.is_some());
+
+    fs::write(&manifest, "manifest-version = 2")?;
+    let error = read().err().unwrap().to_string();
+    assert!(error.contains("manifest version 2"), "{error}");
+    assert!(error.contains("manifest-version = 1"), "{error}");
+
+    fs::write(&manifest, "api-version = 1\n[commands.wrap]")?;
+    let error = read().err().unwrap().to_string();
+    assert!(
+        error.contains("register commands and hooks in setup"),
+        "{error}"
+    );
+    Ok(())
+}
+
+#[test]
+fn component_versions_are_checked_before_setup() -> anyhow::Result<()> {
+    // Change the version in the fixture's interface names without changing their encoded lengths.
+    fn targeting(version: &[u8; 5]) -> Vec<u8> {
+        let mut bytes = COMPONENT.to_vec();
+        for (i, name) in COMPONENT.windows(6).enumerate() {
+            if name == b"@0.1.0" {
+                bytes[i + 1..i + 6].copy_from_slice(version);
+            }
+        }
+        bytes
+    }
+
+    let engine = crate::runtime::engine()?;
+    let load = |version| crate::runtime::Runtime::initialize(&engine, &targeting(version));
+    load(b"0.1.1")?;
+    for version in [b"0.0.1", b"0.2.0"] {
+        let error = load(version)
+            .err()
+            .expect("incompatible component")
+            .to_string();
+        assert!(error.contains(std::str::from_utf8(version)?), "{error}");
+        assert!(error.contains(crate::API_VERSION), "{error}");
+        assert!(error.contains("rebuild"), "{error}");
+    }
+    Ok(())
+}
+
+#[test]
+fn discovery_skips_incompatible_installs_without_loading_wasm() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    install(root.path(), "old")?;
+    let path = root.path().join("old").join(crate::catalog::FILE_NAME);
+    let mut catalog: toml::Table = toml::from_str(&fs::read_to_string(&path)?)?;
+    assert_eq!(catalog["api_version"].as_str(), Some(crate::API_VERSION));
+    catalog.insert("api_version".into(), "0.2.0".into());
+    fs::write(&path, toml::to_string(&catalog)?)?;
+    let (plugins, errors) = Plugins::discover(root.path())?;
+    assert!(!plugins.commands().contains_key("old.wrap"));
+    assert_eq!(errors.len(), 1);
+    assert!(format!("{:#}", errors[0]).contains("API 0.2.0"));
+
+    // Pre-versioned catalogs still use lazy component validation.
+    catalog.remove("api_version");
+    fs::write(path, toml::to_string(&catalog)?)?;
+    let (plugins, errors) = Plugins::discover(root.path())?;
+    assert!(errors.is_empty());
+    assert!(plugins.commands().contains_key("old.wrap"));
+    Ok(())
+}
+
+#[test]
+fn invalid_diagnostic_batch_stages_nothing() -> anyhow::Result<()> {
+    use super::{
+        context::Execution,
+        runtime::editor_bindings::{Diagnostic, Location, Range},
+        DiagnosticUpdate, Severity,
+    };
+
+    let mut execution = Execution::new(context("界"), None);
+    let finding = |end, message: &str| Diagnostic {
+        location: Location::Document(Range { start: 0, end }),
+        severity: Severity::Warning,
+        message: message.to_owned(),
+    };
+    assert!(execution
+        .set_diagnostics(vec![finding(1, "valid range"), finding(2, "out of bounds")])
+        .is_err());
+
+    execution.set_diagnostics(vec![finding(1, "good batch")])?;
+    let Some(crate::DocumentEffect::Diagnostics(DiagnosticUpdate::Buffer(findings))) =
+        execution.finish().document
+    else {
+        anyhow::bail!("expected a buffer diagnostic batch");
+    };
+    assert_eq!(findings.len(), 1);
+    assert_eq!(findings[0].message, "good batch");
+    Ok(())
+}
+
+#[test]
+fn discovery_stays_lazy_and_package_failures_are_independent() -> anyhow::Result<()> {
+    let temp = tempfile::tempdir()?;
+    install(temp.path(), "broken")?;
+    fs::write(temp.path().join("broken/plugin.wasm"), b"invalid WASM")?;
+    install(temp.path(), "text-tools")?;
+    let (plugins, errors) = Plugins::discover(temp.path())?;
+    assert!(errors.is_empty());
+    assert!(plugins.commands().contains_key("broken.wrap"));
+    assert!(plugins.commands().contains_key("text-tools.wrap"));
+
+    let invalid = plugins.prepare("broken.wrap", vec![])?.run(context(""));
+    assert!(plugins
+        .finish(invalid)
+        .unwrap()
+        .err()
+        .expect("expected stale component error")
+        .to_string()
+        .contains("component has changed"));
+
+    let completed = plugins
+        .prepare("text-tools.wrap", vec!["x y".to_owned()])?
+        .run(context("界"));
+    let output = plugins.finish(completed).unwrap()?;
+    assert_eq!(replacements(output), ["x y界]"]);
+    Ok(())
+}
+
+#[test]
+fn reload_invalidates_results_and_keeps_the_worker_budget() -> anyhow::Result<()> {
+    let temp = tempfile::tempdir()?;
+    for id in ["one", "two", "three"] {
+        install(temp.path(), id)?;
+    }
+    let (mut plugins, errors) = Plugins::discover(temp.path())?;
+    assert!(errors.is_empty());
+    let first = plugins.prepare("one.wrap", vec![])?;
+    assert!(plugins.prepare("one.wrap", vec![]).is_err());
+    let second = plugins.prepare("two.wrap", vec![])?;
+
+    plugins.replace_with(Plugins::discover(temp.path())?.0);
+    assert!(plugins.prepare("three.wrap", vec![]).is_err());
+    assert!(plugins.finish(first.run(context(""))).is_none());
+    assert!(plugins.prepare("three.wrap", vec![]).is_ok());
+    drop(second);
+    assert!(!plugins.is_running());
+    Ok(())
+}
+
+#[test]
+fn release_archive_validates_and_replaces_packages() -> anyhow::Result<()> {
+    let source = tempfile::tempdir()?;
+    let installed = tempfile::tempdir()?;
+    stage(source.path(), "example")?;
+    let package = source.path().join("example");
+    fs::create_dir(package.join("themes"))?;
+    fs::write(package.join("themes/example.toml"), "inherits = 'default'")?;
+    fs::write(package.join("README.md"), "Author documentation")?;
+    fs::write(
+        package.join("plugin.toml"),
+        format!("{MANIFEST}\n[contributes]\nthemes = true\n"),
+    )?;
+    let archive = source.path().join("example.tar.gz");
+    super::build_archive(&package, &archive)?;
+    assert_eq!(
+        super::install_archive(&archive, installed.path())?,
+        "example"
+    );
+    let (plugins, errors) = Plugins::discover(installed.path())?;
+    assert!(errors.is_empty());
+    assert_eq!(plugins.assets().len(), 1);
+    assert!(plugins.commands().contains_key("example.wrap"));
+    let destination = installed.path().join("example");
+    assert!(!destination.join("README.md").exists());
+    let catalog = super::catalog::Catalog::read(&destination)?;
+    assert_eq!(catalog.digest, super::catalog::digest(COMPONENT));
+    assert!(catalog.registrations.commands.contains_key("wrap"));
+    assert!(!package.join(super::catalog::FILE_NAME).exists());
+
+    // A malformed replacement leaves the complete installed package available.
+    let broken = source.path().join("broken.tar.gz");
+    fs::write(&broken, b"not a gzip archive")?;
+    assert!(super::install_archive(&broken, installed.path()).is_err());
+    assert!(destination.join("themes/example.toml").is_file());
+
+    fs::write(package.join("plugin.toml"), MANIFEST)?;
+    let update = source.path().join("update.tar.gz");
+    super::build_archive(&package, &update)?;
+    super::install_archive(&update, installed.path())?;
+    assert!(destination.join("plugin.wasm").is_file());
+    assert!(!destination.join("themes").exists());
+    Ok(())
+}
+
+#[test]
+fn targeted_reload_validates_before_replacing_only_one_package() -> anyhow::Result<()> {
+    let temp = tempfile::tempdir()?;
+    for id in ["one", "two"] {
+        install(temp.path(), id)?;
+    }
+    let (mut plugins, errors) = Plugins::discover(temp.path())?;
+    assert!(errors.is_empty());
+
+    let one = plugins.prepare("one.wrap", vec![])?.run(context("old"));
+    let two = plugins.prepare("two.wrap", vec![])?.run(context("other"));
+    let path = temp.path().join("one/plugin.wasm");
+    fs::write(&path, b"broken")?;
+    assert!(plugins
+        .package_loader()?
+        .installed(temp.path(), "one")
+        .is_err());
+    assert!(plugins.commands().contains_key("one.wrap"));
+
+    fs::write(path, COMPONENT)?;
+    let replacement = plugins.package_loader()?.installed(temp.path(), "one")?;
+    assert!(plugins.package_loader().is_err());
+    plugins.replace_package(replacement);
+
+    assert!(plugins.finish(one).is_none());
+    assert_eq!(replacements(plugins.finish(two).unwrap()?), ["[other]"]);
+    let restarted = plugins.prepare("one.wrap", vec![])?.run(context("new"));
+    assert_eq!(replacements(plugins.finish(restarted).unwrap()?), ["[new]"]);
+    Ok(())
+}
+
+#[test]
+fn development_registers_commands_without_an_installed_catalog() -> anyhow::Result<()> {
+    let workspace = tempfile::tempdir()?;
+    fs::write(workspace.path().join("plugin.toml"), MANIFEST)?;
+    let mut plugins = Plugins::default();
+    let prepared = plugins.package_loader()?.development(
+        workspace.path(),
+        "text-tools",
+        COMPONENT.to_vec(),
+    )?;
+    plugins.replace_package(prepared);
+    assert!(plugins.commands().contains_key("text-tools.wrap"));
+    assert!(!workspace.path().join(super::catalog::FILE_NAME).exists());
+    Ok(())
+}
+
+#[test]
+fn commands_cannot_register_more_commands_during_execution() -> anyhow::Result<()> {
+    let temp = tempfile::tempdir()?;
+    install(temp.path(), "text-tools")?;
+    let (plugins, errors) = Plugins::discover(temp.path())?;
+    assert!(errors.is_empty());
+
+    let result = plugins.prepare("text-tools.late", vec![])?.run(context(""));
+    let error = plugins
+        .finish(result)
+        .unwrap()
+        .err()
+        .expect("registration outside preparation must fail");
+    assert!(format!("{error:#}").contains("only be registered during setup"));
+    assert!(!plugins.commands().contains_key("text-tools.unexpected"));
+    let completed = plugins
+        .prepare("text-tools.wrap", vec![])?
+        .run(context("text"));
+    assert_eq!(
+        replacements(plugins.finish(completed).unwrap()?),
+        ["[text]"],
+    );
+    Ok(())
+}
+
+#[test]
+fn tool_command_requests_a_process_at_runtime() -> anyhow::Result<()> {
+    use crate::{OutputMode, ProcessOutput};
+
+    let temp = tempfile::tempdir()?;
+    install(temp.path(), "text-tools")?;
+    let (plugins, errors) = Plugins::discover(temp.path())?;
+    assert!(errors.is_empty());
+
+    for discard_stderr in [false, true] {
+        let mut context = context("");
+        struct Syntax;
+        impl crate::SyntaxProvider for Syntax {
+            fn syntax_path(
+                &self,
+                _: editor_core::RopeSlice<'_>,
+                _: usize,
+            ) -> Vec<crate::SyntaxNode> {
+                vec![]
+            }
+            fn tag_at_cursor(
+                &self,
+                _: editor_core::RopeSlice<'_>,
+                _: usize,
+                kind: &str,
+                pattern: &regex::Regex,
+            ) -> Option<crate::SyntaxTag> {
+                assert_eq!(kind, "function");
+                assert!(pattern.is_match("TestOne"));
+                Some(crate::SyntaxTag {
+                    name: "TestOne".into(),
+                    kind: kind.into(),
+                    range: crate::TextRange { start: 0, end: 7 },
+                })
+            }
+        }
+        context.document.as_mut().unwrap().syntax = Some(Box::new(Syntax));
+        context.run_process = Box::new(move |program, args, options| {
+            assert_eq!(program, "go");
+            assert_eq!(args, ["test", "-run=^TestOne$"]);
+            assert!(matches!(options.stdout, OutputMode::Capture));
+            assert_eq!(
+                matches!(options.stderr, OutputMode::Discard),
+                discard_stderr
+            );
+            Ok(ProcessOutput {
+                exit_code: Some(0),
+                stdout: "tool output".into(),
+                stderr: String::new(),
+            })
+        });
+        let args = if discard_stderr {
+            vec!["discard-stderr".into()]
+        } else {
+            vec![]
+        };
+        let completed = plugins.prepare("text-tools.run", args)?.run(context);
+        assert_eq!(
+            plugins.finish(completed).unwrap()?.status.as_deref(),
+            Some("tool output")
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn background_processes_require_workspace_open_and_trust() -> anyhow::Result<()> {
+    use crate::{context::Execution, PluginEvent};
+
+    let workspace = |trusted| {
+        let mut context = context("");
+        context.document = None;
+        context.workspace_trusted = trusted;
+        context
+    };
+
+    let mut other_hook = Execution::new(workspace(true), Some(PluginEvent::PostSave));
+    assert!(other_hook
+        .spawn("tool".into(), vec![])
+        .unwrap_err()
+        .to_string()
+        .contains("workspace-open"));
+    assert!(other_hook.finish().background_processes.is_empty());
+
+    let mut untrusted = Execution::new(workspace(false), Some(PluginEvent::WorkspaceOpen));
+    assert!(untrusted
+        .spawn("tool".into(), vec![])
+        .unwrap_err()
+        .to_string()
+        .contains("trust this workspace"));
+    assert!(untrusted.finish().background_processes.is_empty());
+
+    let mut trusted = Execution::new(workspace(true), Some(PluginEvent::WorkspaceOpen));
+    trusted.spawn("tool".into(), vec![])?;
+    assert_eq!(trusted.finish().background_processes[0].program, "tool");
+    Ok(())
+}
+
+#[test]
+fn document_effects_exclude_each_other_in_either_order() -> anyhow::Result<()> {
+    use crate::{context::Execution, runtime::editor_bindings as api};
+
+    let mut command = Execution::new(context("abc"), None);
+    command.replace_selections(vec!["ABC".into()])?;
+    assert!(command.set_diagnostics(vec![]).is_err());
+    assert!(command.set_selection(command.selection()?).is_err());
+    assert!(command.replace_selections(vec!["[abc]".into()]).is_err());
+    command.message("first".into())?;
+    command.message("last".into())?;
+    let output = command.finish();
+    assert_eq!(output.status.as_deref(), Some("last"));
+    assert_eq!(replacements(output), ["ABC"]);
+
+    let mut command = Execution::new(context("abc"), None);
+    command.set_diagnostics(vec![])?;
+    assert!(command.set_diagnostics(vec![]).is_err());
+    assert!(command.replace_selections(vec!["ABC".into()]).is_err());
+    assert!(command
+        .edit(vec![api::TextEdit {
+            range: api::Range { start: 0, end: 1 },
+            text: String::new(),
+        }])
+        .is_err());
+
+    let mut picker = context("");
+    picker.document = None;
+    picker.run_process = Box::new(|_, _, _| {
+        Ok(crate::ProcessOutput {
+            stdout: String::new(),
+            stderr: String::new(),
+            exit_code: Some(0),
+        })
+    });
+    let mut picker = Execution::new(picker, None);
+    assert!(picker.set_diagnostics(vec![]).is_err());
+    picker.run_process(
+        "check".into(),
+        vec![],
+        crate::ProcessOptions {
+            stdout: crate::OutputMode::Capture,
+            stderr: crate::OutputMode::Capture,
+        },
+    )?;
+    assert!(picker
+        .set_diagnostics(vec![api::Diagnostic {
+            location: api::Location::File(api::FilePosition {
+                file: "a".into(),
+                line: 1,
+                column: None
+            }),
+            severity: api::Severity::Warning,
+            message: "problem".into(),
+        }])
+        .is_err());
+    Ok(())
+}
+
+#[test]
+fn selections_include_empty_ranges_and_respect_graphemes() -> anyhow::Result<()> {
+    use crate::{context::Execution, runtime::editor_bindings as api};
+    use editor_core::{smallvec, Range};
+
+    let mut ctx = context("e\u{301}界");
+    ctx.document.as_mut().unwrap().selection = Some(Selection::new(
+        smallvec![Range::new(0, 2), Range::new(3, 2), Range::point(3),],
+        0,
+    ));
+    let mut command = Execution::new(ctx, None);
+    assert_eq!(command.cursor()?, 0);
+    assert_eq!(command.selected_texts()?, ["e\u{301}", "界"]);
+    let mut value = command.selection()?;
+    assert_eq!(value.primary, 0);
+    assert_eq!(
+        value
+            .ranges
+            .iter()
+            .map(|r| (r.anchor, r.head))
+            .collect::<Vec<_>>(),
+        [(0, 2), (3, 2), (3, 3)]
+    );
+    let range = |anchor, head| api::SelectionRange { anchor, head };
+    for ranges in [
+        vec![],
+        vec![range(1, 2)],
+        vec![range(0, 4)],
+        vec![range(0, 3), range(2, 3)],
+        vec![range(3, 2), range(0, 2)],
+    ] {
+        assert!(command
+            .set_selection(api::Selection { ranges, primary: 0 })
+            .is_err());
+    }
+    value.primary = 3;
+    assert!(command.set_selection(value).is_err());
+    command.set_selection(command.selection()?)?;
+    Ok(())
+}
+
+#[test]
+fn invalid_edit_batches_stage_nothing() {
+    use crate::{context::Execution, runtime::editor_bindings as api};
+    let mut command = Execution::new(context("界ab"), None);
+    let edit = |start, end| api::TextEdit {
+        range: api::Range { start, end },
+        text: "x".into(),
+    };
+    for edits in [
+        vec![],
+        vec![edit(2, 1)],
+        vec![edit(0, 4)],
+        vec![edit(0, 2), edit(1, 3)],
+        vec![edit(2, 3), edit(0, 1)],
+        vec![edit(0, 0); crate::MAX_SELECTIONS + 1],
+        vec![api::TextEdit {
+            text: "x".repeat(crate::MAX_TEXT_BYTES + 1),
+            ..edit(0, 0)
+        }],
+    ] {
+        assert!(command.edit(edits).is_err());
+    }
+    assert!(command.finish().document.is_none());
+}

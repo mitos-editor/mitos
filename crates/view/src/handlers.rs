@@ -270,6 +270,7 @@ fn register_hooks(events: &event::EventHub, document_hooks: DocumentHooks) {
     document_highlight::register_hooks(events, document_hooks.clone());
     code_action_hint::register_hooks(events, document_hooks.clone());
     document_symbols::register_hooks(events, document_hooks.clone());
+    diagnostics::register_hooks(events);
     diagnostics::pull::register_hooks(events, document_hooks.clone());
     snippet::register_hooks(events);
     document_colors::register_hooks(events, document_hooks.clone());
@@ -279,4 +280,5 @@ fn register_hooks(events: &event::EventHub, document_hooks: DocumentHooks) {
     inline_completion::register_hooks(events);
     spelling::register_hooks(events, document_hooks);
     workspace_trust::register_hooks(events);
+    crate::features::plugins::register_hooks(events);
 }

@@ -1,6 +1,8 @@
 # Custom commands
 
-Custom commands define short command-mode (`:`) commands in `config.toml`. A custom command can run one or more built-in typable or static commands, or a single key macro.
+Define shortcuts for command mode (`:`) in `config.toml`. A custom command can
+run built-in commands, [plugin commands](./plugins.md#run-a-command), or a
+single key macro.
 
 ```toml
 [commands]
@@ -14,7 +16,9 @@ Typable commands start with `:`. Static commands, such as `move_char_right`, use
 
 The available typable and static commands are listed in the [Commands](./commands.md) and [Keymap](./keymap.md) documentation.
 
-Mapped typable commands must be built-ins; custom commands cannot invoke other custom commands.
+To shorten a plugin command, use its full name. For example, add
+`":wrap" = ":text-tools.wrap"` under `[commands]`. A custom command cannot
+call another custom command.
 
 ## Keybindings
 
@@ -39,7 +43,7 @@ string. See [Command mode syntax](./command-line.md#expansions) for other expans
 
 ## Descriptions and completion
 
-Use the detailed form to document accepted arguments and inherit completion from a built-in command:
+Use the detailed form to document accepted arguments and inherit completion from a built-in or plugin command.
 
 ```toml
 [commands.":save-as"]

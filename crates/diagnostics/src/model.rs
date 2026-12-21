@@ -67,6 +67,8 @@ pub enum DiagnosticProvider {
     },
     /// Diagnostics from the built-in spellchecker.
     Spelling,
+    /// Findings owned by a package-qualified command or hook, such as `go-tests.test`.
+    Plugin(Arc<str>),
 }
 
 impl DiagnosticProvider {

@@ -50,6 +50,13 @@ Use `ms +42` to start piped input at line 42, or `ms +` to start at its
 last line. Use `:write <path>` to save the text. This requires an interactive terminal
 for the editor interface.
 
+## Install or package a plugin
+
+| Flag | Purpose |
+| --- | --- |
+| `--install-plugin <archive>` | [Install or update a plugin](./plugins.md#install-or-update-a-plugin) from a local `.tar.gz` file |
+| `--package-plugin <dir> <archive>` | [Package a plugin](./writing-plugins.md#share-your-plugin) in a new `.tar.gz` file |
+
 ## Setup and troubleshooting flags
 
 | Flag | Purpose |

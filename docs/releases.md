@@ -9,8 +9,14 @@ The release stays in draft until a maintainer publishes it. Artifact uploads
 find the existing draft by ID and refuse to proceed if it is already published.
 
 Mitos has one application version from `workspace.package.version`; internal
-crates inherit it. Independently versioned crates, including the vendored
-`crates/lsp-types`, keep their versions. No crates are published to crates.io.
+crates inherit it. The vendored `crates/lsp-types` and the Rust plugin SDK
+have independent versions. No crates are published to crates.io.
+
+Keep the [Rust SDK](../crates/plugin-sdk/Cargo.toml) and
+[WIT](../crates/plugin-sdk/wit/plugin.wit) versions in sync. Bump the patch
+version for compatible fixes and the minor version for interface changes.
+After each bump, rebuild the [test plugins](../crates/plugins/tests/fixtures/README.md)
+and run `cargo xtask docgen`.
 
 ## Prepare a release PR
 

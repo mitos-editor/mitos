@@ -1,0 +1,103 @@
+//! Bind picker callbacks to the workspace and lifetime captured when they open.
+
+use std::path::PathBuf;
+
+use anyhow::{Context as _, Result};
+use event::{cancelable_future, TaskController, TaskHandle};
+use plugins::{ExecutionContext, PickerAction, PickerItem, PickerSession};
+use workspace::trust::{TrustQuery, WorkspaceTrust};
+
+use super::tool::process_runner;
+use crate::Editor;
+
+/// A plugin search and selection session shared by the picker frontend.
+#[derive(Clone)]
+pub struct PluginPicker {
+    session: PickerSession,
+    workspace: PathBuf,
+    trust: WorkspaceTrust,
+    lifetime: TaskHandle,
+}
+
+impl Editor {
+    /// Starting a new plugin picker cancels work for the previous one.
+    pub(super) fn start_plugin_picker(
+        &mut self,
+        session: PickerSession,
+        workspace: PathBuf,
+    ) -> PluginPicker {
+        let (_, controller) = self
+            .plugins
+            .picker
+            .insert((session.package_id().to_owned(), TaskController::new()));
+        PluginPicker {
+            session,
+            workspace,
+            trust: self.workspace_trust.clone(),
+            lifetime: controller.restart(),
+        }
+    }
+}
+
+impl PluginPicker {
+    pub fn title(&self) -> &str {
+        self.session.title()
+    }
+
+    pub fn items(&self) -> Option<Vec<PickerItem>> {
+        self.session.items()
+    }
+
+    /// Check the session's lifetime before applying an asynchronous result.
+    pub fn is_active(&self) -> bool {
+        !self.lifetime.is_canceled()
+    }
+
+    /// Run a query. Dropping this request cancels any tool it started.
+    pub async fn search(&self, query: String) -> Result<Vec<PickerItem>> {
+        let mut request = TaskController::new();
+        let lookup = self.session.search(query, self.context(request.restart()));
+        cancelable_future(lookup, &self.lifetime)
+            .await
+            .context("plugin picker is closed")?
+    }
+
+    /// Ask the plugin what to do with the selected row's ID.
+    pub async fn accept(&self, id: String) -> Result<Option<PickerAction>> {
+        let mut request = TaskController::new();
+        let selection = self.session.accept(id, self.context(request.restart()));
+        let mut action = cancelable_future(selection, &self.lifetime)
+            .await
+            .context("plugin picker is closed")??;
+        if let Some(PickerAction::OpenFile(target)) = &mut action {
+            let root = tokio::fs::canonicalize(&self.workspace).await?;
+            let path = tokio::fs::canonicalize(root.join(&target.path)).await?;
+            anyhow::ensure!(
+                path.starts_with(&root) && tokio::fs::metadata(&path).await?.is_file(),
+                "expected a file in the current workspace"
+            );
+            target.path = path
+                .into_os_string()
+                .into_string()
+                .map_err(|_| anyhow::anyhow!("file path is not UTF-8"))?;
+        }
+        Ok(action)
+    }
+
+    fn context(&self, cancel: TaskHandle) -> ExecutionContext {
+        ExecutionContext {
+            document: None,
+            workspace: self.workspace.to_str().map(str::to_owned),
+            workspace_trusted: self
+                .trust
+                .query(&self.workspace, TrustQuery::PluginProcess)
+                .is_trusted(),
+            run_process: process_runner(
+                Some(self.workspace.clone()),
+                self.workspace.clone(),
+                self.trust.clone(),
+                cancel,
+            ),
+        }
+    }
+}
