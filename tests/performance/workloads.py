@@ -160,7 +160,8 @@ class Session:
         try:
             self.process = subprocess.Popen(
                 [str(binary), "--config", str(config), "--log", str(config.parent / "editor.log"),
-                 str(document)], cwd=root, env=env, stdin=slave, stdout=slave, stderr=slave,
+                 # Cursor history from an earlier sample must not shift the edit.
+                 f"{document}:1:1"], cwd=root, env=env, stdin=slave, stdout=slave, stderr=slave,
                 start_new_session=True, preexec_fn=lambda: fcntl.ioctl(0, termios.TIOCSCTTY, 0))
         except BaseException:
             os.close(master)
