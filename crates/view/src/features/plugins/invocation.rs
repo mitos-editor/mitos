@@ -16,9 +16,9 @@ use crate::{editing, features::request::CommandTarget, DocumentId, Editor, ViewI
 
 /// A command or hook with the editor context it needs to run on a worker.
 pub struct PluginTask {
-    target: ToolTarget,
+    pub(super) target: ToolTarget,
     command: Option<CommandTarget>,
-    document: Option<DocumentContext>,
+    pub(super) document: Option<DocumentContext>,
     invocation: Invocation,
 }
 
@@ -166,7 +166,20 @@ impl Editor {
     ) -> Result<PluginTask> {
         let invocation = self.plugins.registry.prepare_hook(&name, event)?;
         if let Some(document) = document {
-            self.prepare_plugin_task(name, invocation, document, None)
+            let focus = self
+                .tree
+                .try_get(self.tree.focus())
+                .filter(|v| {
+                    v.document_id() == document
+                        && !matches!(event, PluginEvent::DocumentOpen | PluginEvent::PostSave)
+                })
+                .map(|v| v.id);
+            let mut task = self.prepare_plugin_task(name, invocation, document, focus)?;
+            // Document-wide results remain valid when the cursor moves.
+            if event == PluginEvent::DocumentChange {
+                task.command = None;
+            }
+            Ok(task)
         } else {
             Ok(PluginTask {
                 target: self.prepare_plugin_tool_target(name, None),
@@ -189,6 +202,7 @@ impl Editor {
             .context("plugin document is closed")?;
         let selection = view.map(|view| doc.selection(view).clone());
         let context = DocumentContext {
+            mode: view.map(|_| self.mode().to_string()),
             syntax: match (&selection, doc.syntax()) {
                 (Some(_), Some(syntax)) => Some(Box::new(SyntaxContext {
                     syntax: syntax.clone(),
@@ -239,6 +253,13 @@ impl Editor {
         finished: FinishedPlugin,
         document: Option<DocumentId>,
     ) -> Result<bool> {
+        if finished
+            .command
+            .as_ref()
+            .is_some_and(|target| !target.is_current(self))
+        {
+            return Ok(false);
+        }
         self.finish_plugin_task(finished, document, false)
             .map(|outcome| outcome.is_some())
     }

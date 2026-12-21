@@ -83,7 +83,7 @@ impl Diagnostic {
 /// An interactive command with the focused document and selection.
 pub struct CommandContext(pub(crate) CommandOptions);
 
-/// An open or save hook with the triggering document.
+/// A hook with the triggering document.
 #[non_exhaustive]
 pub struct DocumentContext;
 
@@ -220,6 +220,9 @@ macro_rules! impl_context {
 }
 
 impl_context!(CommandContext, DocumentContext => {
+    /// The editor mode for a focused view.
+    pub fn mode(&self)->Option<String>{editor::mode()}
+
     /// Read the invocation's language and filename without copying document text.
     pub fn buffer_info(&self) -> Option<BufferMetadata> {
         editor::document_metadata()
@@ -299,6 +302,17 @@ impl_context!(CommandContext, DocumentContext, WorkspaceContext, PickerContext =
         editor::workspace_root()
     }
 });
+
+impl DocumentContext {
+    /// Read the selection when the event belongs to the focused document.
+    pub fn selection(&self) -> Result<Selection> {
+        editor::get_selection()
+    }
+    /// Read the primary cursor for a focused document event.
+    pub fn cursor(&self) -> Result<u32> {
+        editor::cursor()
+    }
+}
 
 impl WorkspaceContext {
     /// Queue a program and its arguments to start after a successful workspace-open hook.

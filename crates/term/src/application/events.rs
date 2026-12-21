@@ -10,6 +10,7 @@ where
     B::Error: std::error::Error + Send + Sync + 'static,
 {
     pub async fn handle_idle_timeout(&mut self) {
+        self.editor.plugin_idle();
         if let Some(access) = &self.interaction.draft_access {
             access.hint(&mut self.jobs);
         }

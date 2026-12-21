@@ -41,6 +41,21 @@ interface registry {
         workspace-open,
     }
 
+    /// Events supported by listeners. Read the actual trigger during handle-event.
+    enum trigger {
+        document-open, post-save, workspace-open, document-change, document-close,
+        focus-gained, focus-lost, selection-change, mode-change, workspace-close,
+        config-change, idle,
+    }
+    record listener {
+        name: string,
+        events: list<trigger>,
+        language: option<string>,
+    }
+    /// Subscribe to editor events. The legacy event argument is retained for older plugins.
+    register-listener: func(spec: listener);
+    current-trigger: func() -> option<trigger>;
+
     /// A named callback that runs for one or more events.
     record hook {
         /// The hook name appears as the source of its diagnostics. Use the same naming rules as for commands.
@@ -82,6 +97,9 @@ interface registry {
 /// Read the current document, edit text, or report problems. Mitos applies edits only
 /// if the command succeeds and the document, view, and selections are still current.
 interface editor {
+    /// The focused editor mode, when the callback has a focused view.
+    mode: func() -> option<string>;
+
     /// Session values live in memory. User and workspace values survive restarts.
     enum storage-scope { session, workspace, user }
     /// Read a value owned by this plugin. Missing keys return none.

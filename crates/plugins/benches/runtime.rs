@@ -15,6 +15,7 @@ fn invoke(plugins: &Plugins) -> Result<Duration> {
     let context = ExecutionContext {
         settings: None,
         document: Some(DocumentContext {
+            mode: None,
             text: Rope::from("hello"),
             selection: Some(Selection::single(0, 5)),
             language: None,

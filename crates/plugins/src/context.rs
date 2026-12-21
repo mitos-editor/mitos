@@ -30,6 +30,7 @@ pub trait SyntaxProvider: Send {
 
 /// The triggering document as it was when the callback was prepared.
 pub struct DocumentContext {
+    pub mode: Option<String>,
     pub text: Rope,
     /// Selections from the active view, supplied for interactive commands.
     pub selection: Option<Selection>,
@@ -54,7 +55,7 @@ pub struct ExecutionContext {
 /// The snapshot, cached selections, and effects collected during a single callback.
 pub(super) struct Execution {
     context: ExecutionContext,
-    event: Option<PluginEvent>,
+    pub(super) event: Option<PluginEvent>,
     selections: Option<Vec<String>>,
     ran_process: bool,
     output: CommandOutput,
@@ -86,7 +87,7 @@ impl Execution {
             .document
             .as_ref()
             .context("this invocation has no document")?;
-        ensure!(self.event.is_none(), "only commands have selections");
+
         let selection = doc
             .selection
             .as_ref()
@@ -158,6 +159,7 @@ impl Execution {
     }
 
     pub fn set_selection(&mut self, value: api::Selection) -> Result<()> {
+        ensure!(self.event.is_none(), "only commands can edit the document");
         self.check_document_effect()?;
         let (doc, _) = self.command_document()?;
         let primary = value.primary as usize;
@@ -192,6 +194,7 @@ impl Execution {
     }
 
     pub fn edit(&mut self, edits: Vec<api::TextEdit>) -> Result<()> {
+        ensure!(self.event.is_none(), "only commands can edit the document");
         self.check_document_effect()?;
         let (doc, _) = self.command_document()?;
         ensure!(
@@ -251,6 +254,7 @@ impl Execution {
     }
 
     pub fn replace_selections(&mut self, replacements: Vec<String>) -> Result<()> {
+        ensure!(self.event.is_none(), "only commands can edit the document");
         self.check_document_effect()?;
         ensure!(
             self.selected_text()?.len() == replacements.len(),
@@ -262,6 +266,10 @@ impl Execution {
         );
         self.output.document = Some(DocumentEffect::ReplaceSelections(replacements));
         Ok(())
+    }
+
+    pub fn mode(&self) -> Option<String> {
+        self.context.document.as_ref()?.mode.clone()
     }
 
     pub fn buffer_info(&self) -> Option<BufferMetadata> {
@@ -450,7 +458,15 @@ impl Execution {
         options: ProcessOptions,
     ) -> Result<ProcessOutput> {
         ensure!(
-            self.event != Some(PluginEvent::WorkspaceOpen),
+            !matches!(
+                self.event,
+                Some(
+                    PluginEvent::WorkspaceOpen
+                        | PluginEvent::WorkspaceClose
+                        | PluginEvent::DocumentClose
+                        | PluginEvent::ConfigChange
+                )
+            ),
             "workspace hooks can only spawn background processes"
         );
         validate_process(&program, &args)?;

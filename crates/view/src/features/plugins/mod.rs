@@ -19,7 +19,7 @@ mod invocation;
 mod picker;
 mod tool;
 
-pub(crate) use events::register_hooks;
+pub(crate) use events::{register_hooks, Changes};
 pub use invocation::{FinishedPlugin, PluginOutcome, PluginTask};
 pub use picker::PluginPicker;
 
@@ -107,7 +107,7 @@ impl Editor {
                             let id = package.id().to_owned();
                             editor.plugins.registry.replace_package(package);
                             editor.queue_workspace_plugin_hooks(Some(&id));
-                            editor.queue_open_documents(&id);
+                            editor.queue_open_documents(Some(&id));
                         }
                         Err(error) => {
                             log::warn!("Plugins: {error:#}");
@@ -139,6 +139,7 @@ impl Editor {
         self.clear_plugin_diagnostics(Some(package.id()));
         self.plugins.registry.replace_package(package);
         self.queue_workspace_plugin_hooks(Some(&id));
+        self.queue_open_documents(Some(&id));
     }
 
     /// Replace the live catalog and reset plugin work. Theme and language loaders
@@ -151,6 +152,7 @@ impl Editor {
         self.clear_plugin_diagnostics(None);
         self.plugins.registry.replace_with(plugins);
         self.queue_workspace_plugin_hooks(None);
+        self.queue_open_documents(None);
     }
 
     /// Invalidate old workspace hook results and cancel their background jobs.
@@ -178,10 +180,17 @@ impl Editor {
         workspace: workspace::ResolvedWorkspace,
         was_trusted: bool,
     ) {
-        let changed = self.workspace.root() != workspace.root();
+        let previous = (self.workspace.root() != workspace.root())
+            .then(|| self.workspace.root().to_path_buf());
         self.workspace = workspace;
         self.plugins.refresh_trust(&self.workspace_trust);
-        if changed || was_trusted != self.workspace_plugins_trusted() {
+        if let Some(previous) = previous {
+            self.plugins.events.reset_workspace();
+            self.plugins.background.clear();
+            self.plugins.picker = None;
+            self.queue_workspace_event(plugins::PluginEvent::WorkspaceClose, None, Some(previous));
+            self.queue_workspace_plugin_hooks(None);
+        } else if was_trusted != self.workspace_plugins_trusted() {
             self.restart_workspace_plugin_hooks();
         }
     }

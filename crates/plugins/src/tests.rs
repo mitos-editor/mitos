@@ -19,6 +19,7 @@ fn context(text: &str) -> ExecutionContext {
     ExecutionContext {
         settings: None,
         document: Some(DocumentContext {
+            mode: None,
             selection: Some(Selection::single(0, text.len_chars())),
             text,
             language: None,

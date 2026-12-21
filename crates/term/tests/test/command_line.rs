@@ -1647,3 +1647,19 @@ async fn wasm_code_action_uses_native_prompts_and_resumes_once() -> anyhow::Resu
     assert_eq!(app.editor.get_status().unwrap().0.as_ref(), "Approved");
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn wasm_document_change_reads_the_latest_snapshot() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    install_plugin(
+        root.path(),
+        "events",
+        include_bytes!("../../../plugins/tests/fixtures/interactions.wasm"),
+    )?;
+    let mut app = AppBuilder::new().build()?;
+    load_plugins(&mut app, root.path()).await?;
+    keys(&mut app, "ihello<esc>").await?;
+    keys(&mut app, ":events.last<ret>").await?;
+    assert_eq!(app.editor.get_status().unwrap().0.as_ref(), "Last: hello");
+    Ok(())
+}

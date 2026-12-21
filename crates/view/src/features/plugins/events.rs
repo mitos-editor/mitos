@@ -11,7 +11,55 @@ use crate::{
     DocumentId,
 };
 
-pub(crate) fn register_hooks(events: &event::EventHub) {
+/// Document-only events cannot borrow the editor. Drain them once per editor turn.
+#[derive(Clone, Default)]
+pub(crate) struct Changes(Arc<std::sync::Mutex<VecDeque<(DocumentId, PluginEvent)>>>);
+
+impl Changes {
+    fn push(&self, id: DocumentId, event: PluginEvent) {
+        let mut queue = self.0.lock().unwrap();
+        if !queue.contains(&(id, event)) {
+            if queue.len() == MAX_PENDING_EVENTS {
+                queue.pop_front();
+            }
+            queue.push_back((id, event));
+        }
+    }
+}
+
+pub(crate) fn register_hooks(events: &event::EventHub) -> Changes {
+    use crate::events::{
+        ConfigDidChange, DocumentDidChange, DocumentDidClose, InputApplied, ModeDidChange,
+        SelectionDidChange,
+    };
+    let changes = Changes::default();
+    let pending = changes.clone();
+    event::register_hook!(events => move |event: &mut DocumentDidChange<'_>| {
+        pending.push(event.doc.id(), PluginEvent::DocumentChange);
+        Ok(())
+    });
+    let pending = changes.clone();
+    event::register_hook!(events => move |event: &mut SelectionDidChange<'_>| {
+        pending.push(event.doc.id(), PluginEvent::SelectionChange);
+        Ok(())
+    });
+    event::register_hook!(events => move |event: &mut DocumentDidClose<'_>| {
+        event.editor.queue_closed_document(&event.doc);
+        Ok(())
+    });
+    event::register_hook!(events => move |event: &mut ModeDidChange<'_>| {
+        event.editor.queue_focused_event(PluginEvent::ModeChange);
+        Ok(())
+    });
+    event::register_hook!(events => move |event: &mut InputApplied<'_>| {
+        event.editor.plugins.events.active = true;
+        Ok(())
+    });
+    event::register_hook!(events => move |event: &mut ConfigDidChange<'_>| {
+        event.editor.queue_workspace_event(PluginEvent::ConfigChange, None, None);
+        Ok(())
+    });
+
     event::register_hook!(events => move |event: &mut DocumentDidOpen<'_>| {
         event.editor.queue_plugin_event(event.doc, PluginEvent::DocumentOpen, None);
         Ok(())
@@ -24,6 +72,7 @@ pub(crate) fn register_hooks(events: &event::EventHub) {
         }
         Ok(())
     });
+    changes
 }
 
 const MAX_PENDING_EVENTS: usize = 32;
@@ -31,6 +80,8 @@ const MAX_PENDING_EVENTS: usize = 32;
 /// Keep the newest pending event per hook, event kind, and target.
 #[derive(Default)]
 pub(super) struct PendingEvents {
+    focused: Option<DocumentId>,
+    active: bool,
     queue: VecDeque<Pending>,
     workspace: Arc<()>,
 }
@@ -39,23 +90,27 @@ enum Origin {
     Document {
         id: DocumentId,
         version: i32,
-        path: PathBuf,
+        path: Option<PathBuf>,
     },
-    Workspace(Arc<()>),
+    Closed(DocumentId, Option<Box<plugins::DocumentContext>>, PathBuf),
+    Workspace(Arc<()>, Option<PathBuf>),
 }
 
 impl Origin {
     fn document(&self) -> Option<DocumentId> {
         match self {
             Self::Document { id, .. } => Some(*id),
-            Self::Workspace(_) => None,
+            Self::Closed(..) | Self::Workspace(..) => None,
         }
     }
 
     fn same_target(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Document { id, .. }, Self::Document { id: other, .. }) => id == other,
-            (Self::Workspace(workspace), Self::Workspace(other)) => Arc::ptr_eq(workspace, other),
+            (Self::Closed(id, ..), Self::Closed(other, ..)) => id == other,
+            (Self::Workspace(workspace, _), Self::Workspace(other, _)) => {
+                Arc::ptr_eq(workspace, other)
+            }
             _ => false,
         }
     }
@@ -112,19 +167,28 @@ impl Pending {
             && match &self.origin {
                 Origin::Document { id, version, path } => editor.document(*id).is_some_and(|doc| {
                     doc.version() == *version
-                        && doc.path() == Some(path)
+                        && doc.path() == path.as_deref()
                         && self.hook.matches_language(doc.language_name())
                 }),
-                Origin::Workspace(workspace) => {
+                Origin::Closed(..) => true,
+                Origin::Workspace(workspace, _) => {
                     Arc::ptr_eq(workspace, &editor.plugins.events.workspace)
                 }
             }
     }
 
-    fn start(self, editor: &mut Editor) -> anyhow::Result<()> {
+    fn start(mut self, editor: &mut Editor) -> anyhow::Result<()> {
         let callbacks = editor.callback_sender().clone();
-        let task =
+        let mut task =
             editor.prepare_plugin_hook(self.name.clone(), self.origin.document(), self.event)?;
+        match &mut self.origin {
+            Origin::Closed(_, context, workspace) => {
+                task.document = context.take().map(|doc| *doc);
+                task.target.workspace = workspace.clone();
+            }
+            Origin::Workspace(_, Some(previous)) => task.target.workspace = previous.clone(),
+            _ => (),
+        }
         tokio::spawn(async move {
             let finished = task.run().await;
             callbacks
@@ -147,17 +211,50 @@ impl Pending {
 }
 
 impl Editor {
-    /// Files opened before setup finished missed this package's document-open hooks.
-    pub(super) fn queue_open_documents(&mut self, package: &str) {
+    fn queue_closed_document(&mut self, doc: &crate::Document) {
+        let hooks = self.plugin_hooks().clone();
+        for (name, hook) in hooks.iter().filter(|(_, hook)| {
+            hook.events.contains(&PluginEvent::DocumentClose)
+                && hook.matches_language(doc.language_name())
+        }) {
+            let context = plugins::DocumentContext {
+                mode: None,
+                text: doc.text().clone(),
+                selection: None,
+                syntax: None,
+                modified: doc.is_modified(),
+                binary: doc.is_binary(),
+                path: doc.path().and_then(|p| p.to_str()).map(str::to_owned),
+                file_name: doc
+                    .path()
+                    .and_then(|p| p.file_name()?.to_str())
+                    .map(str::to_owned),
+                language: doc.language_name().map(str::to_owned),
+            };
+            self.plugins.events.push(Pending {
+                origin: Origin::Closed(
+                    doc.id(),
+                    Some(Box::new(context)),
+                    doc.workspace_root().to_owned(),
+                ),
+                name: name.clone(),
+                hook: hook.clone(),
+                event: PluginEvent::DocumentClose,
+            });
+        }
+    }
+
+    /// Refresh open files after startup or a successful reload.
+    pub(super) fn queue_open_documents(&mut self, package: Option<&str>) {
         if !self.plugin_hooks().iter().any(|(name, hook)| {
-            plugins::belongs_to_package(name, package)
+            package.is_none_or(|id| plugins::belongs_to_package(name, id))
                 && hook.events.contains(&PluginEvent::DocumentOpen)
         }) {
             return;
         }
         let documents: Vec<_> = self.documents().map(|doc| doc.id()).collect();
         for document in documents {
-            self.queue_plugin_event(document, PluginEvent::DocumentOpen, Some(package));
+            self.queue_plugin_event(document, PluginEvent::DocumentOpen, package);
         }
     }
 
@@ -171,13 +268,22 @@ impl Editor {
         let Some(doc) = self.document(document) else {
             return;
         };
-        let Some(path) = doc.path() else {
+        if doc.path().is_none()
+            && matches!(event, PluginEvent::DocumentOpen | PluginEvent::PostSave)
+        {
             return;
-        };
+        }
+        if !self
+            .plugin_hooks()
+            .values()
+            .any(|hook| hook.events.contains(&event))
+        {
+            return;
+        }
         let hooks = self.plugin_hooks().clone();
         let version = doc.version();
         let language = doc.language_name().map(str::to_owned);
-        let path = path.to_owned();
+        let path = doc.path().map(ToOwned::to_owned);
         for (name, hook) in hooks.iter().filter(|(name, hook)| {
             hook.events.contains(&event)
                 && hook.matches_language(language.as_deref())
@@ -198,14 +304,22 @@ impl Editor {
 
     /// Queue workspace-open hooks for the selected package or all live packages.
     pub(super) fn queue_workspace_plugin_hooks(&mut self, package: Option<&str>) {
+        self.queue_workspace_event(PluginEvent::WorkspaceOpen, package, None);
+    }
+
+    pub(super) fn queue_workspace_event(
+        &mut self,
+        event: PluginEvent,
+        package: Option<&str>,
+        previous: Option<PathBuf>,
+    ) {
         let hooks = self.plugin_hooks().clone();
-        let event = PluginEvent::WorkspaceOpen;
         for (name, hook) in hooks.iter().filter(|(name, hook)| {
             hook.events.contains(&event)
                 && package.is_none_or(|id| plugins::belongs_to_package(name, id))
         }) {
             self.plugins.events.push(Pending {
-                origin: Origin::Workspace(self.plugins.events.workspace.clone()),
+                origin: Origin::Workspace(self.plugins.events.workspace.clone(), previous.clone()),
                 name: name.clone(),
                 hook: hook.clone(),
                 event,
@@ -213,8 +327,42 @@ impl Editor {
         }
     }
 
+    fn queue_focused_event(&mut self, event: PluginEvent) {
+        if let Some(view) = self.tree.try_get(self.tree.focus()) {
+            self.queue_plugin_event(view.document_id(), event, None);
+        }
+    }
+
+    /// The editor idle timer already debounces input. Fire only once per burst.
+    pub fn plugin_idle(&mut self) {
+        if std::mem::take(&mut self.plugins.events.active) {
+            self.queue_focused_event(PluginEvent::Idle);
+        }
+    }
+
     /// Start ready hooks and leave busy packages in the queue for the next event-loop pass.
     pub(crate) fn dispatch_plugin_events(&mut self) {
+        let changes = std::mem::take(&mut *self.handlers.plugin_changes.0.lock().unwrap());
+        if self.plugin_hooks().is_empty() {
+            return;
+        }
+        let focused = self
+            .tree
+            .try_get(self.tree.focus())
+            .map(|view| view.document_id());
+        if self.plugins.events.focused != focused {
+            if let Some(previous) = self.plugins.events.focused {
+                self.queue_plugin_event(previous, PluginEvent::FocusLost, None);
+            }
+            self.plugins.events.focused = focused;
+            self.queue_focused_event(PluginEvent::FocusGained);
+            self.plugins.events.active = true;
+        }
+        for (id, event) in changes {
+            self.queue_plugin_event(id, event, None);
+            self.plugins.events.active = true;
+        }
+
         for _ in 0..self.plugins.events.queue.len() {
             let Some(pending) = self.plugins.events.queue.pop_front() else {
                 break;
