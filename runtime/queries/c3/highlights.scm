@@ -87,6 +87,7 @@
   "$Typeof"
   "$expand"
   "$feat"
+  "$featdef"
   "$reflect"
   "$case"
   "$default"

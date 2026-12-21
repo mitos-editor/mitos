@@ -1,6 +1,8 @@
 [
   (class_declaration
     body: (_) @class.inside)
+  (union_declaration
+    body: (_) @class.inside)
   (struct_declaration
     body: (_) @class.inside)
   (interface_declaration
@@ -28,6 +30,8 @@
   (_) @parameter.inside) @parameter.around
 
 (comment)+ @comment.around
+
+(documentation_comment) @comment.around
 
 (extension_declaration
   (extension_body) @class.inside) @class.around

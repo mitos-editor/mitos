@@ -17,6 +17,10 @@
 
 (comment)+ @comment.around
 
+(doc_comment) @comment.inside
+
+(doc_comment)+ @comment.around
+
 ; Arrays
 (array
   (_) @entry.around)

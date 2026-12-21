@@ -40,10 +40,10 @@
   (switch_body)
   (switch_statement)
   (tuple_expression)
-  (tuple_pattern)
   (tuple_type)
   (type_parameter_constraint)
   (typeof_expression)
+  (union_case_list)
   (using_statement)
   (while_statement)
 ] @rainbow.scope

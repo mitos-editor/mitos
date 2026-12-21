@@ -1,5 +1,9 @@
 (comment) @comment
 
+(doc_comment) @comment.line.documentation
+
+(builtin) @function.builtin
+
 [
   "if"
   "loop"
@@ -16,26 +20,31 @@
   "let"
   "pub"
   "main"
-  "echo"
-  "exit"
-  "fun"
+  "test"
   "import"
   "from"
   "as"
   "in"
   "fail"
   "failed"
-  "silent"
   "nameof"
   "is"
-  "unsafe"
-  "trust"
 ] @keyword
+
+(command_modifier) @keyword.storage.modifier
+
+[
+  ".."
+  "..="
+  "|"
+] @operator
 
 ; Literals
 (boolean) @constant.builtin.boolean
 
-(number) @constant.numeric
+(integer) @constant.numeric.integer
+
+(number) @constant.numeric.float
 
 (null) @constant.builtin
 

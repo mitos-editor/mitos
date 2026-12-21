@@ -155,6 +155,15 @@
 (changelog
   "%changelog" @type.definition)
 
+(changelog_date) @constant
+
+(changelog_author) @label
+
+(changelog_header
+  (email) @string.special.url)
+
+(changelog_version) @constant
+
 (macro_definition
   "%" @punctuation.special
   [

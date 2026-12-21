@@ -11,6 +11,9 @@
 (parameter
   name: (identifier) @variable.parameter)
 
+(integer_parameter
+  name: (identifier) @variable.parameter)
+
 (function_value_parameter
   name: (identifier) @variable.parameter)
 

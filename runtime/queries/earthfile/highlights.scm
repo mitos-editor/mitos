@@ -8,6 +8,7 @@
   ] @punctuation.bracket)
 
 [
+  "ADD"
   "ARG"
   "AS LOCAL"
   "BUILD"
@@ -22,15 +23,22 @@
   "FROM"
   "FUNCTION"
   "GIT CLONE"
+  "HEALTHCHECK"
   "HOST"
   "IMPORT"
   "LABEL"
   "LET"
+  "NONE"
+  "ONBUILD"
+  "PIPELINE"
   "PROJECT"
   "RUN"
   "SAVE ARTIFACT"
   "SAVE IMAGE"
   "SET"
+  "SHELL"
+  "STOPSIGNAL"
+  "TRIGGER"
   "USER"
   "VERSION"
   "VOLUME"
@@ -65,6 +73,7 @@
 (try_command
   [
     "TRY"
+    "CATCH"
     "FINALLY"
     "END"
   ] @keyword.control.exception)

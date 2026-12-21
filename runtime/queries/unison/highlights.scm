@@ -58,8 +58,11 @@
 (use_clause) @keyword.control.import
 
 ; Types
+(field_name) @variable.other.member
+
+(at_token) @operator
+
 (record_field
-  (field_name) @variable.other.member
   type: (regular_identifier) @type)
 
 (type_name) @type
