@@ -15,6 +15,66 @@ impl Config {
 }
 
 #[test]
+fn plugin_settings_only_include_the_user_config_subtable() {
+    let user = r#"
+[plugins.flash]
+source = "author/flash.ms"
+version = "v1.2.3"
+config.labels = "asdf"
+
+[plugins.go.config]
+args = ["-race"]
+version = "1.25"
+[plugins.go.config.test]
+enabled = true
+"#
+    .to_owned();
+    let local = "[plugins.flash.config]\nlabels = 'project'".to_owned();
+    let config = Config::load(Ok(&user), Ok(local.clone())).unwrap();
+    let settings = &config.editor.plugin_settings;
+    assert_eq!(&*settings["flash"], r#"{"labels":"asdf"}"#);
+    let go: serde_json::Value = serde_json::from_str(&settings["go"]).unwrap();
+    assert_eq!(
+        go,
+        serde_json::json!({"args":["-race"], "version":"1.25", "test":{"enabled":true}})
+    );
+    let sources = Config::plugin_sources(&user).unwrap();
+    assert_eq!(sources.len(), 1);
+    assert_eq!(sources["flash"].repository, "author/flash.ms");
+    assert_eq!(sources["flash"].version.as_deref(), Some("v1.2.3"));
+    let config = Config::load(Err(ConfigLoadError::default()), Ok(local)).unwrap();
+    assert!(config.editor.plugin_settings.is_empty());
+}
+
+#[test]
+fn plugin_declarations_reject_unknown_fields_and_invalid_settings() {
+    let source = "[plugins.flash]\nsource = 'author/flash.ms'";
+    let config = Config::load_test(source);
+    assert_eq!(&*config.editor.plugin_settings["flash"], "{}");
+    for key in ["verison", "labels"] {
+        let error = Config::plugin_sources(&format!("{source}\n{key} = 'value'")).unwrap_err();
+        assert!(error
+            .to_string()
+            .contains(&format!("unknown field `{key}`")));
+    }
+    assert!(Config::load_test_result("[plugins.flash]\nconfig = 'asdf'").is_err());
+    assert!(Config::load_test_result("[plugins.Bad.config]\nlabels = 'asdf'").is_err());
+    let oversized = format!("[plugins.flash.config]\nlabels = '{}'", "a".repeat(65536));
+    assert!(Config::load_test_result(&oversized).is_err());
+}
+
+#[test]
+fn plugin_version_requires_a_source_and_a_string_tag() {
+    let error = Config::plugin_sources("[plugins.flash]\nversion = 'v1'").unwrap_err();
+    assert!(error
+        .to_string()
+        .contains("plugins.flash: version requires a source"));
+    assert!(
+        Config::plugin_sources("[plugins.flash]\nsource = 'owner/flash.ms'\nversion = 1").is_err()
+    );
+}
+
+#[test]
 fn parsing_keymaps_config_file() {
     use crate::keymap;
     use editor_core::hashmap;

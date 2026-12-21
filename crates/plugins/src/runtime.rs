@@ -125,6 +125,10 @@ impl editor_bindings::Host for PluginState {
         self.executing()?.message(text).map_err(host_error)
     }
 
+    fn settings(&mut self) -> Result<String, String> {
+        Ok(self.executing()?.settings())
+    }
+
     fn workspace_root(&mut self) -> Result<String, String> {
         self.executing()?.workspace_root().map_err(host_error)
     }

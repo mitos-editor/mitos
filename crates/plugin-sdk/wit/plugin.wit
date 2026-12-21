@@ -171,6 +171,10 @@ interface editor {
     /// If called more than once, Mitos shows the last message.
     message: func(text: string) -> result<_, string>;
 
+    /// Read this plugin's settings as a JSON object in a command, hook, or picker.
+    /// Returns the contents of `[plugins.<name>.config]`, or `{}` if the table is missing.
+    settings: func() -> result<string, string>;
+
     /// Read the workspace root from a command, hook, or picker. Returns an error
     /// if the path cannot be represented as UTF-8.
     workspace-root: func() -> result<string, string>;

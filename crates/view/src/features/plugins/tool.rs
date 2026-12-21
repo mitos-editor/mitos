@@ -20,6 +20,7 @@ const PROCESS_TIMEOUT: Duration = Duration::from_secs(120);
 /// The workspace, saved-file directory, and document versions for one invocation.
 pub(super) struct ToolTarget {
     pub name: String,
+    pub settings: Option<std::sync::Arc<str>>,
     pub directory: Option<PathBuf>,
     pub workspace: PathBuf,
     trust: WorkspaceTrust,
@@ -63,6 +64,9 @@ impl Editor {
             .or_default()
             .restart(&workspace, &self.workspace_trust);
         ToolTarget {
+            settings: name
+                .split_once('.')
+                .and_then(|(id, _)| self.config().plugin_settings.get(id).cloned()),
             name,
             directory,
             workspace,

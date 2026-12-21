@@ -49,6 +49,23 @@ leading `v`. Change `version` and run sync again to switch releases.
 If a name is taken by a different source, Mitos asks you to check it first.
 Opening a project never installs plugins.
 
+## Configure a plugin
+
+Put a plugin's settings under `[plugins.<name>.config]` in your user
+`config.toml`. For example, a plugin named `flash` could let you choose
+its jump labels.
+
+```toml
+[plugins.flash.config]
+labels = "asdfghjkl"
+```
+
+If you already have a `[plugins.flash]` table, you can write
+`config.labels = "asdfghjkl"` there instead. Keep `source` and `version`
+in `[plugins.flash]`. Each plugin sees only its own `config` table.
+
+Run `:config-reload` to apply settings to new commands, hooks and pickers.
+
 ## Check or update a plugin
 
 Run `ms --list-plugins` to see installed names, GitHub repositories and release

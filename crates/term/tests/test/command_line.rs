@@ -1539,6 +1539,48 @@ async fn wasm_fixed_picker_filters_locally_and_opens_a_workspace_location() -> a
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn wasm_callbacks_receive_only_their_own_settings() -> anyhow::Result<()> {
+    let Some(root) =
+        isolation::workspace("test::command_line::wasm_callbacks_receive_only_their_own_settings")?
+    else {
+        return Ok(());
+    };
+    let packages = root.join("test-plugins");
+    for id in ["flash", "other"] {
+        install_plugin(
+            &packages,
+            id,
+            include_bytes!("../../../plugins/tests/fixtures/workspace-tools.wasm"),
+        )?;
+    }
+    let source = r#"
+[plugins.flash]
+source = "author/flash.ms"
+version = "v1.2.3"
+
+[plugins.flash.config]
+labels = "asdfghjkl"
+"#
+    .to_owned();
+    let mut config = test_config();
+    config.editor.plugin_settings = Config::load(Ok(&source), Ok(String::new()))
+        .unwrap()
+        .editor
+        .plugin_settings;
+    let mut app = AppBuilder::new().with_config(config).build()?;
+    app.editor
+        .workspace_trust
+        .set_config(workspace::trust::Config::default());
+    load_plugins(&mut app, &packages).await?;
+    keys(&mut app, ":flash.labels<ret>").await?;
+    assert_eq!(app.editor.get_status().unwrap().0.as_ref(), "asdfghjkl");
+    keys(&mut app, ":other.labels<ret>").await?;
+    assert_eq!(app.editor.get_status().unwrap().0.as_ref(), "default");
+    assert!(!root.join("workspace/started").exists());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn wasm_workspace_hook_starts_a_process_after_trust() -> anyhow::Result<()> {
     use view::features::workspace_trust::{apply_decision, TrustDecision};
 

@@ -74,14 +74,14 @@ impl Config {
         let sources = config
             .plugins
             .iter()
-            .map(|(id, plugin)| {
-                (
+            .filter_map(|(id, plugin)| {
+                Some((
                     id.clone(),
                     PluginSource {
-                        repository: plugin.source.clone(),
+                        repository: plugin.source.clone()?,
                         version: plugin.version.clone(),
                     },
-                )
+                ))
             })
             .collect();
         Self::from_layers(Ok(config), Ok(ConfigRaw::default()))?;
@@ -109,6 +109,29 @@ impl Config {
         global: Result<ConfigRaw, ConfigLoadError>,
         local: Result<ConfigRaw, ConfigLoadError>,
     ) -> Result<Config, ConfigLoadError> {
+        use serde::de::Error as _;
+
+        // Only the user file can supply plugin settings, even in a trusted workspace.
+        let mut plugin_settings = BTreeMap::new();
+        if let Ok(config) = &global {
+            for (id, plugin) in &config.plugins {
+                let invalid = |reason: &str| {
+                    ConfigLoadError::BadConfig(TomlError::custom(format!("plugins.{id}: {reason}")))
+                };
+                if !plugins::is_package_name(id) {
+                    return Err(invalid("invalid plugin name"));
+                }
+                if plugin.version.is_some() && plugin.source.is_none() {
+                    return Err(invalid("version requires a source"));
+                }
+                let json = serde_json::to_string(&plugin.config)
+                    .map_err(|error| invalid(&error.to_string()))?;
+                if json.len() > 64 * 1024 {
+                    return Err(invalid("settings exceed 64 KiB"));
+                }
+                plugin_settings.insert(id.clone(), json.into());
+            }
+        }
         let (mut global, local) = match (global, local) {
             (Ok(global), Ok(local)) => (global, local),
             // A malformed layer wins over an unavailable layer; local errors win ties.
@@ -121,6 +144,7 @@ impl Config {
         };
         let mut settings =
             settings_from_sources(global.editor, global.terminal, local.editor, local.terminal)?;
+        settings.editor.plugin_settings = plugin_settings;
         if let Some(local_commands) = local.commands {
             if let Some(global_commands) = &mut global.commands {
                 global_commands.merge(local_commands);

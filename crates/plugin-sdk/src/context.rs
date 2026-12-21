@@ -220,6 +220,14 @@ impl_context!(CommandContext, DocumentContext => {
 });
 
 impl_context!(CommandContext, DocumentContext, WorkspaceContext, PickerContext => {
+    /// Deserialize this plugin's user settings. With no settings, the input is an empty object.
+    /// Fields come from `[plugins.<name>.config]` in the user's `config.toml`.
+    /// Use `#[serde(default)]` on your settings type to supply defaults.
+    pub fn settings<T: serde::de::DeserializeOwned>(&self) -> Result<T> {
+        serde_json::from_str(&editor::settings()?)
+            .map_err(|error| format!("invalid plugin settings: {error}"))
+    }
+
     /// Return the workspace root for this invocation.
     pub fn workspace_root(&self) -> Result<String> {
         editor::workspace_root()

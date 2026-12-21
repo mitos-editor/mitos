@@ -3379,6 +3379,8 @@ dependencies = [
 name = "mitos-plugin"
 version = "0.1.0"
 dependencies = [
+ "serde",
+ "serde_json",
  "wit-bindgen 0.62.0",
 ]
 

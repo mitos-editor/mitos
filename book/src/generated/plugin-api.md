@@ -342,6 +342,24 @@ message: func(text: string) -> result<_, string>;
 <details class="plugin-api-entry">
 <summary>
 
+### `editor.settings` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Read this plugin's settings as a JSON object in a command, hook, or picker.
+Returns the contents of `[plugins.<name>.config]`, or `{}` if the table is missing.
+
+```wit
+settings: func() -> result<string, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `editor.workspace-root` {.plugin-api-symbol}
 
 </summary>

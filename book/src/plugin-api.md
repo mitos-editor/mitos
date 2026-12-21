@@ -39,6 +39,27 @@ several events. Use `.language("json")` to limit it to one language.
 Keep hooks short. Busy plugins can miss events. If a command reports that
 the plugin is busy, try again when the hook finishes.
 
+## Read settings
+
+Use `ctx.settings()?` in any callback to read `[plugins.<name>.config]`
+from the user's `config.toml`. You get the contents of that table, or an
+empty object if it's missing. Settings can use up to 64 KiB of JSON.
+
+For example, add `serde = { version = "1", features = ["derive"] }` to your
+dependencies, then define the settings your command accepts.
+
+```rust,ignore
+#[derive(serde::Deserialize)]
+struct Settings {
+    labels: Option<String>,
+}
+
+editor.command("labels", "Show jump labels", |ctx, _| {
+    let settings: Settings = ctx.settings()?;
+    ctx.message(settings.labels.as_deref().unwrap_or("asdfghjkl"))
+});
+```
+
 ## Command arguments
 
 | Method | Effect |
