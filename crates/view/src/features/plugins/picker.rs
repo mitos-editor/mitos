@@ -29,12 +29,13 @@ impl Editor {
         let (_, controller) = self
             .plugins
             .picker
-            .insert((session.package_id().to_owned(), TaskController::new()));
+            .insert((session.package_id().to_owned(), super::Job::default()));
+        let lifetime = controller.restart(&workspace, &self.workspace_trust);
         PluginPicker {
             session,
             workspace,
             trust: self.workspace_trust.clone(),
-            lifetime: controller.restart(),
+            lifetime,
         }
     }
 }
