@@ -6,6 +6,20 @@ and a real Git history, then records terminal frames and resident memory during
 editing, picker navigation, sidebar filtering and history browsing. It does not
 change preview policy or set pass/fail timing thresholds.
 
+## Plugin costs
+
+Run the same PTY workload with `--plugins 0`, `--plugins 1`, `--plugins 5`
+and `--plugins 10`, using a separate output file each time. This installs
+copies of the text-tools test plugin in each temporary config. Compare
+startup and edit frame times and idle RSS. Startup measures when the file
+appears. Plugins may still be loading at that point.
+
+To time discovery, background setup and the first and subsequent commands
+separately, run `cargo bench --locked -p plugins --bench runtime`. It wraps
+a five-character selection 1,001 times after all plugins finish loading.
+The command times exclude terminal rendering and editor scheduling.
+Set `MITOS_BENCH_PLUGINS` to run a single plugin count in a fresh process.
+
 ## Run a comparison
 
 Python 3.11 or newer, Git and a POSIX PTY are required. Build the editor with Git
