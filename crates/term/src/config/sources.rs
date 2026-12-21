@@ -61,6 +61,20 @@ fn settings_from_sources(
 }
 
 impl Config {
+    /// Sync reads only the selected user file. Never consult a workspace or its trust policy.
+    pub fn plugin_sources(
+        source: &str,
+    ) -> Result<std::collections::BTreeMap<String, String>, ConfigLoadError> {
+        let config = parse_source(source)?;
+        let sources = config
+            .plugins
+            .iter()
+            .map(|(id, plugin)| (id.clone(), plugin.source.clone()))
+            .collect();
+        Self::from_layers(Ok(config), Ok(ConfigRaw::default()))?;
+        Ok(sources)
+    }
+
     pub fn editor_settings(&self) -> EditorSettings {
         EditorSettings {
             editor: self.editor.clone(),

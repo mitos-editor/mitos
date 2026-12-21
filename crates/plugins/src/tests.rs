@@ -224,17 +224,38 @@ fn release_must_match_the_repository_before_replacing_a_plugin() -> anyhow::Resu
     super::build_archive(&source.path().join("example.ms"), &archive)?;
     let download = || fs::File::open(&archive);
     assert_eq!(
-        super::install_release(download()?, installed.path(), "example", release())?,
+        super::install_release(
+            download()?,
+            installed.path(),
+            "example",
+            release(),
+            super::InstallMode::Replace
+        )?,
         "example"
     );
     assert_eq!(
         super::installed_release(installed.path(), "example")?,
         Some(release())
     );
+    let error = super::install_release(
+        download()?,
+        installed.path(),
+        "example",
+        release(),
+        super::InstallMode::Missing,
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains("already exists"));
     let existing = installed.path().join("example/plugin.toml");
     fs::write(&existing, "previous")?;
-    let error =
-        super::install_release(download()?, installed.path(), "other", release()).unwrap_err();
+    let error = super::install_release(
+        download()?,
+        installed.path(),
+        "other",
+        release(),
+        super::InstallMode::Replace,
+    )
+    .unwrap_err();
     assert!(error.to_string().contains("expected plugin 'other'"));
     assert_eq!(fs::read_to_string(existing)?, "previous");
     assert!(!installed.path().join("other").exists());
@@ -288,8 +309,14 @@ fn release_download_size_includes_data_after_the_archive() -> anyhow::Result<()>
     let archive = source.path().join("example.tar.gz");
     super::build_archive(&source.path().join("example"), &archive)?;
     let oversized = fs::File::open(archive)?.chain(std::io::repeat(0).take(18 * 1024 * 1024));
-    let error =
-        super::install_release(oversized, installed.path(), "example", release()).unwrap_err();
+    let error = super::install_release(
+        oversized,
+        installed.path(),
+        "example",
+        release(),
+        super::InstallMode::Replace,
+    )
+    .unwrap_err();
     assert!(error.to_string().contains("too large"));
     assert_eq!(fs::read_to_string(previous)?, "previous");
     Ok(())

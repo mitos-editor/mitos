@@ -39,6 +39,7 @@ pub enum PluginOperation {
     Package { directory: PathBuf, output: PathBuf },
     Install { source: PathBuf },
     List,
+    Sync,
     Inspect(String),
     Update(String),
     Uninstall(String),
@@ -122,7 +123,7 @@ impl Args {
                     None => anyhow::bail!("--migrate-config must specify a config file"),
                 },
                 "--package-plugin" | "--install-plugin" | "--list-plugins" | "--inspect-plugin"
-                | "--update-plugin" | "--uninstall-plugin" => {
+                | "--update-plugin" | "--uninstall-plugin" | "--sync-plugins" => {
                     anyhow::ensure!(
                         args.plugin_operation.is_none(),
                         "choose one plugin operation"
@@ -140,6 +141,7 @@ impl Args {
                             source: value("an archive path or OWNER/NAME.ms")?.into(),
                         },
                         "--list-plugins" => PluginOperation::List,
+                        "--sync-plugins" => PluginOperation::Sync,
                         "--inspect-plugin" => PluginOperation::Inspect(value("a plugin name")?),
                         "--update-plugin" => PluginOperation::Update(value("a plugin name")?),
                         "--uninstall-plugin" => PluginOperation::Uninstall(value("a plugin name")?),

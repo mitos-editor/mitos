@@ -26,6 +26,24 @@ You can also install a local archive, such as the
 ms --install-plugin text-tools.tar.gz
 ```
 
+## Keep your plugin list in config.toml
+
+Add the repositories you trust to your [user configuration](./editor.md).
+Use the repository name without `.ms` as the table name.
+
+```toml
+[plugins.github]
+source = "mitos-editor/github.ms"
+
+[plugins.go]
+source = "mitos-editor/go.ms"
+```
+
+Run `ms --sync-plugins` on each computer to install missing plugins.
+Sync leaves installed plugins alone. If a name is taken by a different
+source, Mitos asks you to check it first. Opening a project never installs
+plugins, even if its own config lists them.
+
 ## Check or update a plugin
 
 Run `ms --list-plugins` to see installed names, GitHub repositories and release
@@ -74,6 +92,7 @@ a matching file. You may need to install a language server separately.
 
 ## Remove a plugin
 
+Remove the plugin's entry from your config so sync won't reinstall it.
 Run `ms --uninstall-plugin github`. If you've added files to the plugin
 directory, move them elsewhere first.
 

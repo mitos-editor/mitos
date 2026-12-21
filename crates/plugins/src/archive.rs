@@ -93,7 +93,13 @@ pub fn install_archive(archive: &Path, root: &Path) -> Result<String> {
         file.metadata()?.len() <= MAX_STREAM_BYTES,
         "plugin archive is too large"
     );
-    install(file, root, None, None)
+    install(file, root, None, None, InstallMode::Replace)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum InstallMode {
+    Replace,
+    Missing,
 }
 
 /// Install a downloaded release only if it contains the requested plugin.
@@ -102,8 +108,9 @@ pub fn install_release(
     root: &Path,
     expected: &str,
     release: Release,
+    mode: InstallMode,
 ) -> Result<String> {
-    install(reader, root, Some(expected), Some(release))
+    install(reader, root, Some(expected), Some(release), mode)
 }
 
 fn lock(root: &Path, id: &str) -> Result<File> {
@@ -159,6 +166,7 @@ fn install(
     root: &Path,
     expected: Option<&str>,
     release: Option<Release>,
+    mode: InstallMode,
 ) -> Result<String> {
     fs::create_dir_all(root)?;
     let staging = tempfile::Builder::new()
@@ -188,6 +196,8 @@ fn install(
     let backup = staging.path().join(".previous");
     match destination.symlink_metadata() {
         Ok(_) => {
+            // Another install may have finished while sync downloaded the release.
+            ensure!(mode == InstallMode::Replace, "plugin '{id}' already exists");
             check_destination(&destination)?;
             fs::rename(&destination, &backup)?;
         }
