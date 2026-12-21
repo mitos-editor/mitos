@@ -501,6 +501,8 @@
 
 (multiline_string_literal) @string
 
+(multiline_language_directive) @comment
+
 (escape_sequence) @constant.character.escape
 
 (interpolator

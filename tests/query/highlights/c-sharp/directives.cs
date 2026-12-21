@@ -5,3 +5,14 @@
 //        ^ @variable
 //               ^ @punctuation.delimiter
 //                ^ @string
+#define DEBUG
+//^ @keyword.directive
+#if DEBUG
+//^ @keyword.directive
+class Enabled {}
+//    ^ @type
+#else
+class Disabled {}
+//    ^ @comment
+#endif
+//^ @keyword.directive

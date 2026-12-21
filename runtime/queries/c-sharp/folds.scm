@@ -9,4 +9,5 @@
   (raw_string_literal)
   (verbatim_string_literal)
   (comment)
+  (documentation_comment)
 ] @fold

@@ -18,6 +18,9 @@
 (class_declaration
   name: (identifier) @type)
 
+(union_declaration
+  name: (identifier) @type)
+
 (enum_declaration
   name: (identifier) @type)
 
@@ -90,6 +93,8 @@
 
 ; Comments
 (comment) @comment
+
+(documentation_comment) @comment.line.documentation
 
 ; Tokens
 [
@@ -199,6 +204,7 @@
   "try"
   "typeof"
   "unchecked"
+  "union"
   "using"
   "while"
   "new"
@@ -245,27 +251,51 @@
 ] @keyword.operator
 
 ; Preprocessor directives
-[
-  "#define"
-  "#undef"
-  "#if"
-  "#elif"
-  "#else"
-  "#endif"
-  "#region"
-  "#endregion"
-  "#error"
-  "#warning"
-  "#line"
-  "#nullable"
-  "#pragma"
-] @keyword.directive
+"#" @keyword.directive
+
+(preproc_if
+  "if" @keyword.directive)
+
+(preproc_endif
+  "endif" @keyword.directive)
+
+(preproc_region
+  "region" @keyword.directive)
+
+(preproc_endregion
+  "endregion" @keyword.directive)
+
+(preproc_define
+  "define" @keyword.directive)
+
+(preproc_undef
+  "undef" @keyword.directive)
+
+(preproc_error
+  "error" @keyword.directive)
+
+(preproc_warning
+  "warning" @keyword.directive)
+
+(preproc_line
+  "line" @keyword.directive)
+
+(preproc_nullable
+  "nullable" @keyword.directive)
+
+(preproc_pragma
+  "pragma" @keyword.directive)
+
+; The scanner consumes everything from #elif or #else up to #endif.
+(preproc_else) @comment
 
 ; File-based app directives
+(ignored_directive
+  ":" @keyword.directive)
+
 [
   (shebang_directive)
   (directive_kind)
-  "#:"
 ] @keyword.directive
 
 (directive_name) @variable

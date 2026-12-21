@@ -3,12 +3,9 @@
   (#set! injection.language "bash"))
 
 ; Inject markdown into documentation comments (///)
-((comment) @injection.content
-  (#match? @injection.content "^///")
+((doc_comment) @injection.content
   (#set! injection.language "markdown")
   (#set! injection.combined))
 
-; Regular comments (excluding doc comments)
 ((comment) @injection.content
-  (#not-match? @injection.content "^///")
   (#set! injection.language "comment"))
