@@ -108,7 +108,7 @@ impl PickerSession {
             let PickerSource::Dynamic(provider) = &spec.source else {
                 anyhow::bail!("fixed plugin choices are filtered locally");
             };
-            package.call(&runner, |runtime| callback(runtime, provider))
+            package.call(|runtime| callback(runtime, provider))
         })
         .await?
     }

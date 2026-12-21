@@ -39,13 +39,11 @@ fn stage(root: &Path, id: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn install(root: &Path, id: &str) -> anyhow::Result<()> {
-    let source = tempfile::tempdir()?;
-    stage(source.path(), id)?;
-    let archive = source.path().join("plugin.tar.gz");
-    super::build_archive(&source.path().join(id), &archive)?;
-    super::install_archive(&archive, root)?;
-    Ok(())
+fn load(root: &Path) -> anyhow::Result<Plugins> {
+    let mut plugins = Plugins::default();
+    let prepared = plugins.package_loader()?.all(root)?;
+    plugins.replace_with(prepared);
+    Ok(plugins)
 }
 
 #[test]
@@ -91,12 +89,11 @@ fn component_versions_are_checked_before_setup() -> anyhow::Result<()> {
     }
 
     let engine = crate::runtime::engine()?;
-    let load = |version| crate::runtime::Runtime::initialize(&engine, &targeting(version));
+    let load = |version| crate::runtime::Runtime::compile(&engine, &targeting(version));
     load(b"0.1.1")?;
     for version in [b"0.0.1", b"0.2.0"] {
         let error = load(version)
-            .err()
-            .expect("incompatible component")
+            .expect_err("incompatible component")
             .to_string();
         assert!(error.contains(std::str::from_utf8(version)?), "{error}");
         assert!(error.contains(crate::API_VERSION), "{error}");
@@ -106,25 +103,25 @@ fn component_versions_are_checked_before_setup() -> anyhow::Result<()> {
 }
 
 #[test]
-fn discovery_skips_incompatible_installs_without_loading_wasm() -> anyhow::Result<()> {
-    let root = tempfile::tempdir()?;
-    install(root.path(), "old")?;
-    let path = root.path().join("old").join(crate::catalog::FILE_NAME);
-    let mut catalog: toml::Table = toml::from_str(&fs::read_to_string(&path)?)?;
-    assert_eq!(catalog["api_version"].as_str(), Some(crate::API_VERSION));
-    catalog.insert("api_version".into(), "0.2.0".into());
-    fs::write(&path, toml::to_string(&catalog)?)?;
-    let (plugins, errors) = Plugins::discover(root.path())?;
-    assert!(!plugins.commands().contains_key("old.wrap"));
-    assert_eq!(errors.len(), 1);
-    assert!(format!("{:#}", errors[0]).contains("API 0.2.0"));
+fn setup_caps_registration_text_across_commands_and_hooks() -> anyhow::Result<()> {
+    use crate::{registrations::Registrations, runtime::catalog_bindings as api};
 
-    // Pre-versioned catalogs still use lazy component validation.
-    catalog.remove("api_version");
-    fs::write(path, toml::to_string(&catalog)?)?;
-    let (plugins, errors) = Plugins::discover(root.path())?;
-    assert!(errors.is_empty());
-    assert!(plugins.commands().contains_key("old.wrap"));
+    let mut registrations = Registrations::default();
+    registrations.register(api::Command {
+        name: "test".into(),
+        description: "x".repeat(32 * 1024),
+        required: vec![],
+        optional: vec![],
+        flags: vec![],
+    })?;
+    let error = registrations
+        .register_hook(api::Hook {
+            name: "opened".into(),
+            events: vec![api::Event::DocumentOpen],
+            language: Some("y".repeat(32 * 1024)),
+        })
+        .unwrap_err();
+    assert!(error.to_string().contains("exceed"), "{error}");
     Ok(())
 }
 
@@ -158,25 +155,19 @@ fn invalid_diagnostic_batch_stages_nothing() -> anyhow::Result<()> {
 }
 
 #[test]
-fn discovery_stays_lazy_and_package_failures_are_independent() -> anyhow::Result<()> {
+fn reload_validates_all_components_before_replacing_the_live_plugins() -> anyhow::Result<()> {
     let temp = tempfile::tempdir()?;
-    install(temp.path(), "broken")?;
-    fs::write(temp.path().join("broken/plugin.wasm"), b"invalid WASM")?;
-    install(temp.path(), "text-tools")?;
-    let (plugins, errors) = Plugins::discover(temp.path())?;
-    assert!(errors.is_empty());
-    assert!(plugins.commands().contains_key("broken.wrap"));
-    assert!(plugins.commands().contains_key("text-tools.wrap"));
-
-    let invalid = plugins.prepare("broken.wrap", vec![])?.run(context(""));
-    assert!(plugins
-        .finish(invalid)
-        .unwrap()
+    stage(temp.path(), "text-tools")?;
+    let plugins = load(temp.path())?;
+    fs::write(temp.path().join("text-tools/plugin.wasm"), b"invalid WASM")?;
+    let error = plugins
+        .package_loader()?
+        .all(temp.path())
         .err()
-        .expect("expected stale component error")
-        .to_string()
-        .contains("component has changed"));
+        .expect("broken component");
+    assert!(error.to_string().contains("plugin.wasm"), "{error:#}");
 
+    // The live plugin still uses the code prepared before the on-disk change.
     let completed = plugins
         .prepare("text-tools.wrap", vec!["x y".to_owned()])?
         .run(context("界"));
@@ -189,15 +180,14 @@ fn discovery_stays_lazy_and_package_failures_are_independent() -> anyhow::Result
 fn reload_invalidates_results_and_keeps_the_worker_budget() -> anyhow::Result<()> {
     let temp = tempfile::tempdir()?;
     for id in ["one", "two", "three"] {
-        install(temp.path(), id)?;
+        stage(temp.path(), id)?;
     }
-    let (mut plugins, errors) = Plugins::discover(temp.path())?;
-    assert!(errors.is_empty());
+    let mut plugins = load(temp.path())?;
     let first = plugins.prepare("one.wrap", vec![])?;
     assert!(plugins.prepare("one.wrap", vec![]).is_err());
     let second = plugins.prepare("two.wrap", vec![])?;
 
-    plugins.replace_with(Plugins::discover(temp.path())?.0);
+    plugins.replace_with(plugins.package_loader()?.all(temp.path())?);
     assert!(plugins.prepare("three.wrap", vec![]).is_err());
     assert!(plugins.finish(first.run(context(""))).is_none());
     assert!(plugins.prepare("three.wrap", vec![]).is_ok());
@@ -225,16 +215,14 @@ fn release_archive_validates_and_replaces_packages() -> anyhow::Result<()> {
         super::install_archive(&archive, installed.path())?,
         "example"
     );
-    let (plugins, errors) = Plugins::discover(installed.path())?;
-    assert!(errors.is_empty());
-    assert_eq!(plugins.assets().len(), 1);
+    let discovered = crate::discover(installed.path())?;
+    assert!(discovered.errors.is_empty());
+    assert_eq!(discovered.assets.len(), 1);
+    let plugins = load(installed.path())?;
     assert!(plugins.commands().contains_key("example.wrap"));
     let destination = installed.path().join("example");
     assert!(!destination.join("README.md").exists());
-    let catalog = super::catalog::Catalog::read(&destination)?;
-    assert_eq!(catalog.digest, super::catalog::digest(COMPONENT));
-    assert!(catalog.registrations.commands.contains_key("wrap"));
-    assert!(!package.join(super::catalog::FILE_NAME).exists());
+    assert!(!destination.join("registrations.toml").exists());
 
     // A malformed replacement leaves the complete installed package available.
     let broken = source.path().join("broken.tar.gz");
@@ -255,10 +243,9 @@ fn release_archive_validates_and_replaces_packages() -> anyhow::Result<()> {
 fn targeted_reload_validates_before_replacing_only_one_package() -> anyhow::Result<()> {
     let temp = tempfile::tempdir()?;
     for id in ["one", "two"] {
-        install(temp.path(), id)?;
+        stage(temp.path(), id)?;
     }
-    let (mut plugins, errors) = Plugins::discover(temp.path())?;
-    assert!(errors.is_empty());
+    let mut plugins = load(temp.path())?;
 
     let one = plugins.prepare("one.wrap", vec![])?.run(context("old"));
     let two = plugins.prepare("two.wrap", vec![])?.run(context("other"));
@@ -283,7 +270,7 @@ fn targeted_reload_validates_before_replacing_only_one_package() -> anyhow::Resu
 }
 
 #[test]
-fn development_registers_commands_without_an_installed_catalog() -> anyhow::Result<()> {
+fn development_registers_commands_in_memory() -> anyhow::Result<()> {
     let workspace = tempfile::tempdir()?;
     fs::write(workspace.path().join("plugin.toml"), MANIFEST)?;
     let mut plugins = Plugins::default();
@@ -294,16 +281,15 @@ fn development_registers_commands_without_an_installed_catalog() -> anyhow::Resu
     )?;
     plugins.replace_package(prepared);
     assert!(plugins.commands().contains_key("text-tools.wrap"));
-    assert!(!workspace.path().join(super::catalog::FILE_NAME).exists());
+    assert!(!workspace.path().join("registrations.toml").exists());
     Ok(())
 }
 
 #[test]
 fn commands_cannot_register_more_commands_during_execution() -> anyhow::Result<()> {
     let temp = tempfile::tempdir()?;
-    install(temp.path(), "text-tools")?;
-    let (plugins, errors) = Plugins::discover(temp.path())?;
-    assert!(errors.is_empty());
+    stage(temp.path(), "text-tools")?;
+    let plugins = load(temp.path())?;
 
     let result = plugins.prepare("text-tools.late", vec![])?.run(context(""));
     let error = plugins
@@ -313,6 +299,8 @@ fn commands_cannot_register_more_commands_during_execution() -> anyhow::Result<(
         .expect("registration outside preparation must fail");
     assert!(format!("{error:#}").contains("only be registered during setup"));
     assert!(!plugins.commands().contains_key("text-tools.unexpected"));
+    // Recover from the trap using the already compiled component.
+    fs::write(temp.path().join("text-tools/plugin.wasm"), b"invalid WASM")?;
     let completed = plugins
         .prepare("text-tools.wrap", vec![])?
         .run(context("text"));
@@ -328,9 +316,8 @@ fn tool_command_requests_a_process_at_runtime() -> anyhow::Result<()> {
     use crate::{OutputMode, ProcessOutput};
 
     let temp = tempfile::tempdir()?;
-    install(temp.path(), "text-tools")?;
-    let (plugins, errors) = Plugins::discover(temp.path())?;
-    assert!(errors.is_empty());
+    stage(temp.path(), "text-tools")?;
+    let plugins = load(temp.path())?;
 
     for discard_stderr in [false, true] {
         let mut context = context("");

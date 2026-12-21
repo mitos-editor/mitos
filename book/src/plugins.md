@@ -27,8 +27,9 @@ language settings, or syntax highlighting.
 
 ## Run a command
 
-Type `:text-tools.` to see the plugin's commands, or press `Space ?` to
-search the command palette.
+Mitos loads plugins in the background when it starts. Each plugin's commands
+appear as soon as it finishes loading. Type `:text-tools.` to see its commands
+or press `Space ?` to search the command palette.
 
 Select a word with `miw` and run `:text-tools.wrap` to put brackets around
 it. Press `u` to undo.

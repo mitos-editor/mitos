@@ -13,14 +13,14 @@ use crate::{
 
 pub(crate) fn register_hooks(events: &event::EventHub) {
     event::register_hook!(events => move |event: &mut DocumentDidOpen<'_>| {
-        event.editor.queue_plugin_event(event.doc, PluginEvent::DocumentOpen);
+        event.editor.queue_plugin_event(event.doc, PluginEvent::DocumentOpen, None);
         Ok(())
     });
     event::register_hook!(events => move |event: &mut DocumentDidSave<'_>| {
         let write = event.write;
         // A save may finish after another edit or after the document was closed.
         if event.editor.document(write.doc_id).is_some_and(|doc| doc.text() == &write.text) {
-            event.editor.queue_plugin_event(write.doc_id, PluginEvent::PostSave);
+            event.editor.queue_plugin_event(write.doc_id, PluginEvent::PostSave, None);
         }
         Ok(())
     });
@@ -147,8 +147,27 @@ impl Pending {
 }
 
 impl Editor {
+    /// Files opened before setup finished missed this package's document-open hooks.
+    pub(super) fn queue_open_documents(&mut self, package: &str) {
+        if !self.plugin_hooks().iter().any(|(name, hook)| {
+            plugins::belongs_to_package(name, package)
+                && hook.events.contains(&PluginEvent::DocumentOpen)
+        }) {
+            return;
+        }
+        let documents: Vec<_> = self.documents().map(|doc| doc.id()).collect();
+        for document in documents {
+            self.queue_plugin_event(document, PluginEvent::DocumentOpen, Some(package));
+        }
+    }
+
     /// Queue matching hooks for a file-backed document at its current version.
-    fn queue_plugin_event(&mut self, document: DocumentId, event: PluginEvent) {
+    fn queue_plugin_event(
+        &mut self,
+        document: DocumentId,
+        event: PluginEvent,
+        package: Option<&str>,
+    ) {
         let Some(doc) = self.document(document) else {
             return;
         };
@@ -159,8 +178,10 @@ impl Editor {
         let version = doc.version();
         let language = doc.language_name().map(str::to_owned);
         let path = path.to_owned();
-        for (name, hook) in hooks.iter().filter(|(_, hook)| {
-            hook.events.contains(&event) && hook.matches_language(language.as_deref())
+        for (name, hook) in hooks.iter().filter(|(name, hook)| {
+            hook.events.contains(&event)
+                && hook.matches_language(language.as_deref())
+                && package.is_none_or(|id| plugins::belongs_to_package(name, id))
         }) {
             self.plugins.events.push(Pending {
                 origin: Origin::Document {

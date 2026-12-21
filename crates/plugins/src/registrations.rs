@@ -1,0 +1,153 @@
+//! Validate the commands and hooks a component registers during setup.
+
+use std::{collections::BTreeMap, sync::Arc};
+
+use anyhow::{ensure, Result};
+
+use crate::{runtime::catalog_bindings as bindings, valid_identifier, Command, Hook, PluginEvent};
+
+const MAX_REGISTRATION_BYTES: usize = 64 * 1024;
+const MAX_REGISTRATIONS: usize = 256;
+
+/// Unqualified names as registered by the component. The editor adds the package ID.
+#[derive(Default)]
+pub(super) struct Registrations {
+    pub commands: BTreeMap<String, Arc<Command>>,
+    pub hooks: BTreeMap<String, Arc<Hook>>,
+    bytes: usize,
+}
+
+impl From<bindings::Argument> for crate::Argument {
+    fn from(argument: bindings::Argument) -> Self {
+        use crate::ArgumentCompletion;
+        Self {
+            name: argument.name,
+            completion: match argument.completion {
+                bindings::Completion::None => ArgumentCompletion::None,
+                bindings::Completion::File => ArgumentCompletion::File,
+                bindings::Completion::Directory => ArgumentCompletion::Directory,
+                bindings::Completion::Buffer => ArgumentCompletion::Buffer,
+            },
+        }
+    }
+}
+
+impl Registrations {
+    pub fn register(&mut self, spec: bindings::Command) -> Result<()> {
+        let command = Command {
+            description: spec.description,
+            required: spec.required.into_iter().map(Into::into).collect(),
+            optional: spec.optional.into_iter().map(Into::into).collect(),
+            flags: spec.flags,
+        };
+        let bytes = validate_command(&spec.name, &command)?;
+        self.check_entry(&spec.name, bytes)?;
+        self.commands.insert(spec.name, Arc::new(command));
+        Ok(())
+    }
+
+    pub fn register_hook(&mut self, spec: bindings::Hook) -> Result<()> {
+        let hook = Hook {
+            language: spec.language,
+            events: spec
+                .events
+                .into_iter()
+                .map(|event| match event {
+                    bindings::Event::DocumentOpen => PluginEvent::DocumentOpen,
+                    bindings::Event::PostSave => PluginEvent::PostSave,
+                    bindings::Event::WorkspaceOpen => PluginEvent::WorkspaceOpen,
+                })
+                .collect(),
+        };
+        validate_hook(&spec.name, &hook)?;
+        self.check_entry(&spec.name, hook.language.as_ref().map_or(0, String::len))?;
+        self.hooks.insert(spec.name, Arc::new(hook));
+        Ok(())
+    }
+
+    fn check_entry(&mut self, name: &str, bytes: usize) -> Result<()> {
+        ensure!(
+            self.commands.len() + self.hooks.len() < MAX_REGISTRATIONS,
+            "too many plugin registrations"
+        );
+        ensure!(
+            !self.commands.contains_key(name) && !self.hooks.contains_key(name),
+            "duplicate plugin registration '{name}'"
+        );
+        let total = self.bytes + name.len() + bytes;
+        ensure!(
+            total <= MAX_REGISTRATION_BYTES,
+            "plugin registrations exceed {MAX_REGISTRATION_BYTES} bytes"
+        );
+        self.bytes = total;
+        Ok(())
+    }
+
+    pub fn finish(self) -> Result<Self> {
+        ensure!(
+            !self.commands.is_empty() || !self.hooks.is_empty(),
+            "expected at least one command or hook from plugin.wasm"
+        );
+        Ok(self)
+    }
+}
+
+/// Return the number of text bytes retained by this command, excluding its name.
+fn validate_command(name: &str, command: &Command) -> Result<usize> {
+    validate_name(name)?;
+    ensure!(
+        !command.description.trim().is_empty(),
+        "missing description for '{name}'"
+    );
+    ensure!(
+        command.required.len() + command.optional.len() + command.flags.len()
+            <= crate::MAX_ARGUMENTS,
+        "too many parameters for '{name}'"
+    );
+    let mut bytes = command.description.len();
+    let mut names = std::collections::HashSet::new();
+    for parameter in command
+        .required
+        .iter()
+        .chain(&command.optional)
+        .map(|arg| &arg.name)
+        .chain(&command.flags)
+    {
+        ensure!(
+            valid_identifier(parameter) && names.insert(parameter),
+            "invalid or duplicate parameter '{parameter}' for '{name}'"
+        );
+        bytes += parameter.len();
+    }
+    Ok(bytes)
+}
+
+fn validate_hook(name: &str, hook: &Hook) -> Result<()> {
+    validate_name(name)?;
+    if let Some(language) = &hook.language {
+        ensure!(
+            !language.trim().is_empty() && !hook.events.contains(&PluginEvent::WorkspaceOpen),
+            "invalid language filter for '{name}'"
+        );
+    }
+    ensure!(
+        !hook.events.is_empty(),
+        "'{name}' must subscribe to an event"
+    );
+    ensure!(
+        hook.events
+            .iter()
+            .enumerate()
+            .all(|(index, event)| !hook.events[..index].contains(event)),
+        "'{name}' subscribes to the same event twice"
+    );
+    Ok(())
+}
+
+fn validate_name(name: &str) -> Result<()> {
+    ensure!(
+        valid_identifier(name),
+        "invalid plugin registration name '{name}'"
+    );
+    Ok(())
+}
