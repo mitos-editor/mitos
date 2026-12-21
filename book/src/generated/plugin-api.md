@@ -348,7 +348,7 @@ message: func(text: string) -> result<_, string>;
 <div class="plugin-api-description">
 
 Read this plugin's settings as a JSON object in a command, hook, or picker.
-The object excludes the installation source and defaults to {}.
+The object excludes `source` and `version` and defaults to {}.
 
 ```wit
 settings: func() -> result<string, string>;

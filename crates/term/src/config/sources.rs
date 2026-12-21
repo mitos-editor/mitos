@@ -1,7 +1,7 @@
 //! Parse and compose user and workspace layers without filesystem effects.
 use super::{keymaps::resolve_keymaps, Config, ConfigRaw, EditorSettings};
 use loader::config::migration;
-use std::{fmt::Display, io::Error as IOError};
+use std::{collections::BTreeMap, fmt::Display, io::Error as IOError};
 use toml::de::Error as TomlError;
 
 #[derive(Debug)]
@@ -60,16 +60,29 @@ fn settings_from_sources(
     editor.try_into().map_err(ConfigLoadError::BadConfig)
 }
 
+/// Installation instructions from the user file, separate from a plugin's own settings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PluginSource {
+    pub repository: String,
+    pub version: Option<String>,
+}
+
 impl Config {
-    /// Sync reads only the selected user file. Never consult a workspace or its trust policy.
-    pub fn plugin_sources(
-        source: &str,
-    ) -> Result<std::collections::BTreeMap<String, String>, ConfigLoadError> {
+    /// Sync and update read only the selected user file, never a workspace.
+    pub fn plugin_sources(source: &str) -> Result<BTreeMap<String, PluginSource>, ConfigLoadError> {
         let config = parse_source(source)?;
         let sources = config
             .plugins
             .iter()
-            .filter_map(|(id, plugin)| Some((id.clone(), plugin.source.clone()?)))
+            .filter_map(|(id, plugin)| {
+                Some((
+                    id.clone(),
+                    PluginSource {
+                        repository: plugin.source.clone()?,
+                        version: plugin.version.clone(),
+                    },
+                ))
+            })
             .collect();
         Self::from_layers(Ok(config), Ok(ConfigRaw::default()))?;
         Ok(sources)
@@ -99,7 +112,7 @@ impl Config {
         use serde::de::Error as _;
 
         // Only the user file can supply plugin settings, even in a trusted workspace.
-        let mut plugin_settings = std::collections::BTreeMap::new();
+        let mut plugin_settings = BTreeMap::new();
         if let Ok(config) = &global {
             for (id, plugin) in &config.plugins {
                 let invalid = |reason: &str| {
@@ -107,6 +120,9 @@ impl Config {
                 };
                 if !plugins::is_package_name(id) {
                     return Err(invalid("invalid plugin name"));
+                }
+                if plugin.version.is_some() && plugin.source.is_none() {
+                    return Err(invalid("version requires a source"));
                 }
                 let json = serde_json::to_string(&plugin.settings)
                     .map_err(|error| invalid(&error.to_string()))?;

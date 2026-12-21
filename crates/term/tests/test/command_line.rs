@@ -1509,7 +1509,13 @@ async fn wasm_callbacks_receive_only_their_own_settings() -> anyhow::Result<()> 
             include_bytes!("../../../plugins/tests/fixtures/workspace-tools.wasm"),
         )?;
     }
-    let source = "[plugins.flash]\nlabels = 'asdfghjkl'".to_owned();
+    let source = r#"
+[plugins.flash]
+source = "author/flash.ms"
+version = "v1.2.3"
+labels = "asdfghjkl"
+"#
+    .to_owned();
     let mut config = test_config();
     config.editor.plugin_settings = Config::load(Ok(&source), Ok(String::new()))
         .unwrap()

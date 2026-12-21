@@ -137,6 +137,8 @@ pub struct ConfigRaw {
 pub(super) struct PluginConfig {
     /// Public GitHub repository (OWNER/NAME.ms) to install with ms --sync-plugins.
     pub source: Option<String>,
+    /// Exact GitHub release tag, including any leading v. Requires source.
+    pub version: Option<String>,
     /// All other keys are settings for this plugin.
     #[serde(flatten)]
     pub settings: BTreeMap<String, serde_json::Value>,

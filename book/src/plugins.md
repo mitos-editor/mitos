@@ -34,15 +34,20 @@ Use the repository name without `.ms` as the table name.
 ```toml
 [plugins.github]
 source = "mitos-editor/github.ms"
+version = "v0.1.0"
 
 [plugins.go]
 source = "mitos-editor/go.ms"
 ```
 
-Run `ms --sync-plugins` on each computer to install missing plugins.
-Sync leaves installed plugins alone. If a name is taken by a different
-source, Mitos asks you to check it first. Opening a project never installs
-plugins, even if its own config lists them.
+Run `ms --sync-plugins` on each computer. In this example, Mitos installs
+the GitHub plugin at `v0.1.0`, even if you have a newer release. It installs
+the latest Go plugin only if it's missing.
+
+To pin a plugin, copy the exact release tag from GitHub, including any
+leading `v`. Change `version` and run sync again to switch releases.
+If a name is taken by a different source, Mitos asks you to check it first.
+Opening a project never installs plugins.
 
 ## Configure a plugin
 
@@ -54,9 +59,11 @@ named `flash` could let you choose its jump labels.
 labels = "asdfghjkl"
 ```
 
-You can omit `source` for plugins you install yourself. Run `:config-reload`
-to apply changes to new commands, hooks and pickers. Each plugin sees only
-its own settings from your user config.
+Mitos uses `source` and `version` for installation. Leave both out for a
+plugin you install yourself. Each plugin sees only the other settings in
+its own table in your user config.
+
+Run `:config-reload` to apply settings to new commands, hooks and pickers.
 
 ## Check or update a plugin
 
@@ -64,8 +71,9 @@ Run `ms --list-plugins` to see installed names, GitHub repositories and release
 tags. Listing plugins doesn't run them. To check for loading errors and see
 the commands and hooks a plugin registers, run `ms --inspect-plugin github`.
 
-Run `ms --update-plugin github` to get its latest release. For a local
-archive or an older installation with an unknown source, run
+Run `ms --update-plugin github` to install the pinned release. Remove
+`version` first to get the latest release. For a local archive or an
+older installation with an unknown source, run
 `ms --install-plugin` again with a new archive or repository name.
 If the update fails, Mitos keeps the previous installation.
 

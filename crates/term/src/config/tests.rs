@@ -15,10 +15,11 @@ impl Config {
 }
 
 #[test]
-fn plugin_settings_exclude_sources_and_workspace_overrides() {
+fn plugin_settings_exclude_sources_versions_and_workspace_overrides() {
     let user = r#"
 [plugins.flash]
 source = "author/flash.ms"
+version = "v1.2.3"
 labels = "asdf"
 [plugins.go]
 args = ["-race"]
@@ -26,7 +27,8 @@ args = ["-race"]
 enabled = true
 "#
     .to_owned();
-    let local = "[plugins.flash]\nlabels = 'project'".to_owned();
+    let local =
+        "[plugins.flash]\nsource = 'other/flash.ms'\nversion = 'v9'\nlabels = 'project'".to_owned();
     let config = Config::load(Ok(&user), Ok(local.clone())).unwrap();
     let settings = &config.editor.plugin_settings;
     assert_eq!(&*settings["flash"], r#"{"labels":"asdf"}"#);
@@ -37,12 +39,24 @@ enabled = true
     );
     let sources = Config::plugin_sources(&user).unwrap();
     assert_eq!(sources.len(), 1);
-    assert_eq!(sources["flash"], "author/flash.ms");
+    assert_eq!(sources["flash"].repository, "author/flash.ms");
+    assert_eq!(sources["flash"].version.as_deref(), Some("v1.2.3"));
     let config = Config::load(Err(ConfigLoadError::default()), Ok(local)).unwrap();
     assert!(config.editor.plugin_settings.is_empty());
     assert!(Config::load_test_result("[plugins.Bad]\nlabels = 'asdf'").is_err());
     let oversized = format!("[plugins.flash]\nlabels = '{}'", "a".repeat(65536));
     assert!(Config::load_test_result(&oversized).is_err());
+}
+
+#[test]
+fn plugin_version_requires_a_source_and_a_string_tag() {
+    let error = Config::plugin_sources("[plugins.flash]\nversion = 'v1'").unwrap_err();
+    assert!(error
+        .to_string()
+        .contains("plugins.flash: version requires a source"));
+    assert!(
+        Config::plugin_sources("[plugins.flash]\nsource = 'owner/flash.ms'\nversion = 1").is_err()
+    );
 }
 
 #[test]
