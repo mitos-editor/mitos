@@ -33,13 +33,9 @@ If you are new to Rust or this project, consider first opening an issue or discu
 
 # Releasing the plugin SDK
 
-Run the **Plugin SDK** workflow on the commit you want to release. It builds
-the packaged crate for WebAssembly and uploads the crate and its `plugin.wit`
-together. Authors using other languages can download just the interface from
-that artifact.
-
-From a clean checkout of the same commit, a crate owner can publish with
-`cargo publish --locked -p mitos-plugin`. Add `--dry-run` to test it locally.
+Run the **Plugin SDK** workflow manually to build a preview of the crate
+and its `plugin.wit` file. To publish to crates.io, follow the
+[plugin SDK release instructions](docs/releases.md#release-the-plugin-sdk).
 
 # Documentation
 
