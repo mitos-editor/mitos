@@ -7,8 +7,8 @@ If you only want to [share a theme or language](#share-a-theme-or-language),
 you can skip the Rust setup.
 
 > [!WARNING]
-> The plugin API is experimental. Use the Rust SDK that matches your
-> version of Mitos.
+> The plugin API is experimental. Run `ms --health --summary` to see
+> which [plugin API version](./plugin-api.md#compatibility) your editor supports.
 
 ## Create the project
 
@@ -25,10 +25,11 @@ Mitos uses the directory name as the plugin name. Start plugin and command
 names with a lowercase letter. Use only lowercase ASCII letters, digits,
 and hyphens.
 
-Create `plugin.toml` next to `Cargo.toml` with this one line.
+Create `plugin.toml` next to `Cargo.toml`. This number tells Mitos how to
+read the file. It stays the same when you update the SDK.
 
 ```toml
-api-version = 1
+manifest-version = 1
 ```
 
 Run `ms --version` and copy the commit ID in parentheses. In `Cargo.toml`,
@@ -158,7 +159,7 @@ inherits = "onedark"
 In `plugin.toml`, tell Mitos to look for themes.
 
 ```toml
-api-version = 1
+manifest-version = 1
 
 [contributes]
 themes = true

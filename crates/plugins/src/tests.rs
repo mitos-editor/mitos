@@ -4,7 +4,7 @@ use editor_core::{Rope, Selection};
 
 use super::{DocumentContext, ExecutionContext, Plugins};
 
-const MANIFEST: &str = "api-version = 1\n";
+const MANIFEST: &str = "manifest-version = 1\n";
 const COMPONENT: &[u8] = include_bytes!("../tests/fixtures/text-tools.wasm");
 
 fn replacements(output: crate::CommandOutput) -> Vec<String> {
@@ -45,6 +45,86 @@ fn install(root: &Path, id: &str) -> anyhow::Result<()> {
     let archive = source.path().join("plugin.tar.gz");
     super::build_archive(&source.path().join(id), &archive)?;
     super::install_archive(&archive, root)?;
+    Ok(())
+}
+
+#[test]
+fn rust_sdk_version_matches_the_wit_package() -> anyhow::Result<()> {
+    let sdk: toml::Table = toml::from_str(include_str!("../../plugin-sdk/Cargo.toml"))?;
+    assert_eq!(sdk["package"]["version"].as_str(), Some(crate::API_VERSION));
+    Ok(())
+}
+
+#[test]
+fn manifest_format_is_independent_of_the_component_api() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    let manifest = root.path().join("plugin.toml");
+    let read = || crate::manifest::read_package(root.path(), "example");
+    fs::write(&manifest, "api-version = 1")?;
+    assert!(read()?.is_some());
+
+    fs::write(&manifest, "manifest-version = 2")?;
+    let error = read().err().unwrap().to_string();
+    assert!(error.contains("manifest version 2"), "{error}");
+    assert!(error.contains("manifest-version = 1"), "{error}");
+
+    fs::write(&manifest, "api-version = 1\n[commands.wrap]")?;
+    let error = read().err().unwrap().to_string();
+    assert!(
+        error.contains("register commands and hooks in setup"),
+        "{error}"
+    );
+    Ok(())
+}
+
+#[test]
+fn component_versions_are_checked_before_setup() -> anyhow::Result<()> {
+    // Change the version in the fixture's interface names without changing their encoded lengths.
+    fn targeting(version: &[u8; 5]) -> Vec<u8> {
+        let mut bytes = COMPONENT.to_vec();
+        for (i, name) in COMPONENT.windows(6).enumerate() {
+            if name == b"@0.2.0" {
+                bytes[i + 1..i + 6].copy_from_slice(version);
+            }
+        }
+        bytes
+    }
+
+    let engine = crate::runtime::engine()?;
+    let load = |version| crate::runtime::Runtime::initialize(&engine, &targeting(version));
+    load(b"0.2.1")?;
+    for version in [b"0.1.0", b"0.3.0"] {
+        let error = load(version)
+            .err()
+            .expect("incompatible component")
+            .to_string();
+        assert!(error.contains(std::str::from_utf8(version)?), "{error}");
+        assert!(error.contains(crate::API_VERSION), "{error}");
+        assert!(error.contains("rebuild"), "{error}");
+    }
+    Ok(())
+}
+
+#[test]
+fn discovery_skips_incompatible_installs_without_loading_wasm() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    install(root.path(), "old")?;
+    let path = root.path().join("old").join(crate::catalog::FILE_NAME);
+    let mut catalog: toml::Table = toml::from_str(&fs::read_to_string(&path)?)?;
+    assert_eq!(catalog["api_version"].as_str(), Some(crate::API_VERSION));
+    catalog.insert("api_version".into(), "0.1.0".into());
+    fs::write(&path, toml::to_string(&catalog)?)?;
+    let (plugins, errors) = Plugins::discover(root.path())?;
+    assert!(!plugins.commands().contains_key("old.wrap"));
+    assert_eq!(errors.len(), 1);
+    assert!(format!("{:#}", errors[0]).contains("API 0.1.0"));
+
+    // Pre-versioned catalogs still use lazy component validation.
+    catalog.remove("api_version");
+    fs::write(path, toml::to_string(&catalog)?)?;
+    let (plugins, errors) = Plugins::discover(root.path())?;
+    assert!(errors.is_empty());
+    assert!(plugins.commands().contains_key("old.wrap"));
     Ok(())
 }
 

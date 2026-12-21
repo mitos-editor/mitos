@@ -21,6 +21,10 @@ ms --install-plugin text-tools.tar.gz
 You should see `Installed plugin text-tools`. Installing another archive with
 the same plugin name replaces the previous version.
 
+If Mitos reports an incompatible plugin, check **plugin API** in
+`ms --health --summary` and download a [compatible release](./plugin-api.md#compatibility).
+If Mitos rejects an incompatible update, the previous version stays installed.
+
 If Mitos is already open, run `:plugin-reload text-tools` to load its commands
 and hooks. Use `:plugin-reload` to reload all installed plugins. Restart Mitos
 to pick up changes to themes, languages, or syntax highlighting.

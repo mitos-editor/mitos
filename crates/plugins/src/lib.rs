@@ -40,6 +40,9 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 pub use tool::{BackgroundProcess, RunProcess};
 use wasmtime::Engine;
 
+/// Version of the WebAssembly interface used by this editor's bindings.
+pub const API_VERSION: &str = env!("MITOS_PLUGIN_API_VERSION");
+
 pub const MAX_SELECTIONS: usize = 1_024;
 pub const MAX_TEXT_BYTES: usize = 256 * 1024;
 const MAX_SOURCE_BYTES: u64 = 1024 * 1024;

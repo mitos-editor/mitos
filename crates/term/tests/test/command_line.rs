@@ -16,7 +16,7 @@ fn install_plugin(root: &std::path::Path, id: &str, component: &[u8]) -> anyhow:
     let staging = tempfile::tempdir()?;
     let package = staging.path().join(id);
     std::fs::create_dir(&package)?;
-    std::fs::write(package.join("plugin.toml"), "api-version = 1")?;
+    std::fs::write(package.join("plugin.toml"), "manifest-version = 1")?;
     std::fs::write(package.join("plugin.wasm"), component)?;
     let archive = staging.path().join("plugin.tar.gz");
     plugins::build_archive(&package, &archive)?;
@@ -1309,7 +1309,7 @@ async fn asset_plugin_adds_theme_language_queries_and_lsp() -> anyhow::Result<()
     fs::write(
         package.join("plugin.toml"),
         r#"
-api-version = 1
+manifest-version = 1
 [contributes]
 themes = true
 languages = true

@@ -1,5 +1,8 @@
 //! Register commands, event hooks, and pickers in a setup function exported with [`export!`].
 //! Each callback receives only the operations available to it.
+//!
+//! The crate version matches the WIT interface. Check `ms --health --summary` for
+//! the editor's plugin API version. Patch releases share the same interface.
 
 mod context;
 mod picker;

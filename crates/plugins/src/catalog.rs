@@ -2,13 +2,14 @@
 
 use std::{collections::BTreeMap, fmt::Write as _, path::Path, sync::Arc};
 
-use anyhow::{ensure, Result};
+use anyhow::{ensure, Context as _, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
 use crate::{
-    read_bounded, runtime::catalog_bindings as bindings, valid_identifier, Command, Hook,
-    PluginEvent,
+    read_bounded,
+    runtime::{catalog_bindings as bindings, check_api_version},
+    valid_identifier, Command, Hook, PluginEvent, API_VERSION,
 };
 
 pub(super) const FILE_NAME: &str = "registrations.toml";
@@ -29,6 +30,9 @@ pub(super) struct Registrations {
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Catalog {
+    // The host API that validated this component at install time. Older installs
+    // have no version and are checked when the component first loads.
+    api_version: Option<String>,
     pub digest: String,
     pub registrations: Registrations,
 }
@@ -122,6 +126,7 @@ impl Registration {
 impl Catalog {
     pub fn new(bytes: &[u8], registrations: Registrations) -> Result<Self> {
         let catalog = Self {
+            api_version: Some(API_VERSION.to_owned()),
             digest: digest(bytes),
             registrations,
         };
@@ -130,8 +135,12 @@ impl Catalog {
     }
 
     pub fn read(directory: &Path) -> Result<Self> {
-        let bytes = read_bounded(&directory.join(FILE_NAME), MAX_CATALOG_BYTES)?;
+        let bytes = read_bounded(&directory.join(FILE_NAME), MAX_CATALOG_BYTES)
+            .context("install the plugin to generate its command catalog")?;
         let catalog: Self = toml::from_str(std::str::from_utf8(&bytes)?)?;
+        if let Some(version) = &catalog.api_version {
+            check_api_version(version)?;
+        }
         ensure!(
             catalog.digest.len() == 64
                 && catalog.digest.bytes().all(|byte| byte.is_ascii_hexdigit()),

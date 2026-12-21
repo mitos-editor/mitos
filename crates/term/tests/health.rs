@@ -71,7 +71,7 @@ fn language_health_includes_installed_plugin_defaults_and_queries() -> anyhow::R
     fs::write(config.join("config.toml"), "")?;
     fs::write(
         package.join("plugin.toml"),
-        "api-version = 1\n[contributes]\nlanguages = true",
+        "manifest-version = 1\n[contributes]\nlanguages = true",
     )?;
     fs::write(
         package.join("languages.toml"),

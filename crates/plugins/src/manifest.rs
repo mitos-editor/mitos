@@ -11,11 +11,14 @@ use serde::Deserialize;
 use crate::{assets::Contributions, catalog::Catalog, read_bounded, valid_identifier, Assets};
 
 const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
+const MANIFEST_VERSION: u32 = 1;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
 struct Manifest {
-    api_version: u32,
+    // Early packages used api-version for the manifest format.
+    #[serde(alias = "api-version")]
+    manifest_version: u32,
     #[serde(default)]
     contributes: Contributions,
 }
@@ -66,10 +69,7 @@ fn read_installed(directory: &Path, id: &str) -> Result<Option<InstalledPackage>
         return Ok(None);
     };
     let catalog = if directory.join("plugin.wasm").try_exists()? {
-        Some(
-            Catalog::read(directory)
-                .context("install the plugin to generate its command catalog")?,
-        )
+        Some(Catalog::read(directory)?)
     } else {
         ensure!(
             manifest.assets.is_some(),
@@ -91,11 +91,19 @@ pub(super) fn read_package(directory: &Path, id: &str) -> Result<Option<PackageM
     ensure!(metadata.is_file(), "expected a regular file");
     ensure!(valid_identifier(id), "invalid plugin package name");
     let source = String::from_utf8(read_bounded(&manifest_path, MAX_MANIFEST_BYTES)?)?;
-    let manifest: Manifest = toml::from_str(&source)?;
+    let table: toml::Table = toml::from_str(&source)?;
     ensure!(
-        manifest.api_version == 1,
-        "unsupported plugin API version {}",
-        manifest.api_version
+        !table.contains_key("commands") && !table.contains_key("hooks"),
+        "plugin.toml uses legacy command or hook declarations. Install a newer plugin release \
+         or register commands and hooks in setup and rebuild for API {}.",
+        crate::API_VERSION
+    );
+    let manifest: Manifest = table.try_into()?;
+    ensure!(
+        manifest.manifest_version == MANIFEST_VERSION,
+        "unsupported plugin manifest version {}. This Mitos build reads manifest-version = \
+         {MANIFEST_VERSION}. Update Mitos or install a compatible plugin release.",
+        manifest.manifest_version
     );
     let assets = Assets::read(directory, manifest.contributes)?;
     Ok(Some(PackageManifest {

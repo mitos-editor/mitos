@@ -4,9 +4,22 @@ For a working Rust project, start with [Write a plugin](./writing-plugins.md).
 See [Plugin examples](./plugin-examples.md) for commands, file checks, pickers,
 and external tools.
 
-> [!WARNING]
-> The API is experimental. If a Mitos update changes the plugin interface,
-> rebuild and reinstall your plugin with the matching SDK.
+## Compatibility
+
+Run `ms --health --summary` and look for **plugin API**. The Rust SDK
+(`mitos-plugin`) and the WebAssembly interface (WIT) share that version.
+The editor has its own version.
+
+While the API is experimental, patch releases keep the same interface.
+For example, a plugin built with SDK `0.2.1` works with API `0.2.0` and
+vice versa. A change from `0.2` to `0.3` requires a new build. Update your
+[SDK dependency](./writing-plugins.md#create-the-project) or regenerate
+bindings from the matching WIT file, then rebuild and reinstall the plugin.
+
+`manifest-version = 1` describes the format of `plugin.toml`. Keep it when
+you update the SDK. Mitos also accepts the earlier spelling `api-version = 1`.
+Plugins that only provide themes or language definitions don't need to match
+the WebAssembly API version.
 
 ## Rust callbacks
 
@@ -146,7 +159,7 @@ exit the editor.
 
 If you're using a language other than Rust, generate bindings from the
 [interface file](https://github.com/mitos-editor/mitos/blob/main/crates/plugin-sdk/wit/plugin.wit).
-Keep `api-version = 1` in `plugin.toml`. Expand an entry below to see its
-signature or fields.
+Use the file from the same revision as your editor. Expand an entry below
+to see its signature or fields.
 
 {{#include generated/plugin-api.md}}

@@ -3377,7 +3377,7 @@ dependencies = [
 
 [[package]]
 name = "mitos-plugin"
-version = "0.3.0"
+version = "0.2.0"
 dependencies = [
  "wit-bindgen 0.62.0",
 ]
@@ -3793,8 +3793,10 @@ dependencies = [
  "tempfile",
  "tokio",
  "toml",
+ "wasmparser 0.263.0",
  "wasmtime",
  "wit-component 0.263.0",
+ "wit-parser 0.263.0",
 ]
 
 [[package]]

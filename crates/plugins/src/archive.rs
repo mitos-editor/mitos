@@ -172,7 +172,7 @@ fn package_files(
     let catalog = if component.try_exists()? {
         let bytes = read_component(&component)?;
         let (_, registrations) = runtime::Runtime::initialize(&runtime::engine()?, &bytes)
-            .with_context(|| format!("loading {}", component.display()))?;
+            .with_context(|| format!("loading plugin '{id}'"))?;
         files.push(PathBuf::from("plugin.wasm"));
         Some(Catalog::new(&bytes, registrations)?)
     } else {

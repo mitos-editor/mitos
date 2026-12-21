@@ -9,7 +9,7 @@ use wasmtime::{
 use crate::{
     catalog::{Registration, Registrations},
     context::Execution,
-    CommandOutput, ExecutionContext, PluginEvent,
+    CommandOutput, ExecutionContext, PluginEvent, API_VERSION,
 };
 
 wasmtime::component::bindgen!({
@@ -198,6 +198,21 @@ impl ui::Host for PluginState {
     }
 }
 
+/// Compare the component model's compatibility tracks, e.g. 0.2 for 0.2.1.
+/// Wasmtime still checks the actual types when linking.
+pub(super) fn check_api_version(version: &str) -> Result<()> {
+    use wasmparser::names::split_canonical_version;
+
+    let (supported, _) = split_canonical_version(API_VERSION).expect("valid WIT package version");
+    anyhow::ensure!(
+        split_canonical_version(version).is_some_and(|(track, _)| track == supported),
+        "incompatible plugin API {version}. This Mitos build supports API {API_VERSION}. \
+         Install a compatible release or rebuild with mitos-plugin {API_VERSION} \
+         or the matching WIT file."
+    );
+    Ok(())
+}
+
 impl Runtime {
     /// Run setup with registration imports enabled and return the validated catalog entries.
     pub(super) fn initialize(engine: &Engine, bytes: &[u8]) -> Result<(Self, Registrations)> {
@@ -208,6 +223,17 @@ impl Runtime {
 
     fn instantiate(engine: &Engine, bytes: &[u8]) -> Result<Self> {
         let component = Component::from_binary(engine, bytes)?;
+        let ty = component.component_type();
+        for (name, _) in ty.imports(engine).chain(ty.exports(engine)) {
+            if let Some(interface) = name.strip_prefix("mitos:plugin/") {
+                let (_, version) = interface.split_once('@').with_context(|| {
+                    format!(
+                        "unversioned {name} interface. Rebuild the plugin for API {API_VERSION}."
+                    )
+                })?;
+                check_api_version(version)?;
+            }
+        }
         let mut store = Store::new(
             engine,
             PluginState {
@@ -229,7 +255,12 @@ impl Runtime {
         Plugin::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| state)?;
         let plugin = Plugin::instantiate(&mut store, &component, &linker)
             .map_err(anyhow::Error::from)
-            .context("instantiating plugin component")?;
+            .with_context(|| {
+                format!(
+                    "could not load plugin for API {API_VERSION}. \
+                     Check the plugin's bindings and rebuild with the matching SDK or WIT file."
+                )
+            })?;
         Ok(Self { store, plugin })
     }
 

@@ -6,7 +6,7 @@ use view::{current, current_ref, editor::Action, Editor};
 fn load(editor: &mut Editor, root: &std::path::Path, id: &str) -> anyhow::Result<()> {
     let dir = root.join(id);
     std::fs::create_dir_all(&dir)?;
-    std::fs::write(dir.join("plugin.toml"), "api-version = 1")?;
+    std::fs::write(dir.join("plugin.toml"), "manifest-version = 1")?;
     std::fs::write(
         dir.join("plugin.wasm"),
         include_bytes!("../../../plugins/tests/fixtures/text-tools.wasm"),

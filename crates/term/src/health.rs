@@ -67,6 +67,7 @@ fn general(stdout: &mut Output<impl Write>) -> std::io::Result<()> {
     stdout.heading(&format!("Mitos {}", loader::VERSION_AND_GIT_HASH))?;
     writeln!(stdout)?;
     stdout.heading("Configuration")?;
+    stdout.row(Status::Info, "plugin API", plugins::API_VERSION)?;
     if config_file.exists() {
         stdout.row(
             Status::Info,
