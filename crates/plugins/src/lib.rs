@@ -25,12 +25,14 @@ use std::{
 
 use anyhow::{ensure, Context as _, Result};
 
-pub use archive::{build_archive, install_archive, install_release};
+pub use archive::{
+    build_archive, install_archive, install_release, installed_release, uninstall, Release,
+};
 pub use assets::Assets;
 pub use context::{DocumentContext, ExecutionContext, SyntaxProvider};
 pub use development::{DevelopmentBuild, BUILD_OUTPUT_LIMIT};
 pub use diagnostics::{BufferFinding, FileFinding};
-pub use manifest::{discover, Discovery, InstalledComponent};
+pub use manifest::{discover, installed_names, Discovery, InstalledComponent};
 use package::Package;
 pub use package::{PackageLoader, PreparedPackage, PreparedPlugins};
 pub use runtime::{

@@ -143,24 +143,33 @@ impl PackageLoader {
 
     /// Read registrations from the component on disk to prepare a targeted reload.
     pub fn installed(self, root: &Path, id: &str) -> Result<PreparedPackage> {
+        self.inspect(root, id)?
+            .context("restart Mitos to reload asset-only packages")
+    }
+
+    /// Validate assets and run setup, returning no component for an asset-only package.
+    pub fn inspect(self, root: &Path, id: &str) -> Result<Option<PreparedPackage>> {
         ensure!(valid_identifier(id), "invalid plugin package name");
         let directory = root.join(id);
         let manifest = read_manifest(&directory, id)?;
         let path = directory.join("plugin.wasm");
-        ensure!(
-            path.try_exists()?,
-            "restart Mitos to reload asset-only packages"
-        );
+        if !path.try_exists()? {
+            ensure!(
+                manifest.assets.is_some(),
+                "expected plugin.wasm or an asset contribution"
+            );
+            return Ok(None);
+        }
         let (package, registrations) = InstalledComponent {
             id: manifest.id,
             path,
         }
         .load(&self.runner)?;
-        Ok(PreparedPackage {
+        Ok(Some(PreparedPackage {
             package,
             registrations,
             _permit: self.permit,
-        })
+        }))
     }
 
     pub fn development(

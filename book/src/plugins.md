@@ -26,9 +26,16 @@ You can also install a local archive, such as the
 ms --install-plugin text-tools.tar.gz
 ```
 
-To update a plugin, run the same command again with the repository name or
-the new archive. If the update is [incompatible](./plugin-api.md#compatibility),
-Mitos keeps the previous version.
+## Check or update a plugin
+
+Run `ms --list-plugins` to see installed names, GitHub repositories and release
+tags. Listing plugins doesn't run them. To check for loading errors and see
+the commands and hooks a plugin registers, run `ms --inspect-plugin github`.
+
+Run `ms --update-plugin github` to get its latest release. For a local
+archive or an older installation with an unknown source, run
+`ms --install-plugin` again with a new archive or repository name.
+If the update fails, Mitos keeps the previous installation.
 
 If Mitos is open, run `:plugin-reload` to load new commands and hooks, or
 `:plugin-reload github` to reload just the GitHub plugin. Restart Mitos to pick up themes,
@@ -67,9 +74,8 @@ a matching file. You may need to install a language server separately.
 
 ## Remove a plugin
 
-Delete its folder from `plugins/` in your [configuration directory](./editor.md).
-For `text-tools`, the default path is `~/.config/mitos/plugins/text-tools/` on
-Linux and macOS or `%AppData%\mitos\plugins\text-tools\` on Windows.
+Run `ms --uninstall-plugin github`. If you've added files to the plugin
+directory, move them elsewhere first.
 
 Remove any shortcuts that use the plugin and choose another theme if needed.
 Run `:plugin-reload` to remove its commands and hooks, or restart Mitos to

@@ -43,21 +43,8 @@ pub struct InstalledComponent {
 
 /// Return valid packages in package ID order and report per-package errors separately.
 pub fn discover(root: &Path) -> Result<Discovery> {
-    let entries = match fs::read_dir(root) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Discovery::default()),
-        Err(error) => return Err(error).with_context(|| format!("reading {}", root.display())),
-    };
     let mut discovery = Discovery::default();
-    let mut paths = entries
-        .map(|entry| entry.map(|entry| entry.path()))
-        .collect::<io::Result<Vec<_>>>()
-        .with_context(|| format!("reading {}", root.display()))?;
-    paths.sort_unstable();
-    for path in paths {
-        if !path.is_dir() {
-            continue;
-        }
+    for path in directories(root)? {
         let id = path
             .file_name()
             .and_then(|id| id.to_str())
@@ -70,6 +57,37 @@ pub fn discover(root: &Path) -> Result<Discovery> {
         }
     }
     Ok(discovery)
+}
+
+/// Include broken packages so users can inspect a load failure by name.
+pub fn installed_names(root: &Path) -> Result<Vec<String>> {
+    let mut names = Vec::new();
+    for path in directories(root)? {
+        if let Some(id) = path
+            .file_name()
+            .and_then(|id| id.to_str())
+            .filter(|id| valid_identifier(id))
+            && path.join("plugin.toml").try_exists()?
+        {
+            names.push(id.to_owned());
+        }
+    }
+    Ok(names)
+}
+
+fn directories(root: &Path) -> Result<Vec<PathBuf>> {
+    let entries = match fs::read_dir(root) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error).with_context(|| format!("reading {}", root.display())),
+    };
+    let mut paths = entries
+        .map(|entry| entry.map(|entry| entry.path()))
+        .collect::<io::Result<Vec<_>>>()
+        .with_context(|| format!("reading {}", root.display()))?;
+    paths.retain(|path| path.is_dir());
+    paths.sort_unstable();
+    Ok(paths)
 }
 
 impl Discovery {

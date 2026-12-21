@@ -24,7 +24,7 @@ pub struct Args {
     pub log_file: Option<PathBuf>,
     pub config_file: Option<PathBuf>,
     pub migrate_config: Option<PathBuf>,
-    pub plugin_archive: Option<PluginArchive>,
+    pub plugin_operation: Option<PluginOperation>,
     pub stdout: bool,
     pub files: IndexMap<PathBuf, Vec<FileSelection>>,
     pub stdin_position: Position,
@@ -33,11 +33,15 @@ pub struct Args {
     pub no_restore: bool,
 }
 
-/// A plugin archive operation that runs without starting the editor.
+/// A plugin operation that runs without starting the editor.
 #[derive(Debug, PartialEq, Eq)]
-pub enum PluginArchive {
+pub enum PluginOperation {
     Package { directory: PathBuf, output: PathBuf },
     Install { source: PathBuf },
+    List,
+    Inspect(String),
+    Update(String),
+    Uninstall(String),
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -117,34 +121,29 @@ impl Args {
                     Some(path) => args.migrate_config = Some(path.into()),
                     None => anyhow::bail!("--migrate-config must specify a config file"),
                 },
-                "--package-plugin" | "--install-plugin" => {
+                "--package-plugin" | "--install-plugin" | "--list-plugins" | "--inspect-plugin"
+                | "--update-plugin" | "--uninstall-plugin" => {
                     anyhow::ensure!(
-                        args.plugin_archive.is_none(),
-                        "choose one plugin archive operation"
+                        args.plugin_operation.is_none(),
+                        "choose one plugin operation"
                     );
-                    let path = argv
-                        .next_if(|path| !path.starts_with("--"))
-                        .map(PathBuf::from);
-                    args.plugin_archive = Some(if arg == "--package-plugin" {
-                        let directory = path.ok_or_else(|| {
-                            anyhow::anyhow!(
-                                "--package-plugin requires a directory and an output path"
-                            )
-                        })?;
-                        let output = argv
-                            .next_if(|path| !path.starts_with("--"))
-                            .map(PathBuf::from)
-                            .ok_or_else(|| {
-                                anyhow::anyhow!("--package-plugin requires an output path")
-                            })?;
-                        PluginArchive::Package { directory, output }
-                    } else {
-                        let source = path.ok_or_else(|| {
-                            anyhow::anyhow!(
-                                "--install-plugin requires an archive path or OWNER/NAME.ms"
-                            )
-                        })?;
-                        PluginArchive::Install { source }
+                    let mut value = |what: &str| {
+                        argv.next_if(|value| !value.starts_with("--"))
+                            .ok_or_else(|| anyhow::anyhow!("{arg} requires {what}"))
+                    };
+                    args.plugin_operation = Some(match arg.as_str() {
+                        "--package-plugin" => PluginOperation::Package {
+                            directory: value("a directory and an output path")?.into(),
+                            output: value("an output path")?.into(),
+                        },
+                        "--install-plugin" => PluginOperation::Install {
+                            source: value("an archive path or OWNER/NAME.ms")?.into(),
+                        },
+                        "--list-plugins" => PluginOperation::List,
+                        "--inspect-plugin" => PluginOperation::Inspect(value("a plugin name")?),
+                        "--update-plugin" => PluginOperation::Update(value("a plugin name")?),
+                        "--uninstall-plugin" => PluginOperation::Uninstall(value("a plugin name")?),
+                        _ => unreachable!(),
                     });
                 }
                 "--stdout" => args.stdout = true,
@@ -312,6 +311,16 @@ mod tests {
     use crate::{application::TestApplication, config::Config};
     use editor_core::Position;
     use std::path::PathBuf;
+
+    #[test]
+    fn plugin_operations_require_one_action_and_its_arguments() {
+        let parse = |args: &[&str]| Args::parse_args_from(args.iter().map(|arg| arg.to_string()));
+        assert!(parse(&["ms", "--list-plugins", "--uninstall-plugin", "go"]).is_err());
+        for flag in ["--inspect-plugin", "--update-plugin", "--uninstall-plugin"] {
+            assert!(parse(&["ms", flag]).is_err());
+            assert!(parse(&["ms", flag, "go"]).is_ok());
+        }
+    }
 
     #[test]
     fn health_options_work_before_and_after_the_category() {
