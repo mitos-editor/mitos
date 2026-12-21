@@ -232,6 +232,40 @@ if the command succeeds and the document, view, and selections are still current
 <details class="plugin-api-entry">
 <summary>
 
+### `editor.storage-get` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Read a value owned by this plugin. Missing keys return none.
+
+```wit
+storage-get: func(scope: storage-scope, key: string) -> result<option<string>, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `editor.storage-set` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Save a value, or delete the key with none. Each scope holds up to 64 KiB.
+
+```wit
+storage-set: func(scope: storage-scope, key: string, value: option<string>) -> result<_, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `editor.get-selection` {.plugin-api-symbol}
 
 </summary>
@@ -562,6 +596,27 @@ the versions the tool ran against.
 
 ```wit
 set-diagnostics: func(findings: list<diagnostic>) -> result<_, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `editor.storage-scope` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Session values live in memory. User and workspace values survive restarts.
+
+```wit
+enum storage-scope {
+  session,
+  workspace,
+  user,
+}
 ```
 
 </div>

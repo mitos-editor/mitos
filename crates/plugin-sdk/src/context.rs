@@ -262,7 +262,30 @@ impl_context!(CommandContext, DocumentContext => {
     }
 });
 
+pub use editor::StorageScope;
+
+/// Values belong to this plugin and are serialized as JSON.
+pub struct Storage(StorageScope);
+
+impl Storage {
+    pub fn get<T: serde::de::DeserializeOwned>(&self, key: &str) -> Result<Option<T>> {
+        editor::storage_get(self.0, key)?
+            .map(|s| serde_json::from_str(&s).map_err(|error| error.to_string()))
+            .transpose()
+    }
+    pub fn set<T: serde::Serialize + ?Sized>(&self, key: &str, value: &T) -> Result {
+        let text = serde_json::to_string(value).map_err(|error| error.to_string())?;
+        editor::storage_set(self.0, key, Some(&text))
+    }
+    pub fn remove(&self, key: &str) -> Result {
+        editor::storage_set(self.0, key, None)
+    }
+}
+
 impl_context!(CommandContext, DocumentContext, WorkspaceContext, PickerContext => {
+    /// Access private session, workspace or user values.
+    pub fn storage(&self,scope:StorageScope)->Storage {Storage(scope)}
+
     /// Deserialize this plugin's user settings. With no settings, the input is an empty object.
     /// Fields come from `[plugins.<name>.config]` in the user's `config.toml`.
     /// Use `#[serde(default)]` on your settings type to supply defaults.

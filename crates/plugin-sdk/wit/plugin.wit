@@ -82,6 +82,14 @@ interface registry {
 /// Read the current document, edit text, or report problems. Mitos applies edits only
 /// if the command succeeds and the document, view, and selections are still current.
 interface editor {
+    /// Session values live in memory. User and workspace values survive restarts.
+    enum storage-scope { session, workspace, user }
+    /// Read a value owned by this plugin. Missing keys return none.
+    storage-get: func(scope: storage-scope, key: string) -> result<option<string>, string>;
+    /// Save a value, or delete the key with none. Each scope holds up to 64 KiB.
+    storage-set: func(scope: storage-scope, key: string, value: option<string>) -> result<_, string>;
+
+
     /// Metadata for the document associated with a command or document hook.
     record buffer-metadata {
         /// The language name when Mitos has identified one, such as `go`.
