@@ -47,6 +47,7 @@
 - [Key remapping](./remapping.md)
 - [Custom commands](./custom-commands.md)
 - [Plugins](./plugins.md)
+  - [Find a plugin](./find-a-plugin.md)
   - [Write a plugin](./writing-plugins.md)
   - [Plugin examples](./plugin-examples.md)
   - [Plugin API](./plugin-api.md)

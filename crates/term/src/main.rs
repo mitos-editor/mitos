@@ -77,8 +77,8 @@ FLAGS:
                                    Export migrated config to stdout without changing the file
     --package-plugin <dir> <archive>
                                    Package a plugin directory as a .tar.gz release
-    --install-plugin <source>      Install or update a plugin from a local archive or
-                                   a GitHub release (OWNER/NAME.ms)
+    --install-plugin <source>      Install a local .tar.gz or the latest GitHub release
+                                   (OWNER/NAME.ms). Unzip CI artifacts first.
     --list-plugins                 List installed plugins and their sources
     --sync-plugins                 Install missing plugins and apply version pins
     --inspect-plugin <name>        Check a plugin and show its commands and hooks

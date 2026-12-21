@@ -9,43 +9,38 @@ own, start with [Write a plugin](./writing-plugins.md).
 
 ## Install or update a plugin
 
-Only install plugins from authors you trust. To install the latest public
-release of a plugin from GitHub, use its repository name. For example,
-these commands install the [GitHub pickers](https://github.com/mitos-editor/github.ms)
-and [Go tests](https://github.com/mitos-editor/go.ms).
-
-```sh
-ms --install-plugin mitos-editor/github.ms
-ms --install-plugin mitos-editor/go.ms
-```
-
-You can also install a local archive, such as the
-[tutorial plugin](./writing-plugins.md).
+[Find a plugin](./find-a-plugin.md) for your version of Mitos. Only install
+plugins from authors you trust. To install a local archive, such as the
+[tutorial plugin](./writing-plugins.md), run
 
 ```sh
 ms --install-plugin text-tools.tar.gz
 ```
 
+If the latest public release supports your plugin API, you can install it
+by repository name. For example, `ms --install-plugin mitos-editor/github.ms`
+downloads the latest release of the GitHub plugin.
+
 ## Keep your plugin list in config.toml
 
-Add the repositories you trust to your [user configuration](./editor.md).
+For plugins with a compatible GitHub release, add the repositories you
+trust to your [user configuration](./editor.md).
 Use the repository name without `.ms` as the table name.
 
 ```toml
 [plugins.github]
 source = "mitos-editor/github.ms"
-version = "v0.1.0"
 
 [plugins.go]
 source = "mitos-editor/go.ms"
 ```
 
-Run `ms --sync-plugins` on each computer. In this example, Mitos installs
-the GitHub plugin at `v0.1.0`, even if you have a newer release. It installs
-the latest Go plugin only if it's missing.
+Run `ms --sync-plugins` on each computer. Mitos installs missing plugins
+and leaves existing ones alone.
 
-To pin a plugin, copy the exact release tag from GitHub, including any
-leading `v`. Change `version` and run sync again to switch releases.
+To pin a plugin, add `version` under its name. For example, if the release
+tag is `v1.2.3`, use `version = "v1.2.3"`. Copy the exact tag from GitHub,
+including any leading `v`. Change `version` and run sync again to switch releases.
 If a name is taken by a different source, Mitos asks you to check it first.
 Opening a project never installs plugins.
 
