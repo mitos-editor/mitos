@@ -345,26 +345,59 @@ input:focus-visible {
 }
 
 .chapter li.part-title {
-  margin: 20px 0 8px;
-  padding: 0 12px;
-  color: var(--title-color);
-  font-size: 1.2rem;
-  font-weight: 700;
+  margin: 16px 0 0;
+  font-weight: normal;
   line-height: 1.5;
 }
 
-.chapter li.part-title:first-child {
-  margin-top: 8px;
-}
-
 .chapter .section {
-  margin: 4px 0 8px;
+  margin: 0;
   padding: 0;
-  border-left: 0;
 }
 
-.chapter .section li.chapter-item {
-  padding: 0;
+.chapter .chapter-item > .section {
+  margin-inline-start: 16px;
+  padding-inline-start: 4px;
+  border-inline-start: 1px solid var(--sidebar-spacer);
+}
+
+.chapter button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.chapter .part-title > button {
+  width: 100%;
+  color: var(--title-color);
+  font: inherit;
+  font-size: 1.4rem;
+  font-weight: 600;
+}
+
+.chapter button:hover {
+  background: var(--sidebar-item-hover-bg);
+  color: var(--sidebar-active);
+}
+
+.chapter button::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+}
+
+.chapter button[aria-expanded="true"]::after {
+  transform: translateY(-2px) rotate(45deg);
 }
 
 .content {
