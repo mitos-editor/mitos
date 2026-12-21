@@ -36,6 +36,50 @@ async fn load_plugins(
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn wasm_revoking_trust_cancels_only_affected_invocations() -> anyhow::Result<()> {
+    use view::features::workspace_trust::{apply_decision, TrustDecision};
+
+    let Some(root) = isolation::workspace(
+        "test::command_line::wasm_revoking_trust_cancels_only_affected_invocations",
+    )?
+    else {
+        return Ok(());
+    };
+    let other = root.join("other");
+    std::fs::create_dir(&other)?;
+    let packages = root.join("packages");
+    install_text_tools(&packages, "demo")?;
+    let mut app = AppBuilder::new().with_input_text("#[a|]#bc\n").build()?;
+    app.editor
+        .workspace_trust
+        .set_config(workspace::trust::Config::default());
+    load_plugins(&mut app, &packages).await?;
+    let (_, doc) = view::current_ref!(app.editor);
+    let workspace = doc.workspace_root().to_path_buf();
+    apply_decision(&mut app.editor, &workspace, TrustDecision::Trust)?;
+    apply_decision(&mut app.editor, &other, TrustDecision::Trust)?;
+
+    let task = app
+        .editor
+        .prepare_plugin_command("demo.wrap".into(), vec![])?;
+    apply_decision(&mut app.editor, &other, TrustDecision::Exclude)?;
+    assert!(app
+        .editor
+        .finish_plugin_command(task.run().await)?
+        .is_some());
+
+    let task = app
+        .editor
+        .prepare_plugin_command("demo.wrap".into(), vec![])?;
+    let completed = task.run().await;
+    apply_decision(&mut app.editor, &workspace, TrustDecision::Exclude)?;
+    assert!(app.editor.finish_plugin_command(completed)?.is_none());
+    let (_, doc) = view::current_ref!(app.editor);
+    assert_eq!(doc.text(), "[a]bc\n");
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn wasm_picker_searches_and_accepts_a_provider_result() -> anyhow::Result<()> {
     use std::time::Duration;
 

@@ -56,7 +56,12 @@ impl Editor {
                     .collect()
             })
             .unwrap_or_default();
-        let cancel = self.plugins.jobs.entry(name.clone()).or_default().restart();
+        let cancel = self
+            .plugins
+            .jobs
+            .entry(name.clone())
+            .or_default()
+            .restart(&workspace, &self.workspace_trust);
         ToolTarget {
             name,
             directory,
@@ -138,4 +143,50 @@ async fn run_process(
         stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
         stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
     })
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use crate::features::plugins::Job;
+
+    #[tokio::test]
+    async fn plugin_tool_stops_when_its_workspace_loses_trust() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let workspace = root.path().canonicalize()?;
+        let trust = WorkspaceTrust::new(Default::default(), workspace.join("trust"));
+        trust.trust(&workspace)?;
+        let mut job = Job::default();
+        let cancel = job.restart(&workspace, &trust);
+        let runner = process_runner(
+            Some(workspace.clone()),
+            workspace.clone(),
+            trust.clone(),
+            cancel,
+        );
+        let running = tokio::task::spawn_blocking(move || {
+            runner(
+                "sh".into(),
+                vec!["-c".into(), ": > started && exec sleep 15".into()],
+                ProcessOptions {
+                    stdout: OutputMode::Discard,
+                    stderr: OutputMode::Discard,
+                },
+            )
+        });
+
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !workspace.join("started").exists() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await?;
+        trust.exclude(&workspace)?;
+        job.refresh_trust(&trust);
+        let result = tokio::time::timeout(Duration::from_secs(5), running).await??;
+        assert!(result
+            .err()
+            .is_some_and(|error| error.to_string().contains("cancelled")));
+        Ok(())
+    }
 }

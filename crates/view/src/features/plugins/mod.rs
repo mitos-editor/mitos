@@ -1,8 +1,12 @@
 //! Manage plugin lifetimes and apply plugin results to the editor.
 
-use std::{collections::BTreeMap, path::Path};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
 
 use anyhow::Result;
+use workspace::trust::{TrustQuery, WorkspaceTrust};
 
 use crate::Editor;
 use plugins::{Commands, Hooks, Plugins};
@@ -25,8 +29,47 @@ pub(crate) struct State {
     registry: Plugins,
     events: events::PendingEvents,
     background: background::BackgroundJobs,
-    jobs: BTreeMap<String, event::TaskController>,
-    picker: Option<(String, event::TaskController)>,
+    jobs: BTreeMap<String, Job>,
+    picker: Option<(String, Job)>,
+}
+
+/// A document or picker can belong to a different workspace than the editor.
+#[derive(Default)]
+struct Job {
+    workspace: PathBuf,
+    trusted: bool,
+    controller: event::TaskController,
+}
+
+impl Job {
+    fn restart(&mut self, workspace: &Path, trust: &WorkspaceTrust) -> event::TaskHandle {
+        workspace.clone_into(&mut self.workspace);
+        self.trusted = trust
+            .query(workspace, TrustQuery::PluginProcess)
+            .is_trusted();
+        self.controller.restart()
+    }
+
+    fn refresh_trust(&mut self, trust: &WorkspaceTrust) {
+        let trusted = trust
+            .query(&self.workspace, TrustQuery::PluginProcess)
+            .is_trusted();
+        if self.trusted && !trusted {
+            self.controller.cancel();
+        }
+        self.trusted = trusted;
+    }
+}
+
+impl State {
+    fn refresh_trust(&mut self, trust: &WorkspaceTrust) {
+        for job in self.jobs.values_mut() {
+            job.refresh_trust(trust);
+        }
+        if let Some((_, job)) = &mut self.picker {
+            job.refresh_trust(trust);
+        }
+    }
 }
 
 impl Editor {
@@ -137,6 +180,7 @@ impl Editor {
     ) {
         let changed = self.workspace.root() != workspace.root();
         self.workspace = workspace;
+        self.plugins.refresh_trust(&self.workspace_trust);
         if changed || was_trusted != self.workspace_plugins_trusted() {
             self.restart_workspace_plugin_hooks();
         }
@@ -144,6 +188,7 @@ impl Editor {
 
     /// Apply a saved trust decision to plugin work in the active workspace.
     pub(crate) fn plugin_workspace_trust_changed(&mut self, workspace: &Path, was_trusted: bool) {
+        self.plugins.refresh_trust(&self.workspace_trust);
         if self.workspace.root() == workspace && was_trusted != self.workspace_plugins_trusted() {
             self.restart_workspace_plugin_hooks();
         }
