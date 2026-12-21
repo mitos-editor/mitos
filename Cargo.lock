@@ -3786,6 +3786,7 @@ dependencies = [
  "globset",
  "language-config",
  "loader",
+ "log",
  "regex",
  "serde",
  "serde_json",

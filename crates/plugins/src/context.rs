@@ -93,6 +93,8 @@ pub(super) struct Execution {
     selections: Option<Vec<String>>,
     tool_directory: Option<crate::WorkingDirectory>,
     temporary_files: Vec<tempfile::NamedTempFile>,
+    log_messages: usize,
+    log_bytes: usize,
     output: CommandOutput,
 }
 
@@ -108,6 +110,8 @@ impl Execution {
             last_update: None,
             tool_directory: None,
             temporary_files: Vec::new(),
+            log_messages: 0,
+            log_bytes: 0,
             output: CommandOutput::default(),
         }
     }
@@ -759,6 +763,16 @@ impl Execution {
         let output = (self.context.run_process)(program, args, options)?;
         self.tool_directory = (!modified).then_some(directory);
         Ok(output)
+    }
+
+    pub fn record_log(&mut self, bytes: usize) -> Result<()> {
+        ensure!(
+            self.log_messages < 16 && bytes <= MAX_STATUS_BYTES - self.log_bytes,
+            "plugin log limit reached"
+        );
+        self.log_messages += 1;
+        self.log_bytes += bytes;
+        Ok(())
     }
 
     pub fn settings(&self) -> String {

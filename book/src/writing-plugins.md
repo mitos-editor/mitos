@@ -97,6 +97,12 @@ Change the code back to brackets before packaging the example.
 `:plugin-dev` lasts for one session. If a build fails, the previous build
 keeps working. Run `:plugin-reload` to return to your installed plugins.
 
+Callback logging requires a [local SDK](./plugin-api.md#use-a-local-sdk)
+until the next SDK release. Start Mitos with `ms -v sample.txt`, add
+`ctx.log("wrap called")?;` inside the command and rebuild with
+`:plugin-dev .`. Run the command, then use `:log-open` to see the message.
+Avoid logging private text or credentials.
+
 To try the plugin in another project, run `:plugin-dev /path/to/text-tools`
 there. The project containing the source must be [trusted](./workspace-trust.md).
 
