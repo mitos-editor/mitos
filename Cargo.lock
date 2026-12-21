@@ -5258,6 +5258,7 @@ dependencies = [
  "plugins",
  "pulldown-cmark",
  "ratatui-image",
+ "reqwest",
  "same-file",
  "schemars",
  "search",

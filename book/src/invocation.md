@@ -54,7 +54,7 @@ for the editor interface.
 
 | Flag | Purpose |
 | --- | --- |
-| `--install-plugin <archive>` | [Install or update a plugin](./plugins.md#install-or-update-a-plugin) from a local `.tar.gz` file |
+| `--install-plugin <source>` | [Install or update a plugin](./plugins.md#install-or-update-a-plugin) from GitHub (`OWNER/NAME.ms`) or a local `.tar.gz` file |
 | `--package-plugin <dir> <archive>` | [Package a plugin](./writing-plugins.md#share-your-plugin) in a new `.tar.gz` file |
 
 ## Setup and troubleshooting flags

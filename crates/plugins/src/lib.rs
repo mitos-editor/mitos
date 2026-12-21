@@ -25,7 +25,7 @@ use std::{
 
 use anyhow::{ensure, Context as _, Result};
 
-pub use archive::{build_archive, install_archive};
+pub use archive::{build_archive, install_archive, install_release};
 pub use assets::Assets;
 pub use context::{DocumentContext, ExecutionContext, SyntaxProvider};
 pub use development::{DevelopmentBuild, BUILD_OUTPUT_LIMIT};
@@ -222,6 +222,17 @@ pub fn is_command_name(name: &str) -> bool {
 /// Whether a registered command or hook belongs to the given package.
 pub fn belongs_to_package(name: &str, id: &str) -> bool {
     name.split_once('.').is_some_and(|(owner, _)| owner == id)
+}
+
+/// A source checkout like `go.ms` produces the package `go`.
+pub fn package_name(directory: &Path) -> Result<&str> {
+    let name = directory
+        .file_name()
+        .and_then(|name| name.to_str())
+        .context("choose a plugin package name")?;
+    let id = name.strip_suffix(".ms").unwrap_or(name);
+    ensure!(valid_identifier(id), "invalid plugin package name");
+    Ok(id)
 }
 
 pub fn is_package_name(name: &str) -> bool {

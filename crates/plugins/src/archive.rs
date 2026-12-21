@@ -2,14 +2,14 @@
 
 use std::{
     fs::{self, File, OpenOptions},
-    io::{self, Read as _},
+    io::{self, Read},
     path::{Path, PathBuf},
 };
 
 use anyhow::{bail, ensure, Context as _, Result};
 use flate2::{read::GzDecoder, write::GzEncoder, Compression};
 
-use crate::{manifest, read_bounded, read_component, runtime, valid_identifier};
+use crate::{manifest, package_name, read_bounded, read_component, runtime, valid_identifier};
 
 const MAX_FILES: usize = 512;
 const MAX_FILE_BYTES: u64 = 1024 * 1024;
@@ -58,11 +58,26 @@ pub fn install_archive(archive: &Path, root: &Path) -> Result<String> {
         file.metadata()?.len() <= MAX_STREAM_BYTES,
         "plugin archive is too large"
     );
+    install(file, root, None)
+}
+
+/// Install a downloaded release only if it contains the requested plugin.
+pub fn install_release(reader: impl Read, root: &Path, expected: &str) -> Result<String> {
+    install(reader, root, Some(expected))
+}
+
+fn install(reader: impl Read, root: &Path, expected: Option<&str>) -> Result<String> {
     fs::create_dir_all(root)?;
     let staging = tempfile::Builder::new()
         .prefix(".plugin-stage-")
         .tempdir_in(root)?;
-    let id = unpack(file, staging.path())?;
+    let mut stream = reader.take(MAX_STREAM_BYTES + 1);
+    let id = unpack(&mut stream, staging.path())?;
+    io::copy(&mut stream, &mut io::sink())?;
+    ensure!(stream.limit() > 0, "plugin archive is too large");
+    if let Some(expected) = expected {
+        ensure!(id == expected, "expected plugin '{expected}', found '{id}'");
+    }
     let directory = staging.path().join(&id);
     let (_, files) = package_files(&directory)?;
     ensure!(
@@ -108,7 +123,7 @@ pub fn install_archive(archive: &Path, root: &Path) -> Result<String> {
 }
 
 /// Extract only allowed regular files from a single package and enforce size limits.
-fn unpack(file: File, staging: &Path) -> Result<String> {
+fn unpack(file: impl Read, staging: &Path) -> Result<String> {
     let mut archive = tar::Archive::new(GzDecoder::new(file).take(MAX_STREAM_BYTES));
     let mut id = None::<String>;
     let mut size = 0;
@@ -154,10 +169,7 @@ fn unpack(file: File, staging: &Path) -> Result<String> {
 
 /// Find the declared files and validate a component by running its setup.
 fn package_files(directory: &Path) -> Result<(manifest::PackageManifest, Vec<PathBuf>)> {
-    let id = directory
-        .file_name()
-        .and_then(|name| name.to_str())
-        .context("invalid plugin directory name")?;
+    let id = package_name(directory)?;
     let package = manifest::read_package(directory, id)?.context("missing plugin.toml")?;
     let mut files = vec![PathBuf::from("plugin.toml")];
     let component = directory.join("plugin.wasm");

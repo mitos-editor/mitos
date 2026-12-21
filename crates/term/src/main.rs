@@ -1,3 +1,5 @@
+mod plugin_install;
+
 use anyhow::{Context, Error, Result};
 use loader::VERSION_AND_GIT_HASH;
 use std::{ffi::OsString, io::IsTerminal};
@@ -75,7 +77,8 @@ FLAGS:
                                    Export migrated config to stdout without changing the file
     --package-plugin <dir> <archive>
                                    Package a plugin directory as a .tar.gz release
-    --install-plugin <archive>     Install or update a plugin from a local release archive
+    --install-plugin <source>      Install or update a plugin from a local archive or
+                                   a GitHub release (OWNER/NAME.ms)
     -v                             Increase logging verbosity each use for up to 3 times
     --log <file>                   Specify a file to use for logging
                                    (default file: mitos.log in the cache directory)
@@ -123,8 +126,11 @@ FLAGS:
                 plugins::build_archive(&directory, &output)?;
                 println!("{}", output.display());
             }
-            PluginArchive::Install { archive } => {
-                let id = plugins::install_archive(&archive, &loader::config_dir().join("plugins"))?;
+            PluginArchive::Install { source } => {
+                let root = loader::config_dir().join("plugins");
+                let id =
+                    tokio::task::spawn_blocking(move || plugin_install::install(&source, &root))
+                        .await??;
                 println!("Installed plugin {id}");
             }
         }

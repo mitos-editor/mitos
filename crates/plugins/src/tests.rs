@@ -197,6 +197,58 @@ fn reload_invalidates_results_and_keeps_the_worker_budget() -> anyhow::Result<()
 }
 
 #[test]
+fn repository_suffix_is_only_removed_from_source_directory_names() -> anyhow::Result<()> {
+    for name in ["go", "go.ms"] {
+        assert_eq!(super::package_name(Path::new(name))?, "go");
+    }
+    for name in ["go.ms.ms", ".ms", "Go.ms", "go.other"] {
+        assert!(super::package_name(Path::new(name)).is_err(), "{name}");
+    }
+    assert!(!super::is_package_name("go.ms"));
+    Ok(())
+}
+
+#[test]
+fn release_must_match_the_repository_before_replacing_a_plugin() -> anyhow::Result<()> {
+    let source = tempfile::tempdir()?;
+    let installed = tempfile::tempdir()?;
+    stage(source.path(), "example.ms")?;
+    let archive = source.path().join("example.tar.gz");
+    super::build_archive(&source.path().join("example.ms"), &archive)?;
+    let download = || fs::File::open(&archive);
+    assert_eq!(
+        super::install_release(download()?, installed.path(), "example")?,
+        "example"
+    );
+    let existing = installed.path().join("example/plugin.toml");
+    fs::write(&existing, "previous")?;
+    let error = super::install_release(download()?, installed.path(), "other").unwrap_err();
+    assert!(error.to_string().contains("expected plugin 'other'"));
+    assert_eq!(fs::read_to_string(existing)?, "previous");
+    assert!(!installed.path().join("other").exists());
+    Ok(())
+}
+
+#[test]
+fn release_download_size_includes_data_after_the_archive() -> anyhow::Result<()> {
+    use std::io::Read as _;
+
+    let source = tempfile::tempdir()?;
+    let installed = tempfile::tempdir()?;
+    stage(source.path(), "example")?;
+    stage(installed.path(), "example")?;
+    let previous = installed.path().join("example/plugin.toml");
+    fs::write(&previous, "previous")?;
+    let archive = source.path().join("example.tar.gz");
+    super::build_archive(&source.path().join("example"), &archive)?;
+    let oversized = fs::File::open(archive)?.chain(std::io::repeat(0).take(18 * 1024 * 1024));
+    let error = super::install_release(oversized, installed.path(), "example").unwrap_err();
+    assert!(error.to_string().contains("too large"));
+    assert_eq!(fs::read_to_string(previous)?, "previous");
+    Ok(())
+}
+
+#[test]
 fn release_archive_validates_and_replaces_packages() -> anyhow::Result<()> {
     let source = tempfile::tempdir()?;
     let installed = tempfile::tempdir()?;
