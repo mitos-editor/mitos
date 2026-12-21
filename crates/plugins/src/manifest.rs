@@ -1,4 +1,4 @@
-//! Read installed manifests and saved registrations without loading Wasm.
+//! Discover startup assets and component paths without running plugin code.
 
 use std::{
     fs, io,
@@ -8,7 +8,7 @@ use std::{
 use anyhow::{ensure, Context as _, Result};
 use serde::Deserialize;
 
-use crate::{assets::Contributions, catalog::Catalog, read_bounded, valid_identifier, Assets};
+use crate::{assets::Contributions, read_bounded, valid_identifier, Assets};
 
 const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
 const MANIFEST_VERSION: u32 = 1;
@@ -25,28 +25,36 @@ struct Manifest {
 
 pub(super) struct PackageManifest {
     pub id: String,
-    pub directory: PathBuf,
     pub assets: Option<Assets>,
 }
 
-/// A discovered package may contain only assets. Wasm packages also have a catalog.
-pub(super) struct InstalledPackage {
-    pub manifest: PackageManifest,
-    pub catalog: Option<Catalog>,
+/// Assets are available immediately. Components are initialized on a worker.
+#[derive(Default)]
+pub struct Discovery {
+    pub assets: Vec<Assets>,
+    pub components: Vec<InstalledComponent>,
+    pub errors: Vec<anyhow::Error>,
+}
+
+pub struct InstalledComponent {
+    pub(super) id: String,
+    pub(super) path: PathBuf,
 }
 
 /// Return valid packages in package ID order and report per-package errors separately.
-pub(super) fn discover(root: &Path) -> Result<(Vec<InstalledPackage>, Vec<anyhow::Error>)> {
+pub fn discover(root: &Path) -> Result<Discovery> {
     let entries = match fs::read_dir(root) {
         Ok(entries) => entries,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Default::default()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Discovery::default()),
         Err(error) => return Err(error).with_context(|| format!("reading {}", root.display())),
     };
-    let mut packages = Vec::new();
-    let mut errors = Vec::new();
-    for entry in entries {
-        let entry = entry.with_context(|| format!("reading {}", root.display()))?;
-        let path = entry.path();
+    let mut discovery = Discovery::default();
+    let mut paths = entries
+        .map(|entry| entry.map(|entry| entry.path()))
+        .collect::<io::Result<Vec<_>>>()
+        .with_context(|| format!("reading {}", root.display()))?;
+    paths.sort_unstable();
+    for path in paths {
         if !path.is_dir() {
             continue;
         }
@@ -54,30 +62,38 @@ pub(super) fn discover(root: &Path) -> Result<(Vec<InstalledPackage>, Vec<anyhow
             .file_name()
             .and_then(|id| id.to_str())
             .unwrap_or_default();
-        match read_installed(&path, id).with_context(|| format!("reading {}", path.display())) {
-            Ok(Some(package)) => packages.push(package),
-            Ok(None) => (),
-            Err(error) => errors.push(error),
+        if let Err(error) = discovery
+            .add(&path, id)
+            .with_context(|| format!("reading {}", path.display()))
+        {
+            discovery.errors.push(error);
         }
     }
-    packages.sort_by(|left, right| left.manifest.id.cmp(&right.manifest.id));
-    Ok((packages, errors))
+    Ok(discovery)
 }
 
-fn read_installed(directory: &Path, id: &str) -> Result<Option<InstalledPackage>> {
-    let Some(manifest) = read_package(directory, id)? else {
-        return Ok(None);
-    };
-    let catalog = if directory.join("plugin.wasm").try_exists()? {
-        Some(Catalog::read(directory)?)
-    } else {
-        ensure!(
-            manifest.assets.is_some(),
-            "expected plugin.wasm or an asset contribution"
-        );
-        None
-    };
-    Ok(Some(InstalledPackage { manifest, catalog }))
+impl Discovery {
+    fn add(&mut self, directory: &Path, id: &str) -> Result<()> {
+        let Some(manifest) = read_package(directory, id)? else {
+            return Ok(());
+        };
+        let path = directory.join("plugin.wasm");
+        if path.try_exists()? {
+            self.components.push(InstalledComponent {
+                id: manifest.id,
+                path,
+            });
+        } else {
+            ensure!(
+                manifest.assets.is_some(),
+                "expected plugin.wasm or an asset contribution"
+            );
+        }
+        if let Some(assets) = manifest.assets {
+            self.assets.push(assets);
+        }
+        Ok(())
+    }
 }
 
 /// Validate a manifest and its declared assets. Return `None` if there is no `plugin.toml`.
@@ -108,7 +124,6 @@ pub(super) fn read_package(directory: &Path, id: &str) -> Result<Option<PackageM
     let assets = Assets::read(directory, manifest.contributes)?;
     Ok(Some(PackageManifest {
         id: id.to_owned(),
-        directory: directory.to_owned(),
         assets,
     }))
 }

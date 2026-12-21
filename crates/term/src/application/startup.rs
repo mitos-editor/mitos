@@ -34,29 +34,29 @@ use std::{
 };
 use view::{align_view, document::DocumentOpenError, graphics::Rect, tree::Layout, Align, Editor};
 
-/// The packages shared by the startup resource loaders and the editor's live registry.
+/// The packages shared by the startup resource loaders and the editor.
 pub struct StartupPlugins {
-    plugins: plugins::Plugins,
-    errors: Vec<Error>,
+    discovered: plugins::Discovery,
 }
 
 impl StartupPlugins {
-    /// Collect usable packages and retain discovery errors for startup reporting.
+    /// Discover assets and component paths before opening the initial documents.
     pub fn discover() -> Self {
-        match plugins::Plugins::discover(&crate::commands::plugins::plugin_dir()) {
-            Ok((plugins, errors)) => Self { plugins, errors },
-            Err(error) => Self {
-                plugins: plugins::Plugins::default(),
-                errors: vec![error],
-            },
+        Self {
+            discovered: plugins::discover(&crate::commands::plugins::plugin_dir()).unwrap_or_else(
+                |error| plugins::Discovery {
+                    errors: vec![error],
+                    ..Default::default()
+                },
+            ),
         }
     }
 
     /// Add language defaults and fallback queries from the installed packages.
     pub fn language_resources(&self) -> loader::syntax::Resources {
         let (roots, mut layers): (Vec<_>, Vec<_>) = self
-            .plugins
-            .assets()
+            .discovered
+            .assets
             .iter()
             .filter_map(|asset| {
                 asset
@@ -72,8 +72,8 @@ impl StartupPlugins {
 
     fn extend_theme_roots(&self, roots: &mut Vec<std::path::PathBuf>) {
         roots.extend(
-            self.plugins
-                .assets()
+            self.discovered
+                .assets
                 .iter()
                 .filter(|asset| asset.themes)
                 .map(|asset| asset.directory.clone()),
@@ -276,11 +276,8 @@ where
             handlers,
             workspace_trust,
         );
-        let StartupPlugins {
-            plugins,
-            errors: plugin_errors,
-        } = startup_plugins;
-        editor.set_plugins(plugins);
+        let plugin_errors = startup_plugins.discovered.errors;
+        editor.load_startup_plugins(startup_plugins.discovered.components)?;
         if terminal_input.is_some() {
             let state_dir = loader::state_dir();
             editor.enable_file_history(&state_dir);

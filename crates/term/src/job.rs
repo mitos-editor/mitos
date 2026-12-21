@@ -86,6 +86,7 @@ pub struct Jobs {
     editor_callbacks: EditorCallbackSender,
     pub(crate) file_read_slots: std::sync::Arc<tokio::sync::Semaphore>,
     pub(crate) command_expansion: event::TaskController,
+    pub(crate) plugin_reload: Option<crate::commands::plugins::Reload>,
     pub(crate) smooth_scroll: crate::smooth_scroll::SmoothScroll,
     /// jobs that need to complete before we exit.
     pub wait_futures: FuturesUnordered<JobFuture>,
@@ -174,6 +175,7 @@ impl Jobs {
             editor_callbacks,
             file_read_slots: std::sync::Arc::new(tokio::sync::Semaphore::new(2)),
             command_expansion: event::TaskController::new(),
+            plugin_reload: None,
             smooth_scroll: Default::default(),
             wait_futures: FuturesUnordered::new(),
             callbacks: rx,

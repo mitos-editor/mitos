@@ -1,75 +1,43 @@
-//! Own the component source and reuse one live instance per package.
+//! Initialize plugin packages on workers and reuse one instance per package.
 
 use std::{
-    path::{Path, PathBuf},
+    path::Path,
     sync::{Arc, Mutex},
 };
 
 use anyhow::{ensure, Context as _, Result};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
-use wasmtime::Engine;
+use wasmtime::{component::Component, Engine};
 
 use crate::{
-    catalog, manifest, read_component, runtime::Runtime, valid_identifier, Runner,
-    MAX_SOURCE_BYTES, MAX_STATUS_BYTES,
+    manifest, read_component, registrations::Registrations, runtime::Runtime, valid_identifier,
+    InstalledComponent, Plugins, Runner, MAX_SOURCE_BYTES, MAX_STATUS_BYTES,
 };
 
 pub(super) struct Package {
     pub id: String,
-    pub registrations: catalog::Registrations,
-    source: Source,
-    pub runtime: Mutex<Option<Runtime>>,
+    component: Component,
+    runtime: Mutex<Option<Runtime>>,
     pub available: Arc<Semaphore>,
 }
 
-pub(super) enum Source {
-    File { path: PathBuf, digest: String },
-    Development(Vec<u8>),
-}
-
 impl Package {
-    pub fn new(
-        id: String,
-        source: Source,
-        registrations: catalog::Registrations,
-        runtime: Option<Runtime>,
-    ) -> Self {
-        Self {
+    fn initialize(engine: &Engine, id: String, bytes: &[u8]) -> Result<(Arc<Self>, Registrations)> {
+        let component = Runtime::compile(engine, bytes)?;
+        let (runtime, registrations) = Runtime::initialize(&component)?;
+        let package = Self {
             id,
-            registrations,
-            source,
-            runtime: Mutex::new(runtime),
+            component,
+            runtime: Mutex::new(Some(runtime)),
             available: Arc::new(Semaphore::new(1)),
-        }
-    }
-
-    /// Check that the component and its registrations still match the discovered package.
-    pub fn load(&self, engine: &Engine) -> Result<Runtime> {
-        let (runtime, registrations) = match &self.source {
-            Source::File { path, digest } => {
-                let bytes =
-                    read_component(path).with_context(|| format!("loading {}", path.display()))?;
-                ensure!(
-                    catalog::digest(&bytes) == *digest,
-                    "plugin component has changed; reload or reinstall the plugin"
-                );
-                Runtime::initialize(engine, &bytes)
-                    .with_context(|| format!("loading {}", path.display()))?
-            }
-            Source::Development(bytes) => Runtime::initialize(engine, bytes)?,
         };
-        ensure!(
-            registrations == self.registrations,
-            "plugin registrations changed during initialization; reload or reinstall the plugin"
-        );
-        Ok(runtime)
+        Ok((Arc::new(package), registrations))
     }
 
     /// Run with the cached instance. A runtime error discards it so the next
     /// callback starts with a fresh one.
     pub fn call<T>(
         &self,
-        runner: &Runner,
         run: impl FnOnce(&mut Runtime) -> wasmtime::Result<std::result::Result<T, String>>,
     ) -> Result<T> {
         let mut runtime = self
@@ -77,7 +45,7 @@ impl Package {
             .lock()
             .map_err(|_| anyhow::anyhow!("plugin worker failed"))?;
         if runtime.is_none() {
-            *runtime = Some(self.load(runner.engine()?)?);
+            *runtime = Some(Runtime::initialize(&self.component)?.0);
         }
         let output = match run(runtime.as_mut().unwrap()) {
             Ok(output) => output,
@@ -96,21 +64,35 @@ impl Package {
     }
 }
 
-/// Holds the editor's reload slot while a replacement is prepared off the UI thread.
+/// The startup batch or a single reload holds the editor's load slot through publication.
 pub struct PackageLoader {
     runner: Arc<Runner>,
-    permit: OwnedSemaphorePermit,
+    permit: Arc<OwnedSemaphorePermit>,
 }
 
-/// A validated replacement that holds the load slot until it is applied or dropped.
 pub struct PreparedPackage {
-    pub(super) package: Package,
-    pub(super) _permit: OwnedSemaphorePermit,
+    pub(super) package: Arc<Package>,
+    pub(super) registrations: Registrations,
+    pub(super) _permit: Arc<OwnedSemaphorePermit>,
+}
+
+pub struct PreparedPlugins {
+    pub(super) plugins: Plugins,
+    pub(super) _permit: Arc<OwnedSemaphorePermit>,
 }
 
 impl PreparedPackage {
     pub fn id(&self) -> &str {
         &self.package.id
+    }
+}
+
+impl InstalledComponent {
+    fn load(self, runner: &Runner) -> Result<(Arc<Package>, Registrations)> {
+        let path = self.path;
+        read_component(&path)
+            .and_then(|bytes| Package::initialize(runner.engine()?, self.id, &bytes))
+            .with_context(|| format!("loading {}", path.display()))
     }
 }
 
@@ -121,7 +103,42 @@ impl PackageLoader {
             .clone()
             .try_acquire_owned()
             .context("a plugin is already being loaded")?;
-        Ok(Self { runner, permit })
+        Ok(Self {
+            runner,
+            permit: Arc::new(permit),
+        })
+    }
+
+    /// Prepare one startup component without blocking the editor.
+    pub async fn load(&self, component: InstalledComponent) -> Result<PreparedPackage> {
+        let runner = self.runner.clone();
+        let permit = self.permit.clone();
+        tokio::task::spawn_blocking(move || {
+            let (package, registrations) = component.load(&runner)?;
+            Ok(PreparedPackage {
+                package,
+                registrations,
+                _permit: permit,
+            })
+        })
+        .await?
+    }
+
+    /// Prepare a full reload on a worker. Publish only if every package succeeds.
+    pub fn all(self, root: &Path) -> Result<PreparedPlugins> {
+        let discovered = manifest::discover(root)?;
+        if let Some(error) = discovered.errors.into_iter().next() {
+            return Err(error);
+        }
+        let mut plugins = Plugins::with_runner(self.runner.clone());
+        for component in discovered.components {
+            let (package, registrations) = component.load(&self.runner)?;
+            plugins.insert(package, registrations);
+        }
+        Ok(PreparedPlugins {
+            plugins,
+            _permit: self.permit,
+        })
     }
 
     /// Read registrations from the component on disk to prepare a targeted reload.
@@ -134,20 +151,18 @@ impl PackageLoader {
             path.try_exists()?,
             "restart Mitos to reload asset-only packages"
         );
-        let bytes = read_component(&path)?;
-        let (runtime, registrations) = Runtime::initialize(self.runner.engine()?, &bytes)?;
-        Ok(self.prepare(
-            manifest.id,
-            Source::File {
-                path,
-                digest: catalog::digest(&bytes),
-            },
+        let (package, registrations) = InstalledComponent {
+            id: manifest.id,
+            path,
+        }
+        .load(&self.runner)?;
+        Ok(PreparedPackage {
+            package,
             registrations,
-            runtime,
-        ))
+            _permit: self.permit,
+        })
     }
 
-    /// Keep a local build in memory so it can be loaded for this editor session.
     pub fn development(
         self,
         directory: &Path,
@@ -159,26 +174,13 @@ impl PackageLoader {
             "plugin component exceeds {MAX_SOURCE_BYTES} bytes"
         );
         let manifest = read_manifest(directory, id)?;
-        let (runtime, registrations) = Runtime::initialize(self.runner.engine()?, &bytes)?;
-        Ok(self.prepare(
-            manifest.id,
-            Source::Development(bytes),
+        let (package, registrations) =
+            Package::initialize(self.runner.engine()?, manifest.id, &bytes)?;
+        Ok(PreparedPackage {
+            package,
             registrations,
-            runtime,
-        ))
-    }
-
-    fn prepare(
-        self,
-        id: String,
-        source: Source,
-        registrations: catalog::Registrations,
-        runtime: Runtime,
-    ) -> PreparedPackage {
-        PreparedPackage {
-            package: Package::new(id, source, registrations, Some(runtime)),
             _permit: self.permit,
-        }
+        })
     }
 }
 

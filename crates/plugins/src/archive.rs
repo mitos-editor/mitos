@@ -9,10 +9,7 @@ use std::{
 use anyhow::{bail, ensure, Context as _, Result};
 use flate2::{read::GzDecoder, write::GzEncoder, Compression};
 
-use crate::{
-    catalog::{self, Catalog},
-    manifest, read_bounded, read_component, runtime, valid_identifier,
-};
+use crate::{manifest, read_bounded, read_component, runtime, valid_identifier};
 
 const MAX_FILES: usize = 512;
 const MAX_FILE_BYTES: u64 = 1024 * 1024;
@@ -25,7 +22,7 @@ pub fn build_archive(directory: &Path, output: &Path) -> Result<()> {
     let directory = directory
         .canonicalize()
         .with_context(|| format!("opening {}", directory.display()))?;
-    let (package, files, _) = package_files(&directory)?;
+    let (package, files) = package_files(&directory)?;
     let parent = output
         .parent()
         .filter(|path| !path.as_os_str().is_empty())
@@ -53,7 +50,7 @@ pub fn build_archive(directory: &Path, output: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Validate a release in a temporary directory, generate its catalog, and install it.
+/// Validate a release in a temporary directory before installing it.
 /// Restore the previous package if moving the replacement into place fails.
 pub fn install_archive(archive: &Path, root: &Path) -> Result<String> {
     let file = File::open(archive).with_context(|| format!("opening {}", archive.display()))?;
@@ -67,14 +64,11 @@ pub fn install_archive(archive: &Path, root: &Path) -> Result<String> {
         .tempdir_in(root)?;
     let id = unpack(file, staging.path())?;
     let directory = staging.path().join(&id);
-    let (_, files, catalog) = package_files(&directory)?;
+    let (_, files) = package_files(&directory)?;
     ensure!(
         list_files(&directory, 0)? == files,
         "plugin archive contains files outside its declared contributions"
     );
-    if let Some(catalog) = catalog {
-        fs::write(directory.join(catalog::FILE_NAME), catalog.encode()?)?;
-    }
 
     let locks = root.join(".install-locks");
     fs::create_dir_all(&locks)?;
@@ -159,9 +153,7 @@ fn unpack(file: File, staging: &Path) -> Result<String> {
 }
 
 /// Find the declared files and validate a component by running its setup.
-fn package_files(
-    directory: &Path,
-) -> Result<(manifest::PackageManifest, Vec<PathBuf>, Option<Catalog>)> {
+fn package_files(directory: &Path) -> Result<(manifest::PackageManifest, Vec<PathBuf>)> {
     let id = directory
         .file_name()
         .and_then(|name| name.to_str())
@@ -169,19 +161,18 @@ fn package_files(
     let package = manifest::read_package(directory, id)?.context("missing plugin.toml")?;
     let mut files = vec![PathBuf::from("plugin.toml")];
     let component = directory.join("plugin.wasm");
-    let catalog = if component.try_exists()? {
+    if component.try_exists()? {
         let bytes = read_component(&component)?;
-        let (_, registrations) = runtime::Runtime::initialize(&runtime::engine()?, &bytes)
+        runtime::Runtime::compile(&runtime::engine()?, &bytes)
+            .and_then(|component| runtime::Runtime::initialize(&component))
             .with_context(|| format!("loading plugin '{id}'"))?;
         files.push(PathBuf::from("plugin.wasm"));
-        Some(Catalog::new(&bytes, registrations)?)
     } else {
         ensure!(
             package.assets.is_some(),
             "expected plugin.wasm or an asset contribution"
         );
-        None
-    };
+    }
     if let Some(assets) = &package.assets {
         if assets.themes {
             files.extend(
@@ -218,7 +209,7 @@ fn package_files(
         "plugin package contains too many files"
     );
     files.sort_unstable();
-    Ok((package, files, catalog))
+    Ok((package, files))
 }
 
 fn list_files(root: &Path, depth: usize) -> Result<Vec<PathBuf>> {

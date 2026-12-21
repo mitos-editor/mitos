@@ -24,6 +24,17 @@ fn install_plugin(root: &std::path::Path, id: &str, component: &[u8]) -> anyhow:
     Ok(())
 }
 
+async fn load_plugins(
+    app: &mut term::application::TestApplication,
+    root: &std::path::Path,
+) -> anyhow::Result<()> {
+    let discovered = plugins::discover(root)?;
+    assert!(discovered.errors.is_empty());
+    app.editor.load_startup_plugins(discovered.components)?;
+    run_event_loop_until_idle(app).await;
+    Ok(())
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn wasm_picker_searches_and_accepts_a_provider_result() -> anyhow::Result<()> {
     use std::time::Duration;
@@ -46,10 +57,8 @@ async fn wasm_picker_searches_and_accepts_a_provider_result() -> anyhow::Result<
 
     let root = tempfile::tempdir()?;
     install_text_tools(root.path(), "demo")?;
-    let (registry, errors) = plugins::Plugins::discover(root.path())?;
-    assert!(errors.is_empty());
     let mut app = AppBuilder::new().build()?;
-    app.editor.set_plugins(registry);
+    load_plugins(&mut app, root.path()).await?;
 
     keys(&mut app, ":demo.browse flag<ret>").await?;
     wait_for(&mut app, "Initial row").await?;
@@ -68,15 +77,13 @@ async fn wasm_picker_searches_and_accepts_a_provider_result() -> anyhow::Result<
 async fn wasm_arguments_use_command_help_completion_and_keybinding_context() -> anyhow::Result<()> {
     let root = tempfile::tempdir()?;
     install_text_tools(root.path(), "demo")?;
-    let (registry, errors) = plugins::Plugins::discover(root.path())?;
-    assert!(errors.is_empty());
     let source = "[keys.normal]\nF2 = ':demo.options file --verbose'\n".to_owned();
     let mut config = test_config();
     config.keys = Config::load(Ok(&source), Err(term::config::ConfigLoadError::default()))
         .unwrap()
         .keys;
     let mut app = AppBuilder::new().with_config(config).build()?;
-    app.editor.set_plugins(registry);
+    load_plugins(&mut app, root.path()).await?;
     keys(&mut app, ":demo.options --ver<tab>").await?;
     let prompt = screen(&app);
     assert!(prompt.contains(":demo.options --verbose"), "{prompt}");
@@ -121,17 +128,10 @@ async fn wasm_runnable_requires_a_matching_tag_at_the_cursor() -> anyhow::Result
     install_text_tools(root.path(), "tools")?;
     let file = root.path().join("sample_test.go");
     fs::write(&file, "package sample\n\nfunc TestOne() {\n    work()\n}\n")?;
-    let (registry, errors) = plugins::Plugins::discover(root.path())?;
-    assert!(errors.is_empty());
     let mut app = AppBuilder::new()
         .with_file(file, Some(editor_core::Position::new(3, 5)))
         .build()?;
-    app.editor.set_plugins(registry);
-    tokio::time::timeout(
-        std::time::Duration::from_secs(10),
-        run_event_loop_until_idle(&mut app),
-    )
-    .await?;
+    load_plugins(&mut app, root.path()).await?;
 
     let task = app
         .editor
@@ -172,8 +172,6 @@ F4 = [":demo.invalid", "move_char_right", ":echo finished"]
 "#
     .to_owned();
     for key in ["<F2>", "<F3>", "<F4>"] {
-        let (registry, errors) = plugins::Plugins::discover(root.path())?;
-        assert!(errors.is_empty());
         let loaded =
             Config::load(Ok(&source), Err(term::config::ConfigLoadError::default())).unwrap();
         let mut config = test_config();
@@ -183,7 +181,7 @@ F4 = [":demo.invalid", "move_char_right", ":echo finished"]
             .with_config(config)
             .with_input_text("#[a|]#bc\n")
             .build()?;
-        app.editor.set_plugins(registry);
+        load_plugins(&mut app, root.path()).await?;
         app.editor.commit_changes();
         keys(&mut app, key).await?;
         let (view, doc) = view::current_ref!(app.editor);
@@ -229,6 +227,9 @@ async fn wasm_commands_complete_map_edit_undo_and_reload() -> anyhow::Result<()>
         .with_input_text("#[界|]# #(|a)#\n")
         .build()?;
     app.editor.commit_changes();
+    assert!(!app.editor.plugin_commands().contains_key("text-tools.wrap"));
+    assert!(app.editor.plugin_work_pending());
+    run_event_loop_until_idle(&mut app).await;
     assert!(app.editor.plugin_commands().contains_key("text-tools.wrap"));
     assert!(!app
         .editor
@@ -300,6 +301,22 @@ async fn wasm_commands_complete_map_edit_undo_and_reload() -> anyhow::Result<()>
                         app.editor.get_status().unwrap().0.as_ref(),
                         "Wrapped 2 selections"
                     );
+                    // Remove the plugin just before the next reload. The queued command
+                    // must resolve against the new registrations.
+                    fs::rename(&package, root.join("removed")).unwrap();
+                }),
+            ),
+            (
+                Some("u:plugin-reload<ret>:text-tools.wrap<ret>"),
+                Some(&|app| {
+                    assert_eq!(document(app), "界 a\n");
+                    assert!(!app.editor.plugin_commands().contains_key("text-tools.wrap"));
+                    assert!(app
+                        .editor
+                        .get_status()
+                        .unwrap()
+                        .0
+                        .contains("no such command"));
                 }),
             ),
         ],
@@ -1389,6 +1406,13 @@ async fn wasm_document_hooks_run_on_open_and_save() -> anyhow::Result<()> {
         return Ok(());
     };
     install_text_tools(&loader::config_dir().join("plugins"), "demo")?;
+    let plugin_dir = loader::config_dir().join("plugins");
+    // Upgrades can leave a stale registration file next to the installed component.
+    std::fs::write(plugin_dir.join("demo/registrations.toml"), "stale")?;
+    let broken = plugin_dir.join("broken");
+    std::fs::create_dir(&broken)?;
+    std::fs::write(broken.join("plugin.toml"), "manifest-version = 1")?;
+    std::fs::write(broken.join("plugin.wasm"), "invalid component")?;
     let file = root.join("workspace/startup.json");
     std::fs::write(&file, "{}\n")?;
     let mut app = AppBuilder::new().with_file(&file, None).build()?;
@@ -1400,6 +1424,8 @@ async fn wasm_document_hooks_run_on_open_and_save() -> anyhow::Result<()> {
         run_event_loop_until_idle(&mut app),
     )
     .await?;
+    assert!(app.editor.plugin_commands().contains_key("demo.wrap"));
+    assert!(!app.editor.plugin_commands().contains_key("broken.wrap"));
     let messages = |app: &term::application::TestApplication| {
         view::doc!(app.editor)
             .diagnostics()
@@ -1440,6 +1466,7 @@ async fn wasm_fixed_picker_filters_locally_and_opens_a_workspace_location() -> a
     };
     install_text_tools(&loader::config_dir().join("plugins"), "demo")?;
     let mut app = AppBuilder::new().build()?;
+    run_event_loop_until_idle(&mut app).await;
     std::fs::write(root.join("workspace/target.txt"), "one\ntwo\n")?;
     keys(&mut app, ":demo.choose tar<tab><ret>").await?;
     keys(&mut app, "Second").await?;

@@ -44,6 +44,39 @@ impl Editor {
         self.plugins.registry.package_loader()
     }
 
+    /// Publish each component as soon as its setup finishes. A broken plugin
+    /// should not prevent the next one from loading.
+    pub fn load_startup_plugins(
+        &mut self,
+        components: Vec<plugins::InstalledComponent>,
+    ) -> Result<()> {
+        if components.is_empty() {
+            return Ok(());
+        }
+        let loader = self.plugin_package_loader()?;
+        let callbacks = self.callback_sender().clone();
+        tokio::spawn(async move {
+            for component in components {
+                let result = loader.load(component).await;
+                callbacks
+                    .send(move |editor| match result {
+                        Ok(package) => {
+                            let id = package.id().to_owned();
+                            editor.plugins.registry.replace_package(package);
+                            editor.queue_workspace_plugin_hooks(Some(&id));
+                            editor.queue_open_documents(&id);
+                        }
+                        Err(error) => {
+                            log::warn!("Plugins: {error:#}");
+                            editor.set_error(|| format!("Plugins: {error:#}"));
+                        }
+                    })
+                    .await;
+            }
+        });
+        Ok(())
+    }
+
     /// Replace a validated package, clearing its old jobs and findings before queueing workspace hooks.
     pub fn set_plugin_package(&mut self, package: plugins::PreparedPackage) {
         let id = package.id().to_owned();
@@ -67,7 +100,7 @@ impl Editor {
 
     /// Replace the live catalog and reset plugin work. Theme and language loaders
     /// use the resources selected at startup.
-    pub fn set_plugins(&mut self, plugins: Plugins) {
+    pub fn set_plugins(&mut self, plugins: plugins::PreparedPlugins) {
         self.plugins.events.clear();
         self.plugins.background.clear();
         self.plugins.picker = None;

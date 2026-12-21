@@ -1,15 +1,15 @@
-//! Discover local packages from their saved registrations and load Wasm on demand.
+//! Discover local packages and register their commands and hooks during setup.
 //! The editor supplies context for each callback and applies the effects it returns.
 
 mod archive;
 mod assets;
-mod catalog;
 mod context;
 mod development;
 mod diagnostics;
 mod manifest;
 mod package;
 mod picker;
+mod registrations;
 mod runtime;
 #[cfg(test)]
 mod tests;
@@ -30,8 +30,9 @@ pub use assets::Assets;
 pub use context::{DocumentContext, ExecutionContext, SyntaxProvider};
 pub use development::{DevelopmentBuild, BUILD_OUTPUT_LIMIT};
 pub use diagnostics::{BufferFinding, FileFinding};
-use package::{Package, Source};
-pub use package::{PackageLoader, PreparedPackage};
+pub use manifest::{discover, Discovery, InstalledComponent};
+use package::Package;
+pub use package::{PackageLoader, PreparedPackage, PreparedPlugins};
 pub use runtime::{
     CommandOptions, OutputMode, ProcessOptions, ProcessOutput, Severity, SyntaxNode, SyntaxTag,
     TextRange,
@@ -60,8 +61,7 @@ impl CommandOptions {
 }
 
 /// Command help from the catalog. The command name is the key in [`Commands`].
-#[derive(Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Command {
     pub description: String,
     pub required: Vec<Argument>,
@@ -69,15 +69,13 @@ pub struct Command {
     pub flags: Vec<String>,
 }
 
-#[derive(Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Argument {
     pub name: String,
     pub completion: ArgumentCompletion,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
-#[serde(rename_all = "kebab-case")]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ArgumentCompletion {
     None,
     File,
@@ -94,8 +92,7 @@ impl Command {
 }
 
 /// The subscriptions for a hook named in [`Hooks`].
-#[derive(Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Hook {
     pub events: Vec<PluginEvent>,
     pub language: Option<String>,
@@ -108,8 +105,7 @@ impl Hook {
 }
 
 /// The editor event that triggered a hook.
-#[derive(Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
-#[serde(rename_all = "kebab-case")]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum PluginEvent {
     DocumentOpen,
     PostSave,
@@ -126,7 +122,6 @@ pub struct Plugins {
     commands: Commands,
     hooks: Hooks,
     packages: BTreeMap<String, Arc<Package>>,
-    assets: Vec<Assets>,
     runner: Arc<Runner>,
 }
 
@@ -174,7 +169,6 @@ pub enum DiagnosticUpdate {
 /// A callback bound to a package instance with its worker slots reserved.
 pub struct Invocation {
     package: Arc<Package>,
-    runner: Arc<Runner>,
     name: String,
     args: Vec<String>,
     options: CommandOptions,
@@ -211,17 +205,11 @@ struct Permits {
 
 impl Default for Plugins {
     fn default() -> Self {
-        Self {
-            commands: Default::default(),
-            hooks: Default::default(),
-            packages: Default::default(),
-            assets: Vec::new(),
-            runner: Arc::new(Runner {
-                engine: OnceLock::new(),
-                available: Arc::new(Semaphore::new(MAX_IN_FLIGHT)),
-                loading: Arc::new(Semaphore::new(1)),
-            }),
-        }
+        Self::with_runner(Arc::new(Runner {
+            engine: OnceLock::new(),
+            available: Arc::new(Semaphore::new(MAX_IN_FLIGHT)),
+            loading: Arc::new(Semaphore::new(1)),
+        }))
     }
 }
 
@@ -248,30 +236,13 @@ fn valid_identifier(name: &str) -> bool {
 }
 
 impl Plugins {
-    /// Discover every package independently. Startup can use valid packages even with broken
-    /// neighbors, while explicit reload can keep the live catalog if there are any errors.
-    pub fn discover(root: &Path) -> Result<(Self, Vec<anyhow::Error>)> {
-        let (discovered, errors) = manifest::discover(root)?;
-        let mut plugins = Self::default();
-        for manifest::InstalledPackage { manifest, catalog } in discovered {
-            if let Some(contribution) = manifest.assets {
-                plugins.assets.push(contribution);
-            }
-            if let Some(catalog) = catalog {
-                let source = Source::File {
-                    path: manifest.directory.join("plugin.wasm"),
-                    digest: catalog.digest,
-                };
-                let package = Package::new(manifest.id, source, catalog.registrations, None);
-                plugins.insert(package);
-            }
+    fn with_runner(runner: Arc<Runner>) -> Self {
+        Self {
+            commands: Default::default(),
+            hooks: Default::default(),
+            packages: Default::default(),
+            runner,
         }
-        Ok((plugins, errors))
-    }
-
-    /// Declarative contributions collected for the startup resource loaders.
-    pub fn assets(&self) -> &[Assets] {
-        &self.assets
     }
 
     pub fn commands(&self) -> &Commands {
@@ -288,37 +259,39 @@ impl Plugins {
 
     /// Replace a validated package and its command and hook entries together.
     pub fn replace_package(&mut self, prepared: PreparedPackage) {
-        let PreparedPackage { package, _permit } = prepared;
-        Arc::make_mut(&mut self.commands).retain(|name, _| !belongs_to_package(name, &package.id));
-        Arc::make_mut(&mut self.hooks).retain(|name, _| !belongs_to_package(name, &package.id));
-        self.insert(package);
+        let PreparedPackage {
+            package,
+            registrations,
+            _permit,
+        } = prepared;
+        if self.packages.contains_key(&package.id) {
+            Arc::make_mut(&mut self.commands)
+                .retain(|name, _| !belongs_to_package(name, &package.id));
+            Arc::make_mut(&mut self.hooks).retain(|name, _| !belongs_to_package(name, &package.id));
+        }
+        self.insert(package, registrations);
     }
 
-    fn insert(&mut self, package: Package) {
+    fn insert(&mut self, package: Arc<Package>, registrations: registrations::Registrations) {
         let id = &package.id;
         Arc::make_mut(&mut self.commands).extend(
-            package
-                .registrations
+            registrations
                 .commands
-                .iter()
-                .map(|(name, command)| (format!("{id}.{name}"), command.clone())),
+                .into_iter()
+                .map(|(name, command)| (format!("{id}.{name}"), command)),
         );
         Arc::make_mut(&mut self.hooks).extend(
-            package
-                .registrations
+            registrations
                 .hooks
-                .iter()
-                .map(|(name, hook)| (format!("{id}.{name}"), hook.clone())),
+                .into_iter()
+                .map(|(name, hook)| (format!("{id}.{name}"), hook)),
         );
-        self.packages.insert(id.clone(), Arc::new(package));
+        self.packages.insert(package.id.clone(), package);
     }
 
     /// Keep a single execution budget across reloads while invalidating old results.
-    /// The editor's theme and language loaders use the assets selected at startup.
-    pub fn replace_with(&mut self, replacement: Self) {
-        self.commands = replacement.commands;
-        self.hooks = replacement.hooks;
-        self.packages = replacement.packages;
+    pub fn replace_with(&mut self, replacement: PreparedPlugins) {
+        *self = replacement.plugins;
     }
 
     /// Reserve a slot for a package-qualified command. Return an error if the package
@@ -387,7 +360,6 @@ impl Plugins {
             .context("the plugin workers are busy")?;
         Ok(Invocation {
             package: package.clone(),
-            runner: self.runner.clone(),
             name: handler.to_owned(),
             args,
             options,
@@ -436,9 +408,9 @@ impl Plugins {
 }
 
 impl Invocation {
-    /// Execute on a blocking worker, compiling the component on first use.
+    /// Run the callback on a blocking worker.
     pub fn run(self, context: ExecutionContext) -> Completion {
-        let output = self.package.call(&self.runner, |runtime| {
+        let output = self.package.call(|runtime| {
             runtime.execute(&self.name, &self.args, &self.options, self.event, context)
         });
         self.complete(output)

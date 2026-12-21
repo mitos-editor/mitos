@@ -7,9 +7,8 @@ use wasmtime::{
 };
 
 use crate::{
-    catalog::{Registration, Registrations},
-    context::Execution,
-    CommandOutput, ExecutionContext, PluginEvent, API_VERSION,
+    context::Execution, registrations::Registrations, CommandOutput, ExecutionContext, PluginEvent,
+    API_VERSION,
 };
 
 wasmtime::component::bindgen!({
@@ -51,12 +50,12 @@ pub(crate) struct Runtime {
 /// Setup collects registrations. A callback has an execution context instead.
 struct PluginState {
     limits: StoreLimits,
-    registration: Option<Registration>,
+    registration: Option<Registrations>,
     execution: Option<Execution>,
 }
 
 impl PluginState {
-    fn registering(&mut self) -> wasmtime::Result<&mut Registration> {
+    fn registering(&mut self) -> wasmtime::Result<&mut Registrations> {
         self.registration.as_mut().ok_or_else(|| {
             wasmtime::format_err!("plugin commands and hooks can only be registered during setup")
         })
@@ -200,7 +199,7 @@ impl ui::Host for PluginState {
 
 /// Compare the component model's compatibility tracks, e.g. 0.1 for 0.1.1.
 /// Wasmtime still checks the actual types when linking.
-pub(super) fn check_api_version(version: &str) -> Result<()> {
+fn check_api_version(version: &str) -> Result<()> {
     use wasmparser::names::split_canonical_version;
 
     let (supported, _) = split_canonical_version(API_VERSION).expect("valid WIT package version");
@@ -214,14 +213,8 @@ pub(super) fn check_api_version(version: &str) -> Result<()> {
 }
 
 impl Runtime {
-    /// Run setup with registration imports enabled and return the validated catalog entries.
-    pub(super) fn initialize(engine: &Engine, bytes: &[u8]) -> Result<(Self, Registrations)> {
-        let mut runtime = Self::instantiate(engine, bytes)?;
-        let registrations = runtime.setup()?;
-        Ok((runtime, registrations))
-    }
-
-    fn instantiate(engine: &Engine, bytes: &[u8]) -> Result<Self> {
+    /// Compile and validate the component before running any guest code.
+    pub(super) fn compile(engine: &Engine, bytes: &[u8]) -> Result<Component> {
         let component = Component::from_binary(engine, bytes)?;
         let ty = component.component_type();
         for (name, _) in ty.imports(engine).chain(ty.exports(engine)) {
@@ -234,6 +227,12 @@ impl Runtime {
                 check_api_version(version)?;
             }
         }
+        Ok(component)
+    }
+
+    /// Create a fresh instance, including after a trap, from the same compiled code.
+    pub(super) fn initialize(component: &Component) -> Result<(Self, Registrations)> {
+        let engine = component.engine();
         let mut store = Store::new(
             engine,
             PluginState {
@@ -253,7 +252,7 @@ impl Runtime {
 
         let mut linker = Linker::new(engine);
         Plugin::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| state)?;
-        let plugin = Plugin::instantiate(&mut store, &component, &linker)
+        let plugin = Plugin::instantiate(&mut store, component, &linker)
             .map_err(anyhow::Error::from)
             .with_context(|| {
                 format!(
@@ -261,12 +260,14 @@ impl Runtime {
                      Check the plugin's bindings and rebuild with the matching SDK or WIT file."
                 )
             })?;
-        Ok(Self { store, plugin })
+        let mut runtime = Self { store, plugin };
+        let registrations = runtime.setup()?;
+        Ok((runtime, registrations))
     }
 
     fn setup(&mut self) -> Result<Registrations> {
         self.store.set_fuel(FUEL)?;
-        self.store.data_mut().registration = Some(Registration::default());
+        self.store.data_mut().registration = Some(Registrations::default());
         let result = self
             .plugin
             .mitos_plugin_callbacks()

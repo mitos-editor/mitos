@@ -18,7 +18,7 @@ use crate::{
 
 enum Invocation {
     Typable(&'static TypableCommand),
-    Plugin(String, std::sync::Arc<plugins::Command>),
+    Plugin(String),
     Shell(ShellBehavior),
 }
 
@@ -56,14 +56,22 @@ impl Command {
                 Some(Cow::Borrowed(command.name)),
                 Vec::new(),
             ),
-            Invocation::Plugin(name, spec) => (
-                Signature {
-                    positionals: spec.positionals(),
-                    ..Signature::DEFAULT
-                },
-                Some(Cow::Owned(name.clone())),
-                spec.flags.clone(),
-            ),
+            Invocation::Plugin(name) => {
+                let Some(spec) = editor.plugin_commands().get(name) else {
+                    return futures_util::future::ready(Err(anyhow::anyhow!(
+                        "no such command: '{name}'"
+                    )))
+                    .boxed();
+                };
+                (
+                    Signature {
+                        positionals: spec.positionals(),
+                        ..Signature::DEFAULT
+                    },
+                    Some(Cow::Owned(name.clone())),
+                    spec.flags.clone(),
+                )
+            }
             Invocation::Shell(_) => (SHELL_ARGS.signature(), None, Vec::new()),
         };
         async move {
@@ -111,7 +119,7 @@ impl Command {
                 }
             }
             .map_err(|error| anyhow::anyhow!("'{}': {error}", command.name)),
-            Invocation::Plugin(name, _) => {
+            Invocation::Plugin(name) => {
                 sequence.preview.abort(cx.editor);
                 let options = plugins::CommandOptions {
                     flags: args.flags().map(str::to_owned).collect(),
@@ -167,6 +175,22 @@ impl Sequence {
                     }
                 }
                 Step::Command(command) => {
+                    // Resolve arguments against the new command signature after a reload.
+                    if let Invocation::Plugin(name) = &command.invocation
+                        && let Some(reload) = &mut cx.jobs.plugin_reload
+                        && reload.affects(name)
+                    {
+                        let target =
+                            CommandTarget::capture(cx.editor, cx.jobs.command_expansion.restart());
+                        self.steps.push_front(Step::Command(command));
+                        let resume = self.continuation();
+                        reload.resume = Some(Box::new(move |compositor, cx| {
+                            if target.is_current(cx.editor) {
+                                resume(compositor, cx);
+                            }
+                        }));
+                        return Ok(callbacks);
+                    }
                     let mut args = command.arguments(cx.editor, cx.jobs.interactive_shell());
                     if let Some(result) = args.as_mut().now_or_never() {
                         match result.and_then(|args| command.apply(cx, args, self)) {
@@ -343,7 +367,7 @@ impl From<Entry<'_>> for Invocation {
     fn from(entry: Entry<'_>) -> Self {
         match entry {
             Entry::Builtin(command) => Self::Typable(command),
-            Entry::Plugin(name, command) => Self::Plugin(name.to_owned(), command.clone()),
+            Entry::Plugin(name, _) => Self::Plugin(name.to_owned()),
         }
     }
 }

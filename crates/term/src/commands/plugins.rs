@@ -2,7 +2,6 @@
 
 use std::path::{Path, PathBuf};
 
-use plugins::Plugins;
 use view::Editor;
 
 pub(super) mod picker;
@@ -12,35 +11,79 @@ pub(crate) fn plugin_dir() -> PathBuf {
     loader::config_dir().join("plugins")
 }
 
-/// Replace one validated package or rediscover the full catalog. A failed
-/// reload keeps the current packages available.
+/// A submitted command for a reloading plugin waits for its new registrations.
+pub(crate) struct Reload {
+    id: Option<String>,
+    pub(super) resume: Option<super::command_line::Continuation>,
+}
+
+impl Reload {
+    pub(super) fn affects(&self, name: &str) -> bool {
+        self.id
+            .as_deref()
+            .is_none_or(|id| plugins::belongs_to_package(name, id))
+    }
+}
+
+/// Keep the current packages available if any replacement fails to load.
 pub(super) fn reload(
     cx: &mut crate::compositor::Context,
     args: command_line::Args,
 ) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        cx.jobs.plugin_reload.is_none(),
+        "a plugin is already being loaded"
+    );
     let loader = cx.editor.plugin_package_loader()?;
-    if let Some(id) = args.first() {
-        let id = id.to_string();
-        let directory = plugin_dir();
-        cx.jobs.callback(async move {
-            let result =
-                tokio::task::spawn_blocking(move || loader.installed(&directory, &id)).await?;
-            Ok(crate::job::Callback::editor(move |editor| {
-                finish_package(editor, result)
-            }))
-        });
-        return Ok(());
-    }
-    let (plugins, errors) =
-        Plugins::discover(&plugin_dir()).map_err(|error| anyhow::anyhow!("{error:#}"))?;
-    if let Some(error) = errors.into_iter().next() {
-        anyhow::bail!("{error:#}");
-    }
-    let count = plugins.commands().len();
-    cx.editor.set_plugins(plugins);
-    cx.editor
-        .set_status(format!("Reloaded {count} WASM plugin commands"));
+    let directory = plugin_dir();
+    let id = args.first().map(ToString::to_string);
+    cx.jobs.plugin_reload = Some(Reload {
+        id: id.clone(),
+        resume: None,
+    });
+    cx.jobs.callback(async move {
+        let result = tokio::task::spawn_blocking(move || match id {
+            Some(id) => loader.installed(&directory, &id).map(Replacement::One),
+            None => loader.all(&directory).map(Replacement::All),
+        })
+        .await
+        .map_err(anyhow::Error::from)
+        .and_then(|result| result);
+        Ok(crate::job::Callback::ui(move |compositor, cx| {
+            let reload = cx.jobs.plugin_reload.take();
+            match result {
+                Ok(replacement) => {
+                    replacement.apply(cx.editor);
+                    if let Some(resume) = reload.and_then(|reload| reload.resume) {
+                        resume(compositor, cx);
+                    }
+                }
+                Err(error) => report_error(cx.editor, error),
+            }
+        }))
+    });
     Ok(())
+}
+
+enum Replacement {
+    One(plugins::PreparedPackage),
+    All(plugins::PreparedPlugins),
+}
+
+impl Replacement {
+    fn apply(self, editor: &mut Editor) {
+        match self {
+            Self::One(package) => {
+                editor.set_status(format!("Loaded WASM plugin {}", package.id()));
+                editor.set_plugin_package(package);
+            }
+            Self::All(plugins) => {
+                editor.set_plugins(plugins);
+                let count = editor.plugin_commands().len();
+                editor.set_status(format!("Reloaded {count} WASM plugin commands"));
+            }
+        }
+    }
 }
 
 /// Build and validate a trusted source package before loading it for this session.
@@ -55,23 +98,18 @@ pub(super) fn develop(
         let result = build.await;
         Ok(crate::job::Callback::editor(move |editor| {
             let _activity = activity;
-            finish_package(editor, result);
+            match result {
+                Ok(package) => Replacement::One(package).apply(editor),
+                Err(error) => report_error(editor, error),
+            }
         }))
     });
     Ok(())
 }
 
-fn finish_package(editor: &mut Editor, result: anyhow::Result<plugins::PreparedPackage>) {
-    match result {
-        Ok(package) => {
-            editor.set_status(format!("Loaded WASM plugin {}", package.id()));
-            editor.set_plugin_package(package);
-        }
-        Err(error) => {
-            log::warn!("WASM plugin: {error:#}");
-            editor.set_error(|| format!("WASM plugin: {error:#}"));
-        }
-    }
+fn report_error(editor: &mut Editor, error: anyhow::Error) {
+    log::warn!("WASM plugin: {error:#}");
+    editor.set_error(|| format!("WASM plugin: {error:#}"));
 }
 
 /// Continue the command sequence after the editor accepts the worker result.
