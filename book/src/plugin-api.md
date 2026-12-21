@@ -8,14 +8,25 @@ Start with [Write a plugin](./writing-plugins.md) or try the
 
 ## Compatibility
 
-Run `ms --health --summary` and look for **plugin API**. The Rust SDK and
-the WebAssembly interface (WIT) share this version.
+Run `ms --health --summary` and look for **plugin API**. The
+[Rust SDK](https://github.com/mitos-editor/mitos/tree/main/crates/plugin-sdk) and the
+WebAssembly interface (WIT) share this version.
 
 Patch releases such as `0.2.0` and `0.2.1` work together. When the minor
 version changes, update your [SDK](./writing-plugins.md#create-the-project)
 or WIT bindings, then rebuild and reinstall your plugin.
 
 Leave `manifest-version = 1` in `plugin.toml`. It describes the file format.
+
+### Use a local SDK
+
+If you're testing an unreleased API, use the SDK from the same checkout
+you used to [build Mitos](./building-from-source.md). With `mitos` and
+`text-tools` side by side, replace the dependency in `text-tools/Cargo.toml`.
+
+```toml
+mitos-plugin = { path = "../mitos/crates/plugin-sdk" }
+```
 
 ## Rust callbacks
 
@@ -379,9 +390,9 @@ usual trust, timeout and output limits apply.
 
 ## WebAssembly reference
 
-If you're using a language other than Rust, generate bindings from the
-[interface file](https://github.com/mitos-editor/mitos/blob/main/crates/plugin-sdk/wit/plugin.wit).
-Use the file from the same revision as your editor. Expand an entry below
+If you're using another language, generate bindings from the
+[`wit/plugin.wit` file](https://github.com/mitos-editor/mitos/blob/main/crates/plugin-sdk/wit/plugin.wit)
+in the SDK. Use the same release or Git revision as your editor. Expand an entry below
 to see its signature or fields.
 
 {{#include generated/plugin-api.md}}

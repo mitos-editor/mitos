@@ -31,24 +31,20 @@ manifest-version = 1
 ```
 
 In `Cargo.toml`, keep `[package]` and replace the empty `[dependencies]`
-section with the following. Replace `COMMIT` with the ID in parentheses
-from `ms --version`.
+section with the following. This example uses the experimental 0.2 SDK
+from the Mitos repository.
 
 ```toml
 [lib]
 crate-type = ["cdylib"]
 
 [dependencies]
-mitos-plugin = { git = "https://github.com/mitos-editor/mitos", rev = "COMMIT" }
+mitos-plugin = { git = "https://github.com/mitos-editor/mitos", rev = "8e29c5453120f778b652cbf9c48a6d6e4a6f0857" }
 ```
 
-If you [built Mitos from source](./building-from-source.md) or see no commit
-ID, you can use a local copy of the SDK. With `mitos` and `text-tools` side
-by side, replace the `mitos-plugin` line with this one.
-
-```toml
-mitos-plugin = { path = "../mitos/crates/plugin-sdk" }
-```
+If [crates.io](https://crates.io/crates/mitos-plugin) has a release for
+your plugin API version, you can use it instead. For example, for API 0.2
+use `mitos-plugin = "0.2"` once it is published.
 
 ## Add a command
 
@@ -68,7 +64,7 @@ mitos_plugin::export!(setup);
 
 Mitos calls `setup` to register the command. It adds the plugin name,
 so `wrap` becomes `:text-tools.wrap`. When you run the command,
-`transform_selections` replaces each nonempty selection with the string
+`ctx.selection().transform` replaces each nonempty selection with the string
 your function returns.
 
 ## Try it in Mitos
