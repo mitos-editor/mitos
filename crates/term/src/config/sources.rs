@@ -124,7 +124,7 @@ impl Config {
                 if plugin.version.is_some() && plugin.source.is_none() {
                     return Err(invalid("version requires a source"));
                 }
-                let json = serde_json::to_string(&plugin.settings)
+                let json = serde_json::to_string(&plugin.config)
                     .map_err(|error| invalid(&error.to_string()))?;
                 if json.len() > 64 * 1024 {
                     return Err(invalid("settings exceed 64 KiB"));

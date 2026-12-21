@@ -41,10 +41,9 @@ the plugin is busy, try again when the hook finishes.
 
 ## Read settings
 
-Use `ctx.settings()?` in any callback. Mitos passes the settings from
-`[plugins.<name>]` in the user's `config.toml`. Mitos reserves `source` and
-`version` for installation. A missing table gives you an empty object.
-Settings can use up to 64 KiB of JSON.
+Use `ctx.settings()?` in any callback to read `[plugins.<name>.config]`
+from the user's `config.toml`. You get the contents of that table, or an
+empty object if it's missing. Settings can use up to 64 KiB of JSON.
 
 For example, add `serde = { version = "1", features = ["derive"] }` to your
 dependencies, then define the settings your command accepts.

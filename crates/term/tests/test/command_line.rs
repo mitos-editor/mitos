@@ -1513,6 +1513,8 @@ async fn wasm_callbacks_receive_only_their_own_settings() -> anyhow::Result<()> 
 [plugins.flash]
 source = "author/flash.ms"
 version = "v1.2.3"
+
+[plugins.flash.config]
 labels = "asdfghjkl"
 "#
     .to_owned();

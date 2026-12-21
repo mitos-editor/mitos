@@ -471,7 +471,7 @@ pub struct Config {
     /// Commands defined in the top-level `[commands]` configuration table.
     #[serde(skip)]
     pub commands: CustomCommands,
-    /// Per-plugin JSON from the user's top-level `[plugins]` tables.
+    /// Settings from the user's `[plugins.<name>.config]` tables, encoded as JSON.
     #[serde(skip)]
     pub plugin_settings: std::collections::BTreeMap<String, std::sync::Arc<str>>,
     pub scroll: ScrollConfig,

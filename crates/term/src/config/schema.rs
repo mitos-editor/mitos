@@ -134,14 +134,15 @@ pub struct ConfigRaw {
 
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct PluginConfig {
     /// Public GitHub repository (OWNER/NAME.ms) to install with ms --sync-plugins.
     pub source: Option<String>,
     /// Exact GitHub release tag, including any leading v. Requires source.
     pub version: Option<String>,
-    /// All other keys are settings for this plugin.
-    #[serde(flatten)]
-    pub settings: BTreeMap<String, serde_json::Value>,
+    /// Settings passed to this plugin.
+    #[serde(default)]
+    pub config: BTreeMap<String, serde_json::Value>,
 }
 
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]

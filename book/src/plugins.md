@@ -51,17 +51,18 @@ Opening a project never installs plugins.
 
 ## Configure a plugin
 
-Use the same table for the settings a plugin supports. For example, a plugin
-named `flash` could let you choose its jump labels.
+Put a plugin's settings under `[plugins.<name>.config]` in your user
+`config.toml`. For example, a plugin named `flash` could let you choose
+its jump labels.
 
 ```toml
-[plugins.flash]
+[plugins.flash.config]
 labels = "asdfghjkl"
 ```
 
-Mitos uses `source` and `version` for installation. Leave both out for a
-plugin you install yourself. Each plugin sees only the other settings in
-its own table in your user config.
+If you already have a `[plugins.flash]` table, you can write
+`config.labels = "asdfghjkl"` there instead. Keep `source` and `version`
+in `[plugins.flash]`. Each plugin sees only its own `config` table.
 
 Run `:config-reload` to apply settings to new commands, hooks and pickers.
 
