@@ -15,7 +15,7 @@ with `rustup`. Run these commands in your terminal.
 
 ```sh
 rustup target add wasm32-unknown-unknown
-cargo new --lib text-tools
+ms --init-plugin text-tools
 cd text-tools
 ```
 
@@ -24,23 +24,9 @@ so `text-tools` and `text-tools.ms` both produce `text-tools`. Plugin and comman
 names start with a lowercase letter and can contain lowercase ASCII letters,
 digits, and hyphens.
 
-Create `plugin.toml` next to `Cargo.toml` with this one line.
-
-```toml
-manifest-version = 1
-```
-
-In `Cargo.toml`, keep `[package]` and replace the empty `[dependencies]`
-section with the following. This example uses the experimental 0.2 SDK
-from the Mitos repository.
-
-```toml
-[lib]
-crate-type = ["cdylib"]
-
-[dependencies]
-mitos-plugin = { git = "https://github.com/mitos-editor/mitos", rev = "8e29c5453120f778b652cbf9c48a6d6e4a6f0857" }
-```
+Mitos creates `plugin.toml` and a Rust project with a sample command.
+Cargo downloads the experimental SDK from the Mitos repository when you
+build the plugin.
 
 If [crates.io](https://crates.io/crates/mitos-plugin) has a release for
 your plugin API version, you can use it instead. For example, for API 0.2
@@ -48,7 +34,7 @@ use `mitos-plugin = "0.2"` once it is published.
 
 ## Add a command
 
-Replace the contents of `src/lib.rs` with this code.
+Open `src/lib.rs`. The generated command looks like this.
 
 ```rust,ignore
 use mitos_plugin::Plugin;
@@ -93,6 +79,12 @@ Change the code back to brackets before packaging the example.
 
 `:plugin-dev` lasts for one session. If a build fails, the previous build
 keeps working. Run `:plugin-reload` to return to your installed plugins.
+
+Callback logging requires a [local SDK](./plugin-api.md#use-a-local-sdk)
+until the next SDK release. Start Mitos with `ms -v sample.txt`, add
+`ctx.log("wrap called")?;` inside the command and rebuild with
+`:plugin-dev .`. Run the command, then use `:log-open` to see the message.
+Avoid logging private text or credentials.
 
 To try the plugin in another project, run `:plugin-dev /path/to/text-tools`
 there. The project containing the source must be [trusted](./workspace-trust.md).

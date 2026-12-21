@@ -111,6 +111,11 @@ impl_context!(CommandContext, DocumentContext, WorkspaceContext, WorkspaceOpenCo
         Storage { context: self }
     }
 
+    /// Write to the editor log. Start Mitos with `-v` and use `:log-open` to read it.
+    pub fn log(&self, text: &str) -> Result {
+        editor::log(text)
+    }
+
     /// Deserialize this plugin's user settings. With no settings, the input is an empty object.
     /// Fields come from `[plugins.<name>.config]` in the user's `config.toml`.
     /// Use `#[serde(default)]` on your settings type to supply defaults.

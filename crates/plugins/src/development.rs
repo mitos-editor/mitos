@@ -3,11 +3,50 @@ use crate::{PackageLoader, PreparedPackage};
 use anyhow::{ensure, Context as _, Result};
 use serde::Deserialize;
 use std::{
-    path::PathBuf,
+    fs,
+    path::{Path, PathBuf},
     process::{Command, Output},
 };
 
 pub const BUILD_OUTPUT_LIMIT: u64 = 8 * 1024 * 1024;
+
+/// Create a new project without invoking Cargo or modifying an existing directory.
+pub fn init_project(directory: &Path) -> Result<&str> {
+    let id = crate::package_name(directory)?;
+    let version = crate::API_VERSION;
+    // Use a known 0.2 SDK until it is available on crates.io.
+    let revision = "8e29c5453120f778b652cbf9c48a6d6e4a6f0857";
+    fs::create_dir(directory)
+        .with_context(|| format!("creating new plugin directory {}", directory.display()))?;
+    fs::create_dir(directory.join("src"))?;
+    fs::write(directory.join("plugin.toml"), "manifest-version = 1\n")?;
+    fs::write(
+        directory.join(".gitignore"),
+        "/target/\n/plugin.wasm\n/*.tar.gz\n",
+    )?;
+    fs::write(
+        directory.join("Cargo.toml"),
+        format!(
+            r#"[package]
+name = "{id}"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+mitos-plugin = {{ version = "{version}", git = "https://github.com/mitos-editor/mitos", rev = "{revision}" }}
+"#
+        ),
+    )?;
+    fs::write(
+        directory.join("src/lib.rs"),
+        include_str!("template.rs.txt"),
+    )?;
+    Ok(id)
+}
 
 /// A checked source directory and package ID ready to build in the background.
 pub struct DevelopmentBuild {
@@ -67,6 +106,10 @@ impl DevelopmentBuild {
                 .next();
             let stderr = String::from_utf8_lossy(&output.stderr);
             let detail = detail.as_deref().unwrap_or_else(|| stderr.trim());
+            if detail.contains("wasm32-unknown-unknown") && detail.contains("may not be installed")
+            {
+                anyhow::bail!("missing WebAssembly target. Run `rustup target add wasm32-unknown-unknown` and retry :plugin-dev");
+            }
             anyhow::bail!("cargo build failed ({}): {}", output.status, detail.trim());
         }
         let mut wasm_files = messages

@@ -569,6 +569,24 @@ message: func(text: string) -> result<_, string>;
 <details class="plugin-api-entry">
 <summary>
 
+### `editor.log` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Write a diagnostic message to the Mitos log during a callback.
+Each callback can log up to 16 messages and 4 KiB of text in total.
+
+```wit
+log: func(text: string) -> result<_, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `editor.settings` {.plugin-api-symbol}
 
 </summary>

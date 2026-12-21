@@ -215,6 +215,10 @@ interface editor {
     /// If called more than once, Mitos shows the last message.
     message: func(text: string) -> result<_, string>;
 
+    /// Write a diagnostic message to the Mitos log during a callback.
+    /// Each callback can log up to 16 messages and 4 KiB of text in total.
+    log: func(text: string) -> result<_, string>;
+
     /// Read this plugin's settings as a JSON object in a command, hook, or picker.
     /// Returns the contents of `[plugins.<name>.config]`, or `{}` if the table is missing.
     settings: func() -> result<string, string>;
