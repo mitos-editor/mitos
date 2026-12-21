@@ -8,15 +8,56 @@ Linux AppImages, Debian package, SHA-256 checksums, and provenance attestations.
 The release stays in draft until a maintainer publishes it. Artifact uploads
 find the existing draft by ID and refuse to proceed if it is already published.
 
-Mitos has one application version from `workspace.package.version`; internal
-crates inherit it. The vendored `crates/lsp-types` and the Rust plugin SDK
-have independent versions. No crates are published to crates.io.
+Internal crates inherit the application version from `workspace.package.version`.
+The vendored `crates/lsp-types` and the Rust plugin SDK have independent versions.
+
+## Release the plugin SDK
+
+The [Plugin SDK workflow](../.github/workflows/plugin-sdk.yml) builds
+`mitos-plugin` for WebAssembly and uploads the crate and its `plugin.wit`
+as a workflow artifact. Pull requests and manual runs produce previews.
+Pushing a tag such as `mitos-plugin-v0.1.1` publishes the crate to crates.io.
+Editor releases and nightlies use separate tags.
 
 Keep the [Rust SDK](../crates/plugin-sdk/Cargo.toml) and
 [WIT](../crates/plugin-sdk/wit/plugin.wit) versions in sync. Bump the patch
 version for compatible fixes and the minor version for interface changes.
 After each bump, rebuild the [test plugins](../crates/plugins/tests/fixtures/README.md)
 and run `cargo xtask docgen`.
+
+### First publication
+
+Crates.io requires an API token to create the crate. From a clean checkout
+of the reviewed commit, use a short-lived [token](https://crates.io/settings/tokens)
+with the `publish-new` scope. Enter the token at the `cargo login` prompt.
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo publish --dry-run --locked -p mitos-plugin --target wasm32-unknown-unknown
+cargo login
+cargo publish --locked -p mitos-plugin --target wasm32-unknown-unknown
+cargo logout
+```
+
+Revoke the token. In the [crate settings](https://crates.io/crates/mitos-plugin/settings),
+add a [trusted publisher](https://crates.io/docs/trusted-publishing) for GitHub
+repository `mitos-editor/mitos`, workflow `plugin-sdk.yml`, environment `crates-io`.
+The GitHub environment allows only `mitos-plugin-v*` tags. Skip the tag push
+for this first version because you already published it.
+
+### Later versions
+
+Once the version bump is merged, tag the exact merge commit. For example,
+to publish `0.1.1`, replace `MERGED_COMMIT_SHA` with that commit's full SHA.
+
+```sh
+git tag -a mitos-plugin-v0.1.1 MERGED_COMMIT_SHA -m 'mitos-plugin 0.1.1'
+git push origin refs/tags/mitos-plugin-v0.1.1
+```
+
+The workflow checks that the tag, crate and WIT versions match before it
+requests a temporary token from crates.io. Check the **Plugin SDK** run
+and confirm the new version appears on [crates.io](https://crates.io/crates/mitos-plugin).
 
 ## Prepare a release PR
 

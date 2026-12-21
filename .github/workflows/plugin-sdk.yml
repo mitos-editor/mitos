@@ -1,5 +1,8 @@
 name: Plugin SDK
 on:
+  push:
+    tags:
+      - 'mitos-plugin-v[0-9]+.[0-9]+.[0-9]+'
   workflow_dispatch:
   pull_request:
     paths:
@@ -13,9 +16,23 @@ permissions:
 
 jobs:
   package:
+    if: github.event_name != 'push' || github.event.created
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the SDK version against the interface and release tag
+        run: |
+          version=$(cargo metadata --locked --no-deps --format-version 1 | jq -er '.packages[] | select(.name == "mitos-plugin") | .version')
+          if ! grep -Fxq "package mitos:plugin@$version;" crates/plugin-sdk/wit/plugin.wit; then
+            echo "::error::Expected WIT package mitos:plugin@$version"
+            exit 1
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_NAME" != "mitos-plugin-v$version" ]]; then
+            echo "::error::Expected release tag mitos-plugin-v$version"
+            exit 1
+          fi
       - run: rustup target add wasm32-unknown-unknown
       - name: Build the packaged SDK and extract its interface
         run: |
@@ -29,3 +46,23 @@ jobs:
             target/package/*.crate
             target/package/plugin.wit
           if-no-files-found: error
+
+  publish:
+    needs: package
+    if: github.event_name == 'push' && github.repository == 'mitos-editor/mitos'
+    runs-on: ubuntu-latest
+    environment: crates-io
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Authenticate with crates.io
+        id: auth
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+      # The package job already built the crate. Keep build scripts away from the token.
+      - run: cargo publish --locked -p mitos-plugin --no-verify
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
