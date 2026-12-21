@@ -306,6 +306,125 @@ buffer-info: func() -> option<buffer-metadata>;
 <details class="plugin-api-entry">
 <summary>
 
+### `editor.document-metadata` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Read the path and modification state along with the language and filename.
+
+```wit
+document-metadata: func() -> option<document-info>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `editor.text` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Read part of the document without copying the whole buffer.
+
+```wit
+text: func(span: range) -> result<string, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `editor.line-count` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Number of lines, including a final empty line after a newline.
+
+```wit
+line-count: func() -> result<u32, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `editor.line` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Read one line without its line ending.
+
+```wit
+line: func(index: u32) -> result<string, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `editor.position-at` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Convert a character offset to its line and column.
+
+```wit
+position-at: func(offset: u32) -> result<position, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `editor.offset-at` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Convert a line and column to a character offset.
+
+```wit
+offset-at: func(pos: position) -> result<u32, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `editor.word-at-cursor` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Read the inner word at the primary cursor.
+
+```wit
+word-at-cursor: func() -> result<string, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `editor.buffer-text` {.plugin-api-symbol}
 
 </summary>
@@ -610,6 +729,48 @@ A replacement in the original snapshot. An empty span inserts, empty text delete
 record text-edit {
   range: range,
   text: string,
+}
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `editor.document-info` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Document metadata captured when a command or document hook starts.
+
+```wit
+record document-info {
+  language: option<string>,
+  file-name: option<string>,
+  path: option<string>,
+  modified: bool,
+}
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `editor.position` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Zero-based line and Unicode scalar column in the original snapshot.
+
+```wit
+record position {
+  line: u32,
+  column: u32,
 }
 ```
 

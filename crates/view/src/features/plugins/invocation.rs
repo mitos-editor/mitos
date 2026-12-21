@@ -181,6 +181,8 @@ impl Editor {
                 .and_then(Path::file_name)
                 .and_then(|name| name.to_str())
                 .map(str::to_owned),
+            path: doc.path().and_then(Path::to_str).map(str::to_owned),
+            modified: doc.is_modified(),
             binary: doc.is_binary(),
         };
         let target = self.prepare_plugin_tool_target(name, Some(document));

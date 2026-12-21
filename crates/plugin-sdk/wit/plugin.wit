@@ -163,6 +163,36 @@ interface editor {
     /// for workspace hooks and picker callbacks.
     buffer-info: func() -> option<buffer-metadata>;
 
+    /// Document metadata captured when a command or document hook starts.
+    record document-info {
+        language: option<string>,
+        file-name: option<string>,
+        path: option<string>,
+        modified: bool,
+    }
+
+    /// Zero-based line and Unicode scalar column in the original snapshot.
+    record position {
+        line: u32,
+        column: u32,
+    }
+
+    /// Read the path and modification state along with the language and filename.
+    document-metadata: func() -> option<document-info>;
+    /// Read part of the document without copying the whole buffer.
+    text: func(span: range) -> result<string, string>;
+    /// Number of lines, including a final empty line after a newline.
+    line-count: func() -> result<u32, string>;
+    /// Read one line without its line ending.
+    line: func(index: u32) -> result<string, string>;
+    /// Convert a character offset to its line and column.
+    position-at: func(offset: u32) -> result<position, string>;
+    /// Convert a line and column to a character offset.
+    offset-at: func(pos: position) -> result<u32, string>;
+    /// Read the inner word at the primary cursor.
+    word-at-cursor: func() -> result<string, string>;
+
+
     /// Read up to 256 KiB of document text as it was when the command or hook started.
     /// Returns an error when there is no document or it is binary or exceeds the size limit.
     buffer-text: func() -> result<string, string>;
