@@ -719,3 +719,53 @@ fn snapshot_reads_are_bounded_and_use_character_offsets() -> anyhow::Result<()> 
     assert_eq!(large.text(Range { start: 0, end: 3 })?, "aaa");
     Ok(())
 }
+
+#[test]
+fn command_rules_apply_before_acquiring_a_worker() -> anyhow::Result<()> {
+    use crate::{Argument, ArgumentCompletion, CommandOptions};
+    use std::sync::Arc;
+    let temp = tempfile::tempdir()?;
+    stage(temp.path(), "example")?;
+    let mut plugins = load(temp.path())?;
+    fn spec(plugins: &mut Plugins) -> &mut crate::Command {
+        Arc::make_mut(
+            Arc::make_mut(&mut plugins.commands)
+                .get_mut("example.wrap")
+                .unwrap(),
+        )
+    }
+    let command = spec(&mut plugins);
+    command.required.clear();
+    command.optional.clear();
+    command.rules.no_args = true;
+    command.flags = vec!["limit=".into()];
+    let flags = |s: &str| CommandOptions {
+        flags: vec![s.into()],
+        ..CommandOptions::EMPTY
+    };
+    assert!(plugins.prepare("example.wrap", vec!["a".into()]).is_err());
+    for flag in ["limit", "limit=", "other=2"] {
+        assert!(plugins
+            .prepare_command("example.wrap", vec![], flags(flag))
+            .is_err());
+    }
+    plugins.prepare_command("example.wrap", vec![], flags("limit=2"))?;
+    let command = spec(&mut plugins);
+    command.rules.no_args = false;
+    command.required.push(Argument {
+        name: "count".into(),
+        completion: ArgumentCompletion::None,
+    });
+    command.rules.integers.push("count".into());
+    command
+        .rules
+        .choices
+        .insert("count".into(), vec!["2".into(), "x".into()]);
+    for invalid in ["x", "4"] {
+        assert!(plugins
+            .prepare("example.wrap", vec![invalid.into()])
+            .is_err());
+    }
+    plugins.prepare("example.wrap", vec!["2".into()])?;
+    Ok(())
+}

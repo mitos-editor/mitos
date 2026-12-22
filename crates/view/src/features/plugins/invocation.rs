@@ -111,6 +111,23 @@ impl PluginTask {
 }
 
 impl Editor {
+    /// Check the same constraints for discovery, bindings and invocation.
+    pub fn plugin_command_available(&self, command: &plugins::Command) -> bool {
+        let (view, doc) = current_ref!(self);
+        let rules = &command.rules;
+        rules
+            .language
+            .as_deref()
+            .is_none_or(|lang| doc.language_name() == Some(lang))
+            && rules.filename.as_ref().is_none_or(|pattern| {
+                doc.path().and_then(Path::file_name).is_some_and(|name| {
+                    globset::Glob::new(pattern)
+                        .is_ok_and(|glob| glob.compile_matcher().is_match(name))
+                })
+            })
+            && (!rules.selection || doc.selection(view.id).iter().any(|r| !r.is_empty()))
+    }
+
     /// Capture the focused document and selections for an interactive command.
     pub fn prepare_plugin_command(
         &mut self,
@@ -126,6 +143,12 @@ impl Editor {
         args: Vec<String>,
         options: CommandOptions,
     ) -> Result<PluginTask> {
+        if let Some(command) = self.plugin_commands().get(&name) {
+            anyhow::ensure!(
+                self.plugin_command_available(command),
+                "'{name}' is unavailable for this document or selection"
+            );
+        }
         let invocation = self
             .plugins
             .registry

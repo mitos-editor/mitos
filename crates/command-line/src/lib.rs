@@ -855,7 +855,7 @@ impl<'a> Args<'a> {
         self.push_with_flags(arg, &[])
     }
 
-    /// Parse a token with additional boolean long flags supplied by a reloadable command.
+    /// Match reloadable flags, including value flags declared with a trailing equals sign.
     pub fn push_with_flags(
         &mut self,
         arg: Cow<'a, str>,
@@ -889,10 +889,15 @@ impl<'a> Args<'a> {
 
             let name = if let Some(flag) = flag {
                 Cow::Borrowed(flag.name)
-            } else if let Some(name) = arg
-                .strip_prefix("--")
-                .filter(|name| flags.iter().any(|flag| flag == name))
-            {
+            } else if let Some(name) = arg.strip_prefix("--").filter(|name| {
+                flags.iter().any(|flag| {
+                    if flag.ends_with('=') {
+                        name.strip_prefix(flag).is_some_and(|s| !s.is_empty())
+                    } else {
+                        flag == name
+                    }
+                })
+            }) {
                 Cow::Owned(name.to_owned())
             } else {
                 if self.validate {

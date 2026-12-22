@@ -35,6 +35,7 @@ impl From<bindings::Argument> for crate::Argument {
 impl Registrations {
     pub fn register(&mut self, spec: bindings::Command) -> Result<()> {
         let command = Command {
+            rules: Default::default(),
             description: spec.description,
             required: spec.required.into_iter().map(Into::into).collect(),
             optional: spec.optional.into_iter().map(Into::into).collect(),
@@ -43,6 +44,85 @@ impl Registrations {
         let bytes = validate_command(&spec.name, &command)?;
         self.check_entry(&spec.name, bytes)?;
         self.commands.insert(spec.name, Arc::new(command));
+        Ok(())
+    }
+
+    pub fn configure(&mut self, name: &str, rules: bindings::CommandRules) -> Result<()> {
+        let cmd = self
+            .commands
+            .get_mut(name)
+            .ok_or_else(|| anyhow::anyhow!("unknown command '{name}'"))?;
+        let cmd = Arc::make_mut(cmd);
+        let args: Vec<_> = cmd
+            .required
+            .iter()
+            .chain(&cmd.optional)
+            .map(|a| &a.name)
+            .collect();
+        ensure!(
+            !rules.no_args || args.is_empty(),
+            "no_args conflicts with positional arguments"
+        );
+        ensure!(
+            rules.aliases.len() <= 16
+                && rules.integers.len() <= args.len()
+                && rules.choices.len() <= args.len(),
+            "too many command rules"
+        );
+        for alias in &rules.aliases {
+            validate_name(alias)?;
+        }
+        for arg in &rules.integers {
+            ensure!(args.contains(&arg), "unknown integer argument '{arg}'");
+        }
+        for (arg, choices) in &rules.choices {
+            ensure!(
+                args.contains(&arg)
+                    && !choices.is_empty()
+                    && choices.len() <= 256
+                    && choices
+                        .iter()
+                        .all(|s| !s.is_empty() && !s.contains(char::is_control)),
+                "invalid choices for '{arg}'"
+            );
+        }
+        for value in rules
+            .aliases
+            .iter()
+            .chain(&rules.language)
+            .chain(&rules.filename)
+            .chain(&rules.key)
+            .chain(&rules.integers)
+            .chain(
+                rules
+                    .choices
+                    .iter()
+                    .flat_map(|(arg, v)| std::iter::once(arg).chain(v)),
+            )
+        {
+            ensure!(
+                !value.is_empty() && !value.contains(char::is_control),
+                "empty or invalid command rule"
+            );
+            self.bytes += value.len();
+        }
+        ensure!(
+            self.bytes <= MAX_REGISTRATION_BYTES,
+            "plugin registrations exceed their byte limit"
+        );
+        if let Some(pattern) = &rules.filename {
+            globset::Glob::new(pattern)?;
+        }
+        cmd.rules = crate::CommandRules {
+            no_args: rules.no_args,
+            aliases: rules.aliases,
+            language: rules.language,
+            filename: rules.filename,
+            selection: rules.selection,
+            key: rules.key,
+            integers: rules.integers,
+            choices: rules.choices.into_iter().collect(),
+        };
         Ok(())
     }
 
@@ -84,6 +164,16 @@ impl Registrations {
     }
 
     pub fn finish(self) -> Result<Self> {
+        let mut aliases = std::collections::BTreeSet::new();
+        for alias in self.commands.values().flat_map(|c| &c.rules.aliases) {
+            ensure!(
+                !self.commands.contains_key(alias)
+                    && !self.hooks.contains_key(alias)
+                    && aliases.insert(alias),
+                "duplicate plugin alias '{alias}'"
+            );
+        }
+
         ensure!(
             !self.commands.is_empty() || !self.hooks.is_empty(),
             "expected at least one command or hook from plugin.wasm"
@@ -113,6 +203,7 @@ fn validate_command(name: &str, command: &Command) -> Result<usize> {
         .map(|arg| &arg.name)
         .chain(&command.flags)
     {
+        let parameter = parameter.strip_suffix('=').unwrap_or(parameter);
         ensure!(
             valid_identifier(parameter) && names.insert(parameter),
             "invalid or duplicate parameter '{parameter}' for '{name}'"

@@ -224,6 +224,25 @@ impl EditorView {
                     self.execute_keys(cxt, first, commands);
                 }
             }
+            KeymapResult::NotFound if mode == Mode::Normal => {
+                let key = event.to_string();
+                let mut matches = cxt.editor.plugin_commands().iter().filter(|(_, spec)| {
+                    spec.rules.key.as_ref() == Some(&key)
+                        && cxt.editor.plugin_command_available(spec)
+                });
+                let Some((name, spec)) = matches.next() else {
+                    return Some(key_result);
+                };
+                if matches.next().is_some() {
+                    return Some(key_result);
+                }
+                let command = commands::MappableCommand::Typable {
+                    name: name.clone(),
+                    args: String::new(),
+                    doc: spec.description.clone(),
+                };
+                self.execute_keys(cxt, command, Default::default());
+            }
             KeymapResult::NotFound | KeymapResult::Cancelled(_) => return Some(key_result),
         }
         None

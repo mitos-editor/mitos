@@ -66,6 +66,9 @@ fn command_line_doc<'a>(input: &'a str, catalog: &Catalog) -> Option<Cow<'a, str
         Entry::Builtin(command) => command,
         Entry::Plugin(name, command) => {
             let mut doc = command.description.clone();
+            for alias in &command.rules.aliases {
+                write!(doc, "\\nAlias: {}.{alias}", name.split_once('.').unwrap().0).unwrap();
+            }
             if !command.required.is_empty()
                 || !command.optional.is_empty()
                 || !command.flags.is_empty()
@@ -78,7 +81,8 @@ fn command_line_doc<'a>(input: &'a str, catalog: &Catalog) -> Option<Cow<'a, str
                     write!(doc, " [{}]", arg.name).unwrap();
                 }
                 for flag in &command.flags {
-                    write!(doc, " [--{flag}]").unwrap();
+                    let suffix = if flag.ends_with('=') { "<value>" } else { "" };
+                    write!(doc, " [--{flag}{suffix}]").unwrap();
                 }
                 doc.push('`');
             }
@@ -185,10 +189,16 @@ fn complete_command_line(editor: &Editor, input: &str) -> CompletionResult {
                 .custom
                 .visible()
                 .map(|command| Cow::Owned(command.name.clone()));
-            let providers = catalog.providers().map(|entry| match entry {
-                Entry::Builtin(command) => Cow::Borrowed(command.name),
-                Entry::Plugin(name, _) => Cow::Owned(name.to_owned()),
-            });
+            let providers = catalog
+                .providers()
+                .filter(|entry| match entry {
+                    Entry::Plugin(_, spec) => editor.plugin_command_available(spec),
+                    _ => true,
+                })
+                .map(|entry| match entry {
+                    Entry::Builtin(command) => Cow::Borrowed(command.name),
+                    Entry::Plugin(name, _) => Cow::Owned(name.to_owned()),
+                });
             fuzzy_match(command, custom.chain(providers), MatchKind::Text)
                 .into_iter()
                 .map(|(name, _)| (0.., name.into()))
@@ -230,6 +240,18 @@ impl Declaration<'_> {
         match self {
             Self::Builtin(args) => args.complete(editor, n, input),
             Self::Plugin(command) => {
+                if let Some(values) = command
+                    .required
+                    .iter()
+                    .chain(&command.optional)
+                    .nth(n)
+                    .and_then(|a| command.rules.choices.get(&a.name))
+                {
+                    return fuzzy_match(input, values.iter().map(String::as_str), MatchKind::Text)
+                        .into_iter()
+                        .map(|(value, _)| (0.., value.to_owned().into()))
+                        .collect();
+                }
                 let completion = command
                     .required
                     .iter()

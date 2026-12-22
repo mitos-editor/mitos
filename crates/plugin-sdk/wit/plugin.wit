@@ -26,7 +26,7 @@ interface registry {
         /// Positional arguments in order. With both lists empty, accept any number.
         required: list<argument>,
         optional: list<argument>,
-        /// Boolean long flags without the leading two hyphens.
+        /// Long flags without the leading hyphens. A trailing equals sign requires a value.
         %flags: list<string>,
     }
 
@@ -53,6 +53,22 @@ interface registry {
 
     /// Register a command. Its name must be unique among the package's commands and hooks.
     register-command: func(spec: command);
+
+    /// Optional rules for the command just registered. Aliases stay in the same package.
+    record command-rules {
+        no-args: bool,
+        aliases: list<string>,
+        language: option<string>,
+        filename: option<string>,
+        selection: bool,
+        key: option<string>,
+        integers: list<string>,
+        choices: list<tuple<string, list<string>>>,
+    }
+
+    /// Attach argument validation, completions and context filters during setup.
+    configure-command: func(name: string, rules: command-rules);
+
 
     /// Register a hook. Its name must be unique among the package's commands and hooks.
     register-hook: func(spec: hook);

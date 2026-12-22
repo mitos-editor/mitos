@@ -33,6 +33,23 @@ register-command: func(spec: command);
 <details class="plugin-api-entry">
 <summary>
 
+### `registry.configure-command` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Attach argument validation, completions and context filters during setup.
+
+```wit
+configure-command: func(name: string, rules: command-rules);
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `registry.register-hook` {.plugin-api-symbol}
 
 </summary>
@@ -114,7 +131,7 @@ record command {
 | `name` | The unqualified name, such as `wrap`. Start with a lowercase ASCII letter and use only lowercase ASCII letters, digits, and hyphens. Mitos adds the package prefix. |
 | `description` | A short, nonempty description shown in command help and the palette. |
 | `required` | Positional arguments in order. With both lists empty, accept any number. |
-| `flags` | Boolean long flags without the leading two hyphens. |
+| `flags` | Long flags without the leading hyphens. A trailing equals sign requires a value. |
 
 </div>
 </details>
@@ -169,6 +186,32 @@ record hook {
 | `name` | The hook name appears as the source of its diagnostics. Use the same naming rules as for commands. |
 | `events` | The events that trigger the callback. List at least one event and list each event once. |
 | `language` | Only deliver document events for this language. Omit for all languages. |
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `registry.command-rules` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Optional rules for the command just registered. Aliases stay in the same package.
+
+```wit
+record command-rules {
+  no-args: bool,
+  aliases: list<string>,
+  language: option<string>,
+  filename: option<string>,
+  selection: bool,
+  key: option<string>,
+  integers: list<string>,
+  choices: list<tuple<string, list<string>>>,
+}
+```
 
 </div>
 </details>

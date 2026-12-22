@@ -16,6 +16,7 @@ wasmtime::component::bindgen!({
     world: "plugin",
     imports: {
         "mitos:plugin/registry.register-command": trappable,
+        "mitos:plugin/registry.configure-command": trappable,
         "mitos:plugin/registry.register-hook": trappable,
     },
 });
@@ -72,6 +73,16 @@ impl catalog_bindings::Host for PluginState {
     fn register_command(&mut self, spec: catalog_bindings::Command) -> wasmtime::Result<()> {
         self.registering()?
             .register(spec)
+            .map_err(|error| wasmtime::format_err!("{error:#}"))
+    }
+
+    fn configure_command(
+        &mut self,
+        name: String,
+        rules: catalog_bindings::CommandRules,
+    ) -> wasmtime::Result<()> {
+        self.registering()?
+            .configure(&name, rules)
             .map_err(|error| wasmtime::format_err!("{error:#}"))
     }
 

@@ -75,6 +75,23 @@ either `required` or `optional`. With no positional arguments declared, Mitos
 accepts any number. The second argument to a command, `args`, contains the
 positional values in order.
 
+Use `.no_args()` to reject positional arguments. Add `.alias("check")` for a
+second name in your plugin. Use `.language("go")`, `.filename("*_test.go")`
+or `.requires_selection()` to limit where a command is available.
+A `.default_key("F6")` works in normal mode only when the key is unbound.
+
+```rust,ignore
+editor.command("list", "List items", |ctx, args| {
+    let owner = ctx.flag_value("owner").unwrap_or("me");
+    ctx.message(&format!("{} for {owner}", args[0]))
+})
+.required("state").choices("state", &["open", "closed"])
+.optional("limit").integer("limit").value_flag("owner");
+```
+
+Try `:text-tools.list open 10 --owner=team`. Mitos completes the choices
+and checks the state and integer before running the command.
+
 ## Text and selections
 
 Each command reads the text and selections as they were when it started.
