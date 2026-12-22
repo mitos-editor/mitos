@@ -19,6 +19,8 @@ fn invoke(plugins: &Plugins) -> Result<Duration> {
             selection: Some(Selection::single(0, 5)),
             language: None,
             file_name: None,
+            path: None,
+            modified: false,
             binary: false,
             syntax: None,
         }),

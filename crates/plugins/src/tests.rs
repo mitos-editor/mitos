@@ -23,6 +23,8 @@ fn context(text: &str) -> ExecutionContext {
             text,
             language: None,
             file_name: None,
+            path: None,
+            modified: false,
             binary: false,
             syntax: None,
         }),
@@ -688,4 +690,32 @@ fn invalid_edit_batches_stage_nothing() {
         assert!(command.edit(edits).is_err());
     }
     assert!(command.finish().document.is_none());
+}
+
+#[test]
+fn snapshot_reads_are_bounded_and_use_character_offsets() -> anyhow::Result<()> {
+    use crate::{
+        context::Execution,
+        runtime::editor_bindings::{Position, Range},
+    };
+    let mut snapshot = context("aé\r\n猫猫\n");
+    snapshot.document.as_mut().unwrap().selection = Some(Selection::point(4));
+    let execution = Execution::new(snapshot, None);
+    assert_eq!(execution.line_count()?, 3);
+    assert_eq!(execution.line(0)?, "aé");
+    assert_eq!(execution.line(2)?, "");
+    assert_eq!(execution.text(Range { start: 1, end: 5 })?, "é\r\n猫");
+    assert_eq!(execution.word_at_cursor()?, "猫猫");
+    for i in 0..=7 {
+        assert_eq!(execution.offset_at(execution.position_at(i)?)?, i);
+    }
+    assert!(execution
+        .offset_at(Position { line: 0, column: 4 })
+        .is_err());
+    assert!(execution.line(3).is_err());
+    assert!(execution.text(Range { start: 2, end: 1 }).is_err());
+    let large = Execution::new(context(&"a".repeat(super::MAX_TEXT_BYTES + 1)), None);
+    assert!(large.line(0).is_err());
+    assert_eq!(large.text(Range { start: 0, end: 3 })?, "aaa");
+    Ok(())
 }

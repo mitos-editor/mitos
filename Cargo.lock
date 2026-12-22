@@ -3790,6 +3790,7 @@ dependencies = [
  "regex",
  "serde",
  "serde_json",
+ "stdx",
  "tar",
  "tempfile",
  "tokio",

@@ -87,8 +87,12 @@ call `ctx.message`. Only the last message appears.
 
 | Method | Result |
 | --- | --- |
-| `ctx.buffer_info()` | Language and file name, when known |
+| `ctx.buffer_info()` | Language, file name, path when available, and whether the document has unsaved edits |
 | `ctx.buffer_text()?` | The whole document, up to 256 KiB |
+| `ctx.text(2..8)?` | Just the characters in that range, even in a large file |
+| `ctx.line(0)?`, `ctx.line_count()?` | First line without its line ending, or the number of lines |
+| `ctx.line_at_cursor()?`, `ctx.word_at_cursor()?` | Current line or inner word at the primary cursor |
+| `ctx.position(offset)?`, `ctx.offset(position)?` | Convert between character offsets and zero-based lines and character columns |
 | `ctx.selection()?` | All ranges in document order, including empty cursors, and the zero-based `primary` index |
 | `ctx.cursor()?` | The primary cursor's character offset |
 | `ctx.selected_texts()?` | Text of each nonempty selection |

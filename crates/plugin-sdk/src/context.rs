@@ -5,8 +5,8 @@ use crate::{
 };
 
 pub use editor::{
-    BufferMetadata, Diagnostic, FilePosition, Location, Range, Selection, SelectionRange, Severity,
-    TextEdit,
+    Diagnostic, DocumentInfo as BufferMetadata, FilePosition, Location, Position, Range, Selection,
+    SelectionRange, Severity, TextEdit,
 };
 pub use process::{OutputMode, ProcessOptions, ProcessOutput};
 pub use syntax::{SyntaxNode, SyntaxTag};
@@ -121,6 +121,16 @@ impl CommandContext {
         editor::cursor()
     }
 
+    /// Read the line containing the primary cursor, without the line ending.
+    pub fn line_at_cursor(&self) -> Result<String> {
+        self.line(self.position(self.cursor()?)?.line)
+    }
+
+    /// Read the same inner word as the editor's word text object.
+    pub fn word_at_cursor(&self) -> Result<String> {
+        editor::word_at_cursor()
+    }
+
     /// Queue a selection change in the original document.
     pub fn set_selection(&self, selection: &Selection) -> Result {
         editor::set_selection(selection)
@@ -204,12 +214,37 @@ macro_rules! impl_context {
 impl_context!(CommandContext, DocumentContext => {
     /// Read the invocation's language and filename without copying document text.
     pub fn buffer_info(&self) -> Option<BufferMetadata> {
-        editor::buffer_info()
+        editor::document_metadata()
     }
 
     /// Read the document text as it was at the start of this invocation.
     pub fn buffer_text(&self) -> Result<String> {
         editor::buffer_text()
+    }
+
+    /// Read a half-open range of character offsets.
+    pub fn text(&self, range: impl Into<Range>) -> Result<String> {
+        editor::text(range.into())
+    }
+
+    /// Read one zero-based line without its line ending.
+    pub fn line(&self, index: u32) -> Result<String> {
+        editor::line(index)
+    }
+
+    /// Count lines, including any final empty line.
+    pub fn line_count(&self) -> Result<u32> {
+        editor::line_count()
+    }
+
+    /// Convert a character offset to a zero-based line and character column.
+    pub fn position(&self, offset: u32) -> Result<Position> {
+        editor::position_at(offset)
+    }
+
+    /// Convert a zero-based line and character column to an offset.
+    pub fn offset(&self, position: Position) -> Result<u32> {
+        editor::offset_at(position)
     }
 
     /// Replace this command's or hook's findings. An empty slice clears them.

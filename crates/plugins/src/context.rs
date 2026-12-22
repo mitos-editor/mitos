@@ -2,6 +2,7 @@
 
 use anyhow::{ensure, Context as _, Result};
 use editor_core::{Range, Rope, Selection, Transaction};
+use stdx::rope::{RopeExt as _, LINE_TYPE};
 
 use crate::{
     picker::{validate_spec, PickerSpec},
@@ -34,6 +35,8 @@ pub struct DocumentContext {
     pub selection: Option<Selection>,
     pub language: Option<String>,
     pub file_name: Option<String>,
+    pub path: Option<String>,
+    pub modified: bool,
     pub binary: bool,
     pub syntax: Option<Box<dyn SyntaxProvider>>,
 }
@@ -268,6 +271,80 @@ impl Execution {
         })
     }
 
+    pub fn document_metadata(&self) -> Option<api::DocumentInfo> {
+        self.context.document.as_ref().map(|doc| api::DocumentInfo {
+            language: doc.language.clone(),
+            file_name: doc.file_name.clone(),
+            path: doc.path.clone(),
+            modified: doc.modified,
+        })
+    }
+
+    fn document_text(&self) -> Result<editor_core::RopeSlice<'_>> {
+        let doc = self
+            .context
+            .document
+            .as_ref()
+            .context("this invocation has no document")?;
+        ensure!(!doc.binary, "plugins require a text document");
+        Ok(doc.text.slice(..))
+    }
+
+    pub fn text(&self, span: api::Range) -> Result<String> {
+        let text = self.document_text()?;
+        ensure!(
+            span.start <= span.end && span.end as usize <= text.len_chars(),
+            "invalid text range"
+        );
+        bounded_text(text.slice_chars(span.start as usize..span.end as usize))
+    }
+
+    pub fn line_count(&self) -> Result<u32> {
+        Ok(self.document_text()?.len_lines(LINE_TYPE).try_into()?)
+    }
+
+    pub fn line(&self, index: u32) -> Result<String> {
+        let text = self.document_text()?;
+        ensure!(
+            (index as usize) < text.len_lines(LINE_TYPE),
+            "line out of bounds"
+        );
+        bounded_text(editor_core::line_ending::line_without_line_ending(
+            &text,
+            index as usize,
+        ))
+    }
+
+    pub fn position_at(&self, offset: u32) -> Result<api::Position> {
+        let text = self.document_text()?;
+        ensure!(offset as usize <= text.len_chars(), "offset out of bounds");
+        let line = text.char_to_line_idx(offset as usize);
+        Ok(api::Position {
+            line: line.try_into()?,
+            column: (offset as usize - text.line_to_char_idx(line)).try_into()?,
+        })
+    }
+
+    pub fn offset_at(&self, pos: api::Position) -> Result<u32> {
+        let text = self.document_text()?;
+        let line = pos.line as usize;
+        ensure!(line < text.len_lines(LINE_TYPE), "line out of bounds");
+        let index = text.line_to_char_idx(line) + pos.column as usize;
+        ensure!(
+            index <= text.len_chars() && text.char_to_line_idx(index) == line,
+            "column out of bounds"
+        );
+        Ok(index.try_into()?)
+    }
+
+    pub fn word_at_cursor(&self) -> Result<String> {
+        use editor_core::textobject::{textobject_word, TextObject};
+        let (doc, selection) = self.command_document()?;
+        let text = doc.text.slice(..);
+        let range = textobject_word(text, selection.primary(), TextObject::Inside, 1, false);
+        bounded_text(range.slice(text))
+    }
+
     pub fn buffer_text(&self) -> Result<String> {
         let doc = self
             .context
@@ -431,4 +508,12 @@ impl Execution {
     pub fn finish(self) -> CommandOutput {
         self.output
     }
+}
+
+fn bounded_text(text: editor_core::RopeSlice<'_>) -> Result<String> {
+    ensure!(
+        text.len() <= MAX_TEXT_BYTES,
+        "text exceeds the plugin byte limit"
+    );
+    Ok(text.to_string())
 }

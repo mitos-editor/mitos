@@ -117,6 +117,34 @@ impl editor_bindings::Host for PluginState {
         self.execution.as_ref()?.buffer_info()
     }
 
+    fn document_metadata(&mut self) -> Option<editor_bindings::DocumentInfo> {
+        self.execution.as_ref()?.document_metadata()
+    }
+
+    fn line(&mut self, index: u32) -> Result<String, String> {
+        self.executing()?.line(index).map_err(host_error)
+    }
+
+    fn line_count(&mut self) -> Result<u32, String> {
+        self.executing()?.line_count().map_err(host_error)
+    }
+
+    fn position_at(&mut self, offset: u32) -> Result<editor_bindings::Position, String> {
+        self.executing()?.position_at(offset).map_err(host_error)
+    }
+
+    fn offset_at(&mut self, pos: editor_bindings::Position) -> Result<u32, String> {
+        self.executing()?.offset_at(pos).map_err(host_error)
+    }
+
+    fn text(&mut self, span: editor_bindings::Range) -> Result<String, String> {
+        self.executing()?.text(span).map_err(host_error)
+    }
+
+    fn word_at_cursor(&mut self) -> Result<String, String> {
+        self.executing()?.word_at_cursor().map_err(host_error)
+    }
+
     fn buffer_text(&mut self) -> Result<String, String> {
         self.executing()?.buffer_text().map_err(host_error)
     }
