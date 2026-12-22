@@ -855,11 +855,11 @@ impl<'a> Args<'a> {
         self.push_with_flags(arg, &[])
     }
 
-    /// Match reloadable flags, including value flags declared with a trailing equals sign.
+    /// Match reloadable long flags and their optional values.
     pub fn push_with_flags(
         &mut self,
         arg: Cow<'a, str>,
-        flags: &[String],
+        flags: &[(String, bool)],
     ) -> Result<(), ParseArgsError<'a>> {
         if !self.only_positionals && arg == "--" {
             // "--" marks the end of flags, everything after is a positional even if it starts
@@ -889,16 +889,28 @@ impl<'a> Args<'a> {
 
             let name = if let Some(flag) = flag {
                 Cow::Borrowed(flag.name)
-            } else if let Some(name) = arg.strip_prefix("--").filter(|name| {
-                flags.iter().any(|flag| {
-                    if flag.ends_with('=') {
-                        name.strip_prefix(flag).is_some_and(|s| !s.is_empty())
-                    } else {
-                        flag == name
-                    }
-                })
+            } else if let Some((name, value)) = arg.strip_prefix("--").and_then(|token| {
+                let (name, value) = token
+                    .split_once('=')
+                    .map_or((token, None), |(n, v)| (n, Some(v)));
+                flags
+                    .iter()
+                    .any(|(key, takes)| {
+                        key == name && *takes == value.is_some() && value != Some("")
+                    })
+                    .then_some((name, value))
             }) {
-                Cow::Owned(name.to_owned())
+                if self.validate && self.flags.contains_key(name) {
+                    return Err(ParseArgsError::DuplicatedFlag {
+                        flag: Cow::Owned(name.into()),
+                    });
+                }
+                self.flags.insert(
+                    Cow::Owned(name.into()),
+                    Cow::Owned(value.unwrap_or_default().into()),
+                );
+                self.state = CompletionState::Flag(None);
+                return Ok(());
             } else {
                 if self.validate {
                     return Err(ParseArgsError::UnknownFlag { text: arg });
@@ -994,6 +1006,13 @@ impl<'a> Args<'a> {
     /// Returns an iterator over all positional arguments.
     pub fn iter(&self) -> slice::Iter<'_, Cow<'_, str>> {
         self.positionals.iter()
+    }
+
+    /// Parsed names and values for dynamically registered commands.
+    pub fn flag_values(&self) -> impl Iterator<Item = (&str, Option<&str>)> {
+        self.flags
+            .iter()
+            .map(|(n, v)| (n.as_ref(), (!v.is_empty()).then_some(v.as_ref())))
     }
 
     /// Long names of the flags supplied on the command line.

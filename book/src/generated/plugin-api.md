@@ -16,6 +16,21 @@ Register commands and hooks during `setup`.
 <details class="plugin-api-entry">
 <summary>
 
+### `registry.register-command` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+```wit
+register-command: func(spec: command);
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `registry.register-provider` {.plugin-api-symbol}
 
 </summary>
@@ -31,95 +46,10 @@ register-provider: func(slot: u32, language: string, kind: provider-kind);
 <details class="plugin-api-entry">
 <summary>
 
-### `registry.register-listener` {.plugin-api-symbol}
-
-</summary>
-<div class="plugin-api-description">
-
-Subscribe to editor events. The legacy event argument is retained for older plugins.
-
-```wit
-register-listener: func(spec: listener);
-```
-
-</div>
-</details>
-
-<details class="plugin-api-entry">
-<summary>
-
-### `registry.current-trigger` {.plugin-api-symbol}
-
-</summary>
-<div class="plugin-api-description">
-
-```wit
-current-trigger: func() -> option<trigger>;
-```
-
-</div>
-</details>
-
-<details class="plugin-api-entry">
-<summary>
-
-### `registry.register-completer` {.plugin-api-symbol}
-
-</summary>
-<div class="plugin-api-description">
-
-Use a named search provider for suggestions. Its row labels become argument values.
-
-```wit
-register-completer: func(command: string, argument: string, provider: string);
-```
-
-</div>
-</details>
-
-<details class="plugin-api-entry">
-<summary>
-
-### `registry.register-command` {.plugin-api-symbol}
-
-</summary>
-<div class="plugin-api-description">
-
-Register a command. Its name must be unique among the package's commands and hooks.
-
-```wit
-register-command: func(spec: command);
-```
-
-</div>
-</details>
-
-<details class="plugin-api-entry">
-<summary>
-
-### `registry.configure-command` {.plugin-api-symbol}
-
-</summary>
-<div class="plugin-api-description">
-
-Attach argument validation, completions and context filters during setup.
-
-```wit
-configure-command: func(name: string, rules: command-rules);
-```
-
-</div>
-</details>
-
-<details class="plugin-api-entry">
-<summary>
-
 ### `registry.register-hook` {.plugin-api-symbol}
 
 </summary>
 <div class="plugin-api-description">
-
-Register a hook. Its name must be unique among the package's commands and hooks.
 
 ```wit
 register-hook: func(spec: hook);
@@ -136,14 +66,16 @@ register-hook: func(spec: hook);
 </summary>
 <div class="plugin-api-description">
 
-Native completion for a positional argument.
+Choose one source of suggestions. Only choices restrict the accepted values.
 
 ```wit
-enum completion {
+variant completion {
   none,
   file,
   directory,
   buffer,
+  choices(list<string>),
+  custom(string),
 }
 ```
 
@@ -158,12 +90,29 @@ enum completion {
 </summary>
 <div class="plugin-api-description">
 
-The argument name appears in command help.
-
 ```wit
 record argument {
   name: string,
+  integer: bool,
   completion: completion,
+}
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `registry.flag` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+```wit
+record flag {
+  name: string,
+  takes-value: bool,
 }
 ```
 
@@ -178,7 +127,7 @@ record argument {
 </summary>
 <div class="plugin-api-description">
 
-Metadata for a command that users can run from the command line, palette, or a keybinding.
+Register the signature, availability and menu entries together.
 
 ```wit
 record command {
@@ -186,16 +135,18 @@ record command {
   description: string,
   required: list<argument>,
   optional: list<argument>,
-  %flags: list<string>,
+  variadic: bool,
+  %flags: list<flag>,
+  aliases: list<string>,
+  language: option<string>,
+  filename: option<string>,
+  selection: bool,
+  key: option<string>,
+  action: option<string>,
+  prompt: option<string>,
+  confirm: bool,
 }
 ```
-
-| Field | Description |
-| --- | --- |
-| `name` | The unqualified name, such as `wrap`. Start with a lowercase ASCII letter and use only lowercase ASCII letters, digits, and hyphens. Mitos adds the package prefix. |
-| `description` | A short, nonempty description shown in command help and the palette. |
-| `required` | Positional arguments in order. With both lists empty, accept any number. |
-| `flags` | Long flags without the leading hyphens. A trailing equals sign requires a value. |
 
 </div>
 </details>
@@ -230,37 +181,10 @@ enum provider-kind {
 </summary>
 <div class="plugin-api-description">
 
-Events that a plugin can subscribe to.
+The exact event delivered to the hook.
 
 ```wit
 enum event {
-  document-open,
-  post-save,
-  workspace-open,
-}
-```
-
-| Case | Description |
-| --- | --- |
-| `document-open` | A file was opened in the editor. The callback can read that document. |
-| `post-save` | A file was saved and the saved text is still current in the editor. |
-| `workspace-open` | The plugin is ready in the current workspace. This can also run after a workspace change, plugin reload, or change in workspace execution trust. |
-
-</div>
-</details>
-
-<details class="plugin-api-entry">
-<summary>
-
-### `registry.trigger` {.plugin-api-symbol}
-
-</summary>
-<div class="plugin-api-description">
-
-Events supported by listeners. Read the actual trigger during handle-event.
-
-```wit
-enum trigger {
   document-open,
   post-save,
   workspace-open,
@@ -273,25 +197,6 @@ enum trigger {
   workspace-close,
   config-change,
   idle,
-}
-```
-
-</div>
-</details>
-
-<details class="plugin-api-entry">
-<summary>
-
-### `registry.listener` {.plugin-api-symbol}
-
-</summary>
-<div class="plugin-api-description">
-
-```wit
-record listener {
-  name: string,
-  events: list<trigger>,
-  language: option<string>,
 }
 ```
 
@@ -321,40 +226,6 @@ record hook {
 | `name` | The hook name appears as the source of its diagnostics. Use the same naming rules as for commands. |
 | `events` | The events that trigger the callback. List at least one event and list each event once. |
 | `language` | Only deliver document events for this language. Omit for all languages. |
-
-</div>
-</details>
-
-<details class="plugin-api-entry">
-<summary>
-
-### `registry.command-rules` {.plugin-api-symbol}
-
-</summary>
-<div class="plugin-api-description">
-
-Optional rules for the command just registered. Aliases stay in the same package.
-
-```wit
-record command-rules {
-  no-args: bool,
-  action: option<string>,
-  prompt: option<string>,
-  confirm: bool,
-  aliases: list<string>,
-  language: option<string>,
-  filename: option<string>,
-  selection: bool,
-  key: option<string>,
-  integers: list<string>,
-  choices: list<tuple<string, list<string>>>,
-}
-```
-
-| Field | Description |
-| --- | --- |
-| `action` | Offer this command in the code action menu. |
-| `prompt` | Ask for one argument or for confirmation before starting the command. |
 
 </div>
 </details>
@@ -534,24 +405,6 @@ Available during a command. Mitos applies the replacements together as one undo 
 
 ```wit
 replace-selections: func(replacements: list<string>) -> result<_, string>;
-```
-
-</div>
-</details>
-
-<details class="plugin-api-entry">
-<summary>
-
-### `editor.buffer-info` {.plugin-api-symbol}
-
-</summary>
-<div class="plugin-api-description">
-
-Read the document's language and filename without copying its text. Returns no value
-for workspace hooks and picker callbacks.
-
-```wit
-buffer-info: func() -> option<buffer-metadata>;
 ```
 
 </div>
@@ -787,31 +640,6 @@ enum storage-scope {
   user,
 }
 ```
-
-</div>
-</details>
-
-<details class="plugin-api-entry">
-<summary>
-
-### `editor.buffer-metadata` {.plugin-api-symbol}
-
-</summary>
-<div class="plugin-api-description">
-
-Metadata for the document associated with a command or document hook.
-
-```wit
-record buffer-metadata {
-  language: option<string>,
-  file-name: option<string>,
-}
-```
-
-| Field | Description |
-| --- | --- |
-| `language` | The language name when Mitos has identified one, such as `go`. |
-| `file-name` | The filename without its directory, when available. |
 
 </div>
 </details>
@@ -1822,6 +1650,23 @@ handle-event: func(name: string, event: event) -> result<_, string>;
 <details class="plugin-api-entry">
 <summary>
 
+### `callbacks.complete` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Suggest argument values without opening a picker or running a process.
+
+```wit
+complete: func(provider: string, input: string) -> result<list<string>, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `callbacks.search-picker` {.plugin-api-symbol}
 
 </summary>
@@ -1926,7 +1771,7 @@ Explicit flags and optional count and register from a keybinding.
 
 ```wit
 record command-options {
-  %flags: list<string>,
+  %flags: list<tuple<string, option<string>>>,
   count: option<u32>,
   register: option<char>,
 }

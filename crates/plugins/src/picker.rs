@@ -134,13 +134,17 @@ impl crate::Plugins {
         input: &str,
         context: ExecutionContext,
     ) -> Option<impl FnOnce() -> Result<Vec<String>> + Send + use<>> {
-        let name = self
-            .commands
-            .get(command)?
-            .rules
-            .completers
-            .get(argument)?
-            .clone();
+        let command_spec = self.commands.get(command)?;
+        let crate::ArgumentCompletion::Custom(name) = &command_spec
+            .required
+            .iter()
+            .chain(&command_spec.optional)
+            .find(|arg| arg.name == argument)?
+            .completion
+        else {
+            return None;
+        };
+        let name = name.clone();
         let package = self.packages.get(command.split_once('.')?.0)?.clone();
         let runner = self.runner.clone();
         let input = input.to_owned();
@@ -148,14 +152,10 @@ impl crate::Plugins {
             ensure!(input.len() <= MAX_STATUS_BYTES, "completion input too long");
             let _package = package.available.clone().try_acquire_owned()?;
             let _worker = runner.available.clone().try_acquire_owned()?;
-            let provider = Provider {
-                name,
-                args: Vec::new(),
-            };
-            let (items, _) =
-                package.call(|runtime| runtime.search_picker(&provider, &input, 0, context))?;
-            validate_rows(items.iter())?;
-            Ok(items.into_iter().map(|row| row.label).collect())
+            let values = package.call(|runtime| runtime.complete(&name, &input, context))?;
+            check_strings(&values, MAX_ITEMS, "suggestions")?;
+            ensure!(values.iter().all(|v| valid_field(v)), "invalid suggestion");
+            Ok(values)
         })
     }
 }

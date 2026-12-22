@@ -121,6 +121,13 @@ pub struct WorkspaceContext;
 #[non_exhaustive]
 pub struct PickerContext;
 
+/// Read settings and saved suggestions without starting external tools.
+#[non_exhaustive]
+pub struct CompletionContext;
+/// Workspace activation can start a background process.
+#[non_exhaustive]
+pub struct WorkspaceOpenContext;
+
 impl CommandContext {
     /// Ask for text, then pass it to another command in this plugin as the final argument.
     pub fn prompt(&self, label: &str, command: &str, args: &[String]) -> Result {
@@ -184,20 +191,7 @@ impl CommandContext {
         )
     }
 
-    /// True if the caller supplied this long flag. Omit the leading hyphens.
-    pub fn flag(&self, name: &str) -> bool {
-        self.0.flags.iter().any(|flag| flag == name) || self.flag_value(name).is_some()
-    }
-
-    /// Return the value supplied with `--name=value`.
-    pub fn flag_value(&self, name: &str) -> Option<&str> {
-        self.0.flags.iter().find_map(|s| {
-            let (key, value) = s.split_once('=')?;
-            (key == name).then_some(value)
-        })
-    }
-
-    /// The count supplied to the keybinding, if any.
+    /// Count supplied with a keybinding.
     pub fn count(&self) -> Option<u32> {
         self.0.count
     }
@@ -400,7 +394,7 @@ impl Storage {
     }
 }
 
-impl_context!(CommandContext, DocumentContext, WorkspaceContext, PickerContext, crate::ProviderContext => {
+impl_context!(CommandContext, DocumentContext, WorkspaceContext, WorkspaceOpenContext, CompletionContext, PickerContext, crate::ProviderContext => {
     /// Access private session, workspace or user values.
     pub fn storage(&self,scope:StorageScope)->Storage {Storage(scope)}
 
@@ -429,7 +423,7 @@ impl DocumentContext {
     }
 }
 
-impl WorkspaceContext {
+impl WorkspaceOpenContext {
     /// Queue a program and its arguments to start after a successful workspace-open hook.
     /// Background processes discard stdout and stderr.
     pub fn spawn_process(&self, argv: &[impl AsRef<str>]) -> Result {
