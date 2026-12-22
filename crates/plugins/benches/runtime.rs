@@ -27,6 +27,7 @@ fn invoke(plugins: &Plugins) -> Result<Duration> {
         }),
         workspace: None,
         workspace_trusted: false,
+        jobs: None,
         run_process: Box::new(|_, _, _| anyhow::bail!("unexpected process")),
     };
     let completed = invocation.run(context);

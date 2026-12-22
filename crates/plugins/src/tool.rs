@@ -14,6 +14,14 @@ pub struct BackgroundProcess {
 /// Called from a blocking Wasm worker.
 pub type RunProcess = dyn Fn(String, Vec<String>, ProcessOptions) -> Result<ProcessOutput> + Send;
 
+/// One streaming process owned by a command. Dropping the reader stops it.
+pub type JobReader = Box<dyn FnMut() -> Result<crate::JobEvent> + Send>;
+
+pub struct JobHost {
+    pub start: Box<dyn Fn(String, Vec<String>) -> Result<JobReader> + Send>,
+    pub progress: Box<dyn Fn(String) + Send>,
+}
+
 /// Require an executable name on `PATH` and check the size and contents of its arguments.
 pub(super) fn validate_process(program: &str, args: &[String]) -> Result<()> {
     ensure!(

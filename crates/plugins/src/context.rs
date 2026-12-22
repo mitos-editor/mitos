@@ -46,6 +46,7 @@ pub struct DocumentContext {
 
 /// Owned context and host tool callbacks supplied by the editor for one invocation.
 pub struct ExecutionContext {
+    pub jobs: Option<crate::JobHost>,
     /// JSON for this plugin only, captured when the callback or picker starts.
     pub settings: Option<std::sync::Arc<str>>,
     pub document: Option<DocumentContext>,
@@ -56,6 +57,8 @@ pub struct ExecutionContext {
 
 /// The snapshot, cached selections, and effects collected during a single callback.
 pub(super) struct Execution {
+    pub(super) reader: Option<crate::JobReader>,
+    updates: usize,
     context: ExecutionContext,
     pub(super) event: Option<PluginEvent>,
     selections: Option<Vec<String>>,
@@ -69,6 +72,8 @@ impl Execution {
             context,
             event,
             selections: None,
+            reader: None,
+            updates: 0,
             ran_process: false,
             output: CommandOutput::default(),
         }
@@ -503,12 +508,63 @@ impl Execution {
         Ok(())
     }
 
+    pub fn start_job(&mut self, program: String, args: Vec<String>) -> Result<()> {
+        ensure!(
+            self.is_command() && self.reader.is_none(),
+            "only one streaming job per command at a time"
+        );
+        ensure!(
+            self.context.workspace_trusted,
+            "trust this workspace to run a plugin job"
+        );
+        validate_process(&program, &args)?;
+        let host = self
+            .context
+            .jobs
+            .as_ref()
+            .context("streaming is unavailable")?;
+        self.reader = Some((host.start)(program, args)?);
+        self.ran_process = true;
+        Ok(())
+    }
+
+    pub fn read_job(&mut self) -> Result<crate::JobEvent> {
+        let reader = self.reader.as_mut().context("no running plugin job")?;
+        let chunk = reader();
+        if matches!(chunk, Err(_) | Ok(crate::JobEvent::Exited(_))) {
+            self.reader = None;
+        }
+        chunk
+    }
+
+    pub fn progress(&mut self, message: String) -> Result<()> {
+        ensure!(self.is_command(), "only commands can report progress");
+        ensure!(
+            self.updates < 256
+                && message.len() <= MAX_STATUS_BYTES
+                && !message.contains(char::is_control),
+            "invalid or excessive progress messages"
+        );
+        let jobs = self
+            .context
+            .jobs
+            .as_ref()
+            .context("progress is unavailable")?;
+        self.updates += 1;
+        (jobs.progress)(message);
+        Ok(())
+    }
+
     pub fn run_process(
         &mut self,
         program: String,
         args: Vec<String>,
         options: ProcessOptions,
     ) -> Result<ProcessOutput> {
+        ensure!(
+            self.reader.is_none(),
+            "finish the streaming job before running another tool"
+        );
         ensure!(
             !matches!(
                 self.event,

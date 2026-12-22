@@ -8,7 +8,7 @@ pub use editor::{
     Decoration, Diagnostic, DocumentInfo as BufferMetadata, FilePosition, Location, Position,
     Range, Selection, SelectionRange, Severity, TextEdit,
 };
-pub use process::{OutputMode, ProcessOptions, ProcessOutput};
+pub use process::{JobEvent, OutputMode, ProcessOptions, ProcessOutput};
 pub use syntax::{SyntaxNode, SyntaxTag};
 
 impl Default for ProcessOptions {
@@ -122,6 +122,37 @@ pub struct WorkspaceContext;
 pub struct PickerContext;
 
 impl CommandContext {
+    /// Update the editor status before this command finishes.
+    pub fn progress(&self, message: &str) -> Result {
+        process::progress(message)
+    }
+
+    /// Read output as it arrives. Return an error from the handler to stop the child.
+    pub fn run_streaming(
+        &self,
+        argv: &[impl AsRef<str>],
+        mut receive: impl FnMut(JobEvent) -> Result,
+    ) -> Result<Option<i32>> {
+        let argv = argv
+            .iter()
+            .map(|arg| arg.as_ref().to_owned())
+            .collect::<Vec<_>>();
+        process::start_job(&argv)?;
+        struct Stop;
+        impl Drop for Stop {
+            fn drop(&mut self) {
+                process::stop_job();
+            }
+        }
+        let _stop = Stop;
+        loop {
+            match process::read_job()? {
+                JobEvent::Exited(code) => return Ok(code),
+                chunk => receive(chunk)?,
+            }
+        }
+    }
+
     /// Set extra column names and enable the text preview for this picker.
     pub fn picker_layout(&self, columns: &[&str], preview: bool) -> Result {
         ui::picker_layout(

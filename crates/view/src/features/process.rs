@@ -70,8 +70,21 @@ impl OutputLimits {
 /// Run a tool with stdin closed and bounded capture for the selected streams.
 /// Cancelling the future stops the child.
 pub(crate) async fn limited_output(
+    command: Command,
+    limits: OutputLimits,
+) -> anyhow::Result<Output> {
+    output_with_stream(command, limits, None).await
+}
+
+pub(crate) enum OutputChunk {
+    Stdout(Vec<u8>),
+    Stderr(Vec<u8>),
+}
+
+pub(crate) async fn output_with_stream(
     mut command: Command,
     limits: OutputLimits,
+    stream: Option<tokio::sync::mpsc::Sender<OutputChunk>>,
 ) -> anyhow::Result<Output> {
     let stdio = |limit: Option<u64>| {
         if limit.is_some() {
@@ -95,8 +108,8 @@ pub(crate) async fn limited_output(
                 .await
                 .map_err(|error| Error::Wait(error).into())
         },
-        read_limited(stdout),
-        read_limited(stderr),
+        read_limited(stdout, stream.as_ref(), OutputChunk::Stdout),
+        read_limited(stderr, stream.as_ref(), OutputChunk::Stderr),
     )?;
     Ok(Output {
         status,
@@ -106,11 +119,33 @@ pub(crate) async fn limited_output(
 }
 
 /// Allow one extra byte to distinguish an exact fit from overflow.
-async fn read_limited(stream: Option<(impl AsyncRead + Unpin, u64)>) -> anyhow::Result<Vec<u8>> {
+async fn read_limited(
+    stream: Option<(impl AsyncRead + Unpin, u64)>,
+    sender: Option<&tokio::sync::mpsc::Sender<OutputChunk>>,
+    chunk: fn(Vec<u8>) -> OutputChunk,
+) -> anyhow::Result<Vec<u8>> {
     let mut bytes = Vec::new();
     let Some((pipe, limit)) = stream else {
         return Ok(bytes);
     };
+    if let Some(sender) = sender {
+        let mut pipe = pipe.take(limit + 1);
+        let mut total = 0;
+        let mut data = vec![0; 8192];
+        loop {
+            let count = pipe.read(&mut data).await?;
+            if count == 0 {
+                break;
+            }
+            total += count as u64;
+            anyhow::ensure!(total <= limit, "process exceeded its output limit");
+            sender
+                .send(chunk(data[..count].to_vec()))
+                .await
+                .map_err(|_| anyhow::anyhow!("process consumer closed"))?;
+        }
+        return Ok(bytes);
+    }
     pipe.take(limit + 1).read_to_end(&mut bytes).await?;
     anyhow::ensure!(
         bytes.len() as u64 <= limit,

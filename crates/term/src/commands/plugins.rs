@@ -213,11 +213,18 @@ fn run(
         .prepare_plugin_command_with(name.clone(), args, options)
         .map_err(|error| anyhow::anyhow!("'{name}': {error:#}"))?;
     let document = view::current_ref!(cx.editor).1.id();
-    let activity = cx.editor.start_activity("Plugin command", Some(document));
+    let activity = cx
+        .editor
+        .start_cancellable_activity("Plugin command", Some(document));
     cx.jobs.callback(async move {
-        let finished = invocation.run().await;
+        let finished = activity.run(invocation.run()).await;
         Ok(crate::job::Callback::ui(move |compositor, cx| {
-            let _activity = activity;
+            if activity.is_canceled() {
+                return;
+            }
+            let Some(finished) = finished else {
+                return;
+            };
             match cx.editor.finish_plugin_command(finished) {
                 Ok(Some(outcome)) => {
                     if let Some(picker) = outcome.picker {

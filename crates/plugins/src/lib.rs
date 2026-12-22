@@ -40,11 +40,11 @@ pub use manifest::{discover, installed_names, Discovery, InstalledComponent};
 use package::Package;
 pub use package::{PackageLoader, PreparedPackage, PreparedPlugins};
 pub use runtime::{
-    CommandOptions, OutputMode, ProcessOptions, ProcessOutput, Severity, SyntaxNode, SyntaxTag,
-    TextRange,
+    CommandOptions, JobEvent, OutputMode, ProcessOptions, ProcessOutput, Severity, SyntaxNode,
+    SyntaxTag, TextRange,
 };
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
-pub use tool::{BackgroundProcess, RunProcess};
+pub use tool::{BackgroundProcess, JobHost, JobReader, RunProcess};
 use wasmtime::Engine;
 
 /// Version of the WebAssembly interface used by this editor's bindings.

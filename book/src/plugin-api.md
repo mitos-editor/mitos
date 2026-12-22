@@ -319,6 +319,27 @@ workspace, reload the plugin, or change workspace trust. Mitos discards the
 watcher's output and stops it when you leave the workspace, revoke trust,
 reload the plugin, or exit.
 
+### Stream a command’s output
+
+Use `ctx.run_streaming` for a command that takes time. Mitos runs it on a
+worker. Press Ctrl-c to cancel. You can show progress while output arrives.
+
+```rust,ignore
+ctx.progress("Running tests")?;
+let mut bytes = 0;
+let code = ctx.run_streaming(&["go", "test", "./..."], |chunk| {
+    if let JobEvent::Stdout(data) = chunk {
+        bytes += data.len();
+    }
+    Ok(())
+})?;
+ctx.message(&format!("Exit {code:?}, read {bytes} bytes"))
+```
+
+Chunks can split a line or a UTF-8 character. Buffer incomplete data before
+decoding it. Return an error from the callback to stop the process. The
+usual trust, timeout and output limits apply.
+
 ## WebAssembly reference
 
 If you're using a language other than Rust, generate bindings from the
