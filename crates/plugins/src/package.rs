@@ -24,7 +24,7 @@ pub(super) struct Package {
 impl Package {
     fn initialize(engine: &Engine, id: String, bytes: &[u8]) -> Result<(Arc<Self>, Registrations)> {
         let component = Runtime::compile(engine, bytes)?;
-        let (runtime, registrations) = Runtime::initialize(&component)?;
+        let (runtime, registrations) = Runtime::initialize(&component, &id)?;
         let package = Self {
             id,
             component,
@@ -45,7 +45,7 @@ impl Package {
             .lock()
             .map_err(|_| anyhow::anyhow!("plugin worker failed"))?;
         if runtime.is_none() {
-            *runtime = Some(Runtime::initialize(&self.component)?.0);
+            *runtime = Some(Runtime::initialize(&self.component, &self.id)?.0);
         }
         let output = match run(runtime.as_mut().unwrap()) {
             Ok(output) => output,

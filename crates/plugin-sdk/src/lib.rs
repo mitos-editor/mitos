@@ -11,7 +11,8 @@ mod registry;
 pub use context::{
     BufferMetadata, CommandContext, Diagnostic, DocumentContext, FilePosition, Location,
     OutputMode, PickerContext, Position, ProcessOptions, ProcessOutput, Range, Selection,
-    SelectionRange, Severity, SyntaxNode, SyntaxTag, TextEdit, WorkspaceContext,
+    SelectionRange, Severity, Storage, StorageScope, SyntaxNode, SyntaxTag, TextEdit,
+    WorkspaceContext,
 };
 pub use picker::{FileTarget, Picker, PickerAction, PickerDetail, PickerItem, PickerTone};
 pub use registry::{Argument, Command, Completion, Event, Events, Hook, Plugin};

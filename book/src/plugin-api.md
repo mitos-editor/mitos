@@ -60,6 +60,21 @@ editor.command("labels", "Show jump labels", |ctx, _| {
 });
 ```
 
+## Remember a value
+
+Store small preferences such as the last repository used in a workspace.
+
+```rust,ignore
+let state = ctx.storage(mitos_plugin::StorageScope::Workspace);
+let previous = state.get::<String>("repository")?;
+state.set("repository", "mitos-editor/mitos")?;
+```
+
+Use `User` to share values across workspaces or `Session` to keep them in
+memory until the plugin reloads. Call `state.remove("repository")?` to
+forget a value. Each scope holds up to 64 KiB of JSON per plugin. Writes
+take effect immediately. Persistent values are plain text. Keep secrets out.
+
 ## Command arguments
 
 | Method | Effect |

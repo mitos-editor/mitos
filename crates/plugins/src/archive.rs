@@ -278,7 +278,7 @@ fn package_files(directory: &Path) -> Result<(manifest::PackageManifest, Vec<Pat
     if files.contains(&PathBuf::from("plugin.wasm")) {
         let bytes = read_component(&directory.join("plugin.wasm"))?;
         runtime::Runtime::compile(&runtime::engine()?, &bytes)
-            .and_then(|component| runtime::Runtime::initialize(&component))
+            .and_then(|component| runtime::Runtime::initialize(&component, &package.id))
             .with_context(|| format!("loading plugin '{}'", package.id))?;
     }
     Ok((package, files))

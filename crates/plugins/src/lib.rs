@@ -11,6 +11,7 @@ mod package;
 mod picker;
 mod registrations;
 mod runtime;
+mod storage;
 #[cfg(test)]
 mod tests;
 mod tool;

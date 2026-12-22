@@ -50,6 +50,7 @@ pub(crate) struct Runtime {
 
 /// Setup collects registrations. A callback has an execution context instead.
 struct PluginState {
+    storage: crate::storage::Storage,
     limits: StoreLimits,
     registration: Option<Registrations>,
     execution: Option<Execution>,
@@ -98,6 +99,28 @@ fn host_error(error: anyhow::Error) -> String {
 }
 
 impl editor_bindings::Host for PluginState {
+    fn storage_get(
+        &mut self,
+        scope: editor_bindings::StorageScope,
+        key: String,
+    ) -> Result<Option<String>, String> {
+        let workspace = self.executing()?.workspace_root().ok();
+        self.storage
+            .get(scope, workspace.as_deref(), &key)
+            .map_err(host_error)
+    }
+
+    fn storage_set(
+        &mut self,
+        scope: editor_bindings::StorageScope,
+        key: String,
+        value: Option<String>,
+    ) -> Result<(), String> {
+        let workspace = self.executing()?.workspace_root().ok();
+        self.storage
+            .set(scope, workspace.as_deref(), key, value)
+            .map_err(host_error)
+    }
     fn get_selection(&mut self) -> Result<editor_bindings::Selection, String> {
         self.executing()?.selection().map_err(host_error)
     }
@@ -274,11 +297,12 @@ impl Runtime {
     }
 
     /// Create a fresh instance, including after a trap, from the same compiled code.
-    pub(super) fn initialize(component: &Component) -> Result<(Self, Registrations)> {
+    pub(super) fn initialize(component: &Component, id: &str) -> Result<(Self, Registrations)> {
         let engine = component.engine();
         let mut store = Store::new(
             engine,
             PluginState {
+                storage: crate::storage::Storage::new(loader::state_dir().join("plugins"), id),
                 limits: StoreLimitsBuilder::new()
                     .memory_size(MEMORY_LIMIT)
                     .memories(2)
