@@ -19,6 +19,7 @@ const PROCESS_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// The workspace, saved-file directory, and document versions for one invocation.
 pub(super) struct ToolTarget {
+    callbacks: crate::callbacks::EditorCallbackSender,
     pub name: String,
     pub settings: Option<std::sync::Arc<str>>,
     pub directory: Option<PathBuf>,
@@ -64,6 +65,7 @@ impl Editor {
             .or_default()
             .restart(&workspace, &self.workspace_trust);
         ToolTarget {
+            callbacks: self.callback_sender().clone(),
             settings: name
                 .split_once('.')
                 .and_then(|(id, _)| self.config().plugin_settings.get(id).cloned()),
@@ -84,14 +86,90 @@ impl ToolTarget {
             .is_trusted()
     }
 
-    pub fn process_runner(&self) -> Box<plugins::RunProcess> {
+    pub fn jobs(&self, cancel: TaskHandle) -> plugins::JobHost {
+        let directory = self.directory.clone();
+        let workspace = self.workspace.clone();
+        let trust = self.trust.clone();
+        let callbacks = self.callbacks.clone();
+        let lifetime = cancel.clone();
+        let deadline = Instant::now() + PROCESS_TIMEOUT;
+        let name = self.name.clone();
+        plugins::JobHost {
+            progress: Box::new(move |message| {
+                let token = lifetime.clone();
+                let text = format!("{name}: {message}");
+                callbacks.send_blocking(move |editor| {
+                    if !token.is_canceled() {
+                        editor.set_status(text);
+                    }
+                });
+            }),
+            start: Box::new(move |program, args| {
+                let directory = directory
+                    .as_ref()
+                    .context("open a saved file and save changes before running a plugin tool")?;
+                ensure!(
+                    trust
+                        .query(&workspace, TrustQuery::PluginProcess)
+                        .is_trusted(),
+                    "trust this workspace before running plugin tools"
+                );
+                ensure!(
+                    !cancel.is_canceled() && Instant::now() < deadline,
+                    "plugin job expired"
+                );
+                let mut command = tokio::process::Command::new(program);
+                command.current_dir(directory).args(args);
+                Ok(stream_job(command, deadline, cancel.clone()))
+            }),
+        }
+    }
+
+    pub fn process_runner(&self, cancel: TaskHandle) -> Box<plugins::RunProcess> {
         process_runner(
             self.directory.clone(),
             self.workspace.clone(),
             self.trust.clone(),
-            self.cancel.clone(),
+            cancel,
         )
     }
+}
+
+/// Backpressure keeps an unread job bounded. Closing the reader drops the
+/// native process future, which owns and terminates the child.
+fn stream_job(
+    command: tokio::process::Command,
+    deadline: Instant,
+    cancel: TaskHandle,
+) -> plugins::JobReader {
+    use plugins::JobEvent;
+    use process::OutputChunk;
+    let (sender, mut chunks) = tokio::sync::mpsc::channel(8);
+    let (finish, receiver) = tokio::sync::oneshot::channel::<Result<Option<i32>>>();
+    tokio::spawn(async move {
+        let output = process::output_with_stream(
+            command,
+            process::OutputLimits::capture(OUTPUT_BYTES),
+            Some(sender.clone()),
+        );
+        let result = tokio::select! {
+            biased;
+            _ = cancel.canceled() => Err(anyhow::anyhow!("plugin job was cancelled")),
+            _ = sender.closed() => return,
+            result = tokio::time::timeout_at(deadline, output) => result
+                .context("plugin job timed out")
+                .and_then(|output| output.map(|o| o.status.code())),
+        };
+        let _ = finish.send(result);
+    });
+    let mut result = Some(receiver);
+    Box::new(move || {
+        Ok(match chunks.blocking_recv() {
+            Some(OutputChunk::Stdout(data)) => JobEvent::Stdout(data),
+            Some(OutputChunk::Stderr(data)) => JobEvent::Stderr(data),
+            None => JobEvent::Exited(result.take().context("job finished")?.blocking_recv()??),
+        })
+    })
 }
 
 /// Each invocation shares one deadline across all host calls. The synchronous
@@ -153,6 +231,49 @@ async fn run_process(
 mod tests {
     use super::*;
     use crate::features::plugins::Job;
+
+    #[tokio::test]
+    async fn plugin_stream_separates_output_and_stops_on_cancel() -> Result<()> {
+        use plugins::JobEvent;
+        let mut controller = event::TaskController::new();
+        let launch = |script: &str, token| {
+            let mut command = tokio::process::Command::new("sh");
+            command.args(["-c", script]);
+            stream_job(command, Instant::now() + Duration::from_secs(10), token)
+        };
+        let mut read = launch("printf out; printf err >&2; exit 7", controller.restart());
+        tokio::task::spawn_blocking(move || -> Result<()> {
+            let (mut stdout, mut stderr) = (vec![], vec![]);
+            loop {
+                match read()? {
+                    JobEvent::Stdout(data) => stdout.extend(data),
+                    JobEvent::Stderr(data) => stderr.extend(data),
+                    JobEvent::Exited(code) => {
+                        assert_eq!(code, Some(7));
+                        break;
+                    }
+                }
+            }
+            assert_eq!(stdout, b"out");
+            assert_eq!(stderr, b"err");
+            Ok(())
+        })
+        .await??;
+        let mut read = launch("printf ready; exec sleep 15", controller.restart());
+        let mut read = tokio::task::spawn_blocking(move || {
+            assert!(matches!(read().unwrap(),JobEvent::Stdout(data) if data==b"ready"));
+            read
+        })
+        .await?;
+        controller.cancel();
+        let error = tokio::time::timeout(
+            Duration::from_secs(3),
+            tokio::task::spawn_blocking(move || read().unwrap_err()),
+        )
+        .await??;
+        assert!(error.to_string().contains("cancelled"));
+        Ok(())
+    }
 
     #[tokio::test]
     async fn plugin_tool_stops_when_its_workspace_loses_trust() -> Result<()> {

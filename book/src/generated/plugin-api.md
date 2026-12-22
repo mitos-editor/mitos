@@ -1083,6 +1083,74 @@ Run tools through Mitos in workspaces trusted for plugin processes.
 <details class="plugin-api-entry">
 <summary>
 
+### `process.start-job` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Start one streaming process in the current command.
+
+```wit
+start-job: func(argv: list<string>) -> result<_, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `process.read-job` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Wait on the worker for another chunk or process exit.
+
+```wit
+read-job: func() -> result<job-event, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `process.stop-job` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Stop reading and terminate the running child.
+
+```wit
+stop-job: func();
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `process.progress` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Report a short progress message while a command runs.
+
+```wit
+progress: func(message: string) -> result<_, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `process.run` {.plugin-api-symbol}
 
 </summary>
@@ -1133,6 +1201,27 @@ Mitos discards stdout and stderr.
 
 ```wit
 spawn: func(argv: list<string>) -> result<_, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `process.job-event` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+A chunk of output bytes or the final exit code. Chunks may split a line or UTF-8 character.
+
+```wit
+variant job-event {
+  stdout(list<u8>),
+  stderr(list<u8>),
+  exited(option<s32>),
+}
 ```
 
 </div>
