@@ -149,7 +149,7 @@ fn dispatch(
     args: Vec<String>,
     options: plugins::CommandOptions,
     complete: super::command_line::Continuation,
-    prompt: Option<(String, bool)>,
+    request: Option<plugins::PromptRequest>,
 ) -> anyhow::Result<Option<crate::compositor::Callback>> {
     let command = cx
         .editor
@@ -161,18 +161,21 @@ fn dispatch(
         cx.editor.plugin_command_available(&command),
         "'{name}' is unavailable here"
     );
-    let prompt = prompt.or_else(|| {
-        let confirm = command.rules.confirm;
-        let label = command.rules.prompt.as_ref()?;
-        (confirm || args.len() == command.required.len()).then(|| (label.clone(), confirm))
-    });
+    let prompt = request
+        .as_ref()
+        .map(|r| (r.label.clone(), r.value.is_some()))
+        .or_else(|| {
+            let confirm = command.rules.confirm;
+            let label = command.rules.prompt.as_ref()?;
+            (confirm || args.len() == command.required.len()).then(|| (label.clone(), confirm))
+        });
     if let Some((label, confirm)) = prompt {
         use crate::ui::{completers, Prompt, PromptEvent};
         // A prompt waits for input. It must not keep command expansion busy.
         let mut controller = event::TaskController::new();
         let target =
             view::features::request::CommandTarget::capture(cx.editor, controller.restart());
-        let mut pending = Some((controller, name, args, options, complete));
+        let mut pending = Some((controller, name, args, options, complete, request));
         let suffix = if confirm { " [y/N] " } else { ": " };
         let prompt = Prompt::new_with_callback(
             format!("{label}{suffix}").into(),
@@ -185,8 +188,10 @@ fn dispatch(
                 {
                     return None;
                 }
-                let (_controller, name, mut args, options, complete) = pending.take()?;
-                if !confirm {
+                let (_controller, name, mut args, options, complete, request) = pending.take()?;
+                let response =
+                    request.map(|r| (r.handler, r.value.unwrap_or_else(|| answer.to_owned())));
+                if !confirm && response.is_none() {
                     args.push(answer.to_owned());
                 }
                 let command = command.clone();
@@ -200,7 +205,7 @@ fn dispatch(
                     return None;
                 }
                 Some(Box::new(move |_, cx| {
-                    if let Err(error) = run(cx, name, args, options, complete) {
+                    if let Err(error) = run(cx, name, args, options, complete, response) {
                         cx.editor.set_error(|| error.to_string());
                     }
                 }))
@@ -210,7 +215,7 @@ fn dispatch(
             compositor.push(Box::new(prompt))
         })));
     }
-    run(cx, name, args, options, complete)?;
+    run(cx, name, args, options, complete, None)?;
     Ok(None)
 }
 
@@ -220,11 +225,17 @@ fn run(
     args: Vec<String>,
     options: plugins::CommandOptions,
     complete: super::command_line::Continuation,
+    response: Option<(u32, String)>,
 ) -> anyhow::Result<()> {
-    let invocation = cx
-        .editor
-        .prepare_plugin_command_with(name.clone(), args, options)
-        .map_err(|error| anyhow::anyhow!("'{name}': {error:#}"))?;
+    let invocation = match response {
+        Some((handler, value)) => cx
+            .editor
+            .prepare_plugin_response(name.clone(), handler, value),
+        None => cx
+            .editor
+            .prepare_plugin_command_with(name.clone(), args, options),
+    }
+    .map_err(|error| anyhow::anyhow!("'{name}': {error:#}"))?;
     let document = view::current_ref!(cx.editor).1.id();
     let activity = cx
         .editor
@@ -243,11 +254,11 @@ fn run(
                     if let Some(request) = outcome.prompt {
                         match dispatch(
                             cx,
-                            request.command,
-                            request.args,
+                            name,
+                            Vec::new(),
                             plugins::CommandOptions::EMPTY,
                             complete,
-                            Some((request.label, request.confirm)),
+                            Some(request),
                         ) {
                             Ok(Some(callback)) => callback(compositor, cx),
                             Ok(None) => (),

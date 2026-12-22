@@ -1237,76 +1237,8 @@ Open a picker after a command succeeds.
 </summary>
 <div class="plugin-api-description">
 
-Input appends one argument. Confirmation passes the arguments unchanged.
-
 ```wit
 request-prompt: func(request: prompt-request) -> result<_, string>;
-```
-
-</div>
-</details>
-
-<details class="plugin-api-entry">
-<summary>
-
-### `ui.picker-layout` {.plugin-api-symbol}
-
-</summary>
-<div class="plugin-api-description">
-
-Configure up to three additional columns and an optional text preview.
-
-```wit
-picker-layout: func(columns: list<string>, preview: bool) -> result<_, string>;
-```
-
-</div>
-</details>
-
-<details class="plugin-api-entry">
-<summary>
-
-### `ui.describe-row` {.plugin-api-symbol}
-
-</summary>
-<div class="plugin-api-description">
-
-Attach details to a row by ID before returning it.
-
-```wit
-describe-row: func(id: string, options: row-options) -> result<_, string>;
-```
-
-</div>
-</details>
-
-<details class="plugin-api-entry">
-<summary>
-
-### `ui.page-index` {.plugin-api-symbol}
-
-</summary>
-<div class="plugin-api-description">
-
-Dynamic searches start on page zero. Request another page with more-results.
-
-```wit
-page-index: func() -> u32;
-```
-
-</div>
-</details>
-
-<details class="plugin-api-entry">
-<summary>
-
-### `ui.more-results` {.plugin-api-symbol}
-
-</summary>
-<div class="plugin-api-description">
-
-```wit
-more-results: func();
 ```
 
 </div>
@@ -1337,14 +1269,14 @@ open-picker: func(spec: picker-spec) -> result<_, string>;
 </summary>
 <div class="plugin-api-description">
 
-Prompt after a command succeeds, then run a command in the same plugin.
+Resume a private callback after input. With a value, ask for
+confirmation and send that value only if the answer is yes.
 
 ```wit
 record prompt-request {
   label: string,
-  confirm: bool,
-  command: string,
-  args: list<string>,
+  handler: u32,
+  value: option<string>,
 }
 ```
 
@@ -1390,33 +1322,6 @@ record picker-detail {
   tone: picker-tone,
 }
 ```
-
-</div>
-</details>
-
-<details class="plugin-api-entry">
-<summary>
-
-### `ui.picker-item` {.plugin-api-symbol}
-
-</summary>
-<div class="plugin-api-description">
-
-A row in the picker's results. Use nonempty text without control characters.
-
-```wit
-record picker-item {
-  id: string,
-  label: string,
-  details: list<picker-detail>,
-}
-```
-
-| Field | Description |
-| --- | --- |
-| `id` | A unique key in this result set, passed to the selection callback. |
-| `label` | The primary text displayed in the row. |
-| `details` | Up to six secondary labels, displayed in order. Pass an empty list to omit them. |
 
 </div>
 </details>
@@ -1471,19 +1376,48 @@ variant picker-action {
 <details class="plugin-api-entry">
 <summary>
 
-### `ui.row-options` {.plugin-api-symbol}
+### `ui.picker-item` {.plugin-api-symbol}
 
 </summary>
 <div class="plugin-api-description">
 
-Additional values for a row in a fixed picker or one search page.
+A row in the picker's results. Use nonempty text without control characters.
 
 ```wit
-record row-options {
+record picker-item {
+  id: string,
+  label: string,
+  details: list<picker-detail>,
   cells: list<string>,
   preview: option<string>,
   actions: list<tuple<string, picker-action>>,
   location: option<file-target>,
+}
+```
+
+| Field | Description |
+| --- | --- |
+| `id` | A unique key in this result set, passed to the selection callback. |
+| `label` | The primary text displayed in the row. |
+| `details` | Up to six secondary labels, displayed in order. Pass an empty list to omit them. |
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `ui.page` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Return all row metadata together. Only request another page if more rows exist.
+
+```wit
+record page {
+  items: list<picker-item>,
+  has-more: bool,
 }
 ```
 
@@ -1562,6 +1496,8 @@ The title and source of the rows to display.
 
 ```wit
 record picker-spec {
+  columns: list<string>,
+  preview: bool,
   title: string,
   source: picker-source,
 }
@@ -1650,6 +1586,23 @@ handle-event: func(name: string, event: event) -> result<_, string>;
 <details class="plugin-api-entry">
 <summary>
 
+### `callbacks.respond` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Resume the callback chosen by this plugin. A cancelled prompt has no response.
+
+```wit
+respond: func(handler: u32, value: string) -> result<_, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `callbacks.complete` {.plugin-api-symbol}
 
 </summary>
@@ -1677,7 +1630,7 @@ filtering in this callback. Mitos ignores results for an older query.
 In a trusted workspace you can run tools from the workspace root.
 
 ```wit
-search-picker: func(provider: string, args: list<string>, query: string) -> result<list<picker-item>, string>;
+search-picker: func(provider: string, args: list<string>, query: string, page-index: u32) -> result<page, string>;
 ```
 
 </div>

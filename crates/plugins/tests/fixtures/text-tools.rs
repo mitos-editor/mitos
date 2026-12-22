@@ -1,6 +1,6 @@
 use mitos_plugin::{
-    CommandContext, Completion, Diagnostic, DocumentContext, Event, OutputMode, PickerAction,
-    PickerDetail, PickerItem, PickerTone, Plugin, ProcessOptions, Result, TextEdit,
+    CommandContext, Completion, Diagnostic, DocumentContext, Event, OutputMode, Page, PickerAction,
+    PickerItem, PickerTone, Plugin, ProcessOptions, Result, TextEdit,
 };
 
 fn init(editor: &mut Plugin) {
@@ -101,7 +101,7 @@ fn init(editor: &mut Plugin) {
     });
     editor
         .command("choose", "Open a fixed list.", |ctx, args| {
-            ctx.pick(
+            ctx.ui().pick(
                 "Choose",
                 [
                     (
@@ -128,24 +128,18 @@ fn init(editor: &mut Plugin) {
             } else {
                 format!("Remote match {}", "with a long title ".repeat(12))
             };
-            Ok(vec![PickerItem {
-                id: query.to_owned() + ":row",
-                label,
-                details: args
-                    .first()
-                    .map(|text| PickerDetail {
-                        text: text.clone(),
-                        tone: PickerTone::Warning,
-                    })
-                    .into_iter()
-                    .collect(),
-            }])
+            let mut item = PickerItem::new(query.to_owned() + ":row", label);
+            if let Some(text) = args.first() {
+                item = item.detail(text, PickerTone::Warning);
+            }
+            Ok(Page::new([item]))
         },
         |_, _, id| Ok(Some(PickerAction::Message(format!("Picked {id}")))),
     );
     editor
         .command("browse", "Open a test picker.", move |ctx, args| {
-            ctx.open_picker(&picker, "Plugin picker", args.positionals())
+            ctx.ui()
+                .open_picker(&picker, "Plugin picker", args.positionals())
         })
         .variadic();
     editor

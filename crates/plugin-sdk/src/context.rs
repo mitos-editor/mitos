@@ -1,7 +1,7 @@
 use crate::__private::bindings::exports::mitos::plugin::callbacks::CommandOptions;
 use crate::{
-    __private::bindings::mitos::plugin::{editor, process, syntax, ui},
-    Picker, PickerItem, Result,
+    __private::bindings::mitos::plugin::{editor, process, syntax},
+    Result,
 };
 
 pub use editor::{
@@ -119,7 +119,7 @@ pub struct WorkspaceContext;
 
 /// A dynamic picker callback.
 #[non_exhaustive]
-pub struct PickerContext;
+pub struct PickerContext(pub(crate) u32);
 
 /// Read settings and saved suggestions without starting external tools.
 #[non_exhaustive]
@@ -129,24 +129,9 @@ pub struct CompletionContext;
 pub struct WorkspaceOpenContext;
 
 impl CommandContext {
-    /// Ask for text, then pass it to another command in this plugin as the final argument.
-    pub fn prompt(&self, label: &str, command: &str, args: &[String]) -> Result {
-        ui::request_prompt(&ui::PromptRequest {
-            label: label.into(),
-            command: command.into(),
-            confirm: false,
-            args: args.to_vec(),
-        })
-    }
-
-    /// Run a command in this plugin only if the user answers yes.
-    pub fn confirm(&self, question: &str, command: &str, args: &[String]) -> Result {
-        ui::request_prompt(&ui::PromptRequest {
-            label: question.into(),
-            command: command.into(),
-            confirm: true,
-            args: args.to_vec(),
-        })
+    /// Display a prompt, picker or message.
+    pub fn ui(&self) -> crate::Ui<'_> {
+        crate::Ui::new(self)
     }
 
     /// Update the editor status before this command finishes.
@@ -178,17 +163,6 @@ impl CommandContext {
                 chunk => receive(chunk)?,
             }
         }
-    }
-
-    /// Set extra column names and enable the text preview for this picker.
-    pub fn picker_layout(&self, columns: &[&str], preview: bool) -> Result {
-        ui::picker_layout(
-            &columns
-                .iter()
-                .map(|name| name.to_string())
-                .collect::<Vec<_>>(),
-            preview,
-        )
     }
 
     /// Count supplied with a keybinding.
@@ -265,33 +239,6 @@ impl CommandContext {
     pub fn syntax_path(&self, offset: u32) -> Result<Vec<SyntaxNode>> {
         syntax::syntax_path(offset)
     }
-
-    /// Open a locally filtered list of choices. Each row has a unique ID and an action.
-    pub fn pick(
-        &self,
-        title: &str,
-        choices: impl IntoIterator<Item = (PickerItem, ui::PickerAction)>,
-    ) -> Result {
-        let items = choices
-            .into_iter()
-            .map(|(item, action)| ui::Choice { item, action })
-            .collect();
-        ui::open_picker(&ui::PickerSpec {
-            title: title.into(),
-            source: ui::PickerSource::Items(items),
-        })
-    }
-
-    /// Queue one dynamic picker to open after the command succeeds.
-    pub fn open_picker(&self, picker: &Picker, title: &str, args: &[String]) -> Result {
-        ui::open_picker(&ui::PickerSpec {
-            title: title.into(),
-            source: ui::PickerSource::Dynamic(ui::Provider {
-                name: picker.provider.clone(),
-                args: args.to_vec(),
-            }),
-        })
-    }
 }
 
 // Keep shared operations visible on each concrete type in Rustdoc and completion.
@@ -301,22 +248,10 @@ macro_rules! impl_context {
     };
 }
 
-impl_context!(CommandContext,PickerContext => {
-    /// Attach preview text, actions, columns or a quicklist location to this row.
-    pub fn describe_row(&self,item:&PickerItem,options:&ui::RowOptions)->Result{
-        ui::describe_row(&item.id,options)
-    }
-});
-
 impl PickerContext {
     /// The zero-based page for this query.
     pub fn page(&self) -> u32 {
-        ui::page_index()
-    }
-
-    /// Ask Mitos to fetch another page after displaying these results.
-    pub fn more_results(&self) {
-        ui::more_results()
+        self.0
     }
 }
 

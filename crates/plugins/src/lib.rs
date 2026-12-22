@@ -178,8 +178,6 @@ pub struct CommandOutput {
     pub document: Option<DocumentEffect>,
     pub background_processes: Vec<BackgroundProcess>,
     picker: Option<picker::PickerSpec>,
-    layout: picker::Layout,
-    rows: picker::RowData,
 }
 
 /// Allow plugins to open HTTP or HTTPS links with a host and without credentials.
@@ -205,6 +203,7 @@ pub enum DiagnosticUpdate {
 
 /// A callback bound to a package instance with its worker slots reserved.
 pub struct Invocation {
+    response: Option<(u32, String)>,
     package: Arc<Package>,
     name: String,
     args: Vec<String>,
@@ -404,6 +403,15 @@ impl Plugins {
         self.prepare_invocation(name, args, options, None)
     }
 
+    /// Re-enter the original command's package, without looking up a public helper command.
+    pub fn prepare_response(&self, name: &str, handler: u32, value: String) -> Result<Invocation> {
+        ensure!(self.commands.contains_key(name), "unknown plugin command");
+        ensure!(value.len() <= MAX_TEXT_BYTES, "prompt answer too long");
+        let mut call = self.prepare_invocation(name, Vec::new(), CommandOptions::EMPTY, None)?;
+        call.response = Some((handler, value));
+        Ok(call)
+    }
+
     pub fn prepare_hook(&self, name: &str, event: PluginEvent) -> Result<Invocation> {
         let hook = self.hooks.get(name).context("unknown plugin hook")?;
         ensure!(
@@ -438,6 +446,7 @@ impl Plugins {
             .try_acquire_owned()
             .context("the plugin workers are busy")?;
         Ok(Invocation {
+            response: None,
             package: package.clone(),
             name: handler.to_owned(),
             args,
@@ -466,8 +475,6 @@ impl Plugins {
             self.packages.get(package)?.clone(),
             self.runner.clone(),
             spec,
-            std::mem::take(&mut output.layout),
-            std::mem::take(&mut output.rows),
         ))
     }
 
@@ -492,6 +499,9 @@ impl Invocation {
     /// Run the callback on a blocking worker.
     pub fn run(self, context: ExecutionContext) -> Completion {
         let output = self.package.call(|runtime| {
+            if let Some((handler, value)) = &self.response {
+                return runtime.respond(*handler, value, context);
+            }
             runtime.execute(&self.name, &self.args, &self.options, self.event, context)
         });
         self.complete(output)

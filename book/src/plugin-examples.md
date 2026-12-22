@@ -103,7 +103,7 @@ fn setup(editor: &mut Plugin) {
     editor.command("files", "Open a plugin file", |ctx, _| {
         let source = PickerItem::new("source", "Source");
         let manifest = PickerItem::new("manifest", "Manifest");
-        ctx.pick("Plugin files", [
+        ctx.ui().pick("Plugin files", [
             (source, PickerAction::open_file("src/lib.rs", Some(1))),
             (manifest, PickerAction::open_file("plugin.toml", None)),
         ])
@@ -123,24 +123,23 @@ matching rows. The second takes the chosen row's ID and returns an action
 or `None` to close the picker.
 
 ```rust,ignore
-use mitos_plugin::{PickerAction, PickerItem, Plugin};
+use mitos_plugin::{Page, PickerAction, PickerItem, Plugin};
 
 fn setup(editor: &mut Plugin) {
     let picker = editor.picker(
         "notes",
         |_, _, query| {
             let query = query.to_lowercase();
-            Ok(["Introduction", "Examples"]
+            Ok(Page::new(["Introduction", "Examples"]
                 .into_iter()
                 .filter(|note| note.to_lowercase().contains(&query))
-                .map(|note| PickerItem::new(note, note))
-                .collect())
+                .map(|note| PickerItem::new(note, note))))
         },
         |_, _, id| Ok(Some(PickerAction::Message(format!("Picked {id}")))),
     );
 
     editor.command("browse", "Browse notes", move |ctx, args| {
-        ctx.open_picker(&picker, "Notes", args.positionals())
+        ctx.ui().open_picker(&picker, "Notes", args.positionals())
     });
 }
 
