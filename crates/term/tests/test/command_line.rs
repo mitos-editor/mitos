@@ -80,6 +80,111 @@ async fn wasm_revoking_trust_cancels_only_affected_invocations() -> anyhow::Resu
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn installed_plugin_picker_handles_empty_and_asset_only_installs() -> anyhow::Result<()> {
+    let Some(_) = isolation::workspace(
+        "test::command_line::installed_plugin_picker_handles_empty_and_asset_only_installs",
+    )?
+    else {
+        return Ok(());
+    };
+    let mut app = AppBuilder::new().build()?;
+    keys(&mut app, ":plugins<ret>").await?;
+    assert_eq!(
+        app.editor.get_status().unwrap().0.as_ref(),
+        "No plugins installed"
+    );
+
+    let colors = loader::config_dir().join("plugins/colors");
+    std::fs::create_dir_all(colors.join("themes"))?;
+    std::fs::write(
+        colors.join("plugin.toml"),
+        "manifest-version = 1\n[contributes]\nthemes = true",
+    )?;
+    keys(&mut app, ":plugins<ret>").await?;
+    assert!(screen(&app).contains("Assets only"));
+    keys(&mut app, "<esc>").await?;
+
+    std::fs::write(colors.join("plugin.toml"), "manifest-version = 99")?;
+    keys(&mut app, ":plugins<ret>").await?;
+    assert!(screen(&app).contains("unsupported plugin manifest"));
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn installed_plugin_picker_inspects_and_reloads_one_package() -> anyhow::Result<()> {
+    use std::fs;
+
+    let Some(root) = isolation::workspace(
+        "test::command_line::installed_plugin_picker_inspects_and_reloads_one_package",
+    )?
+    else {
+        return Ok(());
+    };
+    let directory = loader::config_dir().join("plugins");
+    let source = root.join("demo");
+    fs::create_dir(&source)?;
+    fs::write(source.join("plugin.toml"), "manifest-version = 1")?;
+    let component = include_bytes!("../../../plugins/tests/fixtures/text-tools.wasm");
+    fs::write(source.join("plugin.wasm"), component)?;
+    let archive = root.join("demo.tar.gz");
+    plugins::build_archive(&source, &archive)?;
+    plugins::install_release(
+        fs::File::open(archive)?,
+        &directory,
+        "demo",
+        plugins::Release {
+            repository: "owner/demo.ms".into(),
+            tag: "v1.2.3".into(),
+        },
+        plugins::InstallMode::Missing,
+    )?;
+    install_plugin(
+        &directory,
+        "lang",
+        include_bytes!("../../../plugins/tests/fixtures/interactions.wasm"),
+    )?;
+    let broken = directory.join("broken");
+    fs::create_dir(&broken)?;
+    fs::write(broken.join("plugin.toml"), "manifest-version = 1")?;
+    fs::write(broken.join("plugin.wasm"), "bad component")?;
+
+    let mut app = AppBuilder::new().build()?;
+    run_event_loop_until_idle(&mut app).await;
+    keys(&mut app, ":plugins<ret>").await?;
+    keys(&mut app, "lang").await?;
+    assert!(screen(&app).contains("Hover (markdown)"));
+    keys(&mut app, "<esc>:plugins<ret>").await?;
+    keys(&mut app, "broken").await?;
+    assert!(screen(&app).contains("Load error"));
+    keys(&mut app, "<esc>:plugins<ret>").await?;
+    keys(&mut app, "demo").await?;
+    let preview = screen(&app);
+    for text in [
+        "owner/demo.ms",
+        "v1.2.3",
+        ":demo.wrap",
+        "Hook demo.check-json",
+    ] {
+        assert!(preview.contains(text), "missing {text}");
+    }
+
+    // Keep the live commands if the replacement fails, then clear the error on retry.
+    let path = directory.join("demo/plugin.wasm");
+    fs::write(&path, "bad replacement")?;
+    keys(&mut app, "<ret>").await?;
+    assert!(app.editor.plugin_commands().contains_key("demo.wrap"));
+    keys(&mut app, ":plugins<ret>").await?;
+    keys(&mut app, "demo").await?;
+    assert!(screen(&app).contains("Load error"));
+    fs::write(path, component)?;
+    keys(&mut app, "<ret>").await?;
+    assert!(app.editor.plugin_details("demo").load_error.is_none());
+    assert!(app.editor.plugin_details("broken").load_error.is_some());
+    assert!(app.editor.plugin_commands().contains_key("demo.wrap"));
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn wasm_picker_searches_and_accepts_a_provider_result() -> anyhow::Result<()> {
     use std::time::Duration;
 

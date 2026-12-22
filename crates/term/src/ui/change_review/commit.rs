@@ -2,10 +2,7 @@
 use crate::{
     compositor::{Context, DrawContext, EventResult},
     keymap::component::{action_hint, PickerAction},
-    ui::picker::{
-        scroll::{self, PreviewScroll},
-        PickerPreview, PreviewAction,
-    },
+    ui::picker::{scroll::PreviewScroll, PickerPreview, PreviewAction},
 };
 use event::TaskController;
 use std::{sync::Arc, time::Duration};
@@ -13,7 +10,6 @@ use tokio::sync::oneshot;
 use tui::{
     buffer::Buffer,
     text::{Line, Text},
-    widgets::Widget,
 };
 use vcs::operations::{
     history::{CommitEntry, HistoryFile, RevisionId},
@@ -285,13 +281,9 @@ impl PickerPreview<Arc<CommitEntry>> for CommitReviewPreview {
             height: area.height.saturating_sub(1),
             ..area
         };
-        let text_area = scroll::text_area(content);
-        let text = crate::ui::text::paragraph(self.text(commit, &cx.editor.theme));
+        let text = self.text(commit, &cx.editor.theme);
         self.scroll
-            .update(content.height, text.line_count(text_area.width));
-        text.scroll((self.scroll.offset.min(u16::MAX as usize) as u16, 0))
-            .render(text_area, surface);
-        self.scroll.render(content, surface, &cx.editor.theme);
+            .render_text(text, content, surface, &cx.editor.theme);
         if area.height > 1 {
             let keys = &cx.config.component_keys.history_picker;
             surface.set_stringn(
