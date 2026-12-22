@@ -1,4 +1,4 @@
-//! Register commands, event hooks, and pickers in a setup function exported with [`export!`].
+//! Register commands, motions, event hooks, and pickers in a setup function exported with [`export!`].
 //! Each callback receives only the operations available to it.
 //!
 //! The crate version matches the WIT interface. Check `ms --health --summary` for
@@ -11,6 +11,7 @@ mod diagnostics;
 mod document;
 mod event;
 mod language;
+pub mod motion;
 mod picker;
 mod plugin;
 mod process;

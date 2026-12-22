@@ -4,12 +4,12 @@ use crate::{CommandContext, Page, PickerAction, Plugin, Result};
 
 pub mod bindings {
     wit_bindgen::generate!({
-        world: "plugin",
+        world: "motion-plugin",
         pub_export_macro: true,
     });
 }
 
-use bindings::exports::mitos::plugin::callbacks;
+use bindings::exports::mitos::plugin::{callbacks, motions};
 
 thread_local! {
     static REGISTRY: RefCell<Plugin> = RefCell::new(Plugin::default());
@@ -62,5 +62,16 @@ impl<T: Setup> callbacks::Guest for Component<T> {
         id: String,
     ) -> Result<Option<PickerAction>> {
         REGISTRY.with_borrow_mut(|editor| editor.accept_picker(&provider, &args, &id))
+    }
+}
+
+impl<T: Setup> motions::Guest for Component<T> {
+    fn step(
+        name: String,
+        view: motions::Viewport,
+        query: String,
+        input: motions::Key,
+    ) -> Result<motions::Outcome> {
+        REGISTRY.with_borrow_mut(|editor| editor.step(&name, &view, query, input))
     }
 }

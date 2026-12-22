@@ -41,8 +41,8 @@ use package::Package;
 pub use package::{PackageLoader, PreparedPackage, PreparedPlugins};
 pub use runtime::ui::PromptRequest;
 pub use runtime::{
-    CommandOptions, JobEvent, OutputMode, ProcessOptions, ProcessOutput, Severity, SyntaxNode,
-    SyntaxTag, TextRange,
+    CommandOptions, Edge, JobEvent, Key, LineMotion, Outcome, OutputMode, ProcessOptions,
+    ProcessOutput, Severity, SyntaxNode, SyntaxTag, TextRange, Viewport,
 };
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 pub use tool::{BackgroundProcess, JobHost, JobReader, RunProcess};
@@ -89,6 +89,20 @@ pub struct Command {
     pub optional: Vec<Argument>,
     pub flags: Vec<(String, bool)>,
     pub variadic: bool,
+    pub motion: Option<Motion>,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct Motion {
+    pub multi_selection: Option<CharMotion>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum CharMotion {
+    Forward,
+    Backward,
+    ForwardTill,
+    BackwardTill,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -363,6 +377,10 @@ impl Plugins {
         options: CommandOptions,
     ) -> Result<Invocation> {
         let command = self.commands.get(name).context("unknown plugin command")?;
+        ensure!(
+            command.motion.is_none(),
+            "plugin motion requires an interactive invocation"
+        );
         let (min, max) = command.positionals();
         ensure!(
             args.len() >= min && max.is_none_or(|max| args.len() <= max),
@@ -410,6 +428,12 @@ impl Plugins {
         let mut call = self.prepare_invocation(name, Vec::new(), CommandOptions::EMPTY, None)?;
         call.response = Some((handler, value));
         Ok(call)
+    }
+
+    pub fn prepare_motion(&self, name: &str) -> Result<Invocation> {
+        let command = self.commands.get(name).context("unknown plugin motion")?;
+        ensure!(command.motion.is_some(), "this command is not a motion");
+        self.prepare_invocation(name, Vec::new(), CommandOptions::EMPTY, None)
     }
 
     pub fn prepare_hook(&self, name: &str, event: PluginEvent) -> Result<Invocation> {
@@ -505,6 +529,22 @@ impl Invocation {
             runtime.execute(&self.name, &self.args, &self.options, self.event, context)
         });
         self.complete(output)
+    }
+
+    pub fn run_motion(self, view: &Viewport, query: &str, key: Key) -> Completion<Outcome> {
+        let result = self
+            .package
+            .call(|runtime| runtime.step(&self.name, view, query, key))
+            .and_then(|outcome| {
+                if let Outcome::Preview(preview) = &outcome {
+                    ensure!(
+                        preview.query.len() <= 64 && preview.labels.len() <= 128,
+                        "plugin motion preview exceeds its limits"
+                    );
+                }
+                Ok(outcome)
+            });
+        self.complete(result)
     }
 
     fn complete<T>(self, result: Result<T>) -> Completion<T> {

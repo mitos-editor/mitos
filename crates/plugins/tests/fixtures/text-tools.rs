@@ -1,4 +1,5 @@
 use mitos_plugin::{
+    motion::{CharMotion, Edge, Jump, Key, Label, LineMotion, Outcome, Preview},
     CommandContext, Completion, Diagnostic, DocumentContext, Event, OutputMode, Page, PickerAction,
     PickerItem, PickerTone, Plugin, ProcessOptions, Result, TextEdit,
 };
@@ -30,6 +31,27 @@ fn init(editor: &mut Plugin) {
             Ok(())
         },
     );
+    editor
+        .motion("next", "Label the next character.", |view, query, key| {
+            let position = view.cursor + 1;
+            let label = *view.alphabet.first().ok_or("missing jump label")?;
+            Ok(match key {
+                Key::Enter => Outcome::Line(LineMotion::EndWithNewline),
+                Key::Character('n') if query.is_empty() => Outcome::Preview(Preview {
+                    query: "next".into(),
+                    labels: vec![Label {
+                        position,
+                        character: label,
+                    }],
+                }),
+                Key::Character(ch) if query == "next" && ch == label => Outcome::Jump(Jump {
+                    position,
+                    edge: Edge::At,
+                }),
+                _ => Outcome::Cancel,
+            })
+        })
+        .multi_selection(CharMotion::Forward);
     let brackets = (String::from("["), String::from("]"));
     editor
         .command(

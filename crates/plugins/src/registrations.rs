@@ -4,7 +4,10 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use anyhow::{ensure, Result};
 
-use crate::{runtime::catalog_bindings as bindings, valid_identifier, Command, Hook, PluginEvent};
+use crate::{
+    runtime::catalog_bindings as bindings, valid_identifier, CharMotion, Command, Hook, Motion,
+    PluginEvent,
+};
 
 const MAX_REGISTRATION_BYTES: usize = 64 * 1024;
 const MAX_REGISTRATIONS: usize = 256;
@@ -63,6 +66,7 @@ impl Registrations {
 
     pub fn register(&mut self, spec: bindings::Command) -> Result<()> {
         let command = Command {
+            motion: None,
             rules: crate::CommandRules {
                 action: spec.action,
                 prompt: spec.prompt,
@@ -83,9 +87,34 @@ impl Registrations {
                 .map(|flag| (flag.name, flag.takes_value))
                 .collect(),
         };
-        let bytes = validate_command(&spec.name, &command)?;
-        self.check_entry(&spec.name, bytes)?;
-        self.commands.insert(spec.name, Arc::new(command));
+        self.insert_command(spec.name, command)
+    }
+
+    pub fn register_motion(&mut self, spec: bindings::Motion) -> Result<()> {
+        let multi_selection = spec.multi_selection.map(|motion| match motion {
+            bindings::CharMotion::Forward => CharMotion::Forward,
+            bindings::CharMotion::Backward => CharMotion::Backward,
+            bindings::CharMotion::ForwardTill => CharMotion::ForwardTill,
+            bindings::CharMotion::BackwardTill => CharMotion::BackwardTill,
+        });
+        self.insert_command(
+            spec.name,
+            Command {
+                description: spec.description,
+                required: Vec::new(),
+                optional: Vec::new(),
+                flags: Vec::new(),
+                variadic: false,
+                rules: crate::CommandRules::default(),
+                motion: Some(Motion { multi_selection }),
+            },
+        )
+    }
+
+    fn insert_command(&mut self, name: String, command: Command) -> Result<()> {
+        let bytes = validate_command(&name, &command)?;
+        self.check_entry(&name, bytes)?;
+        self.commands.insert(name, Arc::new(command));
         Ok(())
     }
 

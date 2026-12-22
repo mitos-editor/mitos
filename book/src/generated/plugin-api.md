@@ -9,9 +9,17 @@ The Rust SDK does this for you.
 | --- | --- |
 | [`registry`](#registry), [`editor`](#editor), [`process`](#process), [`syntax`](#syntax), [`ui`](#ui) | [`callbacks`](#callbacks) |
 
+Use the `motion-plugin` world from `mitos:plugin@0.2.0`.
+
+Use this world for a component that adds interactive motions.
+
+| Provided by Mitos | Implemented by the plugin |
+| --- | --- |
+| [`registry`](#registry), [`editor`](#editor), [`process`](#process), [`syntax`](#syntax), [`ui`](#ui) | [`motions`](#motions), [`callbacks`](#callbacks) |
+
 ## `registry`
 
-Register commands and hooks during `setup`.
+Register commands, motions, and hooks during `setup`.
 
 <details class="plugin-api-entry">
 <summary>
@@ -53,6 +61,23 @@ register-provider: func(slot: u32, language: string, kind: provider-kind);
 
 ```wit
 register-hook: func(spec: hook);
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `registry.register-motion` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Register a motion. Its name must be unique among the package's registrations.
+
+```wit
+register-motion: func(spec: motion);
 ```
 
 </div>
@@ -226,6 +251,55 @@ record hook {
 | `name` | The hook name appears as the source of its diagnostics. Use the same naming rules as for commands. |
 | `events` | The events that trigger the callback. List at least one event and list each event once. |
 | `language` | Only deliver document events for this language. Omit for all languages. |
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `registry.char-motion` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Built-in character motions Mitos can use when more than one selection is active.
+
+```wit
+enum char-motion {
+  forward,
+  backward,
+  forward-till,
+  backward-till,
+}
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `registry.motion` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+The name, description, and optional fallback for an interactive motion.
+
+```wit
+record motion {
+  name: string,
+  description: string,
+  multi-selection: option<char-motion>,
+}
+```
+
+| Field | Description |
+| --- | --- |
+| `name` | The unqualified name. Use the same naming rules as for commands. |
+| `description` | A short, nonempty description shown in command help and the palette. |
+| `multi-selection` | Which built-in character motion to use with multiple selections. |
 
 </div>
 </details>
@@ -1730,6 +1804,224 @@ record command-options {
   register: option<char>,
 }
 ```
+
+</div>
+</details>
+
+## `motions`
+
+Callbacks for motions that respond to a sequence of keys.
+
+<details class="plugin-api-entry">
+<summary>
+
+### `motions.step` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Handle one key for the registered motion. Mitos passes the current query, initially empty.
+
+```wit
+step: func(name: string, view: viewport, query: string, input: key) -> result<outcome, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `motions.key` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+A key accepted by an interactive motion. A character is a Unicode scalar value.
+
+```wit
+variant key {
+  character(char),
+  backspace,
+  enter,
+}
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `motions.viewport` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+The visible portion of the document when the motion started.
+
+```wit
+record viewport {
+  offset: u32,
+  text: string,
+  cursor: u32,
+  alphabet: list<char>,
+}
+```
+
+| Field | Description |
+| --- | --- |
+| `offset` | The zero-based document character offset where the visible text starts. |
+| `text` | The visible document text. |
+| `cursor` | The cursor as a zero-based document character offset. |
+| `alphabet` | Unicode characters the plugin can use as jump labels. |
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `motions.label` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+A jump label to display in the visible text.
+
+```wit
+record label {
+  position: u32,
+  character: char,
+}
+```
+
+| Field | Description |
+| --- | --- |
+| `position` | A zero-based document character offset inside the viewport. |
+| `character` | A printable Unicode scalar value to display as the label. |
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `motions.preview` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+The current query and the jump labels to display as the user types.
+
+```wit
+record preview {
+  query: string,
+  labels: list<label>,
+}
+```
+
+| Field | Description |
+| --- | --- |
+| `query` | The query passed to the next call to `step` (up to 64 bytes). |
+| `labels` | Up to 128 labels to display until the next preview or the end of the motion. |
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `motions.edge` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Which grapheme boundary to use around a jump position.
+
+```wit
+enum edge {
+  before,
+  at,
+  after,
+}
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `motions.jump` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+A jump to a position inside the viewport.
+
+```wit
+record jump {
+  position: u32,
+  edge: edge,
+}
+```
+
+| Field | Description |
+| --- | --- |
+| `position` | The target as a zero-based document character offset. |
+| `edge` | Where to move relative to the target. |
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `motions.line-motion` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Built-in motions that extend the selection to a position on the current line.
+
+```wit
+enum line-motion {
+  start,
+  first-nonblank,
+  end,
+  end-with-newline,
+}
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `motions.outcome` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+The plugin's response to a key.
+
+```wit
+variant outcome {
+  preview(preview),
+  jump(jump),
+  line(line-motion),
+  cancel,
+}
+```
+
+| Case | Description |
+| --- | --- |
+| `preview` | Update the query and labels, then wait for another key. |
+| `jump` | Apply the jump and finish the motion. |
+| `line` | Run a built-in line motion and finish. |
+| `cancel` | Finish without moving the selection. |
 
 </div>
 </details>

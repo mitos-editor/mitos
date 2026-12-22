@@ -83,6 +83,29 @@ impl Editor {
         self.plugins.registry.commands()
     }
 
+    /// A motion ends when its document, selection, view or plugin changes.
+    pub fn plugin_motion_target(&mut self, name: &str) -> super::request::CommandTarget {
+        let (_, doc) = current_ref!(self);
+        let cancel = self
+            .plugins
+            .jobs
+            .entry(name.to_owned())
+            .or_default()
+            .restart(doc.workspace_root(), &self.workspace_trust);
+        super::request::CommandTarget::capture(self, cancel)
+    }
+
+    pub fn prepare_plugin_motion(&self, name: &str) -> Result<plugins::Invocation> {
+        self.plugins.registry.prepare_motion(name)
+    }
+
+    pub fn finish_plugin_motion(
+        &self,
+        completed: plugins::Completion<plugins::Outcome>,
+    ) -> Result<Option<plugins::Outcome>> {
+        self.plugins.registry.finish(completed).transpose()
+    }
+
     fn plugin_hooks(&self) -> &Hooks {
         self.plugins.registry.hooks()
     }
