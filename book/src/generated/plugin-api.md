@@ -1404,6 +1404,23 @@ Open a picker after a command succeeds.
 <details class="plugin-api-entry">
 <summary>
 
+### `ui.request-prompt` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Input appends one argument. Confirmation passes the arguments unchanged.
+
+```wit
+request-prompt: func(request: prompt-request) -> result<_, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `ui.picker-layout` {.plugin-api-symbol}
 
 </summary>
@@ -1479,6 +1496,28 @@ Open a searchable picker. Call this at most once from a command callback.
 
 ```wit
 open-picker: func(spec: picker-spec) -> result<_, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `ui.prompt-request` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Prompt after a command succeeds, then run a command in the same plugin.
+
+```wit
+record prompt-request {
+  label: string,
+  confirm: bool,
+  command: string,
+  args: list<string>,
+}
 ```
 
 </div>

@@ -39,6 +39,7 @@ pub use language::{DocumentFeatures, Provider, ProviderKind, ProviderOutput, Pro
 pub use manifest::{discover, installed_names, Discovery, InstalledComponent};
 use package::Package;
 pub use package::{PackageLoader, PreparedPackage, PreparedPlugins};
+pub use runtime::ui::PromptRequest;
 pub use runtime::{
     CommandOptions, JobEvent, OutputMode, ProcessOptions, ProcessOutput, Severity, SyntaxNode,
     SyntaxTag, TextRange,
@@ -174,6 +175,7 @@ pub enum DocumentEffect {
 /// Effects staged by a successful callback for the editor to apply.
 #[derive(Default)]
 pub struct CommandOutput {
+    pub prompt: Option<PromptRequest>,
     pub decorations: Option<Vec<Decoration>>,
     pub status: Option<String>,
     pub document: Option<DocumentEffect>,

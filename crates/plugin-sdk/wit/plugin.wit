@@ -369,6 +369,17 @@ interface syntax {
 
 /// Open a picker after a command succeeds.
 interface ui {
+    /// Prompt after a command succeeds, then run a command in the same plugin.
+    record prompt-request {
+        label: string,
+        confirm: bool,
+        command: string,
+        args: list<string>,
+    }
+    /// Input appends one argument. Confirmation passes the arguments unchanged.
+    request-prompt: func(request:prompt-request)->result<_,string>;
+
+
     /// What a secondary label communicates. Mitos picks the colour from the editor theme.
     enum picker-tone {
         neutral,

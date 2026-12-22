@@ -140,6 +140,17 @@ pub(super) fn execute(
     complete: super::command_line::Continuation,
 ) -> anyhow::Result<Option<crate::compositor::Callback>> {
     let args: Vec<_> = args.into_iter().map(std::borrow::Cow::into_owned).collect();
+    dispatch(cx, name, args, options, complete, None)
+}
+
+fn dispatch(
+    cx: &mut crate::compositor::Context,
+    name: String,
+    args: Vec<String>,
+    options: plugins::CommandOptions,
+    complete: super::command_line::Continuation,
+    prompt: Option<(String, bool)>,
+) -> anyhow::Result<Option<crate::compositor::Callback>> {
     let command = cx
         .editor
         .plugin_commands()
@@ -150,10 +161,12 @@ pub(super) fn execute(
         cx.editor.plugin_command_available(&command),
         "'{name}' is unavailable here"
     );
-    let confirm = command.rules.confirm;
-    if let Some(label) = command.rules.prompt.clone()
-        && (confirm || args.len() == command.required.len())
-    {
+    let prompt = prompt.or_else(|| {
+        let confirm = command.rules.confirm;
+        let label = command.rules.prompt.as_ref()?;
+        (confirm || args.len() == command.required.len()).then(|| (label.clone(), confirm))
+    });
+    if let Some((label, confirm)) = prompt {
         use crate::ui::{completers, Prompt, PromptEvent};
         // A prompt waits for input. It must not keep command expansion busy.
         let mut controller = event::TaskController::new();
@@ -227,6 +240,21 @@ fn run(
             };
             match cx.editor.finish_plugin_command(finished) {
                 Ok(Some(outcome)) => {
+                    if let Some(request) = outcome.prompt {
+                        match dispatch(
+                            cx,
+                            request.command,
+                            request.args,
+                            plugins::CommandOptions::EMPTY,
+                            complete,
+                            Some((request.label, request.confirm)),
+                        ) {
+                            Ok(Some(callback)) => callback(compositor, cx),
+                            Ok(None) => (),
+                            Err(error) => cx.editor.set_error(|| error.to_string()),
+                        }
+                        return;
+                    }
                     if let Some(picker) = outcome.picker {
                         picker::open(compositor, cx, picker);
                     }
