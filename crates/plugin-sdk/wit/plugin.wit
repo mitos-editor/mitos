@@ -32,7 +32,7 @@ interface registry {
 
     /// Each provider has a private slot within this plugin.
     enum provider-kind {
-        hover, links, text-objects,
+        formatter, hover, links, text-objects,
     }
     register-provider: func(slot: u32, language: string, kind: provider-kind);
 
@@ -449,6 +449,7 @@ interface callbacks {
 
     /// Return only the result for this provider.
     variant contribution {
+        formatted(string),
         hover(option<string>),
         links(list<document-link>),
         objects(tuple<char, list<text-object>>),

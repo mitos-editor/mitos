@@ -195,6 +195,7 @@ Each provider has a private slot within this plugin.
 
 ```wit
 enum provider-kind {
+  formatter,
   hover,
   links,
   text-objects,
@@ -1758,6 +1759,7 @@ Return only the result for this provider.
 
 ```wit
 variant contribution {
+  formatted(string),
   hover(option<string>),
   links(list<document-link>),
   objects(tuple<char, list<text-object>>),

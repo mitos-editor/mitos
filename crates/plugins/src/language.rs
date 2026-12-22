@@ -21,6 +21,7 @@ pub enum DocumentFeatures {
 }
 
 pub enum ProviderOutput {
+    Formatted(String),
     Hover(Option<String>),
     Document(DocumentFeatures),
 }
@@ -85,6 +86,10 @@ impl Execution {
     ) -> Result<ProviderOutput> {
         use ProviderKind as K;
         match (kind, value) {
+            (K::Formatter, Contribution::Formatted(text)) => {
+                ensure!(text.len() <= MAX_TEXT_BYTES, "formatted text too large");
+                Ok(ProviderOutput::Formatted(text))
+            }
             (K::Hover, Contribution::Hover(text)) => {
                 ensure!(
                     text.as_ref().is_none_or(|t| t.len() <= MAX_TEXT_BYTES

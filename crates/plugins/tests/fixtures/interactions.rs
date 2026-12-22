@@ -2,6 +2,7 @@ use mitos_plugin::Plugin;
 
 fn setup(editor: &mut Plugin) {
     use mitos_plugin::{DocumentLink, TextObject};
+    editor.formatter("markdown", |text| Ok(text.to_uppercase()));
     editor.document_links("markdown", |ctx| {
         Ok(if ctx.line(0)?.starts_with("(abc)") {
             vec![DocumentLink::new(1..4, "https://mitos.dev")]

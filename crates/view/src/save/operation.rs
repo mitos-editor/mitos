@@ -187,7 +187,8 @@ impl SaveOperation {
         if self.request.auto_format
             && let Some(format) = doc.auto_format_for_view(editor, self.request.origin)
         {
-            let snapshot = Box::new(FormatSnapshot::new(editor, doc, format.server));
+            let mut snapshot = Box::new(FormatSnapshot::new(editor, doc, format.server));
+            snapshot.bind_formatter(editor, format.plugin);
             return Ok(self.pending(async move {
                 let result = format.future.await;
                 Ok(CompletedStage::Formatting { snapshot, result })
