@@ -69,6 +69,7 @@ impl CommandOptions {
 #[derive(Clone, PartialEq, Eq, Default)]
 pub struct CommandRules {
     pub no_args: bool,
+    pub formatter: bool,
     pub action: Option<String>,
     pub prompt: Option<String>,
     pub confirm: bool,
@@ -333,6 +334,36 @@ impl Plugins {
     /// or editor is busy.
     pub fn prepare(&self, name: &str, args: Vec<String>) -> Result<Invocation> {
         self.prepare_command(name, args, CommandOptions::EMPTY)
+    }
+
+    /// Queue behind an in-flight hook from this package without blocking the editor.
+    pub fn format(
+        &self,
+        name: &str,
+        context: ExecutionContext,
+    ) -> impl std::future::Future<Output = Result<editor_core::Transaction>> + Send + use<> {
+        let request = name
+            .split_once('.')
+            .and_then(|(id, handler)| Some((self.packages.get(id)?.clone(), handler.to_owned())));
+        let registered = self.commands.get(name).is_some_and(|c| c.rules.formatter);
+        let workers = self.runner.available.clone();
+        async move {
+            ensure!(registered, "unknown formatter");
+            let (package, name) = request.context("unknown formatter package")?;
+            let package_slot = package.available.clone().acquire_owned().await?;
+            let worker = workers.acquire_owned().await?;
+            tokio::task::spawn_blocking(move || {
+                let _slots = (package_slot, worker);
+                let output = package.call(|runtime| {
+                    runtime.execute(&name, &[], &CommandOptions::EMPTY, None, context)
+                })?;
+                let Some(DocumentEffect::Edit(edit)) = output.document else {
+                    anyhow::bail!("formatter did not return edits")
+                };
+                Ok(edit)
+            })
+            .await?
+        }
     }
 
     pub fn prepare_command(

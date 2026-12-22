@@ -187,6 +187,7 @@ impl Plugin {
                 },
                 registry::CommandRules {
                     no_args: false,
+                    formatter: false,
                     action: None,
                     prompt: None,
                     confirm: false,
@@ -202,6 +203,28 @@ impl Plugin {
             Box::new(handler),
         ));
         &mut self.commands.last_mut().unwrap().0
+    }
+
+    /// Register a formatting command for both explicit formatting and format on save.
+    pub fn formatter(
+        &mut self,
+        name: &str,
+        language: &str,
+        mut format: impl FnMut(&str) -> Result<String> + 'static,
+    ) -> &mut Command {
+        let command = self
+            .command(name, &format!("Format {language}"), move |ctx, _| {
+                let text = ctx.buffer_text()?;
+                let formatted = format(&text)?;
+                ctx.edit(&[crate::TextEdit::new(
+                    0..text.chars().count() as u32,
+                    formatted,
+                )])
+            })
+            .no_args()
+            .language(language);
+        command.1.formatter = true;
+        command
     }
 
     /// Refresh language features on open and edit. Mitos drops stale results.

@@ -1,6 +1,8 @@
 use mitos_plugin::Plugin;
 
 fn setup(editor: &mut Plugin) {
+    editor.formatter("upper", "markdown", |text| Ok(text.to_uppercase()));
+
     editor.command("describe", "Describe an object", |ctx, _| {
         use mitos_plugin::LanguageFeature as Feature;
         ctx.set_language_features(&[

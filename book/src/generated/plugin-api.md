@@ -284,6 +284,7 @@ Optional rules for the command just registered. Aliases stay in the same package
 ```wit
 record command-rules {
   no-args: bool,
+  formatter: bool,
   action: option<string>,
   prompt: option<string>,
   confirm: bool,
@@ -299,6 +300,7 @@ record command-rules {
 
 | Field | Description |
 | --- | --- |
+| `formatter` | Use this zero-argument edit command as a formatter for its language. |
 | `action` | Offer this command in the code action menu. |
 | `prompt` | Ask for one argument or for confirmation before starting the command. |
 

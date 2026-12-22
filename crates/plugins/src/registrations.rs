@@ -81,6 +81,15 @@ impl Registrations {
             rules.prompt.is_none() || rules.confirm || cmd.optional.len() == 1,
             "a prompt needs one optional argument"
         );
+        ensure!(
+            !rules.formatter
+                || (rules.no_args
+                    && rules.language.is_some()
+                    && rules.prompt.is_none()
+                    && !rules.selection
+                    && rules.filename.is_none()),
+            "a formatter needs a language and no arguments"
+        );
         for alias in &rules.aliases {
             validate_name(alias)?;
         }
@@ -129,6 +138,7 @@ impl Registrations {
         }
         cmd.rules = crate::CommandRules {
             no_args: rules.no_args,
+            formatter: rules.formatter,
             action: rules.action,
             prompt: rules.prompt,
             confirm: rules.confirm,

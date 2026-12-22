@@ -77,6 +77,44 @@ impl State {
 }
 
 impl Editor {
+    pub(crate) fn plugin_formatter(
+        &self,
+        doc: &crate::Document,
+        text: editor_core::Rope,
+    ) -> Option<(
+        String,
+        impl std::future::Future<Output = Result<editor_core::Transaction>> + Send + use<>,
+    )> {
+        let language = doc.language_name()?;
+        let (name, _) = self.plugin_commands().iter().find(|(_, cmd)| {
+            cmd.rules.formatter && cmd.rules.language.as_deref() == Some(language)
+        })?;
+        let (id, _) = name.split_once('.')?;
+        let context = plugins::ExecutionContext {
+            settings: self.config().plugin_settings.get(id).cloned(),
+            workspace: doc.workspace_root().to_str().map(str::to_owned),
+            workspace_trusted: false,
+            run_process: Box::new(|_, _, _| {
+                anyhow::bail!("formatters can only transform the supplied text")
+            }),
+            document: Some(plugins::DocumentContext {
+                text,
+                selection: Some(editor_core::Selection::point(0)),
+                mode: None,
+                syntax: None,
+                language: Some(language.into()),
+                modified: doc.is_modified(),
+                binary: doc.is_binary(),
+                file_name: doc
+                    .path()
+                    .and_then(|p| p.file_name()?.to_str())
+                    .map(str::to_owned),
+                path: doc.path().and_then(Path::to_str).map(str::to_owned),
+            }),
+        };
+        Some((name.clone(), self.plugins.registry.format(name, context)))
+    }
+
     /// The live command catalog used by frontends for discovery and completion.
     pub fn plugin_commands(&self) -> &Commands {
         self.plugins.registry.commands()

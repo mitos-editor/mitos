@@ -18,6 +18,7 @@ use crate::{callbacks::EditorCallbackSender, Document, DocumentId, Editor, ViewI
 
 /// The document and formatter configuration used to compute a formatting result.
 pub(crate) struct FormatSnapshot {
+    plugin: Option<(String, Arc<plugins::Command>)>,
     document: DocumentId,
     buffer: buffer::Snapshot,
     uri: Option<Uri>,
@@ -30,6 +31,7 @@ pub(crate) struct FormatSnapshot {
 impl FormatSnapshot {
     pub(crate) fn new(editor: &Editor, doc: &Document, server: Option<LanguageServerId>) -> Self {
         Self {
+            plugin: None,
             document: doc.id(),
             buffer: doc.snapshot(),
             uri: doc.uri(),
@@ -42,8 +44,19 @@ impl FormatSnapshot {
         }
     }
 
+    pub(crate) fn bind_formatter(&mut self, editor: &Editor, plugin: Option<String>) {
+        self.plugin = plugin
+            .and_then(|name| Some((name.clone(), editor.plugin_commands().get(&name)?.clone())));
+    }
+
     pub(crate) fn is_current(&self, editor: &Editor, doc: &Document) -> bool {
         self.document == doc.id()
+            && self.plugin.as_ref().is_none_or(|(name, cmd)| {
+                editor
+                    .plugin_commands()
+                    .get(name)
+                    .is_some_and(|current| Arc::ptr_eq(cmd, current))
+            })
             && self.owner.same_destination(editor.callback_sender())
             && self.buffer.is_current(&doc.buffer)
             && doc.uri() == self.uri
@@ -184,6 +197,7 @@ pub fn prepare_document(editor: &Editor, view: ViewId) -> anyhow::Result<Formatt
             "A formatter isn't available, and no language server provides formatting capabilities",
         )?;
     target.snapshot.server = format.server;
+    target.snapshot.bind_formatter(editor, format.plugin);
     Ok(FormattingTask {
         target,
         future: async move { Ok(Some(format.future.await?)) }.boxed(),

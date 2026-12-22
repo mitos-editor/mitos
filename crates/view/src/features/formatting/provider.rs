@@ -16,6 +16,7 @@ use crate::{
 
 /// The selected provider travels with its request so publication can validate it.
 pub(crate) struct PreparedFormat {
+    pub plugin: Option<String>,
     pub server: Option<LanguageServerId>,
     pub future: BoxFuture<'static, Result<Transaction, FormatterError>>,
 }
@@ -150,6 +151,7 @@ impl Document {
                 Ok(text_diff::compare_ropes(&text, &Rope::from(str)))
             };
             return Some(PreparedFormat {
+                plugin: None,
                 server: None,
                 future: async move {
                     tokio::time::timeout(std::time::Duration::from_secs(timeout), formatting_future)
@@ -159,6 +161,26 @@ impl Document {
                 .boxed(),
             });
         };
+
+        // An explicitly configured external formatter has priority over plugin defaults.
+        if let Some((name, request)) = editor.plugin_formatter(self, text.clone()) {
+            return Some(PreparedFormat {
+                plugin: Some(name),
+                server: None,
+                future: async move {
+                    let edit = tokio::time::timeout(std::time::Duration::from_secs(10), request)
+                        .await
+                        .map_err(|_| FormatterError::Timeout(10))?
+                        .map_err(|error| FormatterError::Plugin(error.to_string()))?;
+                    let mut formatted = text.clone();
+                    if !edit.apply(&mut formatted) {
+                        return Err(FormatterError::Plugin("invalid edit".into()));
+                    }
+                    Ok(text_diff::compare_ropes(&text, &formatted))
+                }
+                .boxed(),
+            });
+        }
 
         // finds first language server that supports formatting and then formats
         let language_server = self
@@ -188,6 +210,7 @@ impl Document {
             .map_err(FormatterError::InvalidEdits)
         };
         Some(PreparedFormat {
+            plugin: None,
             server: Some(language_server.id()),
             future: fut.boxed(),
         })
@@ -196,6 +219,8 @@ impl Document {
 
 #[derive(Clone, Debug, thiserror::Error)]
 pub enum FormatterError {
+    #[error("Plugin formatter failed: {0}")]
+    Plugin(String),
     #[error("Language server '{server}' failed to format: {error}")]
     LanguageServer {
         server: String,

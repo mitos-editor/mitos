@@ -189,6 +189,22 @@ busy. Document hooks can read the focused selection. A `DocumentClose`
 hook can still read the final text. Use `on_config_change` to refresh
 settings and `on_workspace_close` when switching to another workspace.
 
+## Formatting
+
+Register a formatter for a language to use it with `:format` and format on
+save. Return the formatted text or an error. For example, this formatter
+turns tabs into four spaces.
+
+```rust,ignore
+editor.formatter("expand-tabs", "markdown", |text| {
+    Ok(text.replace('\\t', "    "))
+});
+```
+
+An external formatter configured for the language takes priority. Mitos
+then tries the first matching plugin in command name order, followed by
+the language server. Plugin formatters run on the text in memory.
+
 ## Language features
 
 Use `editor.language_features` to supply information for the current text.
