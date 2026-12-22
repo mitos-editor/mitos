@@ -12,6 +12,8 @@ use crate::Editor;
 use plugins::{Commands, Hooks, Plugins};
 
 mod background;
+mod decorations;
+pub(crate) use decorations::Decorations;
 mod development;
 mod diagnostics;
 mod events;
@@ -137,6 +139,10 @@ impl Editor {
             .jobs
             .retain(|name, _| !plugins::belongs_to_package(name, &id));
         self.clear_plugin_diagnostics(Some(package.id()));
+        for doc in self.documents_mut() {
+            doc.plugin_decorations
+                .retain(|name, _| !plugins::belongs_to_package(name, &id));
+        }
         self.plugins.registry.replace_package(package);
         self.queue_workspace_plugin_hooks(Some(&id));
         self.queue_open_documents(Some(&id));
@@ -150,6 +156,9 @@ impl Editor {
         self.plugins.picker = None;
         self.plugins.jobs.clear();
         self.clear_plugin_diagnostics(None);
+        for doc in self.documents_mut() {
+            doc.plugin_decorations.clear();
+        }
         self.plugins.registry.replace_with(plugins);
         self.queue_workspace_plugin_hooks(None);
         self.queue_open_documents(None);

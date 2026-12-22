@@ -13,6 +13,8 @@ use crate::{
     MAX_STATUS_BYTES, MAX_TEXT_BYTES,
 };
 
+pub use api::{Decoration, DecorationKind};
+
 const MAX_DIAGNOSTICS: usize = 256;
 const MAX_BACKGROUND_PROCESSES: usize = 4;
 
@@ -378,6 +380,50 @@ impl Execution {
     }
 
     /// Validate the whole replacement batch before changing the pending findings.
+    pub fn set_decorations(&mut self, items: Vec<Decoration>) -> Result<()> {
+        let doc = self.document_text()?;
+        ensure!(items.len() <= 1024, "too many plugin decorations");
+        let mut bytes = 0;
+        for item in &items {
+            let start = item.span.start as usize;
+            let end = item.span.end as usize;
+            ensure!(
+                start <= end
+                    && end <= doc.len_chars()
+                    && editor_core::graphemes::ensure_grapheme_boundary_prev(doc, start) == start
+                    && editor_core::graphemes::ensure_grapheme_boundary_prev(doc, end) == end,
+                "invalid decoration range"
+            );
+            ensure!(
+                !item.scope.is_empty()
+                    && item.scope.len() <= 128
+                    && !item.scope.contains(char::is_control)
+                    && !item.text.contains(char::is_control),
+                "invalid decoration text or scope"
+            );
+            match item.kind {
+                DecorationKind::Highlight => ensure!(
+                    start < end && item.text.is_empty(),
+                    "expected a nonempty highlight range"
+                ),
+                DecorationKind::VirtualText => ensure!(
+                    start == end && !item.text.is_empty(),
+                    "expected inline text at a single offset"
+                ),
+                DecorationKind::Gutter => ensure!(
+                    start == end
+                        && item.text.chars().count() == 1
+                        && editor_core::graphemes::grapheme_width(&item.text) == 1,
+                    "expected one gutter cell"
+                ),
+            }
+            bytes += item.text.len() + item.scope.len();
+            ensure!(bytes <= 64 * 1024, "decoration text exceeds 64 KiB");
+        }
+        self.output.decorations = Some(items);
+        Ok(())
+    }
+
     pub fn set_diagnostics(&mut self, findings: Vec<Diagnostic>) -> Result<()> {
         let doc = self
             .context

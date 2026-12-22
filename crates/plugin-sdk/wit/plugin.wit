@@ -116,6 +116,17 @@ interface editor {
         file-name: option<string>,
     }
 
+    /// A range highlight, inline text before an offset, or a marker on its line.
+    enum decoration-kind { highlight, virtual-text, gutter }
+    record decoration {
+        kind: decoration-kind,
+        span: range,
+        scope: string,
+        text: string,
+    }
+    /// Replace this callback's decorations for this document. An empty list clears them.
+    set-decorations: func(items:list<decoration>)->result<_,string>;
+
     /// How Mitos presents a diagnostic.
     enum severity {
         /// A failure that needs attention.

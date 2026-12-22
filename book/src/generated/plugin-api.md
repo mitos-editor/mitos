@@ -364,6 +364,23 @@ storage-set: func(scope: storage-scope, key: string, value: option<string>) -> r
 <details class="plugin-api-entry">
 <summary>
 
+### `editor.set-decorations` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Replace this callback's decorations for this document. An empty list clears them.
+
+```wit
+set-decorations: func(items: list<decoration>) -> result<_, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `editor.get-selection` {.plugin-api-symbol}
 
 </summary>
@@ -748,6 +765,27 @@ record buffer-metadata {
 <details class="plugin-api-entry">
 <summary>
 
+### `editor.decoration-kind` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+A range highlight, inline text before an offset, or a marker on its line.
+
+```wit
+enum decoration-kind {
+  highlight,
+  virtual-text,
+  gutter,
+}
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `editor.severity` {.plugin-api-symbol}
 
 </summary>
@@ -795,6 +833,26 @@ record range {
 | --- | --- |
 | `start` | Zero-based character offset of the first character. |
 | `end` | Zero-based character offset just past the last character. |
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `editor.decoration` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+```wit
+record decoration {
+  kind: decoration-kind,
+  span: range,
+  scope: string,
+  text: string,
+}
+```
 
 </div>
 </details>

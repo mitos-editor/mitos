@@ -595,6 +595,9 @@ impl View {
         let mut text_annotations = TextAnnotations::default();
         text_annotations.set_conceals(doc.folded_ranges(self.id));
         doc.annotate_conflicts(theme, &mut text_annotations);
+        if doc.is_live() {
+            doc.source().annotate_plugins(theme, &mut text_annotations);
+        }
 
         if let Some(labels) = doc.jump_labels(self.id) {
             let style = theme.and_then(|t| t.find_highlight("ui.virtual.jump-label"));

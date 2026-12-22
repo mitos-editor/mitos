@@ -31,7 +31,7 @@ pub use archive::{
     Release,
 };
 pub use assets::Assets;
-pub use context::{DocumentContext, ExecutionContext, SyntaxProvider};
+pub use context::{Decoration, DecorationKind, DocumentContext, ExecutionContext, SyntaxProvider};
 pub use development::{DevelopmentBuild, BUILD_OUTPUT_LIMIT};
 pub use diagnostics::{BufferFinding, FileFinding};
 pub use manifest::{discover, installed_names, Discovery, InstalledComponent};
@@ -170,6 +170,7 @@ pub enum DocumentEffect {
 /// Effects staged by a successful callback for the editor to apply.
 #[derive(Default)]
 pub struct CommandOutput {
+    pub decorations: Option<Vec<Decoration>>,
     pub status: Option<String>,
     pub document: Option<DocumentEffect>,
     pub background_processes: Vec<BackgroundProcess>,
