@@ -62,7 +62,12 @@ pub(crate) fn register_hooks(events: &event::EventHub) -> Changes {
         Ok(())
     });
 
+    event::register_hook!(events => move |event: &mut crate::events::DocumentLanguageDidChange<'_>| {
+        event.editor.refresh_plugin_providers(event.doc,None);
+        Ok(())
+    });
     event::register_hook!(events => move |event: &mut DocumentDidOpen<'_>| {
+        event.editor.refresh_plugin_providers(event.doc,None);
         event.editor.queue_plugin_event(event.doc, PluginEvent::DocumentOpen, None);
         Ok(())
     });
@@ -248,14 +253,12 @@ impl Editor {
 
     /// Refresh open files after startup or a successful reload.
     pub(super) fn queue_open_documents(&mut self, package: Option<&str>) {
-        if !self.plugin_hooks().iter().any(|(name, hook)| {
-            package.is_none_or(|id| plugins::belongs_to_package(name, id))
-                && hook.events.contains(&PluginEvent::DocumentOpen)
-        }) {
+        if self.plugins.registry.providers().is_empty() && self.plugin_hooks().is_empty() {
             return;
         }
         let documents: Vec<_> = self.documents().map(|doc| doc.id()).collect();
         for document in documents {
+            self.refresh_plugin_providers(document, package);
             self.queue_plugin_event(document, PluginEvent::DocumentOpen, package);
         }
     }
@@ -345,6 +348,11 @@ impl Editor {
     /// Start ready hooks and leave busy packages in the queue for the next event-loop pass.
     pub(crate) fn dispatch_plugin_events(&mut self) {
         let changes = std::mem::take(&mut *self.handlers.plugin_changes.0.lock().unwrap());
+        for &(id, event) in &changes {
+            if event == PluginEvent::DocumentChange {
+                self.refresh_plugin_providers(id, None);
+            }
+        }
         if self.plugin_hooks().is_empty() {
             return;
         }

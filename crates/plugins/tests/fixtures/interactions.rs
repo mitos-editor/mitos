@@ -34,18 +34,39 @@ fn setup(editor: &mut Plugin) {
         ctx.message(&format!("Exit {code:?}: {bytes} bytes"))
     });
 
-    editor.formatter("upper", "markdown", |text| Ok(text.to_uppercase()));
-
-    editor.command("describe", "Describe an object", |ctx, _| {
-        use mitos_plugin::LanguageFeature as Feature;
-        ctx.set_language_features(&[
-            Feature::hover(0..5, "example"),
-            Feature::symbol(1..4, "demo"),
-            Feature::link(1..4, "https://mitos.dev"),
-            Feature::Completion("example".into()),
-            Feature::inlay_hint(5, " hint"),
-            Feature::text_object('q', 1..4, 0..5),
-        ])
+    use mitos_plugin::{DocumentLink, InlayHint, Symbol, TextObject};
+    editor.formatter("markdown", |text| Ok(text.to_uppercase()));
+    editor.document_symbols("markdown", |ctx| {
+        Ok(if ctx.line(0)?.starts_with("(abc)") {
+            vec![Symbol::new(1..4, "demo")]
+        } else {
+            vec![]
+        })
+    });
+    editor.document_links("markdown", |ctx| {
+        Ok(if ctx.line(0)?.starts_with("(abc)") {
+            vec![DocumentLink::new(1..4, "https://mitos.dev")]
+        } else {
+            vec![]
+        })
+    });
+    editor.inlay_hints("markdown", |ctx| {
+        Ok(if ctx.line(0)?.starts_with("(abc)") {
+            vec![InlayHint::new(5, "hint")]
+        } else {
+            vec![]
+        })
+    });
+    editor.text_object("markdown", 'q', |ctx| {
+        Ok(if ctx.line(0)?.starts_with("(abc)") {
+            vec![TextObject::new(1..4, 0..5)]
+        } else {
+            vec![]
+        })
+    });
+    editor.completion("markdown", |_, _| Ok(vec!["example".to_string()]));
+    editor.hover("markdown", |ctx, pos| {
+        Ok(Some(format!("example {}", ctx.offset(pos)?)))
     });
 
     editor.command("decorate", "Mark first word", |ctx, _| {

@@ -226,36 +226,42 @@ save. Return the formatted text or an error. For example, this formatter
 turns tabs into four spaces.
 
 ```rust,ignore
-editor.formatter("expand-tabs", "markdown", |text| {
-    Ok(text.replace('\\t', "    "))
+editor.formatter("markdown", |text| {
+    Ok(text.replace('\t', "    "))
 });
 ```
 
 An external formatter configured for the language takes priority. Mitos
-then tries the first matching plugin in command name order, followed by
+then tries the first matching formatter in plugin name and registration order, followed by
 the language server. Plugin formatters run on the text in memory.
 
 ## Language features
 
-Use `editor.language_features` to supply information for the current text.
-Mitos calls your provider when a file opens or changes and discards results
-from older revisions.
+Register each feature separately. Mitos asks for hover text and completion
+words at the cursor. It refreshes symbols, links, inlay hints and text
+objects when the document changes. Each callback reads a snapshot and
+returns only its own results.
 
 ```rust,ignore
-editor.language_features("markdown", |ctx| {
-    let mut items = Vec::new();
-    if ctx.line(0)?.starts_with("# ") {
-        items.push(LanguageFeature::hover(0..1, "Top-level heading"));
-        items.push(LanguageFeature::symbol(0..1, "Title"));
-    }
-    Ok(items)
+editor.hover("markdown", |ctx, position| {
+    let line = ctx.line(position.line)?;
+    Ok(line.starts_with("# ").then(|| "Top-level heading".into()))
+});
+
+editor.document_symbols("markdown", |ctx| {
+    let line = ctx.line(0)?;
+    Ok(line.strip_prefix("# ")
+        .map(|title| Symbol::new(0..1, title))
+        .into_iter().collect())
 });
 ```
 
-Return `Completion` words, web links, inlay hints or text objects in the
-same list. For example, `LanguageFeature::text_object('q', 1..4, 0..5)`
-lets you use `miq` to select the inside of `(abc)` and `maq` for the whole
-object. Built-in text object keys take precedence.
+Use `editor.completion` for words, `editor.document_links` for web links,
+and `editor.inlay_hints` for inline notes. With `editor.text_object`,
+choose an unused key and return the inner and outer ranges. For example,
+`TextObject::new(1..4, 0..5)` describes `(abc)`. With the key `q`, use
+`miq` to select `abc` or `maq` to include the parentheses. Built-in keys
+take precedence.
 
 ## Decorate text
 

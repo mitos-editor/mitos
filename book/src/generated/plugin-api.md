@@ -31,6 +31,21 @@ register-command: func(spec: command);
 <details class="plugin-api-entry">
 <summary>
 
+### `registry.register-provider` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+```wit
+register-provider: func(slot: u32, language: string, kind: provider-kind);
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `registry.register-hook` {.plugin-api-symbol}
 
 </summary>
@@ -130,7 +145,31 @@ record command {
   action: option<string>,
   prompt: option<string>,
   confirm: bool,
-  formatter: bool,
+}
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `registry.provider-kind` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Each provider has a private slot within this plugin.
+
+```wit
+enum provider-kind {
+  formatter,
+  hover,
+  completion,
+  symbols,
+  links,
+  inlay-hints,
+  text-objects,
 }
 ```
 
@@ -262,23 +301,6 @@ Replace this callback's decorations for this document. An empty list clears them
 
 ```wit
 set-decorations: func(items: list<decoration>) -> result<_, string>;
-```
-
-</div>
-</details>
-
-<details class="plugin-api-entry">
-<summary>
-
-### `editor.set-language-features` {.plugin-api-symbol}
-
-</summary>
-<div class="plugin-api-description">
-
-Replace the features contributed by this plugin. Use character offsets.
-
-```wit
-set-language-features: func(items: list<language-feature>) -> result<_, string>;
 ```
 
 </div>
@@ -714,30 +736,6 @@ record decoration {
   span: range,
   scope: string,
   text: string,
-}
-```
-
-</div>
-</details>
-
-<details class="plugin-api-entry">
-<summary>
-
-### `editor.language-feature` {.plugin-api-symbol}
-
-</summary>
-<div class="plugin-api-description">
-
-Language information about this document revision.
-
-```wit
-variant language-feature {
-  completion(string),
-  hover(tuple<range, string>),
-  symbol(tuple<range, string>),
-  link(tuple<range, string>),
-  inlay-hint(tuple<u32, string>),
-  text-object(tuple<char, range, range>),
 }
 ```
 
@@ -1518,6 +1516,21 @@ Functions Mitos calls to set up your plugin and run commands, hooks, and pickers
 <details class="plugin-api-entry">
 <summary>
 
+### `callbacks.provide` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+```wit
+provide: func(slot: u32, at: option<position>) -> result<contribution, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `callbacks.setup` {.plugin-api-symbol}
 
 </summary>
@@ -1637,6 +1650,104 @@ The callback has the same workspace context as `search-picker`.
 
 ```wit
 accept-picker: func(provider: string, args: list<string>, id: string) -> result<option<picker-action>, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `callbacks.symbol` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+```wit
+record symbol {
+  span: range,
+  name: string,
+}
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `callbacks.document-link` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+```wit
+record document-link {
+  span: range,
+  url: string,
+}
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `callbacks.inlay-hint` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+```wit
+record inlay-hint {
+  offset: u32,
+  text: string,
+}
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `callbacks.text-object` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+```wit
+record text-object {
+  inner: range,
+  outer: range,
+}
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `callbacks.contribution` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Return only the result for this provider. Positions are supplied for
+hover and completion. All other requests refer to the document text.
+
+```wit
+variant contribution {
+  formatted(string),
+  hover(option<string>),
+  words(list<string>),
+  symbols(list<symbol>),
+  links(list<document-link>),
+  hints(list<inlay-hint>),
+  objects(tuple<char, list<text-object>>),
+}
 ```
 
 </div>

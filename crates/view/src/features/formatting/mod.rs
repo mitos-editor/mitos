@@ -18,7 +18,7 @@ use crate::{callbacks::EditorCallbackSender, Document, DocumentId, Editor, ViewI
 
 /// The document and formatter configuration used to compute a formatting result.
 pub(crate) struct FormatSnapshot {
-    plugin: Option<(String, Arc<plugins::Command>)>,
+    plugin: Option<(String, Arc<plugins::Provider>)>,
     document: DocumentId,
     buffer: buffer::Snapshot,
     uri: Option<Uri>,
@@ -46,14 +46,14 @@ impl FormatSnapshot {
 
     pub(crate) fn bind_formatter(&mut self, editor: &Editor, plugin: Option<String>) {
         self.plugin = plugin
-            .and_then(|name| Some((name.clone(), editor.plugin_commands().get(&name)?.clone())));
+            .and_then(|name| Some((name.clone(), editor.plugin_providers().get(&name)?.clone())));
     }
 
     pub(crate) fn is_current(&self, editor: &Editor, doc: &Document) -> bool {
         self.document == doc.id()
             && self.plugin.as_ref().is_none_or(|(name, cmd)| {
                 editor
-                    .plugin_commands()
+                    .plugin_providers()
                     .get(name)
                     .is_some_and(|current| Arc::ptr_eq(cmd, current))
             })

@@ -163,19 +163,20 @@ impl Document {
         };
 
         // An explicitly configured external formatter has priority over plugin defaults.
-        if let Some((name, request)) = editor.plugin_formatter(self, text.clone()) {
+        if let Some(request) = editor.plugin_formatter(self, text.clone()) {
             return Some(PreparedFormat {
-                plugin: Some(name),
+                plugin: Some(request.name.clone()),
                 server: None,
                 future: async move {
-                    let edit = tokio::time::timeout(std::time::Duration::from_secs(10), request)
-                        .await
-                        .map_err(|_| FormatterError::Timeout(10))?
-                        .map_err(|error| FormatterError::Plugin(error.to_string()))?;
-                    let mut formatted = text.clone();
-                    if !edit.apply(&mut formatted) {
-                        return Err(FormatterError::Plugin("invalid edit".into()));
-                    }
+                    let result =
+                        tokio::time::timeout(std::time::Duration::from_secs(10), request.run())
+                            .await
+                            .map_err(|_| FormatterError::Timeout(10))?
+                            .map_err(|error| FormatterError::Plugin(error.to_string()))?;
+                    let plugins::ProviderOutput::Formatted(text_out) = result else {
+                        unreachable!("validated formatter")
+                    };
+                    let formatted = Rope::from(text_out.as_str());
                     Ok(text_diff::compare_ropes(&text, &formatted))
                 }
                 .boxed(),

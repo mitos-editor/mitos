@@ -1717,13 +1717,43 @@ async fn wasm_language_features_follow_native_text_objects() -> anyhow::Result<(
     let mut app = AppBuilder::new().build()?;
     load_plugins(&mut app, root.path()).await?;
     keys(&mut app, "i(abc)<esc>").await?;
-    keys(&mut app, ":lang.describe<ret>").await?;
+    keys(&mut app, ":lang markdown<ret>").await?;
+    assert!(!app.editor.plugin_commands().contains_key("lang.upper"));
     assert!(
         view::current_ref!(&app.editor).1.has_plugin_symbols(),
         "{}",
         screen(&app)
     );
     assert!(screen(&app).contains("hint"), "{}", screen(&app));
+    // A provider must survive movement and refresh after language and package changes.
+    keys(&mut app, ":lang json<ret>").await?;
+    assert!(!view::current_ref!(&app.editor).1.has_plugin_symbols());
+    keys(&mut app, ":lang markdown<ret>").await?;
+    let package = app
+        .editor
+        .plugin_package_loader()?
+        .installed(root.path(), "lang")?;
+    app.editor.set_plugin_package(package);
+    run_event_loop_until_idle(&mut app).await;
+    assert!(view::current_ref!(&app.editor).1.has_plugin_symbols());
+    assert!(screen(&app).contains("hint"), "{}", screen(&app));
+    let (view, doc) = view::current_ref!(&app.editor);
+    let offset = doc
+        .selection(view.id)
+        .primary()
+        .cursor(doc.text().slice(..));
+    let expected = format!("example {offset}");
+    keys(&mut app, "<space>k").await?;
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while !screen(&app).contains(&expected) {
+            keys(&mut app, "").await?;
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        anyhow::Ok(())
+    })
+    .await
+    .map_err(|_| anyhow::anyhow!("expected {expected}: {}", screen(&app)))??;
+    keys(&mut app, "<esc>").await?;
     keys(&mut app, "hhmiq").await?;
     let (view, doc) = view::current_ref!(&app.editor);
     let r = doc.selection(view.id).primary();

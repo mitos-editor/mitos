@@ -288,7 +288,7 @@ impl Execution {
         })
     }
 
-    fn document_text(&self) -> Result<editor_core::RopeSlice<'_>> {
+    pub(super) fn document_text(&self) -> Result<editor_core::RopeSlice<'_>> {
         let doc = self
             .context
             .document
@@ -324,7 +324,14 @@ impl Execution {
     }
 
     pub fn position_at(&self, offset: u32) -> Result<api::Position> {
-        let text = self.document_text()?;
+        Self::snapshot_position(&self.context, offset)
+    }
+
+    pub(super) fn snapshot_position(
+        context: &ExecutionContext,
+        offset: u32,
+    ) -> Result<api::Position> {
+        let text = &context.document.as_ref().context("missing document")?.text;
         ensure!(offset as usize <= text.len_chars(), "offset out of bounds");
         let line = text.char_to_line_idx(offset as usize);
         Ok(api::Position {
@@ -374,77 +381,6 @@ impl Execution {
             "plugin message exceeds its byte limit"
         );
         self.output.status = Some(text);
-        Ok(())
-    }
-
-    /// Validate the whole replacement batch before changing the pending findings.
-    pub fn set_language_features(&mut self, items: Vec<api::LanguageFeature>) -> Result<()> {
-        use api::LanguageFeature as Feature;
-        let doc = self.document_text()?;
-        ensure!(items.len() <= 1024, "too many plugin language features");
-        let boundary = |pos: u32| {
-            (pos as usize) <= doc.len_chars()
-                && editor_core::graphemes::ensure_grapheme_boundary_prev(doc, pos as usize)
-                    == pos as usize
-        };
-        let valid =
-            |span: &api::Range| span.start < span.end && boundary(span.start) && boundary(span.end);
-        let mut bytes = 0;
-        for item in &items {
-            let text = match item {
-                Feature::Completion(word) => {
-                    ensure!(
-                        word.chars().all(editor_core::chars::char_is_word),
-                        "expected a completion word"
-                    );
-                    word
-                }
-                Feature::Hover((span, text))
-                | Feature::Symbol((span, text))
-                | Feature::Link((span, text)) => {
-                    ensure!(valid(span), "invalid feature range");
-                    if matches!(item, Feature::Link(_)) {
-                        let url = stdx::Url::parse(text)?;
-                        let host = text
-                            .split_once("://")
-                            .and_then(|(_, s)| s.split(['/', '?', '#']).next())
-                            .unwrap_or_default();
-                        ensure!(
-                            matches!(url.scheme(), "http" | "https")
-                                && !host.is_empty()
-                                && !host.contains('@')
-                                && !text.contains(char::is_whitespace),
-                            "expected a web URL without credentials"
-                        );
-                    }
-                    text
-                }
-                Feature::InlayHint((offset, text)) => {
-                    ensure!(boundary(*offset), "invalid inlay hint offset");
-                    text
-                }
-                Feature::TextObject((key, inner, outer)) => {
-                    ensure!(
-                        key.is_ascii_alphanumeric()
-                            && valid(inner)
-                            && valid(outer)
-                            && outer.start <= inner.start
-                            && inner.end <= outer.end,
-                        "invalid text object"
-                    );
-                    continue;
-                }
-            };
-            bytes += text.len();
-            ensure!(
-                bytes <= MAX_TEXT_BYTES
-                    && !text.is_empty()
-                    && !text.chars().any(|c| c.is_control()
-                        && !(matches!(item, Feature::Hover(_)) && matches!(c, '\n' | '\t'))),
-                "invalid or oversized language feature text"
-            );
-        }
-        self.output.features = Some(items);
         Ok(())
     }
 

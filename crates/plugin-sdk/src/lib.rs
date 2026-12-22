@@ -7,6 +7,8 @@
 mod command;
 pub use command::{Arg, Args, Completer, Completion, Flag};
 mod context;
+mod language;
+pub use language::{DocumentLink, InlayHint, ProviderContext, Symbol, TextObject};
 mod picker;
 mod registry;
 mod ui;
@@ -14,9 +16,9 @@ pub use ui::{Response, Ui};
 
 pub use context::{
     BufferMetadata, CommandContext, CompletionContext, Decoration, Diagnostic, DocumentContext,
-    FilePosition, JobEvent, LanguageFeature, Location, OutputMode, PickerContext, Position,
-    ProcessOptions, ProcessOutput, Range, Selection, SelectionRange, Severity, Storage,
-    StorageScope, SyntaxNode, SyntaxTag, TextEdit, WorkspaceContext, WorkspaceOpenContext,
+    FilePosition, JobEvent, Location, OutputMode, PickerContext, Position, ProcessOptions,
+    ProcessOutput, Range, Selection, SelectionRange, Severity, Storage, StorageScope, SyntaxNode,
+    SyntaxTag, TextEdit, WorkspaceContext, WorkspaceOpenContext,
 };
 pub use picker::{FileTarget, Page, Picker, PickerAction, PickerDetail, PickerItem, PickerTone};
 pub use registry::{Command, Event, Events, Hook, Plugin};
@@ -85,6 +87,10 @@ pub mod __private {
 
         fn handle_event(name: String, event: callbacks::Event) -> Result {
             REGISTRY.with_borrow_mut(|editor| editor.handle(&name, event))
+        }
+
+        fn provide(slot: u32, at: Option<crate::Position>) -> Result<callbacks::Contribution> {
+            REGISTRY.with_borrow_mut(|editor| editor.provide(slot, at))
         }
 
         fn respond(handler: u32, value: String) -> Result {

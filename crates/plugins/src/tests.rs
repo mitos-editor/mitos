@@ -119,7 +119,7 @@ fn setup_caps_registration_text_across_commands_and_hooks() -> anyhow::Result<()
         optional: vec![],
         flags: vec![],
         variadic: false,
-        formatter: false,
+
         prompt: None,
         confirm: false,
         aliases: vec![],
@@ -811,4 +811,43 @@ fn streaming_plugin_job_reports_progress_and_exit_status() -> anyhow::Result<()>
     assert_eq!(messages.try_recv()?, "Testing");
     assert_eq!(output.status.as_deref(), Some("Exit Some(0): 4 bytes"));
     Ok(())
+}
+
+#[test]
+fn language_providers_run_independently_and_expire_on_reload() -> anyhow::Result<()> {
+    tokio::runtime::Builder::new_current_thread()
+        .build()?
+        .block_on(async {
+            use crate::{ProviderKind, ProviderOutput};
+            let root = tempfile::tempdir()?;
+            stage(root.path(), "lang")?;
+            fs::write(
+                root.path().join("lang/plugin.wasm"),
+                include_bytes!("../tests/fixtures/interactions.wasm"),
+            )?;
+            let mut plugins = load(root.path())?;
+            let request = |kind| {
+                let name = plugins
+                    .providers()
+                    .iter()
+                    .find(|(_, p)| p.kind == kind)
+                    .unwrap()
+                    .0;
+                plugins
+                    .request_provider(name, context("a界b"), Some(2))
+                    .unwrap()
+            };
+            let hover = request(ProviderKind::Hover);
+            let completion = request(ProviderKind::Completion);
+            let stale = request(ProviderKind::Hover);
+            assert!(
+                matches!(hover.run().await?,ProviderOutput::Hover(Some(text)) if text=="example 2")
+            );
+            assert!(
+                matches!(completion.run().await?,ProviderOutput::Words(words) if words==["example"])
+            );
+            plugins.replace_package(plugins.package_loader()?.installed(root.path(), "lang")?);
+            assert!(stale.run().await.is_err());
+            Ok(())
+        })
 }

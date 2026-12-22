@@ -16,12 +16,14 @@ wasmtime::component::bindgen!({
     world: "plugin",
     imports: {
         "mitos:plugin/registry.register-command": trappable,
+        "mitos:plugin/registry.register-provider": trappable,
         "mitos:plugin/registry.register-hook": trappable,
     },
 });
 
 pub use editor_bindings::{Range as TextRange, Severity};
 pub use exports::mitos::plugin::callbacks::CommandOptions;
+pub(super) use exports::mitos::plugin::callbacks::Contribution;
 pub use syntax::{SyntaxNode, SyntaxTag};
 
 pub(super) use mitos::plugin::editor as editor_bindings;
@@ -70,6 +72,17 @@ impl PluginState {
 }
 
 impl catalog_bindings::Host for PluginState {
+    fn register_provider(
+        &mut self,
+        slot: u32,
+        language: String,
+        kind: crate::ProviderKind,
+    ) -> wasmtime::Result<()> {
+        self.registering()?
+            .provider(slot, language, kind)
+            .map_err(|error| wasmtime::format_err!("{error:#}"))
+    }
+
     fn register_command(&mut self, spec: catalog_bindings::Command) -> wasmtime::Result<()> {
         self.registering()?
             .register(spec)
@@ -182,15 +195,6 @@ impl editor_bindings::Host for PluginState {
 
     fn workspace_root(&mut self) -> Result<String, String> {
         self.executing()?.workspace_root().map_err(host_error)
-    }
-
-    fn set_language_features(
-        &mut self,
-        items: Vec<editor_bindings::LanguageFeature>,
-    ) -> Result<(), String> {
-        self.executing()?
-            .set_language_features(items)
-            .map_err(host_error)
     }
 
     fn set_decorations(&mut self, items: Vec<editor_bindings::Decoration>) -> Result<(), String> {
@@ -395,6 +399,31 @@ impl Runtime {
             }
         })?;
         Ok(result.map(|()| execution.finish()))
+    }
+
+    pub fn provide(
+        &mut self,
+        provider: &crate::Provider,
+        offset: Option<u32>,
+        context: ExecutionContext,
+    ) -> wasmtime::Result<Result<crate::ProviderOutput, String>> {
+        let at = match offset
+            .map(|offset| Execution::snapshot_position(&context, offset))
+            .transpose()
+        {
+            Ok(pos) => pos,
+            Err(error) => return Ok(Err(host_error(error))),
+        };
+        let (result, execution) = self.invoke(context, None, |plugin, store| {
+            plugin
+                .mitos_plugin_callbacks()
+                .call_provide(store, provider.slot, at)
+        })?;
+        Ok(result.and_then(|data| {
+            execution
+                .validate_provider(provider.kind, data)
+                .map_err(host_error)
+        }))
     }
 
     pub fn respond(

@@ -98,6 +98,7 @@ pub fn request_with(editor: &mut Editor, display: HoverDisplay) {
     {
         doc.cancel_view_request(view, |state| &mut state.hover);
     }
+    let providers = editor.plugin_at_cursor(plugins::ProviderKind::Hover);
     let enabled = editor.config().lsp.enable;
     let (view, doc) = crate::current!(editor);
     let cancel = doc
@@ -126,17 +127,24 @@ pub fn request_with(editor: &mut Editor, display: HoverDisplay) {
         .selection(view.id)
         .primary()
         .cursor(doc.text().slice(..));
-    let mut hovers: Vec<_> = doc
-        .plugin_features()
-        .filter_map(|(id, item)| {
-            let plugins::LanguageFeature::Hover((span, text)) = item else {
-                return None;
-            };
-            (span.start as usize..span.end as usize)
-                .contains(&cursor)
-                .then(|| (id.to_owned(), link_hover(text.clone())))
-        })
-        .collect();
+    let mut hovers = Vec::new();
+    for provider in providers {
+        let name = provider.name.clone();
+        futures.push(
+            async move {
+                let hover = match provider.run().await {
+                    Ok(plugins::ProviderOutput::Hover(text)) => text.map(link_hover),
+                    Ok(_) => unreachable!("validated hover"),
+                    Err(error) => {
+                        log::warn!("Plugin hover {name}: {error:#}");
+                        None
+                    }
+                };
+                (name, Ok(hover))
+            }
+            .boxed(),
+        );
+    }
     for link in doc
         .document_links()
         .iter()

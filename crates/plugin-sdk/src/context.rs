@@ -5,8 +5,8 @@ use crate::{
 };
 
 pub use editor::{
-    Decoration, Diagnostic, DocumentInfo as BufferMetadata, FilePosition, LanguageFeature,
-    Location, Position, Range, Selection, SelectionRange, Severity, TextEdit,
+    Decoration, Diagnostic, DocumentInfo as BufferMetadata, FilePosition, Location, Position,
+    Range, Selection, SelectionRange, Severity, TextEdit,
 };
 pub use process::{JobEvent, OutputMode, ProcessOptions, ProcessOutput};
 pub use syntax::{SyntaxNode, SyntaxTag};
@@ -47,24 +47,6 @@ impl Selection {
             ranges: vec![SelectionRange { anchor, head }],
             primary: 0,
         }
-    }
-}
-
-impl LanguageFeature {
-    pub fn hover(range: impl Into<Range>, text: impl Into<String>) -> Self {
-        Self::Hover((range.into(), text.into()))
-    }
-    pub fn symbol(range: impl Into<Range>, name: impl Into<String>) -> Self {
-        Self::Symbol((range.into(), name.into()))
-    }
-    pub fn link(range: impl Into<Range>, url: impl Into<String>) -> Self {
-        Self::Link((range.into(), url.into()))
-    }
-    pub fn inlay_hint(offset: u32, text: impl Into<String>) -> Self {
-        Self::InlayHint((offset, text.into()))
-    }
-    pub fn text_object(key: char, inner: impl Into<Range>, outer: impl Into<Range>) -> Self {
-        Self::TextObject((key, inner.into(), outer.into()))
     }
 }
 
@@ -274,15 +256,15 @@ impl PickerContext {
 }
 
 impl_context!(CommandContext, DocumentContext => {
-    /// Replace the language information for this revision of the document.
-    pub fn set_language_features(&self,items:&[LanguageFeature])->Result{editor::set_language_features(items)}
-
     /// Replace the plugin's document decorations until the next edit.
     pub fn set_decorations(&self,items:&[Decoration])->Result{editor::set_decorations(items)}
 
     /// The editor mode for a focused view.
     pub fn mode(&self)->Option<String>{editor::mode()}
 
+});
+
+impl_context!(CommandContext, DocumentContext, crate::ProviderContext => {
     /// Read the invocation's language and filename without copying document text.
     pub fn buffer_info(&self) -> Option<BufferMetadata> {
         editor::document_metadata()
@@ -317,6 +299,8 @@ impl_context!(CommandContext, DocumentContext => {
     pub fn offset(&self, position: Position) -> Result<u32> {
         editor::offset_at(position)
     }
+});
+impl_context!(CommandContext, DocumentContext => {
 
     /// Replace this command's or hook's findings. An empty slice clears them.
     /// For file positions, run a tool first and report against its saved files.
@@ -345,7 +329,7 @@ impl Storage {
     }
 }
 
-impl_context!(CommandContext, DocumentContext, WorkspaceContext, WorkspaceOpenContext, CompletionContext, PickerContext => {
+impl_context!(CommandContext, DocumentContext, WorkspaceContext, WorkspaceOpenContext, CompletionContext, PickerContext, crate::ProviderContext => {
     /// Access private session, workspace or user values.
     pub fn storage(&self,scope:StorageScope)->Storage {Storage(scope)}
 

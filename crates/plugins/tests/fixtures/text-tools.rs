@@ -16,7 +16,7 @@ fn init(editor: &mut Plugin) {
                 optional: vec![],
                 flags: vec![],
                 variadic: false,
-                formatter: false,
+
                 prompt: None,
                 confirm: false,
                 aliases: vec![],

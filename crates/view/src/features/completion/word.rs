@@ -18,7 +18,7 @@ pub(super) fn completion(
     trigger: Trigger,
     handle: TaskHandle,
     savepoint: Arc<SavePoint>,
-) -> Option<impl FnOnce() -> CompletionResponse + use<>> {
+) -> Option<impl Future<Output = CompletionResponse> + Send + use<>> {
     if !doc!(editor).word_completion_enabled() {
         return None;
     }
@@ -33,13 +33,6 @@ pub(super) fn completion(
 
     let (view, doc) = current_ref!(editor);
     let rope = doc.text().clone();
-    let extra: Vec<_> = doc
-        .plugin_features()
-        .filter_map(|(_, item)| match item {
-            plugins::LanguageFeature::Completion(word) => Some(word.clone()),
-            _ => None,
-        })
-        .collect();
     let word_index = editor.handlers.word_index().clone();
     let text = doc.text().slice(..);
     let selection = doc.selection(view.id).clone();
@@ -76,36 +69,53 @@ pub(super) fn completion(
         return None;
     }
 
-    let future = move || {
-        let text = rope.slice(..);
-        let typed_word: Cow<_> = text.slice_chars(typed_word_range).into();
-        let items = word_index
-            .matches(&typed_word)
-            .into_iter()
-            .chain(extra)
-            .filter(|word| word.as_str() != typed_word.as_ref())
-            .map(|word| {
-                let transaction = Transaction::change_by_selection(&rope, &selection, |range| {
-                    let cursor = range.cursor(text);
-                    (cursor - edit_diff, cursor, Some((&word).into()))
-                });
-                TextCompletion {
-                    transaction,
-                    label: word.into(),
-                    kind: Cow::Borrowed(COMPLETION_KIND),
-                    documentation: None,
-                }
-            })
-            .collect();
-
-        CompletionResponse {
-            items: CompletionItems::Word(items),
-            context: ResponseContext {
-                is_incomplete: false,
-                priority: 0,
-                savepoint,
-            },
+    let providers = editor.plugin_at_cursor(plugins::ProviderKind::Completion);
+    let future = async move {
+        let mut extra = Vec::new();
+        for provider in providers {
+            if handle.is_canceled() {
+                break;
+            }
+            match provider.run().await {
+                Ok(plugins::ProviderOutput::Words(words)) => extra.extend(words),
+                Ok(_) => unreachable!("validated completion"),
+                Err(err) => log::warn!("Plugin completion: {err:#}"),
+            }
         }
+        tokio::task::spawn_blocking(move || {
+            let text = rope.slice(..);
+            let typed_word: Cow<_> = text.slice_chars(typed_word_range).into();
+            let items = word_index
+                .matches(&typed_word)
+                .into_iter()
+                .chain(extra)
+                .filter(|word| word.as_str() != typed_word.as_ref())
+                .map(|word| {
+                    let transaction =
+                        Transaction::change_by_selection(&rope, &selection, |range| {
+                            let cursor = range.cursor(text);
+                            (cursor - edit_diff, cursor, Some((&word).into()))
+                        });
+                    TextCompletion {
+                        transaction,
+                        label: word.into(),
+                        kind: Cow::Borrowed(COMPLETION_KIND),
+                        documentation: None,
+                    }
+                })
+                .collect();
+
+            CompletionResponse {
+                items: CompletionItems::Word(items),
+                context: ResponseContext {
+                    is_incomplete: false,
+                    priority: 0,
+                    savepoint,
+                },
+            }
+        })
+        .await
+        .expect("word completion worker")
     };
 
     Some(future)

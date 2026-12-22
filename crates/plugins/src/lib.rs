@@ -6,6 +6,7 @@ mod assets;
 mod context;
 mod development;
 mod diagnostics;
+mod language;
 mod manifest;
 mod package;
 mod picker;
@@ -34,10 +35,10 @@ pub use assets::Assets;
 pub use context::{Decoration, DecorationKind, DocumentContext, ExecutionContext, SyntaxProvider};
 pub use development::{DevelopmentBuild, BUILD_OUTPUT_LIMIT};
 pub use diagnostics::{BufferFinding, FileFinding};
+pub use language::{LanguageFeature, Provider, ProviderKind, ProviderOutput, ProviderRequest};
 pub use manifest::{discover, installed_names, Discovery, InstalledComponent};
 use package::Package;
 pub use package::{PackageLoader, PreparedPackage, PreparedPlugins};
-pub use runtime::editor_bindings::LanguageFeature;
 pub use runtime::ui::PromptRequest;
 pub use runtime::{
     CommandOptions, JobEvent, OutputMode, ProcessOptions, ProcessOutput, Severity, SyntaxNode,
@@ -69,7 +70,6 @@ impl CommandOptions {
 /// Conditions for showing or invoking a command.
 #[derive(Clone, PartialEq, Eq, Default)]
 pub struct CommandRules {
-    pub formatter: bool,
     pub action: Option<String>,
     pub prompt: Option<String>,
     pub confirm: bool,
@@ -139,6 +139,7 @@ pub type Hooks = Arc<BTreeMap<String, Arc<Hook>>>;
 
 /// The live package catalog and the shared worker budget for one editor.
 pub struct Plugins {
+    providers: BTreeMap<String, Arc<Provider>>,
     commands: Commands,
     hooks: Hooks,
     packages: BTreeMap<String, Arc<Package>>,
@@ -172,7 +173,6 @@ pub enum DocumentEffect {
 #[derive(Default)]
 pub struct CommandOutput {
     pub prompt: Option<PromptRequest>,
-    pub features: Option<Vec<LanguageFeature>>,
     pub decorations: Option<Vec<Decoration>>,
     pub status: Option<String>,
     pub document: Option<DocumentEffect>,
@@ -273,6 +273,7 @@ fn valid_identifier(name: &str) -> bool {
 impl Plugins {
     fn with_runner(runner: Arc<Runner>) -> Self {
         Self {
+            providers: Default::default(),
             commands: Default::default(),
             hooks: Default::default(),
             packages: Default::default(),
@@ -300,6 +301,8 @@ impl Plugins {
             _permit,
         } = prepared;
         if self.packages.contains_key(&package.id) {
+            self.providers
+                .retain(|name, _| !belongs_to_package(name, &package.id));
             Arc::make_mut(&mut self.commands)
                 .retain(|name, _| !belongs_to_package(name, &package.id));
             Arc::make_mut(&mut self.hooks).retain(|name, _| !belongs_to_package(name, &package.id));
@@ -321,6 +324,12 @@ impl Plugins {
                 .into_iter()
                 .map(|(name, hook)| (format!("{id}.{name}"), hook)),
         );
+        self.providers.extend(
+            registrations
+                .providers
+                .into_iter()
+                .map(|(slot, provider)| (format!("{id}.{slot:03}"), Arc::new(provider))),
+        );
         self.packages.insert(package.id.clone(), package);
     }
 
@@ -333,36 +342,6 @@ impl Plugins {
     /// or editor is busy.
     pub fn prepare(&self, name: &str, args: Vec<String>) -> Result<Invocation> {
         self.prepare_command(name, args, CommandOptions::EMPTY)
-    }
-
-    /// Queue behind an in-flight hook from this package without blocking the editor.
-    pub fn format(
-        &self,
-        name: &str,
-        context: ExecutionContext,
-    ) -> impl std::future::Future<Output = Result<editor_core::Transaction>> + Send + use<> {
-        let request = name
-            .split_once('.')
-            .and_then(|(id, handler)| Some((self.packages.get(id)?.clone(), handler.to_owned())));
-        let registered = self.commands.get(name).is_some_and(|c| c.rules.formatter);
-        let workers = self.runner.available.clone();
-        async move {
-            ensure!(registered, "unknown formatter");
-            let (package, name) = request.context("unknown formatter package")?;
-            let package_slot = package.available.clone().acquire_owned().await?;
-            let worker = workers.acquire_owned().await?;
-            tokio::task::spawn_blocking(move || {
-                let _slots = (package_slot, worker);
-                let output = package.call(|runtime| {
-                    runtime.execute(&name, &[], &CommandOptions::EMPTY, None, context)
-                })?;
-                let Some(DocumentEffect::Edit(edit)) = output.document else {
-                    anyhow::bail!("formatter did not return edits")
-                };
-                Ok(edit)
-            })
-            .await?
-        }
     }
 
     pub fn prepare_command(

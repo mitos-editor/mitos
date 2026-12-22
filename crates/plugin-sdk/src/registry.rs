@@ -127,6 +127,7 @@ type HookHandler = Box<dyn FnMut(registry::Event) -> Result>;
 /// Register commands, hooks, and picker callbacks in your plugin's setup function.
 #[derive(Default)]
 pub struct Plugin {
+    pub(crate) providers: Vec<crate::language::Provider>,
     responses: Vec<crate::ui::Respond>,
     commands: Vec<(Command, CommandHandler)>,
     hooks: Vec<(Hook, HookHandler)>,
@@ -179,7 +180,7 @@ impl Plugin {
                     optional: vec![],
                     flags: vec![],
                     variadic: false,
-                    formatter: false,
+
                     action: None,
                     prompt: None,
                     confirm: false,
@@ -193,40 +194,6 @@ impl Plugin {
             Box::new(handler),
         ));
         &mut self.commands.last_mut().unwrap().0
-    }
-
-    /// Register a formatting command for both explicit formatting and format on save.
-    pub fn formatter(
-        &mut self,
-        name: &str,
-        language: &str,
-        mut format: impl FnMut(&str) -> Result<String> + 'static,
-    ) -> &mut Command {
-        let command = self
-            .command(name, &format!("Format {language}"), move |ctx, _| {
-                let text = ctx.buffer_text()?;
-                let formatted = format(&text)?;
-                ctx.edit(&[crate::TextEdit::new(
-                    0..text.chars().count() as u32,
-                    formatted,
-                )])
-            })
-            .language(language);
-        command.spec.formatter = true;
-        command
-    }
-
-    /// Refresh language features on open and edit. Mitos drops stale results.
-    pub fn language_features(
-        &mut self,
-        language: &str,
-        mut provide: impl FnMut(&DocumentContext) -> Result<Vec<crate::LanguageFeature>> + 'static,
-    ) -> &mut Hook {
-        self.on(
-            [Event::DocumentOpen, Event::DocumentChange],
-            move |ctx, _| ctx.set_language_features(&provide(ctx)?),
-        )
-        .language(language)
     }
 
     /// Subscribe one callback to one or more events. It receives the triggering event.
@@ -372,6 +339,9 @@ impl Plugin {
     }
 
     pub(crate) fn publish(&mut self) {
+        for (slot, provider) in self.providers.iter().enumerate() {
+            registry::register_provider(slot as u32, &provider.language, provider.kind);
+        }
         for (command, _) in &self.commands {
             registry::register_command(&command.spec);
         }

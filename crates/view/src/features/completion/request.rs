@@ -267,7 +267,7 @@ pub(super) fn request_completions(
     if let Some(word_completion_request) =
         word::completion(editor, trigger, handle.clone(), savepoint)
     {
-        requests.spawn_blocking(word_completion_request);
+        requests.spawn(word_completion_request);
     }
 
     let session = CompletionSession::new(editor, trigger, epoch);
