@@ -33,6 +33,26 @@ impl From<(&str, Completion)> for Argument {
 pub struct Command(registry::Command, registry::CommandRules);
 
 impl Command {
+    /// Offer this command in the native code action menu when it is available.
+    pub fn code_action(&mut self, title: &str) -> &mut Self {
+        self.1.action = Some(title.to_owned());
+        self
+    }
+
+    /// Ask for the last argument when omitted. Declare that argument as optional.
+    pub fn prompt(&mut self, label: &str) -> &mut Self {
+        self.1.prompt = Some(label.to_owned());
+        self.1.confirm = false;
+        self
+    }
+
+    /// Ask for confirmation before the command runs.
+    pub fn confirm(&mut self, question: &str) -> &mut Self {
+        self.1.prompt = Some(question.to_owned());
+        self.1.confirm = true;
+        self
+    }
+
     /// Reject positional arguments. Long flags are still allowed.
     pub fn no_args(&mut self) -> &mut Self {
         self.1.no_args = true;
@@ -171,6 +191,9 @@ impl Plugin {
                 },
                 registry::CommandRules {
                     no_args: false,
+                    action: None,
+                    prompt: None,
+                    confirm: false,
                     aliases: vec![],
                     language: None,
                     filename: None,

@@ -154,11 +154,23 @@ impl Editor {
             target: Arc::new(SelectionRequest::new(doc, view.id, cancel, Vec::new())),
             mode,
         };
-        let conflicts = super::conflicts::actions(self, context.target.clone());
+        let mut local = super::conflicts::actions(self, context.target.clone());
+        for (name, command) in self.plugin_commands().iter() {
+            if let Some(title) = &command.rules.action
+                && self.plugin_command_available(command)
+            {
+                local.push(Action::plugin(
+                    title.clone(),
+                    name.clone(),
+                    command.clone(),
+                    context.target.clone(),
+                ));
+            }
+        }
         CodeActionsTask {
             context,
             future: async move {
-                let mut actions = conflicts;
+                let mut actions = local;
                 while let Some(result) = providers.next().await {
                     match result {
                         Ok(items) => actions.extend(items),

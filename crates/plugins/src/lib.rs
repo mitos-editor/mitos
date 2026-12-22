@@ -67,6 +67,9 @@ impl CommandOptions {
 #[derive(Clone, PartialEq, Eq, Default)]
 pub struct CommandRules {
     pub no_args: bool,
+    pub action: Option<String>,
+    pub prompt: Option<String>,
+    pub confirm: bool,
     pub aliases: Vec<String>,
     pub language: Option<String>,
     pub filename: Option<String>,

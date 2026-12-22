@@ -593,11 +593,9 @@ pub fn code_action(cx: &mut Context) {
                     editor.set_error(|| "No code actions available");
                     return false;
                 }
-                let mut picker = ui::Menu::new(actions, (), move |editor, action, event| {
-                    if event == PromptEvent::Validate
-                        && let Some(action) = action
-                    {
-                        action.execute(editor);
+                let mut picker = ui::Menu::on_accept(actions, (), |action, compositor, cx| {
+                    if let Some(name) = action.execute(cx.editor) {
+                        super::plugins::invoke(compositor, cx, name);
                     }
                 });
                 picker.move_down();
