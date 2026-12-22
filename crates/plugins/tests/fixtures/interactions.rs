@@ -1,6 +1,18 @@
 use mitos_plugin::Plugin;
 
 fn setup(editor: &mut Plugin) {
+    editor.command("test", "Run tests", |ctx, _| {
+        ctx.progress("Testing")?;
+        let mut bytes = 0;
+        let code = ctx.run_streaming(&["go", "test", "./..."], |chunk| {
+            if let mitos_plugin::JobEvent::Stdout(data) = chunk {
+                bytes += data.len();
+            }
+            Ok(())
+        })?;
+        ctx.message(&format!("Exit {code:?}: {bytes} bytes"))
+    });
+
     editor.formatter("upper", "markdown", |text| Ok(text.to_uppercase()));
 
     editor.command("describe", "Describe an object", |ctx, _| {

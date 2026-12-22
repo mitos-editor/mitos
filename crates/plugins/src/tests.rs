@@ -31,6 +31,7 @@ fn context(text: &str) -> ExecutionContext {
         }),
         workspace: None,
         workspace_trusted: false,
+        jobs: None,
         run_process: Box::new(|_, _, _| anyhow::bail!("unexpected process")),
     }
 }
@@ -768,5 +769,39 @@ fn command_rules_apply_before_acquiring_a_worker() -> anyhow::Result<()> {
             .is_err());
     }
     plugins.prepare("example.wrap", vec!["2".into()])?;
+    Ok(())
+}
+
+#[test]
+fn streaming_plugin_job_reports_progress_and_exit_status() -> anyhow::Result<()> {
+    use crate::{JobEvent, JobHost};
+    let root = tempfile::tempdir()?;
+    stage(root.path(), "jobs")?;
+    fs::write(
+        root.path().join("jobs/plugin.wasm"),
+        include_bytes!("../tests/fixtures/interactions.wasm"),
+    )?;
+    let plugins = load(root.path())?;
+    let mut ctx = context("test");
+    ctx.workspace_trusted = true;
+    let (progress, messages) = std::sync::mpsc::channel();
+    ctx.jobs = Some(JobHost {
+        progress: Box::new(move |message| progress.send(message).unwrap()),
+        start: Box::new(|program, args| {
+            assert_eq!(program, "go");
+            assert_eq!(args, ["test", "./..."]);
+            let mut chunks = [
+                JobEvent::Stdout(b"test".to_vec()),
+                JobEvent::Stderr(b"skip".to_vec()),
+                JobEvent::Exited(Some(0)),
+            ]
+            .into_iter();
+            Ok(Box::new(move || Ok(chunks.next().unwrap())))
+        }),
+    });
+    let completed = plugins.prepare("jobs.test", vec![])?.run(ctx);
+    let output = plugins.finish(completed).unwrap()?;
+    assert_eq!(messages.try_recv()?, "Testing");
+    assert_eq!(output.status.as_deref(), Some("Exit Some(0): 4 bytes"));
     Ok(())
 }

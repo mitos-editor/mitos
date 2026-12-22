@@ -115,6 +115,7 @@ impl PluginPicker {
                 .trust
                 .query(&self.workspace, TrustQuery::PluginProcess)
                 .is_trusted(),
+            jobs: None,
             run_process: process_runner(
                 Some(self.workspace.clone()),
                 self.workspace.clone(),

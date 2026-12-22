@@ -10,9 +10,9 @@ mod registry;
 
 pub use context::{
     BufferMetadata, CommandContext, Decoration, Diagnostic, DocumentContext, FilePosition,
-    LanguageFeature, Location, OutputMode, PickerContext, Position, ProcessOptions, ProcessOutput,
-    Range, Selection, SelectionRange, Severity, Storage, StorageScope, SyntaxNode, SyntaxTag,
-    TextEdit, WorkspaceContext,
+    JobEvent, LanguageFeature, Location, OutputMode, PickerContext, Position, ProcessOptions,
+    ProcessOutput, Range, Selection, SelectionRange, Severity, Storage, StorageScope, SyntaxNode,
+    SyntaxTag, TextEdit, WorkspaceContext,
 };
 pub use picker::{
     FileTarget, Picker, PickerAction, PickerDetail, PickerItem, PickerTone, RowOptions,

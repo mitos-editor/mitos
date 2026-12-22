@@ -360,12 +360,17 @@ async fn execute(
     invocation: Invocation,
 ) -> Result<Report> {
     let directory = target.directory.clone();
+    // Dropping this future cancels tools even if the blocking Wasm worker is still running.
+    let mut lifetime = event::TaskController::new();
+    let cancel = lifetime.restart();
+
     let context = ExecutionContext {
         settings: target.settings.clone(),
         document,
         workspace: target.workspace.to_str().map(str::to_owned),
         workspace_trusted: target.is_trusted(),
-        run_process: target.process_runner(),
+        jobs: Some(target.jobs(cancel.clone())),
+        run_process: target.process_runner(cancel),
     };
     Ok(tokio::task::spawn_blocking(move || {
         let started = SystemTime::now();

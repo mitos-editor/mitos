@@ -94,6 +94,7 @@ impl Editor {
             settings: self.config().plugin_settings.get(id).cloned(),
             workspace: doc.workspace_root().to_str().map(str::to_owned),
             workspace_trusted: false,
+            jobs: None,
             run_process: Box::new(|_, _, _| {
                 anyhow::bail!("formatters can only transform the supplied text")
             }),
