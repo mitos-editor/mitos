@@ -366,6 +366,11 @@ impl Editor {
             view.sync_changes(doc);
             view.ensure_cursor_in_view(doc, scroll_padding);
         }
+        if output.refresh_providers
+            && let Some((package, _)) = target.name.split_once('.')
+        {
+            self.refresh_open_plugin_providers(Some(package));
+        }
         if interactive && let Some(status) = status {
             self.set_status(status);
         }

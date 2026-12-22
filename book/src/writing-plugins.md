@@ -31,20 +31,20 @@ manifest-version = 1
 ```
 
 In `Cargo.toml`, keep `[package]` and replace the empty `[dependencies]`
-section with the following. This example uses the experimental 0.2 SDK
-from the Mitos repository.
+section with the following. This example uses the experimental 0.3 SDK.
+Put your plugin next to the Mitos checkout you built the editor from.
 
 ```toml
 [lib]
 crate-type = ["cdylib"]
 
 [dependencies]
-mitos-plugin = { git = "https://github.com/mitos-editor/mitos", rev = "8e29c5453120f778b652cbf9c48a6d6e4a6f0857" }
+mitos-plugin = { path = "../mitos/crates/plugin-sdk" }
 ```
 
 If [crates.io](https://crates.io/crates/mitos-plugin) has a release for
-your plugin API version, you can use it instead. For example, for API 0.2
-use `mitos-plugin = "0.2"` once it is published.
+your plugin API version, you can use it instead. For example, for API 0.3
+use `mitos-plugin = "0.3"` once it is published.
 
 ## Add a command
 

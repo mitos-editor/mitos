@@ -172,6 +172,7 @@ pub enum DocumentEffect {
 /// Effects staged by a successful callback for the editor to apply.
 #[derive(Default)]
 pub struct CommandOutput {
+    pub refresh_providers: bool,
     pub prompt: Option<PromptRequest>,
     pub decorations: BTreeMap<u8, Vec<Decoration>>,
     pub status: Option<String>,

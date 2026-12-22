@@ -443,6 +443,15 @@ impl Execution {
         Ok(())
     }
 
+    pub fn refresh_providers(&mut self) -> Result<()> {
+        ensure!(
+            matches!(self.callback, Callback::Command | Callback::Hook(_)),
+            "only commands and hooks can refresh providers"
+        );
+        self.output.refresh_providers = true;
+        Ok(())
+    }
+
     pub fn set_diagnostics(&mut self, findings: Vec<Diagnostic>) -> Result<()> {
         let doc = self
             .context
