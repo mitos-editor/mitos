@@ -134,6 +134,24 @@ If you pass a name on the command line, Mitos skips the prompt. Press Escape
 to cancel. Use `.confirm("Delete branch?")` instead to require a yes before
 running a command. Language and selection filters also apply in the menu.
 
+If the question depends on a result, ask from the callback. Give Mitos
+the name of the next command in the same plugin. It runs only if the user
+accepts. Mitos releases the worker while it waits for an answer.
+
+```rust,ignore
+editor.command("check", "Check the selected name", |ctx, _| {
+    let name = ctx.word_at_cursor()?;
+    ctx.confirm(&format!("Use {name}?"), "use", &[name])
+});
+editor.command("use", "Use a name", |ctx, args| {
+    ctx.message(&args[0])
+}).required("name");
+```
+
+Use `ctx.prompt("Name", "use", &[])` to ask for text. The answer becomes
+the last argument. Give the next command its arguments directly and leave
+off the `.prompt()` and `.confirm()` modifiers.
+
 ## Text and selections
 
 Each command reads the text and selections as they were when it started.
