@@ -18,6 +18,8 @@ mod development;
 mod diagnostics;
 mod events;
 mod invocation;
+mod language;
+pub(crate) use language::Languages;
 mod picker;
 mod tool;
 
@@ -29,6 +31,7 @@ pub use picker::PluginPicker;
 #[derive(Default)]
 pub(crate) struct State {
     registry: Plugins,
+    provider_tasks: std::sync::Arc<()>,
     events: events::PendingEvents,
     background: background::BackgroundJobs,
     jobs: BTreeMap<String, Job>,
@@ -142,6 +145,7 @@ impl Editor {
         for doc in self.documents_mut() {
             doc.plugin_decorations
                 .retain(|name, _| !plugins::belongs_to_package(name, &id));
+            doc.plugin_features.remove(&id);
         }
         self.plugins.registry.replace_package(package);
         self.queue_workspace_plugin_hooks(Some(&id));
@@ -158,6 +162,7 @@ impl Editor {
         self.clear_plugin_diagnostics(None);
         for doc in self.documents_mut() {
             doc.plugin_decorations.clear();
+            doc.plugin_features.clear();
         }
         self.plugins.registry.replace_with(plugins);
         self.queue_workspace_plugin_hooks(None);
@@ -214,6 +219,8 @@ impl Editor {
 
     /// Whether the frontend must still wait for queued or running plugin callbacks.
     pub fn plugin_work_pending(&self) -> bool {
-        self.plugins.registry.is_running() || !self.plugins.events.is_empty()
+        std::sync::Arc::strong_count(&self.plugins.provider_tasks) > 1
+            || self.plugins.registry.is_running()
+            || !self.plugins.events.is_empty()
     }
 }

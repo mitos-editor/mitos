@@ -6,6 +6,7 @@ mod assets;
 mod context;
 mod development;
 mod diagnostics;
+mod language;
 mod manifest;
 mod package;
 mod picker;
@@ -34,6 +35,7 @@ pub use assets::Assets;
 pub use context::{Decoration, DecorationKind, DocumentContext, ExecutionContext, SyntaxProvider};
 pub use development::{DevelopmentBuild, BUILD_OUTPUT_LIMIT};
 pub use diagnostics::{BufferFinding, FileFinding};
+pub use language::{DocumentFeatures, Provider, ProviderKind, ProviderOutput, ProviderRequest};
 pub use manifest::{discover, installed_names, Discovery, InstalledComponent};
 use package::Package;
 pub use package::{PackageLoader, PreparedPackage, PreparedPlugins};
@@ -138,6 +140,7 @@ pub type Hooks = Arc<BTreeMap<String, Arc<Hook>>>;
 
 /// The live package catalog and the shared worker budget for one editor.
 pub struct Plugins {
+    providers: BTreeMap<String, Arc<Provider>>,
     commands: Commands,
     hooks: Hooks,
     packages: BTreeMap<String, Arc<Package>>,
@@ -177,6 +180,18 @@ pub struct CommandOutput {
     picker: Option<picker::PickerSpec>,
     layout: picker::Layout,
     rows: picker::RowData,
+}
+
+/// Allow plugins to open HTTP or HTTPS links with a host and without credentials.
+pub fn web_url(value: &str) -> Option<stdx::Url> {
+    let url = stdx::Url::parse(value).ok()?;
+    let (scheme, address) = value.split_once("://")?;
+    let host = address.split(['/', '?', '#']).next()?;
+    (matches!(scheme, "http" | "https")
+        && !host.is_empty()
+        && !host.contains('@')
+        && !value.contains(|ch: char| ch.is_whitespace() || ch.is_control()))
+    .then_some(url)
 }
 
 pub use picker::{PickerAction, PickerItem, PickerRow, PickerSession, PickerTone};
@@ -271,6 +286,7 @@ fn valid_identifier(name: &str) -> bool {
 impl Plugins {
     fn with_runner(runner: Arc<Runner>) -> Self {
         Self {
+            providers: Default::default(),
             commands: Default::default(),
             hooks: Default::default(),
             packages: Default::default(),
@@ -298,6 +314,8 @@ impl Plugins {
             _permit,
         } = prepared;
         if self.packages.contains_key(&package.id) {
+            self.providers
+                .retain(|name, _| !belongs_to_package(name, &package.id));
             Arc::make_mut(&mut self.commands)
                 .retain(|name, _| !belongs_to_package(name, &package.id));
             Arc::make_mut(&mut self.hooks).retain(|name, _| !belongs_to_package(name, &package.id));
@@ -318,6 +336,12 @@ impl Plugins {
                 .hooks
                 .into_iter()
                 .map(|(name, hook)| (format!("{id}.{name}"), hook)),
+        );
+        self.providers.extend(
+            registrations
+                .providers
+                .into_iter()
+                .map(|(slot, provider)| (format!("{id}.{slot:03}"), Arc::new(provider))),
         );
         self.packages.insert(package.id.clone(), package);
     }

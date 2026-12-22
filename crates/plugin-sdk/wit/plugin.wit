@@ -1,4 +1,4 @@
-package mitos:plugin@0.1.0;
+package mitos:plugin@0.2.0;
 
 /// Register commands and hooks during `setup`.
 interface registry {
@@ -29,6 +29,12 @@ interface registry {
         /// Long flags without the leading hyphens. A trailing equals sign requires a value.
         %flags: list<string>,
     }
+
+    /// Each provider has a private slot within this plugin.
+    enum provider-kind {
+        hover, links, text-objects,
+    }
+    register-provider: func(slot: u32, language: string, kind: provider-kind);
 
     /// Events that a plugin can subscribe to.
     enum event {
@@ -436,6 +442,19 @@ interface ui {
 interface callbacks {
     use registry.{event};
     use ui.{picker-item, picker-action};
+    use editor.{range, position};
+
+    record document-link { span: range, url: string }
+    record text-object { inner: range, outer: range }
+
+    /// Return only the result for this provider.
+    variant contribution {
+        hover(option<string>),
+        links(list<document-link>),
+        objects(tuple<char, list<text-object>>),
+    }
+    /// Only hover receives a cursor position. Other providers read the document.
+    provide: func(slot: u32, at: option<position>) -> result<contribution, string>;
 
     /// Register the same commands and hooks each time. Mitos checks these registrations
     /// when you package, install, and load the plugin. Wait until a command or hook

@@ -290,7 +290,7 @@ impl Execution {
         })
     }
 
-    fn document_text(&self) -> Result<editor_core::RopeSlice<'_>> {
+    pub(super) fn document_text(&self) -> Result<editor_core::RopeSlice<'_>> {
         let doc = self
             .context
             .document
@@ -326,7 +326,14 @@ impl Execution {
     }
 
     pub fn position_at(&self, offset: u32) -> Result<api::Position> {
-        let text = self.document_text()?;
+        Self::snapshot_position(&self.context, offset)
+    }
+
+    pub(super) fn snapshot_position(
+        context: &ExecutionContext,
+        offset: u32,
+    ) -> Result<api::Position> {
+        let text = &context.document.as_ref().context("missing document")?.text;
         ensure!(offset as usize <= text.len_chars(), "offset out of bounds");
         let line = text.char_to_line_idx(offset as usize);
         Ok(api::Position {
@@ -379,7 +386,6 @@ impl Execution {
         Ok(())
     }
 
-    /// Validate the whole replacement batch before changing the pending findings.
     pub fn set_decorations(&mut self, items: Vec<Decoration>) -> Result<()> {
         let doc = self.document_text()?;
         ensure!(items.len() <= 1024, "too many plugin decorations");

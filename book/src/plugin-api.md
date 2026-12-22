@@ -11,7 +11,7 @@ Start with [Write a plugin](./writing-plugins.md) or try the
 Run `ms --health --summary` and look for **plugin API**. The Rust SDK and
 the WebAssembly interface (WIT) share this version.
 
-Patch releases such as `0.1.0` and `0.1.1` work together. When the minor
+Patch releases such as `0.2.0` and `0.2.1` work together. When the minor
 version changes, update your [SDK](./writing-plugins.md#create-the-project)
 or WIT bindings, then rebuild and reinstall your plugin.
 
@@ -188,6 +188,35 @@ Repeated events for the same document can be combined while a plugin is
 busy. Document hooks can read the focused selection. A `DocumentClose`
 hook can still read the final text. Use `on_config_change` to refresh
 settings and `on_workspace_close` when switching to another workspace.
+
+## Language features
+
+Mitos requests hover text at the cursor. It refreshes document links and
+text objects when the document changes. Register each feature separately.
+
+```rust,ignore
+editor.hover("markdown", |ctx, position| {
+    let line = ctx.line(position.line)?;
+    Ok(line.starts_with("# ").then(|| "Top-level heading".into()))
+});
+
+editor.document_links("markdown", |ctx| {
+    let line = ctx.line(0)?;
+    let mut links = Vec::new();
+    if line.starts_with("Mitos") {
+        links.push(DocumentLink::new(0..5, "https://mitos.dev"));
+    }
+    Ok(links)
+});
+```
+
+Press `gf` on the word `Mitos` at the start of the first line to follow
+the link.
+
+With `editor.text_object`, choose an unused key and return the inner and outer ranges. For example,
+`TextObject::new(1..4, 0..5)` describes `(abc)`. With the key `q`, use
+`miq` to select `abc` or `maq` to include the parentheses. Built-in keys
+take precedence.
 
 ## Decorate text
 

@@ -12,6 +12,7 @@ const MAX_REGISTRATIONS: usize = 256;
 /// Unqualified names as registered by the component. The editor adds the package ID.
 #[derive(Default)]
 pub(super) struct Registrations {
+    pub providers: BTreeMap<u32, crate::Provider>,
     pub commands: BTreeMap<String, Arc<Command>>,
     pub hooks: BTreeMap<String, Arc<Hook>>,
     bytes: usize,
@@ -33,6 +34,30 @@ impl From<bindings::Argument> for crate::Argument {
 }
 
 impl Registrations {
+    pub fn provider(
+        &mut self,
+        slot: u32,
+        language: String,
+        kind: crate::ProviderKind,
+    ) -> Result<()> {
+        ensure!(
+            !self.providers.contains_key(&slot)
+                && !language.trim().is_empty()
+                && !language.contains(char::is_control),
+            "duplicate or invalid language provider"
+        );
+        self.check_entry(&slot.to_string(), language.len())?;
+        self.providers.insert(
+            slot,
+            crate::Provider {
+                slot,
+                language,
+                kind,
+            },
+        );
+        Ok(())
+    }
+
     pub fn register(&mut self, spec: bindings::Command) -> Result<()> {
         let command = Command {
             rules: Default::default(),
@@ -168,7 +193,7 @@ impl Registrations {
 
     fn check_entry(&mut self, name: &str, bytes: usize) -> Result<()> {
         ensure!(
-            self.commands.len() + self.hooks.len() < MAX_REGISTRATIONS,
+            self.commands.len() + self.hooks.len() + self.providers.len() < MAX_REGISTRATIONS,
             "too many plugin registrations"
         );
         ensure!(
@@ -196,8 +221,8 @@ impl Registrations {
         }
 
         ensure!(
-            !self.commands.is_empty() || !self.hooks.is_empty(),
-            "expected at least one command or hook from plugin.wasm"
+            !self.commands.is_empty() || !self.hooks.is_empty() || !self.providers.is_empty(),
+            "expected at least one command, provider or hook from plugin.wasm"
         );
         Ok(self)
     }

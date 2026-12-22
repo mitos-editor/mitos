@@ -162,6 +162,7 @@ type HookHandler = Box<dyn FnMut(registry::Event) -> Result>;
 /// Register commands, hooks, and picker callbacks in your plugin's setup function.
 #[derive(Default)]
 pub struct Plugin {
+    pub(crate) providers: Vec<crate::language::Provider>,
     commands: Vec<(Command, CommandHandler)>,
     hooks: Vec<(Hook, HookHandler)>,
     pickers: BTreeMap<String, PickerCallbacks>,
@@ -322,6 +323,9 @@ impl Plugin {
     }
 
     pub(crate) fn publish(&mut self) {
+        for (slot, provider) in self.providers.iter().enumerate() {
+            registry::register_provider(slot as u32, &provider.language, provider.kind);
+        }
         for (command, _) in &self.commands {
             registry::register_command(&command.0);
             registry::configure_command(&command.0.name, &command.1);

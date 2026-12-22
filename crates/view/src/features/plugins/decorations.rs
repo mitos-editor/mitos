@@ -79,6 +79,16 @@ impl Document {
     }
 
     pub fn plugin_highlights(&self, theme: &Theme, overlays: &mut Vec<OverlayHighlights>) {
+        if let Some(highlight) = theme.find_highlight("ui.link") {
+            let mut ranges = self
+                .plugin_links()
+                .map(|(span, _)| span.start as usize..span.end as usize)
+                .collect::<Vec<_>>();
+            if !ranges.is_empty() {
+                ranges.sort_by_key(|r| r.start);
+                overlays.push(OverlayHighlights::Homogeneous { highlight, ranges });
+            }
+        }
         for layer in self.plugin_decorations.values() {
             for (scope, ranges) in &layer.highlights {
                 if let Some(highlight) = theme.find_highlight(scope) {

@@ -169,6 +169,7 @@ fn check_json(ctx: &DocumentContext, event: Event) -> Result {
     let message = match event {
         Event::DocumentOpen => "Opened JSON object",
         Event::PostSave => "Saved JSON object",
+        _ => unreachable!(),
     };
     if ctx.buffer_text()?.starts_with('{') {
         ctx.set_diagnostics(&[Diagnostic::warning(0..1, message)])
