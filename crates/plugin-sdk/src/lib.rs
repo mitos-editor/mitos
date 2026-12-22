@@ -5,23 +5,36 @@
 //! the editor's plugin API version. Patch releases share the same interface.
 
 mod command;
-pub use command::{Arg, Args, Completer, Completion, Flag};
 mod context;
+mod decorations;
+mod diagnostics;
+mod document;
+mod event;
 mod language;
-pub use language::{DocumentLink, ProviderContext, TextObject};
 mod picker;
-mod registry;
+mod plugin;
+mod process;
+mod selection;
+mod storage;
+mod syntax;
 mod ui;
-pub use ui::{Response, Ui};
-
+pub use command::{Arg, Args, Command, Completer, Completion, Flag};
 pub use context::{
-    BufferMetadata, CommandContext, CompletionContext, Decoration, Diagnostic, DocumentContext,
-    FilePosition, JobEvent, Location, OutputMode, PickerContext, Position, ProcessOptions,
-    ProcessOutput, Range, Selection, SelectionRange, Severity, Storage, StorageScope, SyntaxNode,
-    SyntaxTag, TextEdit, WorkspaceContext, WorkspaceOpenContext,
+    CommandContext, CompletionContext, DocumentContext, PickerContext, WorkspaceContext,
+    WorkspaceOpenContext,
 };
+pub use decorations::{Decoration, Decorations, Layer};
+pub use diagnostics::{Diagnostic, FilePosition, Location, Severity};
+pub use document::{Document, DocumentInfo, Position, Range, TextEdit};
+pub use event::{Event, Events, Hook};
+pub use language::{DocumentLink, ProviderContext, TextObject};
 pub use picker::{FileTarget, Page, Picker, PickerAction, PickerDetail, PickerItem, PickerTone};
-pub use registry::{Command, Event, Events, Hook, Plugin};
+pub use plugin::Plugin;
+pub use process::{JobEvent, OutputMode, Process, ProcessOptions, ProcessOutput};
+pub use selection::{Selection, SelectionRange, Selections};
+pub use storage::{Storage, Values};
+pub use syntax::{Syntax, SyntaxNode, SyntaxTag};
+pub use ui::{Response, Ui};
 
 /// A callback error message for Mitos to display or log.
 pub type Result<T = ()> = std::result::Result<T, String>;
@@ -45,75 +58,5 @@ macro_rules! export {
 }
 
 #[doc(hidden)]
-pub mod __private {
-    use std::{cell::RefCell, marker::PhantomData};
-
-    use crate::{CommandContext, Page, PickerAction, Plugin, Result};
-
-    pub mod bindings {
-        wit_bindgen::generate!({
-            world: "plugin",
-            pub_export_macro: true,
-        });
-    }
-
-    use bindings::exports::mitos::plugin::callbacks;
-
-    thread_local! {
-        static REGISTRY: RefCell<Plugin> = RefCell::new(Plugin::default());
-    }
-
-    pub struct Component<T>(PhantomData<T>);
-
-    pub trait Setup {
-        fn setup(editor: &mut Plugin);
-    }
-
-    impl<T: Setup> callbacks::Guest for Component<T> {
-        fn setup() {
-            let mut editor = Plugin::default();
-            T::setup(&mut editor);
-            editor.publish();
-            REGISTRY.set(editor);
-        }
-
-        fn run_command(
-            name: String,
-            args: Vec<String>,
-            options: callbacks::CommandOptions,
-        ) -> Result {
-            REGISTRY.with_borrow_mut(|editor| editor.run(&name, &CommandContext(options), &args))
-        }
-
-        fn handle_event(name: String, event: callbacks::Event) -> Result {
-            REGISTRY.with_borrow_mut(|editor| editor.handle(&name, event))
-        }
-
-        fn provide(slot: u32, at: Option<crate::Position>) -> Result<callbacks::Contribution> {
-            REGISTRY.with_borrow_mut(|editor| editor.provide(slot, at))
-        }
-
-        fn respond(handler: u32, value: String) -> Result {
-            REGISTRY.with_borrow_mut(|editor| editor.respond(handler, &value))
-        }
-        fn complete(provider: String, input: String) -> Result<Vec<String>> {
-            REGISTRY.with_borrow_mut(|editor| editor.complete(&provider, &input))
-        }
-        fn search_picker(
-            provider: String,
-            args: Vec<String>,
-            query: String,
-            page: u32,
-        ) -> Result<Page> {
-            REGISTRY.with_borrow_mut(|editor| editor.search_picker(&provider, &args, &query, page))
-        }
-
-        fn accept_picker(
-            provider: String,
-            args: Vec<String>,
-            id: String,
-        ) -> Result<Option<PickerAction>> {
-            REGISTRY.with_borrow_mut(|editor| editor.accept_picker(&provider, &args, &id))
-        }
-    }
-}
+#[path = "bindings.rs"]
+pub mod __private;

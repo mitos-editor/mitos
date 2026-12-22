@@ -8,14 +8,14 @@ pub(crate) type Respond = Box<dyn FnMut(&CommandContext, &str) -> Result>;
 
 /// Operations which may open a user interface after a successful command.
 pub struct Ui<'a> {
-    command: &'a CommandContext,
+    _command: &'a CommandContext,
 }
 impl<'a> Ui<'a> {
     pub(crate) fn new(command: &'a CommandContext) -> Self {
-        Self { command }
+        Self { _command: command }
     }
     pub fn message(&self, text: &str) -> Result {
-        self.command.message(text)
+        crate::__private::bindings::mitos::plugin::editor::message(text)
     }
     /// Deliver the submitted text to the callback. Escape cancels the command.
     pub fn input(&self, label: &str, handler: Response) -> Result {

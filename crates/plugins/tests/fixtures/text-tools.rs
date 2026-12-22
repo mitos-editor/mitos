@@ -39,11 +39,11 @@ fn init(editor: &mut Plugin) {
                 let left = args.get("left").unwrap_or(&brackets.0);
                 let right = args.get("right").unwrap_or(&brackets.1);
                 let mut count = 0;
-                ctx.transform_selections(|text| {
+                ctx.selection().transform(|text| {
                     count += 1;
                     format!("{left}{text}{right}")
                 })?;
-                ctx.message(&format!("Wrapped {count} selections"))
+                ctx.ui().message(&format!("Wrapped {count} selections"))
             },
         )
         .optional("left")
@@ -52,7 +52,7 @@ fn init(editor: &mut Plugin) {
         "invalid",
         "Return an error after staging an edit.",
         |ctx, _| {
-            ctx.transform_selections(|_| "discard this edit".into())?;
+            ctx.selection().transform(|_| "discard this edit".into())?;
             Err("invalid command".into())
         },
     );
@@ -60,26 +60,26 @@ fn init(editor: &mut Plugin) {
         .command("run", "Run a matching function.", run_test)
         .variadic();
     editor.command("flip", "Reverse all ranges.", |ctx, _| {
-        let mut selection = ctx.selection()?;
+        let mut selection = ctx.selection().get()?;
         for range in &mut selection.ranges {
             std::mem::swap(&mut range.anchor, &mut range.head);
         }
-        ctx.set_selection(&selection)
+        ctx.selection().set(&selection)
     });
     editor.command("edit", "Edit three spans.", |ctx, _| {
-        ctx.edit(&[
+        ctx.document().edit(&[
             TextEdit::new(0..0, "["),
             TextEdit::new(1..2, "界]"),
             TextEdit::new(2..3, ""),
         ])
     });
     editor.command("conflict", "Try two transforms.", |ctx, _| {
-        ctx.transform_selections(str::to_uppercase)?;
-        ctx.transform_selections(|text| format!("[{text}]"))
+        ctx.selection().transform(str::to_uppercase)?;
+        ctx.selection().transform(|text| format!("[{text}]"))
     });
     editor
         .command("options", "Show command inputs.", |ctx, args| {
-            ctx.message(&format!(
+            ctx.ui().message(&format!(
                 "{} {} {:?} {:?}",
                 args.get("file").unwrap(),
                 args.flag("verbose"),
@@ -90,8 +90,8 @@ fn init(editor: &mut Plugin) {
         .required(mitos_plugin::Arg::new("file").completion(Completion::File))
         .flag("verbose");
     editor.command("nodes", "Inspect the named syntax path.", |ctx, _| {
-        let path = ctx.syntax_path(ctx.cursor()?)?;
-        ctx.message(
+        let path = ctx.syntax().path(ctx.selection().cursor()?)?;
+        ctx.ui().message(
             &path
                 .iter()
                 .map(|node| node.kind.as_str())
@@ -151,6 +151,7 @@ fn init(editor: &mut Plugin) {
 fn run_test(ctx: &CommandContext, args: &mitos_plugin::Args) -> Result {
     let args = args.positionals();
     let target = ctx
+        .syntax()
         .tag_at_cursor("function", "^Test")?
         .ok_or("no matching runnable at the cursor")?
         .name;
@@ -159,19 +160,20 @@ fn run_test(ctx: &CommandContext, args: &mitos_plugin::Args) -> Result {
     } else {
         let command = ["go", "test", &format!("-run=^{target}$")];
         if args == ["discard-stderr"] {
-            ctx.run_process_with(
-                &command,
-                ProcessOptions {
-                    stderr: OutputMode::Discard,
-                    ..ProcessOptions::default()
-                },
-            )?
-            .stdout
+            ctx.process()
+                .run_with(
+                    &command,
+                    ProcessOptions {
+                        stderr: OutputMode::Discard,
+                        ..ProcessOptions::default()
+                    },
+                )?
+                .stdout
         } else {
-            ctx.run_process(&command)?.stdout
+            ctx.process().run(&command)?.stdout
         }
     };
-    ctx.message(&status)
+    ctx.ui().message(&status)
 }
 
 fn check_json(ctx: &DocumentContext, event: Event) -> Result {
@@ -180,7 +182,7 @@ fn check_json(ctx: &DocumentContext, event: Event) -> Result {
         Event::PostSave => "Saved JSON object",
         _ => unreachable!(),
     };
-    if ctx.buffer_text()?.starts_with('{') {
+    if ctx.document().contents()?.starts_with('{') {
         ctx.set_diagnostics(&[Diagnostic::warning(0..1, message)])
     } else {
         ctx.set_diagnostics(&[])

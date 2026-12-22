@@ -28,6 +28,8 @@ Register commands and hooks in `setup`. Mitos passes each callback a context
 | `editor.on` | `&DocumentContext` | Read a document, react to changes, or report diagnostics |
 | `editor.on_workspace_open` | `&WorkspaceOpenContext` | Read settings and saved values or start a watcher |
 | `editor.on_workspace_close`, `editor.on_config_change` | `&WorkspaceContext` | Read settings and saved values |
+| `editor.completer` | `&CompletionContext` | Suggest arguments using settings and saved values |
+| Language providers | `&ProviderContext` | Read the document and return results for one feature |
 | `editor.picker` | `&PickerContext` | Run tools, return matching rows, or choose an action |
 
 All contexts can call `ctx.workspace_root()?`. Run `cargo doc --open` in your
@@ -57,7 +59,7 @@ struct Settings {
 
 editor.command("labels", "Show jump labels", |ctx, _| {
     let settings: Settings = ctx.settings()?;
-    ctx.message(settings.labels.as_deref().unwrap_or("asdfghjkl"))
+    ctx.ui().message(settings.labels.as_deref().unwrap_or("asdfghjkl"))
 });
 ```
 
@@ -66,7 +68,7 @@ editor.command("labels", "Show jump labels", |ctx, _| {
 Store small preferences such as the last repository used in a workspace.
 
 ```rust,ignore
-let state = ctx.storage(mitos_plugin::StorageScope::Workspace);
+let state = ctx.storage().workspace();
 let previous = state.get::<String>("repository")?;
 state.set("repository", "mitos-editor/mitos")?;
 ```
@@ -98,7 +100,7 @@ A `.default_key("F6")` works in normal mode only when the key is unbound.
 ```rust,ignore
 editor.command("list", "List items", |ctx, args| {
     let owner = args.flag_value("owner").unwrap_or("me");
-    ctx.message(&format!("{} for {owner}", args.get("state").unwrap()))
+    ctx.ui().message(&format!("{} for {owner}", args.get("state").unwrap()))
 })
 .required(Arg::new("state").choices(["open", "closed"]))
 .optional(Arg::new("limit").integer())
@@ -115,10 +117,10 @@ with access to settings and saved values.
 
 ```rust,ignore
 let repos = editor.completer("repositories", |ctx, _input| {
-    Ok(ctx.storage(StorageScope::User).get("recent")?.unwrap_or_default())
+    Ok(ctx.storage().user().get("recent")?.unwrap_or_default())
 });
 editor.command("browse", "Browse a repository", |ctx, args| {
-    ctx.message(&args.positionals()[0])
+    ctx.ui().message(&args.positionals()[0])
 }).required(Arg::new("repository").complete(&repos));
 ```
 
@@ -128,7 +130,7 @@ Use the same command from the command line and the code action menu.
 
 ```rust,ignore
 editor.command("rename", "Rename the branch", |ctx, args| {
-    ctx.message(&format!("New name: {}", args.positionals()[0]))
+    ctx.ui().message(&format!("New name: {}", args.positionals()[0]))
 }).optional("name").prompt("New name").code_action("Rename branch");
 ```
 
@@ -143,7 +145,7 @@ in the palette.
 ```rust,ignore
 let show = editor.response(|ctx, name| ctx.ui().message(name));
 editor.command("check", "Check the selected name", move |ctx, _| {
-    let name = ctx.word_at_cursor()?;
+    let name = ctx.document().word_at_cursor()?;
     ctx.ui().confirm(&format!("Use {name}?"), show, &name)
 });
 ```
@@ -159,23 +161,23 @@ change returns an error. Use `?` to return the error and discard pending edits.
 
 Mitos applies edits only if the command succeeds and the view, document,
 text, and selections are unchanged. A command can also open one picker and
-call `ctx.message`. Only the last message appears.
+call `ctx.ui().message`. Only the last message appears.
 
 | Method | Result |
 | --- | --- |
-| `ctx.buffer_info()` | Language, file name, path when available, and whether the document has unsaved edits |
-| `ctx.buffer_text()?` | The whole document, up to 256 KiB |
-| `ctx.text(2..8)?` | Just the characters in that range, even in a large file |
-| `ctx.line(0)?`, `ctx.line_count()?` | First line without its line ending, or the number of lines |
-| `ctx.line_at_cursor()?`, `ctx.word_at_cursor()?` | Current line or inner word at the primary cursor |
-| `ctx.position(offset)?`, `ctx.offset(position)?` | Convert between character offsets and zero-based lines and character columns |
-| `ctx.selection()?` | All ranges in document order, including empty cursors, and the zero-based `primary` index |
-| `ctx.cursor()?` | The primary cursor's character offset |
-| `ctx.selected_texts()?` | Text of each nonempty selection |
-| `ctx.transform_selections(f)` | Apply `f` to each nonempty selection |
-| `ctx.replace_selections(&texts)` | Replace each nonempty selection with the corresponding string |
-| `ctx.set_selection(&selection)` | Set the ranges and choose the primary one |
-| `ctx.edit(&edits)` | Apply a list of `TextEdit` values in one undo step |
+| `ctx.document().info()` | Language, file name, path when available, and whether the document has unsaved edits |
+| `ctx.document().contents()?` | The whole document, up to 256 KiB |
+| `ctx.document().text(2..8)?` | Just the characters in that range, even in a large file |
+| `ctx.document().line(0)?`, `ctx.document().line_count()?` | First line without its line ending, or the number of lines |
+| `ctx.document().line_at_cursor()?`, `ctx.document().word_at_cursor()?` | Current line or inner word at the primary cursor |
+| `ctx.document().position(offset)?`, `ctx.document().offset(position)?` | Convert between character offsets and zero-based lines and character columns |
+| `ctx.selection().get()?` | All ranges in document order, including empty cursors, and the zero-based `primary` index |
+| `ctx.selection().cursor()?` | The primary cursor's character offset |
+| `ctx.selection().texts()?` | Text of each nonempty selection |
+| `ctx.selection().transform(f)` | Apply `f` to each nonempty selection |
+| `ctx.selection().replace(&texts)` | Replace each nonempty selection with the corresponding string |
+| `ctx.selection().set(&selection)` | Set the ranges and choose the primary one |
+| `ctx.document().edit(&edits)` | Apply a list of `TextEdit` values in one undo step |
 
 Offsets count Unicode scalar values from zero. The end of a text range is
 exclusive. For example, `1..2` in `aéz` covers `é`. An empty edit range inserts
@@ -190,11 +192,11 @@ limit for selected text or replacement text is 256 KiB in total.
 
 ## Inspect syntax
 
-`ctx.tag_at_cursor("function", "^Test")?` finds the innermost matching
+`ctx.syntax().tag_at_cursor("function", "^Test")?` finds the innermost matching
 function around the cursor. The second argument is a regular expression
 matched against the name. A match gives you the `name`, `kind`, and `range`.
 
-`ctx.syntax_path(ctx.cursor()?)?` returns up to 64 named syntax nodes at the
+`ctx.syntax().path(ctx.selection().cursor()?)?` returns up to 64 named syntax nodes at the
 cursor, starting with the innermost. Each has a `kind` and a `range`.
 Without syntax information the tag lookup returns `None` and the path is
 empty.
@@ -207,8 +209,8 @@ idle time. For expensive work, use `Idle` to wait until typing stops.
 ```rust,ignore
 editor.on([Event::DocumentChange, Event::Idle], |ctx, event| {
     if event == Event::Idle {
-        let line = ctx.position(ctx.cursor()?)?.line;
-        ctx.storage(StorageScope::Session).set("line", &line)?;
+        let line = ctx.document().position(ctx.selection().cursor()?)?.line;
+        ctx.storage().session().set("line", &line)?;
     }
     Ok(())
 });
@@ -242,12 +244,12 @@ text objects when the document changes. Register each feature separately.
 
 ```rust,ignore
 editor.hover("markdown", |ctx, position| {
-    let line = ctx.line(position.line)?;
+    let line = ctx.document().line(position.line)?;
     Ok(line.starts_with("# ").then(|| "Top-level heading".into()))
 });
 
 editor.document_links("markdown", |ctx| {
-    let line = ctx.line(0)?;
+    let line = ctx.document().line(0)?;
     let mut links = Vec::new();
     if line.starts_with("Mitos") {
         links.push(DocumentLink::new(0..5, "https://mitos.dev"));
@@ -270,15 +272,19 @@ Use theme names to highlight ranges, add text between characters or put
 a one-cell marker beside a line. Offsets count characters from zero.
 
 ```rust,ignore
-ctx.set_decorations(&[
-    Decoration::highlight(0..3, "warning"),
-    Decoration::virtual_text(3, " needs review", "comment"),
-    Decoration::gutter(0, '!', "warning"),
-])?;
+let reviews = editor.decorations("reviews");
+editor.command("review", "Mark the first word", move |ctx, _| {
+    ctx.decorations(reviews).set(&[
+        Decoration::highlight(0..3, "warning"),
+        Decoration::virtual_text(3, " needs review", "comment"),
+        Decoration::gutter(0, '!', "warning"),
+    ])
+});
 ```
 
-A new batch replaces the current callback’s decorations in that document.
-Pass `&[]` to clear them. Mitos also clears them on edits and plugin reload.
+A batch replaces only that layer in the current document. Use
+`ctx.decorations(reviews).clear()` to clear it. Mitos clears all layers on
+edits and plugin reload. A plugin can use up to 16 layers.
 
 ## Diagnostics
 
@@ -332,15 +338,17 @@ eight pages of 256 rows each per query. Give every row a unique ID.
 ## External programs
 
 [Trust the workspace](./workspace-trust.md) before running a program. Use
-`ctx.run_process` for a command, document hook, or picker. Mitos captures
+`ctx.process().run` in commands and pickers. In a document hook, check
+`if let Some(process) = ctx.process()` first. A closing document cannot
+start a program. Mitos captures
 up to 512 KiB each from standard output and standard error. Exceeding either
-limit returns an error. To ignore a stream, use `ctx.run_process_with` and
+limit returns an error. To ignore a stream, use `ctx.process().run_with` and
 set the corresponding field in `ProcessOptions` to `OutputMode::Discard`.
 
 To start a watcher in the workspace root, register a workspace hook in `setup`.
 
 ```rust,ignore
-editor.on_workspace_open("watch", |ctx| ctx.spawn_process(&["my-watcher"]));
+editor.on_workspace_open("watch", |ctx| ctx.process().spawn(&["my-watcher"]));
 ```
 
 Replace `my-watcher` with a program on `PATH`. The hook runs when you open a
@@ -350,19 +358,19 @@ reload the plugin, or exit.
 
 ### Stream a command’s output
 
-Use `ctx.run_streaming` for a command that takes time. Mitos runs it on a
+Use `ctx.process().run_streaming` for a command that takes time. Mitos runs it on a
 worker. Press Ctrl-c to cancel. You can show progress while output arrives.
 
 ```rust,ignore
-ctx.progress("Running tests")?;
+ctx.process().progress("Running tests")?;
 let mut bytes = 0;
-let code = ctx.run_streaming(&["go", "test", "./..."], |chunk| {
+let code = ctx.process().run_streaming(&["go", "test", "./..."], |chunk| {
     if let JobEvent::Stdout(data) = chunk {
         bytes += data.len();
     }
     Ok(())
 })?;
-ctx.message(&format!("Exit {code:?}, read {bytes} bytes"))
+ctx.ui().message(&format!("Exit {code:?}, read {bytes} bytes"))
 ```
 
 Chunks can split a line or a UTF-8 character. Buffer incomplete data before

@@ -55,22 +55,31 @@ pub struct ExecutionContext {
     pub run_process: Box<RunProcess>,
 }
 
+/// The host enforces the same permissions for Rust and direct WIT callers.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Callback {
+    Command,
+    Hook(PluginEvent),
+    Picker,
+    Query,
+}
+
 /// The snapshot, cached selections, and effects collected during a single callback.
 pub(super) struct Execution {
     pub(super) reader: Option<crate::JobReader>,
     updates: usize,
     context: ExecutionContext,
-    pub(super) event: Option<PluginEvent>,
+    callback: Callback,
     selections: Option<Vec<String>>,
     ran_process: bool,
     pub(super) output: CommandOutput,
 }
 
 impl Execution {
-    pub fn new(context: ExecutionContext, event: Option<PluginEvent>) -> Self {
+    pub(super) fn new(context: ExecutionContext, callback: Callback) -> Self {
         Self {
             context,
-            event,
+            callback,
             selections: None,
             reader: None,
             updates: 0,
@@ -80,12 +89,15 @@ impl Execution {
     }
 
     fn is_command(&self) -> bool {
-        self.event.is_none()
-            && self
-                .context
-                .document
-                .as_ref()
-                .is_some_and(|doc| doc.selection.is_some())
+        self.callback == Callback::Command
+    }
+
+    pub(super) fn check_write(&self) -> Result<()> {
+        ensure!(
+            self.callback != Callback::Query,
+            "this callback is read-only"
+        );
+        Ok(())
     }
 
     fn command_document(&self) -> Result<(&DocumentContext, &Selection)> {
@@ -158,6 +170,7 @@ impl Execution {
     }
 
     fn check_document_effect(&self) -> Result<()> {
+        self.check_write()?;
         ensure!(
             self.output.document.is_none(),
             "a callback can queue only one edit, selection change or diagnostic batch"
@@ -166,7 +179,7 @@ impl Execution {
     }
 
     pub fn set_selection(&mut self, value: api::Selection) -> Result<()> {
-        ensure!(self.event.is_none(), "only commands can edit the document");
+        ensure!(self.is_command(), "only commands can edit the document");
         self.check_document_effect()?;
         let (doc, _) = self.command_document()?;
         let primary = value.primary as usize;
@@ -201,7 +214,7 @@ impl Execution {
     }
 
     pub fn edit(&mut self, edits: Vec<api::TextEdit>) -> Result<()> {
-        ensure!(self.event.is_none(), "only commands can edit the document");
+        ensure!(self.is_command(), "only commands can edit the document");
         self.check_document_effect()?;
         let (doc, _) = self.command_document()?;
         ensure!(
@@ -261,7 +274,7 @@ impl Execution {
     }
 
     pub fn replace_selections(&mut self, replacements: Vec<String>) -> Result<()> {
-        ensure!(self.event.is_none(), "only commands can edit the document");
+        ensure!(self.is_command(), "only commands can edit the document");
         self.check_document_effect()?;
         ensure!(
             self.selected_text()?.len() == replacements.len(),
@@ -384,8 +397,10 @@ impl Execution {
         Ok(())
     }
 
-    pub fn set_decorations(&mut self, items: Vec<Decoration>) -> Result<()> {
+    pub fn set_decorations(&mut self, layer: u8, items: Vec<Decoration>) -> Result<()> {
+        self.check_write()?;
         let doc = self.document_text()?;
+        ensure!(layer < 16, "unknown decoration layer");
         ensure!(items.len() <= 1024, "too many plugin decorations");
         let mut bytes = 0;
         for item in &items {
@@ -424,7 +439,7 @@ impl Execution {
             bytes += item.text.len() + item.scope.len();
             ensure!(bytes <= 64 * 1024, "decoration text exceeds 64 KiB");
         }
-        self.output.decorations = Some(items);
+        self.output.decorations.insert(layer, items);
         Ok(())
     }
 
@@ -560,15 +575,16 @@ impl Execution {
         );
         ensure!(
             !matches!(
-                self.event,
-                Some(
-                    PluginEvent::WorkspaceOpen
-                        | PluginEvent::WorkspaceClose
-                        | PluginEvent::DocumentClose
-                        | PluginEvent::ConfigChange
-                )
+                self.callback,
+                Callback::Query
+                    | Callback::Hook(
+                        PluginEvent::WorkspaceOpen
+                            | PluginEvent::WorkspaceClose
+                            | PluginEvent::DocumentClose
+                            | PluginEvent::ConfigChange
+                    )
             ),
-            "workspace hooks can only spawn background processes"
+            "this callback cannot run a process"
         );
         validate_process(&program, &args)?;
         let output = (self.context.run_process)(program, args, options)?;
@@ -590,7 +606,7 @@ impl Execution {
     /// Stage a background launch for the editor to start after the workspace hook succeeds.
     pub fn spawn(&mut self, program: String, args: Vec<String>) -> Result<()> {
         ensure!(
-            self.event == Some(PluginEvent::WorkspaceOpen),
+            self.callback == Callback::Hook(PluginEvent::WorkspaceOpen),
             "background processes require a workspace-open hook"
         );
         ensure!(
