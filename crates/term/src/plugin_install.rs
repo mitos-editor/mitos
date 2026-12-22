@@ -14,6 +14,13 @@ use term::{
 pub(super) fn run(operation: PluginOperation) -> Result<()> {
     let root = &loader::config_dir().join("plugins");
     match operation {
+        PluginOperation::Init(directory) => {
+            let id = plugins::init_project(&directory)?;
+            println!(
+                "Created {id} in {}. Open that directory in Mitos and run :plugin-dev .",
+                directory.display()
+            );
+        }
         PluginOperation::Package { directory, output } => {
             plugins::build_archive(&directory, &output)?;
             println!("{}", output.display());
@@ -44,7 +51,10 @@ pub(super) fn run(operation: PluginOperation) -> Result<()> {
             if let Some(package) = plugins.package_loader()?.inspect(root, &id)? {
                 plugins.replace_package(package);
                 for (name, command) in plugins.commands().iter() {
-                    println!(":{name}\t{}", command.description.escape_default());
+                    println!(
+                        ":{name}\t{}",
+                        command.description.replace(char::is_control, " ")
+                    );
                 }
                 for name in plugins.hooks().keys() {
                     println!("Hook {name}");

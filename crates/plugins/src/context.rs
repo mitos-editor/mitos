@@ -72,6 +72,8 @@ pub(super) struct Execution {
     callback: Callback,
     selections: Option<Vec<String>>,
     ran_process: bool,
+    log_messages: usize,
+    log_bytes: usize,
     pub(super) output: CommandOutput,
 }
 
@@ -84,6 +86,8 @@ impl Execution {
             reader: None,
             updates: 0,
             ran_process: false,
+            log_messages: 0,
+            log_bytes: 0,
             output: CommandOutput::default(),
         }
     }
@@ -590,6 +594,16 @@ impl Execution {
         let output = (self.context.run_process)(program, args, options)?;
         self.ran_process = true;
         Ok(output)
+    }
+
+    pub fn record_log(&mut self, bytes: usize) -> Result<()> {
+        ensure!(
+            self.log_messages < 16 && bytes <= MAX_STATUS_BYTES - self.log_bytes,
+            "plugin log limit reached"
+        );
+        self.log_messages += 1;
+        self.log_bytes += bytes;
+        Ok(())
     }
 
     pub fn settings(&self) -> String {

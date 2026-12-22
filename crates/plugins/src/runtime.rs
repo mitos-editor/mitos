@@ -53,6 +53,7 @@ pub(crate) struct Runtime {
 /// Setup collects registrations. A callback has an execution context instead.
 struct PluginState {
     storage: crate::storage::Storage,
+    id: String,
     limits: StoreLimits,
     registration: Option<Registrations>,
     execution: Option<Execution>,
@@ -190,6 +191,14 @@ impl editor_bindings::Host for PluginState {
 
     fn message(&mut self, text: String) -> Result<(), String> {
         self.executing()?.message(text).map_err(host_error)
+    }
+
+    fn log(&mut self, text: String) -> Result<(), String> {
+        self.executing()?
+            .record_log(text.len())
+            .map_err(host_error)?;
+        log::info!("Plugin '{}': {text:?}", self.id);
+        Ok(())
     }
 
     fn settings(&mut self) -> Result<String, String> {
@@ -342,6 +351,7 @@ impl Runtime {
             engine,
             PluginState {
                 storage: crate::storage::Storage::new(loader::state_dir().join("plugins"), id),
+                id: id.to_owned(),
                 limits: StoreLimitsBuilder::new()
                     .memory_size(MEMORY_LIMIT)
                     .memories(2)
