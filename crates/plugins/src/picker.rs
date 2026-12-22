@@ -125,6 +125,41 @@ pub struct PickerSession {
     rows: Arc<RowData>,
 }
 
+impl crate::Plugins {
+    /// Look up the provider now, and acquire a worker only when the prompt actually needs it.
+    pub fn argument_suggestions(
+        &self,
+        command: &str,
+        argument: &str,
+        input: &str,
+        context: ExecutionContext,
+    ) -> Option<impl FnOnce() -> Result<Vec<String>> + Send + use<>> {
+        let name = self
+            .commands
+            .get(command)?
+            .rules
+            .completers
+            .get(argument)?
+            .clone();
+        let package = self.packages.get(command.split_once('.')?.0)?.clone();
+        let runner = self.runner.clone();
+        let input = input.to_owned();
+        Some(move || {
+            ensure!(input.len() <= MAX_STATUS_BYTES, "completion input too long");
+            let _package = package.available.clone().try_acquire_owned()?;
+            let _worker = runner.available.clone().try_acquire_owned()?;
+            let provider = Provider {
+                name,
+                args: Vec::new(),
+            };
+            let (items, _) =
+                package.call(|runtime| runtime.search_picker(&provider, &input, 0, context))?;
+            validate_rows(items.iter())?;
+            Ok(items.into_iter().map(|row| row.label).collect())
+        })
+    }
+}
+
 impl PickerSession {
     pub(super) fn new(
         package: Arc<Package>,

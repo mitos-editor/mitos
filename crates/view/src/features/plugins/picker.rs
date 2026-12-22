@@ -21,6 +21,29 @@ pub struct PluginPicker {
 }
 
 impl Editor {
+    /// Argument completion uses a worker with no document or external tool access.
+    pub fn plugin_argument_suggestions(
+        &self,
+        command: &str,
+        argument: &str,
+        input: &str,
+    ) -> Option<impl FnOnce() -> Result<Vec<String>> + Send + use<>> {
+        let (package, _) = command.split_once('.')?;
+        let context = ExecutionContext {
+            document: None,
+            jobs: None,
+            workspace: self.workspace.root().to_str().map(str::to_owned),
+            settings: self.config().plugin_settings.get(package).cloned(),
+            workspace_trusted: false,
+            run_process: Box::new(|_, _, _| {
+                anyhow::bail!("argument suggestions cannot run external tools")
+            }),
+        };
+        self.plugins
+            .registry
+            .argument_suggestions(command, argument, input, context)
+    }
+
     /// Starting a new plugin picker cancels work for the previous one.
     pub(super) fn start_plugin_picker(
         &mut self,
