@@ -25,11 +25,11 @@ Register commands and hooks in `setup`. Mitos passes each callback a context
 | Register with | Context | What you can do |
 | --- | --- | --- |
 | `editor.command` | `&CommandContext` | Read and edit text, change selections, inspect syntax, run tools, report diagnostics, show a message, or open a picker |
-| `editor.on` | `&DocumentContext` | Read the file being opened or saved, run tools, or report diagnostics |
-| `editor.on_workspace_open` | `&WorkspaceContext` | Start a background process |
+| `editor.on` | `&DocumentContext` | Read a document, react to changes, or report diagnostics |
+| `editor.on_workspace_open`, `on_workspace_close`, `on_config_change` | `&WorkspaceContext` | Read settings and saved values, or start a watcher on open |
 | `editor.picker` | `&PickerContext` | Run tools, return matching rows, or choose an action |
 
-All four can call `ctx.workspace_root()?`. Run `cargo doc --open` in your
+All contexts can call `ctx.workspace_root()?`. Run `cargo doc --open` in your
 Rust project to browse the SDK.
 
 Give each command and hook a unique name and keep it the same across runs.
@@ -106,6 +106,19 @@ editor.command("list", "List items", |ctx, args| {
 
 Try `:text-tools.list open 10 --owner=team`. Mitos completes the choices
 and checks the state and integer before running the command.
+
+For suggestions that depend on settings or saved state, register a
+completer. It runs on a worker and can suggest up to 256 values. Users
+can still enter their own value.
+
+```rust,ignore
+let repos = editor.completer("repositories", |ctx, _input| {
+    Ok(ctx.storage(StorageScope::User).get("recent")?.unwrap_or_default())
+});
+editor.command("browse", "Browse a repository", |ctx, args| {
+    ctx.message(&args[0])
+}).required("repository").complete("repository", &repos);
+```
 
 ## Code actions and prompts
 

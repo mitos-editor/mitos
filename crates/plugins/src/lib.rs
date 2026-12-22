@@ -69,6 +69,7 @@ impl CommandOptions {
 /// Optional command constraints declared by the provider.
 #[derive(Clone, PartialEq, Eq, Default)]
 pub struct CommandRules {
+    pub completers: BTreeMap<String, String>,
     pub no_args: bool,
     pub action: Option<String>,
     pub prompt: Option<String>,
