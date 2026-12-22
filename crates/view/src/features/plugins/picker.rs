@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use anyhow::{Context as _, Result};
 use event::{cancelable_future, TaskController, TaskHandle};
-use plugins::{ExecutionContext, PickerAction, PickerItem, PickerSession};
+use plugins::{ExecutionContext, PickerAction, PickerRow, PickerSession};
 use workspace::trust::{TrustQuery, WorkspaceTrust};
 
 use super::tool::process_runner;
@@ -52,7 +52,13 @@ impl PluginPicker {
         self.session.title()
     }
 
-    pub fn items(&self) -> Option<Vec<PickerItem>> {
+    pub fn columns(&self) -> &[String] {
+        self.session.columns()
+    }
+    pub fn preview(&self) -> bool {
+        self.session.preview()
+    }
+    pub fn items(&self) -> Option<Vec<PickerRow>> {
         self.session.items()
     }
 
@@ -62,9 +68,11 @@ impl PluginPicker {
     }
 
     /// Run a query. Dropping this request cancels any tool it started.
-    pub async fn search(&self, query: String) -> Result<Vec<PickerItem>> {
+    pub async fn search(&self, query: String, page: u32) -> Result<(Vec<PickerRow>, bool)> {
         let mut request = TaskController::new();
-        let lookup = self.session.search(query, self.context(request.restart()));
+        let lookup = self
+            .session
+            .search(query, page, self.context(request.restart()));
         cancelable_future(lookup, &self.lifetime)
             .await
             .context("plugin picker is closed")?
@@ -74,9 +82,15 @@ impl PluginPicker {
     pub async fn accept(&self, id: String) -> Result<Option<PickerAction>> {
         let mut request = TaskController::new();
         let selection = self.session.accept(id, self.context(request.restart()));
-        let mut action = cancelable_future(selection, &self.lifetime)
+        let action = cancelable_future(selection, &self.lifetime)
             .await
             .context("plugin picker is closed")??;
+        self.resolve(action).await
+    }
+
+    /// Check file targets for secondary actions and quicklist exports too.
+    pub async fn resolve(&self, mut action: Option<PickerAction>) -> Result<Option<PickerAction>> {
+        anyhow::ensure!(self.is_active(), "plugin picker is closed");
         if let Some(PickerAction::OpenFile(target)) = &mut action {
             let root = tokio::fs::canonicalize(&self.workspace).await?;
             let path = tokio::fs::canonicalize(root.join(&target.path)).await?;

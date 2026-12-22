@@ -96,6 +96,17 @@ pub struct WorkspaceContext;
 pub struct PickerContext;
 
 impl CommandContext {
+    /// Set extra column names and enable the text preview for this picker.
+    pub fn picker_layout(&self, columns: &[&str], preview: bool) -> Result {
+        ui::picker_layout(
+            &columns
+                .iter()
+                .map(|name| name.to_string())
+                .collect::<Vec<_>>(),
+            preview,
+        )
+    }
+
     /// True if the caller supplied this long flag. Omit the leading hyphens.
     pub fn flag(&self, name: &str) -> bool {
         self.0.flags.iter().any(|flag| flag == name) || self.flag_value(name).is_some()
@@ -217,6 +228,25 @@ macro_rules! impl_context {
     ($($context:ty),+ => $methods:tt) => {
         $(impl $context $methods)+
     };
+}
+
+impl_context!(CommandContext,PickerContext => {
+    /// Attach preview text, actions, columns or a quicklist location to this row.
+    pub fn describe_row(&self,item:&PickerItem,options:&ui::RowOptions)->Result{
+        ui::describe_row(&item.id,options)
+    }
+});
+
+impl PickerContext {
+    /// The zero-based page for this query.
+    pub fn page(&self) -> u32 {
+        ui::page_index()
+    }
+
+    /// Ask Mitos to fetch another page after displaying these results.
+    pub fn more_results(&self) {
+        ui::more_results()
+    }
 }
 
 impl_context!(CommandContext, DocumentContext => {

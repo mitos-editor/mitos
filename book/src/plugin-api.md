@@ -217,6 +217,28 @@ the row makes sense without colour.
 | `PickerAction::open_file(path, line)` | Open a workspace file, optionally at a one-based line |
 | `PickerAction::OpenUrl(url)` | Open an HTTP or HTTPS link without credentials in the browser |
 
+### Previews, columns and actions
+
+Call `ctx.picker_layout(&["author"], true)?` before opening a picker.
+In the command or search callback, attach details to each row by ID.
+
+```rust,ignore
+ctx.describe_row(&item, &RowOptions {
+    cells: vec![author],
+    preview: Some(body),
+    actions: vec![("Open issue".into(), PickerAction::OpenUrl(url))],
+    ..Default::default()
+})?;
+```
+
+Press Alt-a for row actions. Use Alt-m to mark file locations and Ctrl-q
+to send them to the quicklist. With no marks, Ctrl-q exports all matching
+locations. Fixed file choices supply their own location.
+
+For a paged search, use `ctx.page()` starting at zero. Call
+`ctx.more_results()` when another page is available. Mitos loads up to
+eight pages of 256 rows each per query. Give every row a unique ID.
+
 ## External programs
 
 [Trust the workspace](./workspace-trust.md) before running a program. Use

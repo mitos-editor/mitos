@@ -65,6 +65,7 @@ pub enum PickerAction {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PickerItemAction {
+    ToggleMark,
     CloseBuffer,
     #[serde(rename = "remove_entry")]
     RemoveQuicklistEntry,
@@ -158,6 +159,7 @@ impl PickerAction {
             Self::OpenPreview => "Open preview",
             Self::PopulateQuicklist => "Populate quicklist",
             Self::Item(action) => match action {
+                PickerItemAction::ToggleMark => "Toggle selection for quicklist",
                 PickerItemAction::CloseBuffer => "Close buffer",
                 PickerItemAction::RemoveQuicklistEntry => "Remove entry",
                 PickerItemAction::Stage => "Stage",
@@ -236,6 +238,7 @@ pub enum DiffAction {
 pub struct ComponentKeymaps {
     pub prompt: Keymap<PromptAction>,
     pub picker: Keymap<PickerAction>,
+    pub plugin_picker: Keymap<PickerAction>,
     pub buffer_picker: Keymap<PickerAction>,
     pub quicklist_picker: Keymap<PickerAction>,
     pub git_picker: Keymap<PickerAction>,
@@ -331,6 +334,13 @@ impl ComponentKeymaps {
             ("A-u", PickerAction::Item(I::Unstage)),
             ("A-z", PickerAction::Item(I::Stash)),
             ("A-l", PickerAction::Item(I::Stashes)),
+        ]));
+        shared
+    }
+    pub fn plugin_picker(mut shared: Keymap<PickerAction>) -> Keymap<PickerAction> {
+        shared.merge(bindings(&[
+            ("A-a", PickerAction::Item(PickerItemAction::Actions)),
+            ("A-m", PickerAction::Item(PickerItemAction::ToggleMark)),
         ]));
         shared
     }
@@ -477,6 +487,7 @@ impl Default for ComponentKeymaps {
                 ("C-r", P::InsertRegister),
                 ("A-r", P::ToggleSearchSyntax),
             ]),
+            plugin_picker: Self::plugin_picker(picker.clone()),
             buffer_picker: picker.clone(),
             quicklist_picker: quicklist_picker_keymap(&picker),
             git_picker: Self::git_picker(picker.clone()),

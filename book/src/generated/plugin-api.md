@@ -1203,6 +1203,72 @@ Open a picker after a command succeeds.
 <details class="plugin-api-entry">
 <summary>
 
+### `ui.picker-layout` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Configure up to three additional columns and an optional text preview.
+
+```wit
+picker-layout: func(columns: list<string>, preview: bool) -> result<_, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `ui.describe-row` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Attach details to a row by ID before returning it.
+
+```wit
+describe-row: func(id: string, options: row-options) -> result<_, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `ui.page-index` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Dynamic searches start on page zero. Request another page with more-results.
+
+```wit
+page-index: func() -> u32;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `ui.more-results` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+```wit
+more-results: func();
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `ui.open-picker` {.plugin-api-symbol}
 
 </summary>
@@ -1330,6 +1396,28 @@ variant picker-action {
 | `message` | Show a status message in the editor. |
 | `open-url` | Open an HTTP or HTTPS URL in the system browser. Leave credentials out of the URL. |
 | `open-file` | Open an existing file in the current workspace, respecting the chosen split. |
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `ui.row-options` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Additional values for a row in a fixed picker or one search page.
+
+```wit
+record row-options {
+  cells: list<string>,
+  preview: option<string>,
+  actions: list<tuple<string, picker-action>>,
+  location: option<file-target>,
+}
+```
 
 </div>
 </details>

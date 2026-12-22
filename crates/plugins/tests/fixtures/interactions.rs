@@ -1,6 +1,36 @@
 use mitos_plugin::Plugin;
 
 fn setup(editor: &mut Plugin) {
+    use mitos_plugin::{PickerAction, PickerItem, RowOptions};
+    let issues = editor.picker(
+        "issues",
+        |ctx, _, _| {
+            let page = ctx.page();
+            let item = PickerItem::new(page.to_string(), format!("Issue {page}"));
+            ctx.describe_row(
+                &item,
+                &RowOptions {
+                    cells: vec!["alice".into()],
+                    preview: Some(format!("Body {page}")),
+                    actions: vec![(
+                        "Copy title".into(),
+                        PickerAction::Message("Title selected".into()),
+                    )],
+                    ..Default::default()
+                },
+            )?;
+            if page == 0 {
+                ctx.more_results();
+            }
+            Ok(vec![item])
+        },
+        |_, _, id| Ok(Some(PickerAction::Message(format!("Issue {id} selected")))),
+    );
+    editor.command("issues", "Browse issues", move |ctx, _| {
+        ctx.picker_layout(&["author"], true)?;
+        ctx.open_picker(&issues, "Issues", &[])
+    });
+
     use mitos_plugin::{Event, StorageScope};
     editor.on([Event::DocumentChange, Event::Idle], |ctx, event| {
         if event == Event::DocumentChange {

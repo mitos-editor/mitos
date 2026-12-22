@@ -1663,3 +1663,26 @@ async fn wasm_document_change_reads_the_latest_snapshot() -> anyhow::Result<()> 
     assert_eq!(app.editor.get_status().unwrap().0.as_ref(), "Last: hello");
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn wasm_picker_columns_pages_and_actions() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    install_plugin(
+        root.path(),
+        "issues",
+        include_bytes!("../../../plugins/tests/fixtures/interactions.wasm"),
+    )?;
+    let mut app = AppBuilder::new().build()?;
+    load_plugins(&mut app, root.path()).await?;
+    keys(&mut app, ":issues.issues<ret>").await?;
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        while !screen(&app).contains("Issue 1") {
+            run_event_loop_until_idle(&mut app).await;
+        }
+    })
+    .await?;
+    assert!(screen(&app).contains("alice"), "{}", screen(&app));
+    keys(&mut app, "<A-a>").await?;
+    assert!(screen(&app).contains("Copy title"), "{}", screen(&app));
+    Ok(())
+}
