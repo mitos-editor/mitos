@@ -14,6 +14,7 @@ type HookHandler = Box<dyn FnMut(registry::Event) -> Result>;
 #[derive(Default)]
 pub struct Plugin {
     pub(crate) layers: BTreeMap<String, u8>,
+    pub(crate) diagnostic_groups: BTreeMap<String, u8>,
     pub(crate) providers: Vec<crate::language::Provider>,
     responses: Vec<crate::ui::Respond>,
     commands: Vec<(Command, CommandHandler)>,

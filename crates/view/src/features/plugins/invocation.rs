@@ -339,7 +339,13 @@ impl Editor {
         }
         let refresh_view = match effect {
             Some(DocumentEffect::Diagnostics(update)) => {
-                self.publish_plugin_diagnostics(&target, document, update, files);
+                self.publish_plugin_diagnostics(
+                    &target,
+                    document,
+                    output.diagnostic_group,
+                    update,
+                    files,
+                );
                 false
             }
             None => false,

@@ -233,6 +233,10 @@ interface editor {
     /// or `process.run-with-options`. Mitos checks that the saved files still match
     /// the versions the tool ran against.
     set-diagnostics: func(findings: list<diagnostic>) -> result<_, string>;
+
+    /// Replace a shared diagnostic group instead of the current command's findings.
+    /// Groups 0 through 15 belong to this plugin. The same limits as set-diagnostics apply.
+    set-group-diagnostics: func(group: u8, findings: list<diagnostic>) -> result<_, string>;
 }
 
 /// Run tools through Mitos in workspaces trusted for plugin processes.

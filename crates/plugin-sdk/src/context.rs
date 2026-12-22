@@ -85,6 +85,11 @@ impl_context!(CommandContext, DocumentContext => {
         editor::mode()
     }
 
+    /// Replace or clear findings shared by several commands and hooks.
+    pub fn diagnostics(&self, group: crate::DiagnosticGroup) -> crate::Diagnostics<'_, Self> {
+        crate::Diagnostics { _context: self, group }
+    }
+
     /// Replace this command's or hook's findings. An empty slice clears them.
     /// For file positions, run a tool first and report against its saved files.
     pub fn set_diagnostics(&self, findings: &[Diagnostic]) -> Result {
