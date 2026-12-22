@@ -85,7 +85,7 @@ fn component_versions_are_checked_before_setup() -> anyhow::Result<()> {
     fn targeting(version: &[u8; 5]) -> Vec<u8> {
         let mut bytes = COMPONENT.to_vec();
         for (i, name) in COMPONENT.windows(6).enumerate() {
-            if name == b"@0.1.0" {
+            if name == b"@0.2.0" {
                 bytes[i + 1..i + 6].copy_from_slice(version);
             }
         }
@@ -94,8 +94,8 @@ fn component_versions_are_checked_before_setup() -> anyhow::Result<()> {
 
     let engine = crate::runtime::engine()?;
     let load = |version| crate::runtime::Runtime::compile(&engine, &targeting(version));
-    load(b"0.1.1")?;
-    for version in [b"0.0.1", b"0.2.0"] {
+    load(b"0.2.1")?;
+    for version in [b"0.0.1", b"0.1.0"] {
         let error = load(version)
             .expect_err("incompatible component")
             .to_string();
@@ -769,4 +769,43 @@ fn command_rules_apply_before_acquiring_a_worker() -> anyhow::Result<()> {
     }
     plugins.prepare("example.wrap", vec!["2".into()])?;
     Ok(())
+}
+
+#[test]
+fn language_providers_run_independently_and_expire_on_reload() -> anyhow::Result<()> {
+    tokio::runtime::Builder::new_current_thread()
+        .build()?
+        .block_on(async {
+            use crate::{ProviderKind, ProviderOutput};
+            let root = tempfile::tempdir()?;
+            stage(root.path(), "lang")?;
+            fs::write(
+                root.path().join("lang/plugin.wasm"),
+                include_bytes!("../tests/fixtures/interactions.wasm"),
+            )?;
+            let mut plugins = load(root.path())?;
+            let request = |kind, at| {
+                let name = plugins
+                    .providers()
+                    .iter()
+                    .find(|(_, p)| p.kind == kind)
+                    .unwrap()
+                    .0;
+                plugins
+                    .request_provider(name, context("a界b"), at)
+                    .unwrap()
+            };
+            let hover = request(ProviderKind::Hover, Some(2));
+            let links = request(ProviderKind::Links, None);
+            let stale = request(ProviderKind::Hover, Some(2));
+            assert!(
+                matches!(hover.run().await?, ProviderOutput::Hover(Some(text)) if text == "example 2")
+            );
+            assert!(
+                matches!(links.run().await?, ProviderOutput::Document(crate::DocumentFeatures::Links(rows)) if rows.is_empty())
+            );
+            plugins.replace_package(plugins.package_loader()?.installed(root.path(), "lang")?);
+            assert!(stale.run().await.is_err());
+            Ok(())
+        })
 }

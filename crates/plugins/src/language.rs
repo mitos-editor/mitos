@@ -1,0 +1,145 @@
+//! Typed language requests use the same per-package and editor worker budgets as commands.
+use super::{
+    context::Execution,
+    runtime::{editor_bindings as api, Contribution},
+    ExecutionContext, Package, Plugins, Runner, MAX_TEXT_BYTES,
+};
+pub use crate::runtime::catalog_bindings::ProviderKind;
+use anyhow::{ensure, Result};
+use std::sync::Arc;
+
+pub struct Provider {
+    pub(crate) slot: u32,
+    pub language: String,
+    pub kind: ProviderKind,
+}
+
+/// Only document-wide features go into the editor's revision cache.
+pub enum DocumentFeatures {
+    Links(Vec<(api::Range, stdx::Url)>),
+    TextObjects(char, Vec<(api::Range, api::Range)>),
+}
+
+pub enum ProviderOutput {
+    Hover(Option<String>),
+    Document(DocumentFeatures),
+}
+
+pub struct ProviderRequest {
+    package: Arc<Package>,
+    runner: Arc<Runner>,
+    pub provider: std::sync::Weak<Provider>,
+    pub name: String,
+    context: ExecutionContext,
+    offset: Option<u32>,
+}
+
+impl Plugins {
+    pub fn providers(&self) -> &std::collections::BTreeMap<String, Arc<Provider>> {
+        &self.providers
+    }
+
+    pub fn request_provider(
+        &self,
+        name: &str,
+        context: ExecutionContext,
+        offset: Option<u32>,
+    ) -> Option<ProviderRequest> {
+        let package = self.packages.get(name.split_once('.')?.0)?.clone();
+        let provider = Arc::downgrade(self.providers.get(name)?);
+        Some(ProviderRequest {
+            provider,
+            package,
+            name: name.into(),
+            runner: self.runner.clone(),
+            context,
+            offset,
+        })
+    }
+}
+
+impl ProviderRequest {
+    pub async fn run(self) -> Result<ProviderOutput> {
+        let permit = self.package.available.clone().acquire_owned().await?;
+        let worker = self.runner.available.clone().acquire_owned().await?;
+        let owner = self.provider.clone();
+        let result = tokio::task::spawn_blocking(move || {
+            let Some(provider) = self.provider.upgrade() else {
+                anyhow::bail!("plugin was reloaded")
+            };
+            let _slots = (permit, worker);
+            self.package
+                .call(|rt| rt.provide(&provider, self.offset, self.context))
+        })
+        .await??;
+        ensure!(owner.upgrade().is_some(), "plugin was reloaded");
+        Ok(result)
+    }
+}
+
+impl Execution {
+    pub(super) fn validate_provider(
+        &self,
+        kind: ProviderKind,
+        value: Contribution,
+    ) -> Result<ProviderOutput> {
+        use ProviderKind as K;
+        match (kind, value) {
+            (K::Hover, Contribution::Hover(text)) => {
+                ensure!(
+                    text.as_ref().is_none_or(|t| t.len() <= MAX_TEXT_BYTES
+                        && !t
+                            .chars()
+                            .any(|c| c.is_control() && !matches!(c, '\n' | '\t'))),
+                    "invalid hover text"
+                );
+                Ok(ProviderOutput::Hover(text))
+            }
+            (K::Links, Contribution::Links(items)) => {
+                ensure!(items.len() <= 1024, "too many plugin links");
+                let doc = self.document_text()?;
+                let mut bytes = 0;
+                let mut links = Vec::with_capacity(items.len());
+                for link in items {
+                    ensure!(valid_range(doc, &link.span), "invalid document link range");
+                    bytes += link.url.len();
+                    ensure!(bytes <= MAX_TEXT_BYTES, "document links too large");
+                    let url = crate::web_url(&link.url)
+                        .ok_or_else(|| anyhow::anyhow!("expected a web URL without credentials"))?;
+                    links.push((link.span, url));
+                }
+                Ok(ProviderOutput::Document(DocumentFeatures::Links(links)))
+            }
+            (K::TextObjects, Contribution::Objects((key, items))) => {
+                ensure!(key.is_ascii_alphanumeric(), "invalid text object key");
+                ensure!(items.len() <= 1024, "too many plugin text objects");
+                let doc = self.document_text()?;
+                let mut objects = Vec::with_capacity(items.len());
+                for object in items {
+                    let (inner, outer) = (object.inner, object.outer);
+                    ensure!(
+                        valid_range(doc, &inner)
+                            && valid_range(doc, &outer)
+                            && outer.start <= inner.start
+                            && inner.end <= outer.end,
+                        "invalid text object"
+                    );
+                    objects.push((inner, outer));
+                }
+                Ok(ProviderOutput::Document(DocumentFeatures::TextObjects(
+                    key, objects,
+                )))
+            }
+            _ => anyhow::bail!("unexpected provider result"),
+        }
+    }
+}
+
+fn valid_range(doc: editor_core::RopeSlice<'_>, span: &api::Range) -> bool {
+    let boundary = |pos: u32| {
+        (pos as usize) <= doc.len_chars()
+            && editor_core::graphemes::ensure_grapheme_boundary_prev(doc, pos as usize)
+                == pos as usize
+    };
+    span.start < span.end && boundary(span.start) && boundary(span.end)
+}

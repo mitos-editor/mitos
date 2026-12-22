@@ -282,6 +282,9 @@ impl_context!(CommandContext, DocumentContext => {
     /// The editor mode for a focused view.
     pub fn mode(&self)->Option<String>{editor::mode()}
 
+});
+
+impl_context!(CommandContext, DocumentContext, crate::ProviderContext => {
     /// Read the invocation's language and filename without copying document text.
     pub fn buffer_info(&self) -> Option<BufferMetadata> {
         editor::document_metadata()
@@ -316,6 +319,8 @@ impl_context!(CommandContext, DocumentContext => {
     pub fn offset(&self, position: Position) -> Result<u32> {
         editor::offset_at(position)
     }
+});
+impl_context!(CommandContext, DocumentContext => {
 
     /// Replace this command's or hook's findings. An empty slice clears them.
     /// For file positions, run a tool first and report against its saved files.
@@ -344,7 +349,7 @@ impl Storage {
     }
 }
 
-impl_context!(CommandContext, DocumentContext, WorkspaceContext, PickerContext => {
+impl_context!(CommandContext, DocumentContext, WorkspaceContext, PickerContext, crate::ProviderContext => {
     /// Access private session, workspace or user values.
     pub fn storage(&self,scope:StorageScope)->Storage {Storage(scope)}
 

@@ -5,6 +5,8 @@
 //! the editor's plugin API version. Patch releases share the same interface.
 
 mod context;
+mod language;
+pub use language::{DocumentLink, ProviderContext, TextObject};
 mod picker;
 mod registry;
 
@@ -83,6 +85,10 @@ pub mod __private {
 
         fn handle_event(name: String, event: callbacks::Event) -> Result {
             REGISTRY.with_borrow_mut(|editor| editor.handle(&name, event))
+        }
+
+        fn provide(slot: u32, at: Option<crate::Position>) -> Result<callbacks::Contribution> {
+            REGISTRY.with_borrow_mut(|editor| editor.provide(slot, at))
         }
 
         fn search_picker(

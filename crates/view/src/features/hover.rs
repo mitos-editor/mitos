@@ -72,7 +72,6 @@ impl Request {
     fn is_current(&self, editor: &Editor) -> bool {
         self.owner
             .ptr_eq(&Arc::downgrade(&editor.handlers.hover.callbacks))
-            && editor.config().lsp.enable
             && self
                 .target
                 .get(editor)
@@ -99,10 +98,8 @@ pub fn request_with(editor: &mut Editor, display: HoverDisplay) {
     {
         doc.cancel_view_request(view, |state| &mut state.hover);
     }
-    if !editor.config().lsp.enable {
-        editor.set_error(|| "No configured language server supports hover");
-        return;
-    }
+    let providers = editor.plugin_hover_requests();
+    let enabled = editor.config().lsp.enable;
     let (view, doc) = crate::current!(editor);
     let cancel = doc
         .view_state_mut(view.id)
@@ -112,6 +109,7 @@ pub fn request_with(editor: &mut Editor, display: HoverDisplay) {
     let mut servers = Vec::new();
     let mut futures: FuturesUnordered<_> = doc
         .language_servers_with_feature(LanguageServerFeature::Hover)
+        .filter(|_| enabled)
         .inspect(|server| servers.push(server.id()))
         .map(|server| {
             let name = server.name().to_owned();
@@ -130,10 +128,27 @@ pub fn request_with(editor: &mut Editor, display: HoverDisplay) {
         .primary()
         .cursor(doc.text().slice(..));
     let mut hovers = Vec::new();
+    for provider in providers {
+        let name = provider.name.clone();
+        futures.push(
+            async move {
+                let hover = match provider.run().await {
+                    Ok(plugins::ProviderOutput::Hover(text)) => text.map(link_hover),
+                    Ok(_) => unreachable!("validated hover"),
+                    Err(error) => {
+                        log::warn!("Plugin hover {name}: {error:#}");
+                        None
+                    }
+                };
+                (name, Ok(hover))
+            }
+            .boxed(),
+        );
+    }
     for link in doc
         .document_links()
         .iter()
-        .filter(|link| link.start <= cursor && cursor < link.end)
+        .filter(|link| enabled && link.start <= cursor && cursor < link.end)
     {
         let Some(server) = doc
             .language_servers_with_feature(LanguageServerFeature::DocumentLinks)

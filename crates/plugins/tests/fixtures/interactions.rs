@@ -1,6 +1,25 @@
 use mitos_plugin::Plugin;
 
 fn setup(editor: &mut Plugin) {
+    use mitos_plugin::{DocumentLink, TextObject};
+    editor.document_links("markdown", |ctx| {
+        Ok(if ctx.line(0)?.starts_with("(abc)") {
+            vec![DocumentLink::new(1..4, "https://mitos.dev")]
+        } else {
+            vec![]
+        })
+    });
+    editor.text_object("markdown", 'q', |ctx| {
+        Ok(if ctx.line(0)?.starts_with("(abc)") {
+            vec![TextObject::new(1..4, 0..5)]
+        } else {
+            vec![]
+        })
+    });
+    editor.hover("markdown", |ctx, pos| {
+        Ok(Some(format!("example {}", ctx.offset(pos)?)))
+    });
+
     editor.command("decorate", "Mark first word", |ctx, _| {
         use mitos_plugin::Decoration;
         ctx.set_decorations(&[

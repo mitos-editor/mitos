@@ -1705,3 +1705,65 @@ async fn wasm_decorations_clear_after_editing() -> anyhow::Result<()> {
     assert!(!screen(&app).contains("review"));
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn wasm_providers_use_native_links_hover_and_text_objects() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    install_plugin(
+        root.path(),
+        "lang",
+        include_bytes!("../../../plugins/tests/fixtures/interactions.wasm"),
+    )?;
+    let mut app = AppBuilder::new().build()?;
+    load_plugins(&mut app, root.path()).await?;
+    keys(&mut app, "i(abc)<esc>").await?;
+    keys(&mut app, ":lang markdown<ret>").await?;
+    let has_object = |app: &term::application::TestApplication| {
+        view::current_ref!(&app.editor)
+            .1
+            .plugin_text_object('q', 2, true, 1)
+            .is_some()
+    };
+    assert!(has_object(&app));
+    keys(&mut app, ":lang json<ret>").await?;
+    assert!(!has_object(&app));
+    keys(&mut app, ":lang markdown<ret>").await?;
+    let package = app
+        .editor
+        .plugin_package_loader()?
+        .installed(root.path(), "lang")?;
+    app.editor.set_plugin_package(package);
+    run_event_loop_until_idle(&mut app).await;
+    assert!(has_object(&app));
+    let (view, doc) = view::current_ref!(&app.editor);
+    let offset = doc
+        .selection(view.id)
+        .primary()
+        .cursor(doc.text().slice(..));
+    let expected = format!("example {offset}");
+    keys(&mut app, "<space>k").await?;
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while !screen(&app).contains(&expected) {
+            keys(&mut app, "").await?;
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        anyhow::Ok(())
+    })
+    .await
+    .map_err(|_| anyhow::anyhow!("expected {expected}: {}", screen(&app)))??;
+    keys(&mut app, "<esc>").await?;
+    keys(&mut app, "hh").await?;
+    use view::features::document_links::{prepare_navigation, FileNavigation, NavigationTarget};
+    let FileNavigation::Ready(update) = prepare_navigation(&mut app.editor) else {
+        anyhow::bail!("expected a cached plugin link");
+    };
+    assert!(matches!(update.into_targets(&app.editor).as_deref(),
+        Some([NavigationTarget::Url(url)]) if url.as_str() == "https://mitos.dev"));
+    keys(&mut app, "miq").await?;
+    let (view, doc) = view::current_ref!(&app.editor);
+    let r = doc.selection(view.id).primary();
+    assert_eq!((r.from(), r.to()), (1, 4));
+    keys(&mut app, "d").await?;
+    assert!(!has_object(&app));
+    Ok(())
+}

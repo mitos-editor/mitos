@@ -14,7 +14,6 @@ use view::{
 
 use futures_util::{future::BoxFuture, FutureExt as _};
 use plugins::{PickerAction, PickerRow, PickerTone};
-use stdx::Url;
 use theme::{Color, Style};
 use tui::{
     layout::Constraint,
@@ -358,7 +357,7 @@ fn apply(
         }
         match selection {
             Ok(Some(PickerAction::Message(message))) => cx.editor.set_status(message),
-            Ok(Some(PickerAction::OpenUrl(value))) => match web_url(&value) {
+            Ok(Some(PickerAction::OpenUrl(value))) => match plugins::web_url(&value) {
                 Some(url) => cx.jobs.callback(crate::open_external_url_callback(url)),
                 None => cx
                     .editor
@@ -384,16 +383,4 @@ fn apply(
                 .set_error(|| format!("{}: {error:#}", picker.title())),
         }
     })
-}
-
-/// Allow plugins to open HTTP or HTTPS links with a host and without credentials.
-fn web_url(value: &str) -> Option<Url> {
-    let url = Url::parse(value).ok()?;
-    let (scheme, address) = value.split_once("://")?;
-    let host = address.split(['/', '?', '#']).next()?;
-    (matches!(scheme, "http" | "https")
-        && !host.is_empty()
-        && !host.contains('@')
-        && !value.contains(char::is_whitespace))
-    .then_some(url)
 }
