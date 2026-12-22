@@ -150,7 +150,7 @@ mod tests {
     #[tokio::test]
     async fn saved_findings_follow_files_through_open_edit_and_close() -> anyhow::Result<()> {
         let (mut editor, root) = editor("#[|a]#bc\n");
-        let dir = root.path().canonicalize()?;
+        let dir = stdx::path::canonicalize(root.path());
         let path = dir.join("sample");
         fs::write(&path, "  界x\n")?;
         let started = path.metadata()?.modified()? + Duration::from_secs(1);
@@ -200,7 +200,7 @@ mod tests {
     async fn reject_changed_files_and_invalid_byte_columns_and_clear_by_package(
     ) -> anyhow::Result<()> {
         let (mut editor, root) = editor("#[|a]#bc\n");
-        let dir = root.path().canonicalize()?;
+        let dir = stdx::path::canonicalize(root.path());
         let path = dir.join("sample");
         fs::write(&path, "界\n")?;
         let modified = path.metadata()?.modified()?;
