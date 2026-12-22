@@ -56,6 +56,17 @@ impl Plugin {
         (provider.callback)(at)
     }
 
+    /// Format the supplied text for explicit formatting and format on save.
+    pub fn formatter(
+        &mut self,
+        language: &str,
+        mut format: impl FnMut(&str) -> Result<String> + 'static,
+    ) {
+        self.provider(language, ProviderKind::Formatter, move |_| {
+            format(&ProviderContext.buffer_text()?).map(Contribution::Formatted)
+        })
+    }
+
     /// Return plain text for the position under the cursor.
     pub fn hover(
         &mut self,

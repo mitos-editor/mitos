@@ -1767,3 +1767,22 @@ async fn wasm_providers_use_native_links_hover_and_text_objects() -> anyhow::Res
     assert!(!has_object(&app));
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn wasm_formatter_runs_through_format_and_undo() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    install_plugin(
+        root.path(),
+        "fmt",
+        include_bytes!("../../../plugins/tests/fixtures/interactions.wasm"),
+    )?;
+    let mut app = AppBuilder::new().build()?;
+    load_plugins(&mut app, root.path()).await?;
+    keys(&mut app, ":lang markdown<ret>").await?;
+    keys(&mut app, "ihello<esc>").await?;
+    keys(&mut app, ":format<ret>").await?;
+    assert_eq!(view::current_ref!(&app.editor).1.text(), "HELLO\n");
+    keys(&mut app, "u").await?;
+    assert_eq!(view::current_ref!(&app.editor).1.text(), "hello\n");
+    Ok(())
+}

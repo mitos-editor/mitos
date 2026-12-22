@@ -118,6 +118,22 @@ impl Editor {
             .collect()
     }
 
+    pub(crate) fn plugin_formatter(
+        &self,
+        doc: &Document,
+        text: editor_core::Rope,
+    ) -> Option<ProviderRequest> {
+        self.language_requests(
+            doc,
+            &text,
+            |kind| matches!(kind, Kind::Formatter),
+            None,
+            None,
+        )
+        .into_iter()
+        .next()
+    }
+
     pub(crate) fn plugin_hover_requests(&self) -> Vec<ProviderRequest> {
         if self.plugin_providers().is_empty() {
             return vec![];
