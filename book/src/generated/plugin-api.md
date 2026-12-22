@@ -381,6 +381,23 @@ set-decorations: func(items: list<decoration>) -> result<_, string>;
 <details class="plugin-api-entry">
 <summary>
 
+### `editor.set-language-features` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Replace the features contributed by this plugin. Use character offsets.
+
+```wit
+set-language-features: func(items: list<language-feature>) -> result<_, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `editor.get-selection` {.plugin-api-symbol}
 
 </summary>
@@ -851,6 +868,30 @@ record decoration {
   span: range,
   scope: string,
   text: string,
+}
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `editor.language-feature` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Language information about this document revision.
+
+```wit
+variant language-feature {
+  completion(string),
+  hover(tuple<range, string>),
+  symbol(tuple<range, string>),
+  link(tuple<range, string>),
+  inlay-hint(tuple<u32, string>),
+  text-object(tuple<char, range, range>),
 }
 ```
 

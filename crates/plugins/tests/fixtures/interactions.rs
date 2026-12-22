@@ -1,6 +1,18 @@
 use mitos_plugin::Plugin;
 
 fn setup(editor: &mut Plugin) {
+    editor.command("describe", "Describe an object", |ctx, _| {
+        use mitos_plugin::LanguageFeature as Feature;
+        ctx.set_language_features(&[
+            Feature::hover(0..5, "example"),
+            Feature::symbol(1..4, "demo"),
+            Feature::link(1..4, "https://mitos.dev"),
+            Feature::Completion("example".into()),
+            Feature::inlay_hint(5, " hint"),
+            Feature::text_object('q', 1..4, 0..5),
+        ])
+    });
+
     editor.command("decorate", "Mark first word", |ctx, _| {
         use mitos_plugin::Decoration;
         ctx.set_decorations(&[

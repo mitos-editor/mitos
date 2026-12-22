@@ -189,6 +189,28 @@ busy. Document hooks can read the focused selection. A `DocumentClose`
 hook can still read the final text. Use `on_config_change` to refresh
 settings and `on_workspace_close` when switching to another workspace.
 
+## Language features
+
+Use `editor.language_features` to supply information for the current text.
+Mitos calls your provider when a file opens or changes and discards results
+from older revisions.
+
+```rust,ignore
+editor.language_features("markdown", |ctx| {
+    let mut items = Vec::new();
+    if ctx.line(0)?.starts_with("# ") {
+        items.push(LanguageFeature::hover(0..1, "Top-level heading"));
+        items.push(LanguageFeature::symbol(0..1, "Title"));
+    }
+    Ok(items)
+});
+```
+
+Return `Completion` words, web links, inlay hints or text objects in the
+same list. For example, `LanguageFeature::text_object('q', 1..4, 0..5)`
+lets you use `miq` to select the inside of `(abc)` and `maq` for the whole
+object. Built-in text object keys take precedence.
+
 ## Decorate text
 
 Use theme names to highlight ranges, add text between characters or put

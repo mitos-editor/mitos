@@ -304,6 +304,12 @@ impl Editor {
                 background_processes,
             )?;
         }
+        if let Some(items) = output.features
+            && let Some(id) = document
+            && let Some(doc) = self.document_mut(id)
+        {
+            doc.plugin_features.insert(&target.name, items);
+        }
         if let Some(items) = output.decorations
             && let Some(id) = document
             && let Some(doc) = self.document_mut(id)

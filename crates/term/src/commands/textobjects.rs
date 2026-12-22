@@ -241,7 +241,14 @@ fn select_textobject(cx: &mut Context, objtype: textobject::TextObject) {
                                 count,
                             )
                         }
-                        _ => range,
+                        _ => doc
+                            .plugin_text_object(
+                                ch,
+                                range.cursor(text),
+                                matches!(objtype, textobject::TextObject::Inside),
+                                count,
+                            )
+                            .map_or(range, |found| found.with_direction(range.direction())),
                     }
                 });
                 doc.set_selection(view.id, selection);

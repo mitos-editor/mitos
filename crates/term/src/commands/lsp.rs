@@ -507,7 +507,8 @@ mod symbol_picker_tests {
 }
 
 pub fn symbol_picker(cx: &mut Context) {
-    if !cx.editor.config().lsp.enable {
+    let plugins = view::current_ref!(cx.editor).1.has_plugin_symbols();
+    if !plugins && !cx.editor.config().lsp.enable {
         cx.editor.set_error(|| "Language servers are disabled");
         return;
     }
@@ -516,10 +517,11 @@ pub fn symbol_picker(cx: &mut Context) {
         theme: cx.editor.theme.clone(),
     };
     let (view, doc) = current_ref!(cx.editor);
-    if doc
-        .language_servers_with_feature(LanguageServerFeature::DocumentSymbols)
-        .next()
-        .is_none()
+    if !plugins
+        && doc
+            .language_servers_with_feature(LanguageServerFeature::DocumentSymbols)
+            .next()
+            .is_none()
     {
         cx.editor
             .set_error(|| "No configured language server supports document symbols");

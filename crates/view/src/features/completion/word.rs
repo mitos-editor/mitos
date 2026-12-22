@@ -33,6 +33,13 @@ pub(super) fn completion(
 
     let (view, doc) = current_ref!(editor);
     let rope = doc.text().clone();
+    let extra: Vec<_> = doc
+        .plugin_features()
+        .filter_map(|(_, item)| match item {
+            plugins::LanguageFeature::Completion(word) => Some(word.clone()),
+            _ => None,
+        })
+        .collect();
     let word_index = editor.handlers.word_index().clone();
     let text = doc.text().slice(..);
     let selection = doc.selection(view.id).clone();
@@ -75,6 +82,7 @@ pub(super) fn completion(
         let items = word_index
             .matches(&typed_word)
             .into_iter()
+            .chain(extra)
             .filter(|word| word.as_str() != typed_word.as_ref())
             .map(|word| {
                 let transaction = Transaction::change_by_selection(&rope, &selection, |range| {

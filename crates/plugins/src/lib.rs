@@ -37,6 +37,7 @@ pub use diagnostics::{BufferFinding, FileFinding};
 pub use manifest::{discover, installed_names, Discovery, InstalledComponent};
 use package::Package;
 pub use package::{PackageLoader, PreparedPackage, PreparedPlugins};
+pub use runtime::editor_bindings::LanguageFeature;
 pub use runtime::{
     CommandOptions, OutputMode, ProcessOptions, ProcessOutput, Severity, SyntaxNode, SyntaxTag,
     TextRange,
@@ -170,6 +171,7 @@ pub enum DocumentEffect {
 /// Effects staged by a successful callback for the editor to apply.
 #[derive(Default)]
 pub struct CommandOutput {
+    pub features: Option<Vec<LanguageFeature>>,
     pub decorations: Option<Vec<Decoration>>,
     pub status: Option<String>,
     pub document: Option<DocumentEffect>,

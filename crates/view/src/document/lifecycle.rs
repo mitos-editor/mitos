@@ -7,6 +7,7 @@ use editor_core::Selection;
 impl Document {
     /// Cancel language-dependent work before installing a new language configuration.
     pub(super) fn invalidate_language_features(&mut self) {
+        self.plugin_features.clear();
         for state in self.view_states.values_mut() {
             state.expansion_history.clear();
             state.structural_request.cancel();

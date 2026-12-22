@@ -18,6 +18,8 @@ mod development;
 mod diagnostics;
 mod events;
 mod invocation;
+mod language;
+pub(crate) use language::Languages;
 mod picker;
 mod tool;
 
@@ -142,6 +144,7 @@ impl Editor {
         for doc in self.documents_mut() {
             doc.plugin_decorations
                 .retain(|name, _| !plugins::belongs_to_package(name, &id));
+            doc.plugin_features.remove(&id);
         }
         self.plugins.registry.replace_package(package);
         self.queue_workspace_plugin_hooks(Some(&id));
@@ -158,6 +161,7 @@ impl Editor {
         self.clear_plugin_diagnostics(None);
         for doc in self.documents_mut() {
             doc.plugin_decorations.clear();
+            doc.plugin_features.clear();
         }
         self.plugins.registry.replace_with(plugins);
         self.queue_workspace_plugin_hooks(None);

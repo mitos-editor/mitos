@@ -1705,3 +1705,30 @@ async fn wasm_decorations_clear_after_editing() -> anyhow::Result<()> {
     assert!(!screen(&app).contains("review"));
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn wasm_language_features_follow_native_text_objects() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    install_plugin(
+        root.path(),
+        "lang",
+        include_bytes!("../../../plugins/tests/fixtures/interactions.wasm"),
+    )?;
+    let mut app = AppBuilder::new().build()?;
+    load_plugins(&mut app, root.path()).await?;
+    keys(&mut app, "i(abc)<esc>").await?;
+    keys(&mut app, ":lang.describe<ret>").await?;
+    assert!(
+        view::current_ref!(&app.editor).1.has_plugin_symbols(),
+        "{}",
+        screen(&app)
+    );
+    assert!(screen(&app).contains("hint"), "{}", screen(&app));
+    keys(&mut app, "hhmiq").await?;
+    let (view, doc) = view::current_ref!(&app.editor);
+    let r = doc.selection(view.id).primary();
+    assert_eq!((r.from(), r.to()), (1, 4));
+    keys(&mut app, "d").await?;
+    assert!(!view::current_ref!(&app.editor).1.has_plugin_symbols());
+    Ok(())
+}

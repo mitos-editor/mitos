@@ -5,8 +5,8 @@ use crate::{
 };
 
 pub use editor::{
-    Decoration, Diagnostic, DocumentInfo as BufferMetadata, FilePosition, Location, Position,
-    Range, Selection, SelectionRange, Severity, TextEdit,
+    Decoration, Diagnostic, DocumentInfo as BufferMetadata, FilePosition, LanguageFeature,
+    Location, Position, Range, Selection, SelectionRange, Severity, TextEdit,
 };
 pub use process::{OutputMode, ProcessOptions, ProcessOutput};
 pub use syntax::{SyntaxNode, SyntaxTag};
@@ -47,6 +47,24 @@ impl Selection {
             ranges: vec![SelectionRange { anchor, head }],
             primary: 0,
         }
+    }
+}
+
+impl LanguageFeature {
+    pub fn hover(range: impl Into<Range>, text: impl Into<String>) -> Self {
+        Self::Hover((range.into(), text.into()))
+    }
+    pub fn symbol(range: impl Into<Range>, name: impl Into<String>) -> Self {
+        Self::Symbol((range.into(), name.into()))
+    }
+    pub fn link(range: impl Into<Range>, url: impl Into<String>) -> Self {
+        Self::Link((range.into(), url.into()))
+    }
+    pub fn inlay_hint(offset: u32, text: impl Into<String>) -> Self {
+        Self::InlayHint((offset, text.into()))
+    }
+    pub fn text_object(key: char, inner: impl Into<Range>, outer: impl Into<Range>) -> Self {
+        Self::TextObject((key, inner.into(), outer.into()))
     }
 }
 
@@ -276,6 +294,9 @@ impl PickerContext {
 }
 
 impl_context!(CommandContext, DocumentContext => {
+    /// Replace the language information for this revision of the document.
+    pub fn set_language_features(&self,items:&[LanguageFeature])->Result{editor::set_language_features(items)}
+
     /// Replace the plugin's document decorations until the next edit.
     pub fn set_decorations(&self,items:&[Decoration])->Result{editor::set_decorations(items)}
 

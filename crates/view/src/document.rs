@@ -235,6 +235,7 @@ pub struct Document {
 
     pub(crate) modified_since_accessed: bool,
 
+    pub(crate) plugin_features: crate::features::plugins::Languages,
     pub(crate) plugin_decorations: crate::features::plugins::Decorations,
     pub(crate) diagnostics: ::diagnostics::DiagnosticStore,
     pub(crate) language_servers: HashMap<LanguageServerName, language_servers::Attachment>,
@@ -315,6 +316,7 @@ impl Document {
             language: None,
             selection_history: Default::default(),
             edit_locations: VecDeque::new(),
+            plugin_features: Default::default(),
             plugin_decorations: Default::default(),
             diagnostics: Default::default(),
             modified_since_accessed: false,

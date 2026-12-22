@@ -204,6 +204,19 @@ impl Plugin {
         &mut self.commands.last_mut().unwrap().0
     }
 
+    /// Refresh language features on open and edit. Mitos drops stale results.
+    pub fn language_features(
+        &mut self,
+        language: &str,
+        mut provide: impl FnMut(&DocumentContext) -> Result<Vec<crate::LanguageFeature>> + 'static,
+    ) -> &mut Hook {
+        self.on(
+            [Event::DocumentOpen, Event::DocumentChange],
+            move |ctx, _| ctx.set_language_features(&provide(ctx)?),
+        )
+        .language(language)
+    }
+
     /// Subscribe one callback to one or more events. It receives the triggering event.
     pub fn on(
         &mut self,

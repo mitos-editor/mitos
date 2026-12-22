@@ -72,7 +72,6 @@ impl Request {
     fn is_current(&self, editor: &Editor) -> bool {
         self.owner
             .ptr_eq(&Arc::downgrade(&editor.handlers.hover.callbacks))
-            && editor.config().lsp.enable
             && self
                 .target
                 .get(editor)
@@ -99,10 +98,7 @@ pub fn request_with(editor: &mut Editor, display: HoverDisplay) {
     {
         doc.cancel_view_request(view, |state| &mut state.hover);
     }
-    if !editor.config().lsp.enable {
-        editor.set_error(|| "No configured language server supports hover");
-        return;
-    }
+    let enabled = editor.config().lsp.enable;
     let (view, doc) = crate::current!(editor);
     let cancel = doc
         .view_state_mut(view.id)
@@ -112,6 +108,7 @@ pub fn request_with(editor: &mut Editor, display: HoverDisplay) {
     let mut servers = Vec::new();
     let mut futures: FuturesUnordered<_> = doc
         .language_servers_with_feature(LanguageServerFeature::Hover)
+        .filter(|_| enabled)
         .inspect(|server| servers.push(server.id()))
         .map(|server| {
             let name = server.name().to_owned();
@@ -129,11 +126,21 @@ pub fn request_with(editor: &mut Editor, display: HoverDisplay) {
         .selection(view.id)
         .primary()
         .cursor(doc.text().slice(..));
-    let mut hovers = Vec::new();
+    let mut hovers: Vec<_> = doc
+        .plugin_features()
+        .filter_map(|(id, item)| {
+            let plugins::LanguageFeature::Hover((span, text)) = item else {
+                return None;
+            };
+            (span.start as usize..span.end as usize)
+                .contains(&cursor)
+                .then(|| (id.to_owned(), link_hover(text.clone())))
+        })
+        .collect();
     for link in doc
         .document_links()
         .iter()
-        .filter(|link| link.start <= cursor && cursor < link.end)
+        .filter(|link| enabled && link.start <= cursor && cursor < link.end)
     {
         let Some(server) = doc
             .language_servers_with_feature(LanguageServerFeature::DocumentLinks)

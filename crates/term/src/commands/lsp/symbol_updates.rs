@@ -12,13 +12,15 @@ use crate::ui::picker::UpdateContext;
 
 #[derive(PartialEq)]
 struct SourceState {
+    plugin_revision: u64,
     documents: Vec<(DocumentId, i32, Option<Uri>)>,
     providers: Vec<(LanguageServerId, usize)>,
 }
 
 fn source_state(editor: &Editor, document: DocumentId, workspace: bool) -> Option<SourceState> {
     let doc = editor.document(document)?;
-    if !editor.config().lsp.enable {
+    let plugins = !workspace && doc.has_plugin_symbols();
+    if !plugins && !editor.config().lsp.enable {
         return None;
     }
     let feature = if workspace {
@@ -30,7 +32,7 @@ fn source_state(editor: &Editor, document: DocumentId, workspace: bool) -> Optio
         .language_servers_with_feature(feature)
         .map(|server| (server.id(), std::ptr::from_ref(server) as usize))
         .collect();
-    if providers.is_empty() {
+    if !plugins && providers.is_empty() {
         return None;
     }
     let mut documents: Vec<_> = editor
@@ -40,6 +42,11 @@ fn source_state(editor: &Editor, document: DocumentId, workspace: bool) -> Optio
         .collect();
     documents.sort_by_key(|(id, _, _)| *id);
     Some(SourceState {
+        plugin_revision: if workspace {
+            0
+        } else {
+            doc.plugin_features_revision()
+        },
         documents,
         providers,
     })

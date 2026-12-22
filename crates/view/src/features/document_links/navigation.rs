@@ -119,6 +119,17 @@ pub fn prepare_navigation(editor: &mut Editor) -> FileNavigation {
             }
         }
         if !matched {
+            for (_, item) in doc.plugin_features() {
+                if let plugins::LanguageFeature::Link((span, url)) = item
+                    && overlaps(&selection, span.start as usize, span.end as usize)
+                    && let Ok(url) = Url::parse(url)
+                {
+                    targets.push(NavigationTarget::Url(url));
+                    matched = true;
+                }
+            }
+        }
+        if !matched {
             fallback.push(selection);
         }
     }

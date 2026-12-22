@@ -59,15 +59,43 @@ impl DocumentSymbolsTask {
 impl DocumentSymbolsUpdate {
     /// Validate after queueing, including the original view and each provider instance.
     pub fn into_symbols(self, editor: &Editor) -> Option<Vec<DocumentSymbol>> {
-        if !editor.config().lsp.enable
-            || !self.owner.same_destination(editor.callback_sender())
+        if !self.owner.same_destination(editor.callback_sender())
             || editor.tree.focus() != self.request.view_id()
             || self.request.get(editor).is_none()
         {
             return None;
         }
+        let (_, doc) = self.request.get(editor)?;
         let mut symbols = Vec::new();
+        if let Some(uri) = doc.uri() {
+            for (provider, item) in doc.plugin_features() {
+                if let plugins::LanguageFeature::Symbol((span, name)) = item {
+                    let offset_encoding = OffsetEncoding::Utf16;
+                    let range = lsp_client::util::range_to_lsp_range(
+                        doc.text(),
+                        editor_core::Range::new(span.start as usize, span.end as usize),
+                        offset_encoding,
+                    );
+                    symbols.push(DocumentSymbol {
+                        symbol: Symbol {
+                            name: name.clone(),
+                            kind: lsp::SymbolKind::OBJECT,
+                            container_name: Some(provider.into()),
+                            location: Location {
+                                uri: uri.clone(),
+                                range,
+                                offset_encoding,
+                            },
+                        },
+                        children: Vec::new(),
+                    });
+                }
+            }
+        }
         for (server, result) in self.results {
+            if !editor.config().lsp.enable {
+                break;
+            }
             if !self.snapshot.is_current(editor, server) {
                 continue;
             }
@@ -136,7 +164,7 @@ impl Editor {
         document: DocumentId,
         view: ViewId,
     ) -> Result<DocumentSymbolsTask> {
-        ensure!(self.config().lsp.enable, "Language servers are disabled");
+        let enabled = self.config().lsp.enable;
         ensure!(
             self.tree
                 .try_get(view)
@@ -150,6 +178,7 @@ impl Editor {
         let uri = doc.uri().context("Document has no URI")?;
         let requests = doc
             .language_servers_with_feature(LanguageServerFeature::DocumentSymbols)
+            .filter(|_| enabled)
             .filter_map(|server| {
                 let future = server.document_symbols(doc.identifier())?;
                 let (id, encoding, uri) = (server.id(), server.offset_encoding(), uri.clone());
@@ -167,7 +196,7 @@ impl Editor {
             })
             .collect::<FuturesUnordered<_>>();
         ensure!(
-            !requests.is_empty(),
+            !requests.is_empty() || doc.has_plugin_symbols(),
             "No configured language server supports document symbols"
         );
         let cancel = doc.document_symbols.picker.restart();

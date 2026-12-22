@@ -127,6 +127,18 @@ interface editor {
     /// Replace this callback's decorations for this document. An empty list clears them.
     set-decorations: func(items:list<decoration>)->result<_,string>;
 
+    /// Language information about this document revision.
+    variant language-feature {
+        completion(string),
+        hover(tuple<range,string>),
+        symbol(tuple<range,string>),
+        link(tuple<range,string>),
+        inlay-hint(tuple<u32,string>),
+        text-object(tuple<char,range,range>),
+    }
+    /// Replace the features contributed by this plugin. Use character offsets.
+    set-language-features: func(items:list<language-feature>)->result<_,string>;
+
     /// How Mitos presents a diagnostic.
     enum severity {
         /// A failure that needs attention.
