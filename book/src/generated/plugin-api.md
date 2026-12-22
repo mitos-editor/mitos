@@ -48,6 +48,23 @@ current-trigger: func() -> option<trigger>;
 <details class="plugin-api-entry">
 <summary>
 
+### `registry.register-completer` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Use a named search provider for suggestions. Its row labels become argument values.
+
+```wit
+register-completer: func(command: string, argument: string, provider: string);
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `registry.register-command` {.plugin-api-symbol}
 
 </summary>

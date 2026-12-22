@@ -137,6 +137,7 @@ impl Registrations {
             globset::Glob::new(pattern)?;
         }
         cmd.rules = crate::CommandRules {
+            completers: Default::default(),
             no_args: rules.no_args,
             formatter: rules.formatter,
             action: rules.action,
@@ -150,6 +151,35 @@ impl Registrations {
             integers: rules.integers,
             choices: rules.choices.into_iter().collect(),
         };
+        Ok(())
+    }
+
+    pub fn completer(&mut self, name: &str, arg: String, provider: String) -> Result<()> {
+        validate_name(&provider)?;
+        let command = self
+            .commands
+            .get_mut(name)
+            .ok_or_else(|| anyhow::anyhow!("unknown command '{name}'"))?;
+        let command = Arc::make_mut(command);
+        ensure!(
+            command
+                .required
+                .iter()
+                .chain(&command.optional)
+                .any(|param| param.name == arg),
+            "unknown argument '{arg}'"
+        );
+        ensure!(
+            !command.rules.choices.contains_key(&arg)
+                && !command.rules.completers.contains_key(&arg),
+            "duplicate completion for '{arg}'"
+        );
+        self.bytes += arg.len() + provider.len();
+        ensure!(
+            self.bytes <= MAX_REGISTRATION_BYTES,
+            "plugin registrations exceed their byte limit"
+        );
+        command.rules.completers.insert(arg, provider);
         Ok(())
     }
 

@@ -219,8 +219,8 @@ fn complete_command_line(editor: &Editor, input: &str) -> CompletionResult {
         let offset = command.len() + 1;
         match catalog.provider(completer_command) {
             Some(Entry::Builtin(cmd)) => complete_command_args(editor, &cmd.args, rest, offset),
-            Some(Entry::Plugin(_, cmd)) => {
-                complete_args(editor, Declaration::Plugin(cmd), rest, offset)
+            Some(Entry::Plugin(name, cmd)) => {
+                complete_args(editor, Declaration::Plugin(name, cmd), rest, offset)
             }
             None => CompletionResult::Immediate(Vec::new()),
         }
@@ -230,7 +230,7 @@ fn complete_command_line(editor: &Editor, input: &str) -> CompletionResult {
 #[derive(Clone, Copy)]
 enum Declaration<'a> {
     Builtin(&'a CommandArgs),
-    Plugin(&'a plugins::Command),
+    Plugin(&'a str, &'a plugins::Command),
 }
 
 impl Declaration<'_> {
@@ -239,7 +239,30 @@ impl Declaration<'_> {
         use plugins::ArgumentCompletion;
         match self {
             Self::Builtin(args) => args.complete(editor, n, input),
-            Self::Plugin(command) => {
+            Self::Plugin(name, command) => {
+                if let Some(argument) = command.required.iter().chain(&command.optional).nth(n)
+                    && command.rules.completers.contains_key(&argument.name)
+                    && let Some(suggest) =
+                        editor.plugin_argument_suggestions(name, &argument.name, input)
+                {
+                    let input = input.to_owned();
+                    return CompletionResult::Deferred(Box::new(move |cancel| {
+                        if cancel.is_canceled() {
+                            return Vec::new();
+                        }
+                        let Ok(values) = suggest() else {
+                            return Vec::new();
+                        };
+                        if cancel.is_canceled() {
+                            return Vec::new();
+                        }
+                        fuzzy_match(&input, values.iter().map(String::as_str), MatchKind::Text)
+                            .into_iter()
+                            .map(|(value, _)| (0.., value.to_owned().into()))
+                            .collect()
+                    }));
+                }
+
                 if let Some(values) = command
                     .required
                     .iter()
@@ -287,7 +310,7 @@ fn complete_args(
     use command_line::{CompletionState, ExpansionKind, Signature, Tokenizer};
     let (signature, flags): (_, &[String]) = match declaration {
         Declaration::Builtin(args) => (args.signature(), &[]),
-        Declaration::Plugin(command) => (
+        Declaration::Plugin(_, command) => (
             Signature {
                 positionals: command.positionals(),
                 ..Signature::DEFAULT

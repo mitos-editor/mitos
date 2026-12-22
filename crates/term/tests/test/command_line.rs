@@ -1751,3 +1751,28 @@ async fn wasm_formatter_runs_through_format_and_undo() -> anyhow::Result<()> {
     assert_eq!(view::current_ref!(&app.editor).1.text(), "hello\n");
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn wasm_dynamic_command_completion_and_value_flags() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    install_plugin(
+        root.path(),
+        "names",
+        include_bytes!("../../../plugins/tests/fixtures/interactions.wasm"),
+    )?;
+    let mut app = AppBuilder::new().build()?;
+    load_plugins(&mut app, root.path()).await?;
+    keys(&mut app, ":names.owner dev").await?;
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        while !screen(&app).contains("dev-team") {
+            run_event_loop_until_idle(&mut app).await;
+        }
+    })
+    .await?;
+    keys(&mut app, "<tab> --limit=3<ret>").await?;
+    assert_eq!(
+        app.editor.get_status().unwrap().0.as_ref(),
+        "Owner dev-team 3"
+    );
+    Ok(())
+}

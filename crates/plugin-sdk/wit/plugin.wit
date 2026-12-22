@@ -66,6 +66,9 @@ interface registry {
         language: option<string>,
     }
 
+    /// Use a named search provider for suggestions. Its row labels become argument values.
+    register-completer: func(command:string, argument:string, provider:string);
+
     /// Register a command. Its name must be unique among the package's commands and hooks.
     register-command: func(spec: command);
 

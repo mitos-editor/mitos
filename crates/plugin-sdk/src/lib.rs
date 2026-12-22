@@ -17,7 +17,7 @@ pub use context::{
 pub use picker::{
     FileTarget, Picker, PickerAction, PickerDetail, PickerItem, PickerTone, RowOptions,
 };
-pub use registry::{Argument, Command, Completion, Event, Events, Hook, Plugin};
+pub use registry::{Argument, Command, Completer, Completion, Event, Events, Hook, Plugin};
 
 /// A callback error message for Mitos to display or log.
 pub type Result<T = ()> = std::result::Result<T, String>;

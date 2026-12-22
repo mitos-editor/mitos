@@ -26,80 +26,94 @@ impl From<(&str, Completion)> for Argument {
 }
 
 /// A registered command. Without positional metadata it accepts any number of arguments.
-pub struct Command(registry::Command, registry::CommandRules);
+pub struct Command {
+    spec: registry::Command,
+    rules: registry::CommandRules,
+    completers: Vec<(String, String)>,
+}
+
+/// A named source of suggestions for one or more arguments.
+pub struct Completer(Picker);
 
 impl Command {
+    /// Suggest values while the user types. Any value can still be submitted.
+    pub fn complete(&mut self, argument: &str, provider: &Completer) -> &mut Self {
+        self.completers
+            .push((argument.to_owned(), provider.0.provider.clone()));
+        self
+    }
+
     /// Offer this command in the native code action menu when it is available.
     pub fn code_action(&mut self, title: &str) -> &mut Self {
-        self.1.action = Some(title.to_owned());
+        self.rules.action = Some(title.to_owned());
         self
     }
 
     /// Ask for the last argument when omitted. Declare that argument as optional.
     pub fn prompt(&mut self, label: &str) -> &mut Self {
-        self.1.prompt = Some(label.to_owned());
-        self.1.confirm = false;
+        self.rules.prompt = Some(label.to_owned());
+        self.rules.confirm = false;
         self
     }
 
     /// Ask for confirmation before the command runs.
     pub fn confirm(&mut self, question: &str) -> &mut Self {
-        self.1.prompt = Some(question.to_owned());
-        self.1.confirm = true;
+        self.rules.prompt = Some(question.to_owned());
+        self.rules.confirm = true;
         self
     }
 
     /// Reject positional arguments. Long flags are still allowed.
     pub fn no_args(&mut self) -> &mut Self {
-        self.1.no_args = true;
+        self.rules.no_args = true;
         self
     }
 
     /// Add another name within the same plugin.
     pub fn alias(&mut self, alias: &str) -> &mut Self {
-        self.1.aliases.push(alias.into());
+        self.rules.aliases.push(alias.into());
         self
     }
 
     /// Require the active document to use this language.
     pub fn language(&mut self, language: &str) -> &mut Self {
-        self.1.language = Some(language.into());
+        self.rules.language = Some(language.into());
         self
     }
 
     /// Match a file name glob such as `*_test.go`.
     pub fn filename(&mut self, glob: &str) -> &mut Self {
-        self.1.filename = Some(glob.into());
+        self.rules.filename = Some(glob.into());
         self
     }
 
     /// Require at least one nonempty selection.
     pub fn requires_selection(&mut self) -> &mut Self {
-        self.1.selection = true;
+        self.rules.selection = true;
         self
     }
 
     /// Suggest one unbound normal mode key. User and native bindings win.
     pub fn default_key(&mut self, key: &str) -> &mut Self {
-        self.1.key = Some(key.into());
+        self.rules.key = Some(key.into());
         self
     }
 
     /// Declare a long flag that takes a value, for example `--limit=10`.
     pub fn value_flag(&mut self, name: &str) -> &mut Self {
-        self.0.flags.push(format!("{name}="));
+        self.spec.flags.push(format!("{name}="));
         self
     }
 
     /// Validate a positional argument as a signed integer before calling the handler.
     pub fn integer(&mut self, name: &str) -> &mut Self {
-        self.1.integers.push(name.into());
+        self.rules.integers.push(name.into());
         self
     }
 
     /// Offer these values for completion and reject other values.
     pub fn choices(&mut self, name: &str, choices: &[&str]) -> &mut Self {
-        self.1
+        self.rules
             .choices
             .push((name.into(), choices.iter().map(|s| s.to_string()).collect()));
         self
@@ -107,19 +121,19 @@ impl Command {
 
     /// Declare a required positional by name, optionally paired with a native completer.
     pub fn required(&mut self, argument: impl Into<Argument>) -> &mut Self {
-        self.0.required.push(argument.into());
+        self.spec.required.push(argument.into());
         self
     }
 
     /// Declare an optional positional after the required arguments.
     pub fn optional(&mut self, argument: impl Into<Argument>) -> &mut Self {
-        self.0.optional.push(argument.into());
+        self.spec.optional.push(argument.into());
         self
     }
 
     /// Declare a boolean long flag without its leading hyphens.
     pub fn flag(&mut self, name: &str) -> &mut Self {
-        self.0.flags.push(name.into());
+        self.spec.flags.push(name.into());
         self
     }
 }
@@ -177,15 +191,15 @@ impl Plugin {
         handler: impl FnMut(&CommandContext, &[String]) -> Result + 'static,
     ) -> &mut Command {
         self.commands.push((
-            Command(
-                registry::Command {
+            Command {
+                spec: registry::Command {
                     name: name.into(),
                     description: description.into(),
                     required: vec![],
                     optional: vec![],
                     flags: vec![],
                 },
-                registry::CommandRules {
+                rules: registry::CommandRules {
                     no_args: false,
                     formatter: false,
                     action: None,
@@ -199,7 +213,8 @@ impl Plugin {
                     integers: vec![],
                     choices: vec![],
                 },
-            ),
+                completers: Vec::new(),
+            },
             Box::new(handler),
         ));
         &mut self.commands.last_mut().unwrap().0
@@ -223,7 +238,7 @@ impl Plugin {
             })
             .no_args()
             .language(language);
-        command.1.formatter = true;
+        command.rules.formatter = true;
         command
     }
 
@@ -304,6 +319,25 @@ impl Plugin {
         ));
     }
 
+    /// Supply argument suggestions from settings or plugin state on a worker.
+    pub fn completer(
+        &mut self,
+        name: &str,
+        mut provide: impl FnMut(&PickerContext, &str) -> Result<Vec<String>> + 'static,
+    ) -> Completer {
+        Completer(self.picker(
+            name,
+            move |ctx, _, input| {
+                Ok(provide(ctx, input)?
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, label)| PickerItem::new(index.to_string(), label))
+                    .collect())
+            },
+            |_, _, _| Ok(None),
+        ))
+    }
+
     /// Define a picker whose callbacks receive the arguments supplied when it opens.
     ///
     /// `search` gets the current query, initially empty, and returns matching rows.
@@ -359,14 +393,17 @@ impl Plugin {
 
     pub(crate) fn publish(&mut self) {
         for (command, _) in &self.commands {
-            registry::register_command(&command.0);
-            registry::configure_command(&command.0.name, &command.1);
+            registry::register_command(&command.spec);
+            registry::configure_command(&command.spec.name, &command.rules);
+            for (arg, provider) in &command.completers {
+                registry::register_completer(&command.spec.name, arg, provider);
+            }
         }
 
         let reserved = self
             .commands
             .iter()
-            .map(|(command, _)| &command.0.name)
+            .map(|(command, _)| &command.spec.name)
             .chain(self.hooks.iter().map(|(hook, _)| &hook.0.name))
             .cloned()
             .collect::<std::collections::BTreeSet<_>>();
@@ -385,7 +422,7 @@ impl Plugin {
         let (_, handler) = self
             .commands
             .iter_mut()
-            .find(|(command, _)| command.0.name == name)
+            .find(|(command, _)| command.spec.name == name)
             .ok_or_else(|| format!("unknown command '{name}'"))?;
         handler(ctx, args)
     }

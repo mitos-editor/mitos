@@ -1,6 +1,19 @@
 use mitos_plugin::Plugin;
 
 fn setup(editor: &mut Plugin) {
+    let owners = editor.completer("owners", |_, input| Ok(vec![format!("{input}-team")]));
+    editor
+        .command("owner", "Choose an owner", |ctx, args| {
+            ctx.message(&format!(
+                "Owner {} {}",
+                args[0],
+                ctx.flag_value("limit").unwrap_or("all")
+            ))
+        })
+        .required("owner")
+        .complete("owner", &owners)
+        .value_flag("limit");
+
     editor.command("test", "Run tests", |ctx, _| {
         ctx.progress("Testing")?;
         let mut bytes = 0;
