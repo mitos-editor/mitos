@@ -3,6 +3,11 @@
 //!
 //! The crate version matches the WIT interface. Check `ms --health --summary` for
 //! the editor's plugin API version. Patch releases share the same interface.
+//!
+//! [Write a plugin](https://github.com/mitos-editor/mitos/blob/main/book/src/writing-plugins.md)
+//! walks through building and testing your first command. For an unreleased API,
+//! use the SDK from the same Git revision as Mitos. To generate bindings for
+//! another language, use the `plugin` world in the SDK's `wit/plugin.wit` file.
 
 mod command;
 mod context;
