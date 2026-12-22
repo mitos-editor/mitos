@@ -63,7 +63,10 @@ a callback. Import the types you use from `mitos_plugin`, for example
 All contexts can call `ctx.workspace_root()?`. Run `cargo doc --open` in your
 Rust project to browse the SDK.
 
-Give each command a unique name. Mitos names document hooks automatically.
+A [motion](./plugin-examples.md#add-a-motion) receives the visible text,
+the current search, and the next key. It has no workspace or editing methods.
+
+Give each command and motion a unique name. Mitos names document hooks automatically.
 Use `.name("check-json")` to give a hook a stable name in diagnostics.
 A [hook](./plugin-examples.md#check-a-file-on-open-and-save) can listen to
 several events. Use `.language("json")` to limit it to one language.

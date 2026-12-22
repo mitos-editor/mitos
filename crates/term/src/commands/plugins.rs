@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use view::Editor;
 
+pub(super) mod motion;
 pub(super) mod picker;
 
 mod installed;
