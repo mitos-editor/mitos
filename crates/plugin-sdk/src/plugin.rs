@@ -74,6 +74,7 @@ impl Plugin {
                     aliases: vec![],
                     language: None,
                     filename: None,
+                    inside: None,
                     selection: false,
                     key: None,
                 },

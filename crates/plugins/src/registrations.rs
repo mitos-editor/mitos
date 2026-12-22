@@ -69,6 +69,7 @@ impl Registrations {
                 confirm: spec.confirm,
                 language: spec.language,
                 filename: spec.filename,
+                inside: spec.inside,
                 selection: spec.selection,
                 key: spec.key,
                 aliases: spec.aliases,
@@ -183,6 +184,7 @@ fn validate_command(name: &str, command: &Command) -> Result<usize> {
         .chain(&rules.action)
         .chain(&rules.prompt)
         .chain(&rules.filename)
+        .chain(&rules.inside)
         .chain(&rules.key)
     {
         ensure!(

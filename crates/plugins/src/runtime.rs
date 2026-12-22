@@ -315,6 +315,10 @@ impl syntax::Host for PluginState {
             .map_err(host_error)
     }
 
+    fn nodes(&mut self, kind: String, span: TextRange) -> Result<Vec<SyntaxNode>, String> {
+        self.executing()?.nodes(&kind, span).map_err(host_error)
+    }
+
     fn syntax_path(&mut self, offset: u32) -> Result<Vec<SyntaxNode>, String> {
         self.executing()?
             .syntax_path(offset as usize)

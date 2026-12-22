@@ -168,6 +168,12 @@ impl Command {
         self
     }
 
+    /// Make the command available only inside a named syntax node.
+    pub fn inside(&mut self, kind: &str) -> &mut Self {
+        self.spec.inside = Some(kind.into());
+        self
+    }
+
     /// Require at least one nonempty selection.
     pub fn requires_selection(&mut self) -> &mut Self {
         self.spec.selection = true;

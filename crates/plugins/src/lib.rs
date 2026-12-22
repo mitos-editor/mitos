@@ -76,6 +76,7 @@ pub struct CommandRules {
     pub aliases: Vec<String>,
     pub language: Option<String>,
     pub filename: Option<String>,
+    pub inside: Option<String>,
     pub selection: bool,
     pub key: Option<String>,
 }
