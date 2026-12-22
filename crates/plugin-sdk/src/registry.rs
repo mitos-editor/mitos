@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use crate::{
     __private::bindings::mitos::plugin::registry, picker::PickerCallbacks, CommandContext,
-    DocumentContext, Picker, PickerAction, PickerContext, PickerItem, Result, WorkspaceContext,
+    DocumentContext, Page, Picker, PickerAction, PickerContext, Result, WorkspaceContext,
 };
 
 use crate::{Arg, Args, Completer, CompletionContext, Flag};
@@ -127,6 +127,7 @@ type HookHandler = Box<dyn FnMut(registry::Event) -> Result>;
 /// Register commands, hooks, and picker callbacks in your plugin's setup function.
 #[derive(Default)]
 pub struct Plugin {
+    responses: Vec<crate::ui::Respond>,
     commands: Vec<(Command, CommandHandler)>,
     hooks: Vec<(Hook, HookHandler)>,
     completers: BTreeMap<String, crate::command::Suggest>,
@@ -134,6 +135,33 @@ pub struct Plugin {
 }
 
 impl Plugin {
+    /// Register a private callback for input or confirmation during setup.
+    pub fn response(
+        &mut self,
+        handler: impl FnMut(&CommandContext, &str) -> Result + 'static,
+    ) -> crate::Response {
+        let id = self.responses.len() as u32;
+        self.responses.push(Box::new(handler));
+        crate::Response(id)
+    }
+
+    pub(crate) fn respond(&mut self, id: u32, value: &str) -> Result {
+        let callback = self
+            .responses
+            .get_mut(id as usize)
+            .ok_or("unknown prompt callback")?;
+        callback(
+            &CommandContext(
+                crate::__private::bindings::exports::mitos::plugin::callbacks::CommandOptions {
+                    flags: vec![],
+                    count: None,
+                    register: None,
+                },
+            ),
+            value,
+        )
+    }
+
     /// Register a command by its unqualified name. A command named `wrap` in
     /// the package `text-tools` is available to users as `text-tools.wrap`.
     pub fn command(
@@ -298,7 +326,7 @@ impl Plugin {
     pub fn picker(
         &mut self,
         name: &str,
-        search: impl FnMut(&PickerContext, &[String], &str) -> Result<Vec<PickerItem>> + 'static,
+        search: impl FnMut(&PickerContext, &[String], &str) -> Result<Page> + 'static,
         accept: impl FnMut(&PickerContext, &[String], &str) -> Result<Option<PickerAction>> + 'static,
     ) -> Picker {
         let entry = self.pickers.entry(name.to_owned());
@@ -311,6 +339,8 @@ impl Plugin {
         });
         Picker {
             provider: name.to_owned(),
+            columns: vec![],
+            preview: false,
         }
     }
 
@@ -319,12 +349,13 @@ impl Plugin {
         provider: &str,
         args: &[String],
         query: &str,
-    ) -> Result<Vec<PickerItem>> {
+        page: u32,
+    ) -> Result<Page> {
         let callbacks = self
             .pickers
             .get_mut(provider)
             .ok_or_else(|| format!("unknown picker '{provider}'"))?;
-        (callbacks.search)(&PickerContext, args, query)
+        (callbacks.search)(&PickerContext(page), args, query)
     }
 
     pub(crate) fn accept_picker(
@@ -337,7 +368,7 @@ impl Plugin {
             .pickers
             .get_mut(provider)
             .ok_or_else(|| format!("unknown picker '{provider}'"))?;
-        (callbacks.accept)(&PickerContext, args, id)
+        (callbacks.accept)(&PickerContext(0), args, id)
     }
 
     pub(crate) fn publish(&mut self) {

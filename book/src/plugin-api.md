@@ -136,23 +136,20 @@ If you pass a name on the command line, Mitos skips the prompt. Press Escape
 to cancel. Use `.confirm("Delete branch?")` instead to require a yes before
 running a command. Language and selection filters also apply in the menu.
 
-If the question depends on a result, ask from the callback. Give Mitos
-the name of the next command in the same plugin. It runs only if the user
-accepts. Mitos releases the worker while it waits for an answer.
+If the question depends on a result, register a private response handler.
+Mitos releases the worker while it waits. Only the original command appears
+in the palette.
 
 ```rust,ignore
-editor.command("check", "Check the selected name", |ctx, _| {
+let show = editor.response(|ctx, name| ctx.ui().message(name));
+editor.command("check", "Check the selected name", move |ctx, _| {
     let name = ctx.word_at_cursor()?;
-    ctx.confirm(&format!("Use {name}?"), "use", &[name])
+    ctx.ui().confirm(&format!("Use {name}?"), show, &name)
 });
-editor.command("use", "Use a name", |ctx, args| {
-    ctx.message(&args.positionals()[0])
-}).required("name");
 ```
 
-Use `ctx.prompt("Name", "use", &[])` to ask for text. The answer becomes
-the last argument. Give the next command its arguments directly and leave
-off the `.prompt()` and `.confirm()` modifiers.
+Use `ctx.ui().input("Name", show)` to pass the entered text to the same
+handler. Cancelling either prompt skips the handler.
 
 ## Text and selections
 
@@ -292,8 +289,8 @@ the start of the check.
 
 ## Pickers
 
-Use `ctx.pick` for a [fixed list](./plugin-examples.md#open-a-picker) or
-`editor.picker` and `ctx.open_picker` for [live search](./plugin-examples.md#search-as-the-user-types).
+Use `ctx.ui().pick` for a [fixed list](./plugin-examples.md#open-a-picker) or
+`editor.picker` and `ctx.ui().open_picker` for [live search](./plugin-examples.md#search-as-the-user-types).
 Pass up to 256 rows with unique IDs. To display extra information, add up to
 six `PickerDetail` labels per row. Include the meaning in the label text so
 the row makes sense without colour.
@@ -306,24 +303,23 @@ the row makes sense without colour.
 
 ### Previews, columns and actions
 
-Call `ctx.picker_layout(&["author"], true)?` before opening a picker.
-In the command or search callback, attach details to each row by ID.
+Add `.columns(["author"]).preview()` to your picker. Return the data
+with each item.
 
 ```rust,ignore
-ctx.describe_row(&item, &RowOptions {
-    cells: vec![author],
-    preview: Some(body),
-    actions: vec![("Open issue".into(), PickerAction::OpenUrl(url))],
-    ..Default::default()
-})?;
+let issue = PickerItem::new(id, title)
+    .column(author)
+    .preview(body)
+    .action("Open issue", PickerAction::OpenUrl(url));
+Ok(Page::new([issue]).has_more(has_next_page))
 ```
 
 Press Alt-a for row actions. Use Alt-m to mark file locations and Ctrl-q
 to send them to the quicklist. With no marks, Ctrl-q exports all matching
 locations. Fixed file choices supply their own location.
 
-For a paged search, use `ctx.page()` starting at zero. Call
-`ctx.more_results()` when another page is available. Mitos loads up to
+For a paged search, use `ctx.page()` starting at zero. Return
+`Page::new(items).has_more(true)` when another page is available. Mitos loads up to
 eight pages of 256 rows each per query. Give every row a unique ID.
 
 ## External programs

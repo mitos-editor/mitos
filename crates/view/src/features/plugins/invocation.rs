@@ -158,6 +158,28 @@ impl Editor {
         self.prepare_plugin_task(name, invocation, doc.id(), Some(view.id))
     }
 
+    pub fn prepare_plugin_response(
+        &mut self,
+        name: String,
+        handler: u32,
+        value: String,
+    ) -> Result<PluginTask> {
+        let command = self
+            .plugin_commands()
+            .get(&name)
+            .context("unknown plugin command")?;
+        anyhow::ensure!(
+            self.plugin_command_available(command),
+            "command no longer available"
+        );
+        let invocation = self
+            .plugins
+            .registry
+            .prepare_response(&name, handler, value)?;
+        let (view, doc) = current_ref!(self);
+        self.prepare_plugin_task(name, invocation, doc.id(), Some(view.id))
+    }
+
     /// Use the triggering document for a document hook and the workspace for a workspace hook.
     pub(super) fn prepare_plugin_hook(
         &mut self,
@@ -290,25 +312,7 @@ impl Editor {
         } else {
             None
         };
-        let mut prompt = output.prompt.take();
-        if let Some(request) = &mut prompt {
-            let (id, _) = target.name.split_once('.').context("unknown plugin")?;
-            request.command = format!("{id}.{}", request.command);
-            let follow = self
-                .plugin_commands()
-                .get(&request.command)
-                .context("unknown prompt command")?;
-            let count = request.args.len() + usize::from(!request.confirm);
-            let (min, max) = follow.positionals();
-            anyhow::ensure!(
-                count >= min && max.is_none_or(|max| count <= max),
-                "wrong number of arguments for prompt command"
-            );
-            anyhow::ensure!(
-                follow.rules.prompt.is_none(),
-                "a prompt target cannot require another prompt"
-            );
-        }
+        let prompt = output.prompt.take();
         let CommandOutput {
             status,
             document: effect,

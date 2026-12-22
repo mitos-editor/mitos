@@ -49,7 +49,6 @@ pub(crate) struct Runtime {
 
 /// Setup collects registrations. A callback has an execution context instead.
 struct PluginState {
-    page: u32,
     storage: crate::storage::Storage,
     limits: StoreLimits,
     registration: Option<Registrations>,
@@ -285,27 +284,6 @@ impl ui::Host for PluginState {
             .map_err(host_error)
     }
 
-    fn picker_layout(&mut self, columns: Vec<String>, preview: bool) -> Result<(), String> {
-        self.executing()?.output.layout =
-            crate::picker::Layout::new(columns, preview).map_err(host_error)?;
-        Ok(())
-    }
-    fn describe_row(&mut self, id: String, options: ui::RowOptions) -> Result<(), String> {
-        self.executing()?
-            .output
-            .rows
-            .add(id, options)
-            .map_err(host_error)
-    }
-    fn page_index(&mut self) -> u32 {
-        self.page
-    }
-    fn more_results(&mut self) {
-        if let Ok(exec) = self.executing() {
-            exec.output.rows.more = true;
-        }
-    }
-
     fn open_picker(&mut self, spec: ui::PickerSpec) -> Result<(), String> {
         self.executing()?.open_picker(spec).map_err(host_error)
     }
@@ -350,7 +328,6 @@ impl Runtime {
         let mut store = Store::new(
             engine,
             PluginState {
-                page: 0,
                 storage: crate::storage::Storage::new(loader::state_dir().join("plugins"), id),
                 limits: StoreLimitsBuilder::new()
                     .memory_size(MEMORY_LIMIT)
@@ -420,6 +397,20 @@ impl Runtime {
         Ok(result.map(|()| execution.finish()))
     }
 
+    pub fn respond(
+        &mut self,
+        handler: u32,
+        value: &str,
+        context: ExecutionContext,
+    ) -> wasmtime::Result<Result<CommandOutput, String>> {
+        let (result, execution) = self.invoke(context, None, |plugin, store| {
+            plugin
+                .mitos_plugin_callbacks()
+                .call_respond(store, handler, value)
+        })?;
+        Ok(result.map(|()| execution.finish()))
+    }
+
     pub fn complete(
         &mut self,
         provider: &str,
@@ -440,14 +431,13 @@ impl Runtime {
         query: &str,
         page: u32,
         context: ExecutionContext,
-    ) -> wasmtime::Result<Result<crate::picker::Page, String>> {
-        self.store.data_mut().page = page;
+    ) -> wasmtime::Result<Result<ui::Page, String>> {
         self.invoke(context, None, |plugin, store| {
             plugin
                 .mitos_plugin_callbacks()
-                .call_search_picker(store, &spec.name, &spec.args, query)
+                .call_search_picker(store, &spec.name, &spec.args, query, page)
         })
-        .map(|(result, exec)| result.map(|items| (items, exec.finish().rows)))
+        .map(|(result, _)| result)
     }
 
     pub fn accept_picker(

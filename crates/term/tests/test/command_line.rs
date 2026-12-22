@@ -1787,6 +1787,8 @@ async fn wasm_dynamic_prompts_release_the_worker_and_cancel_cleanly() -> anyhow:
     )?;
     let mut app = AppBuilder::new().build()?;
     load_plugins(&mut app, root.path()).await?;
+    assert!(!app.editor.plugin_commands().contains_key("ask.review"));
+    assert!(!app.editor.plugin_commands().contains_key("ask.use"));
     keys(&mut app, ":ask.ask<ret>").await?;
     assert!(screen(&app).contains("Project:"));
     keys(&mut app, "my project<ret>").await?;

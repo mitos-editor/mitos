@@ -679,20 +679,18 @@ impl Execution {
             "a command can open one picker or prompt"
         );
         ensure!(
-            crate::valid_identifier(&request.command) && request.command.len() <= MAX_STATUS_BYTES,
-            "expected a local command name"
-        );
-        ensure!(
             !request.label.trim().is_empty()
                 && request.label.len() <= MAX_STATUS_BYTES
                 && !request.label.contains(char::is_control),
             "invalid prompt label"
         );
-        crate::check_strings(
-            &request.args,
-            crate::MAX_ARGUMENTS - usize::from(!request.confirm),
-            "prompt arguments",
-        )?;
+        ensure!(
+            request
+                .value
+                .as_ref()
+                .is_none_or(|s| s.len() <= MAX_TEXT_BYTES),
+            "prompt value too long"
+        );
         self.output.prompt = Some(request);
         Ok(())
     }
