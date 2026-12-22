@@ -309,7 +309,8 @@ that command or hook. Pass `&[]` to clear them. Report up to 256 findings at
 once, all using document ranges or all using file positions.
 
 After [running a tool](./plugin-examples.md#run-a-tool), use `Location::File`
-with a `FilePosition` for saved files in the tool's working directory. Supply
+with a `FilePosition` for saved files in the tool's working directory. Report
+the findings before running another tool in a different directory. Supply
 the file name, a one-based line number, and optionally a one-based UTF-8 byte
 column. These findings appear in workspace diagnostics even for unopened files.
 Mitos skips symbolic links, unsaved edits, and files modified at or after
@@ -366,6 +367,24 @@ start a program. Mitos captures
 up to 512 KiB each from standard output and standard error. Exceeding either
 limit returns an error. To ignore a stream, use `ctx.process().run_with` and
 set the corresponding field in `ProcessOptions` to `OutputMode::Discard`.
+
+Use `ctx.process().executable_exists("go")?` to check for a tool.
+Pass input directly to a command to work on unsaved changes in a file.
+For example, this formats the text in memory.
+
+```rust,ignore
+let output = ctx.process().run_with(&["gofmt"], ProcessOptions {
+    stdin: Some(ctx.document().contents()?),
+    ..ProcessOptions::default()
+})?;
+```
+
+Set `directory: WorkingDirectory::Workspace` to run from the project root.
+Workspace-open hooks can also run a tool there. If a tool needs an output
+file, use `let file = ctx.process().temporary_file()?;`. Pass `file.path()`
+to the tool, then call `file.read()?`. Mitos removes the file at the end of
+the callback. Each callback can create four files. Input and reads are
+limited to 256 KiB each.
 
 To start a watcher in the workspace root, register a workspace hook in `setup`.
 

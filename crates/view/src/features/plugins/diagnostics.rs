@@ -33,7 +33,7 @@ impl Editor {
         let findings = match update {
             DiagnosticUpdate::Clear => Vec::new(),
             DiagnosticUpdate::Buffer(findings) if document.is_some() => findings,
-            DiagnosticUpdate::Files(_) if target.is_trusted() => {
+            DiagnosticUpdate::Files { .. } if target.is_trusted() => {
                 if let Some(id) = document {
                     self.replace_buffer_findings(&provider, id, Vec::new());
                 }

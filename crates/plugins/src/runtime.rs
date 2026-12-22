@@ -31,7 +31,7 @@ pub(super) use mitos::plugin::editor as editor_bindings;
 pub use mitos::plugin::registry as catalog_bindings;
 pub(super) use mitos::plugin::ui;
 use mitos::plugin::{process, syntax};
-pub use process::{JobEvent, OutputMode, ProcessOptions, ProcessOutput};
+pub use process::{JobEvent, OutputMode, ProcessOptions, ProcessOutput, WorkingDirectory};
 
 const FUEL: u64 = 10_000_000;
 const MEMORY_LIMIT: usize = 16 * 1024 * 1024;
@@ -235,6 +235,22 @@ impl editor_bindings::Host for PluginState {
 }
 
 impl process::Host for PluginState {
+    fn executable_exists(&mut self, name: String) -> Result<bool, String> {
+        self.executing()?
+            .executable_exists(&name)
+            .map_err(host_error)
+    }
+
+    fn temporary_file(&mut self) -> Result<String, String> {
+        self.executing()?.temporary_file().map_err(host_error)
+    }
+
+    fn read_temporary_file(&mut self, path: String) -> Result<String, String> {
+        self.executing()?
+            .read_temporary_file(&path)
+            .map_err(host_error)
+    }
+
     fn start_job(&mut self, argv: Vec<String>) -> Result<(), String> {
         let (program, args) = split_command(argv)?;
         self.executing()?
@@ -257,6 +273,8 @@ impl process::Host for PluginState {
         self.run_with_options(
             argv,
             ProcessOptions {
+                directory: WorkingDirectory::Current,
+                stdin: None,
                 stdout: OutputMode::Capture,
                 stderr: OutputMode::Capture,
             },

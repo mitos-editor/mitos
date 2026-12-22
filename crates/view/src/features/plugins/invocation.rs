@@ -205,7 +205,13 @@ impl Editor {
             Ok(task)
         } else {
             Ok(PluginTask {
-                target: self.prepare_plugin_tool_target(name, None),
+                target: {
+                    let mut target = self.prepare_plugin_tool_target(name, None);
+                    if event == PluginEvent::WorkspaceOpen {
+                        target.directory = Some(target.workspace.clone());
+                    }
+                    target
+                },
                 command: None,
                 document: None,
                 invocation,
@@ -393,6 +399,7 @@ async fn execute(
     invocation: Invocation,
 ) -> Result<Report> {
     let directory = target.directory.clone();
+    let workspace = target.workspace.clone();
     // Dropping this future cancels tools even if the blocking Wasm worker is still running.
     let mut lifetime = event::TaskController::new();
     let cancel = lifetime.restart();
@@ -408,11 +415,16 @@ async fn execute(
     Ok(tokio::task::spawn_blocking(move || {
         let started = SystemTime::now();
         let completion = invocation.run(context);
-        let files = super::diagnostics::file_report(
-            directory.as_deref(),
-            started,
-            completion.file_findings(),
-        );
+        let files = match completion.file_findings() {
+            Some((base, findings)) => {
+                let directory = match base {
+                    plugins::WorkingDirectory::Workspace => Some(workspace.as_path()),
+                    plugins::WorkingDirectory::Current => directory.as_deref(),
+                };
+                super::diagnostics::file_report(directory, started, findings)
+            }
+            None => FileReport::default(),
+        };
         Report { files, completion }
     })
     .await?)
