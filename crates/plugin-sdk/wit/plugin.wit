@@ -226,6 +226,8 @@ interface editor {
 
     /// Request fresh links and text objects from this plugin after the command or hook succeeds.
     refresh-providers: func() -> result<_, string>;
+    /// Set this plugin's workspace status line label (up to 128 bytes). Empty clears it.
+    set-statusline: func(text: string) -> result<_, string>;
 
     /// Available once per command or document hook. Cannot be combined with edits or a selection change.
     /// Replace the findings from this command or hook after the callback succeeds. Pass an empty

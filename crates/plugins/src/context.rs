@@ -74,6 +74,7 @@ pub(super) enum Callback {
 pub(super) struct Execution {
     pub(super) reader: Option<crate::JobReader>,
     updates: usize,
+    last_update: Option<std::time::Instant>,
     context: ExecutionContext,
     callback: Callback,
     selections: Option<Vec<String>>,
@@ -90,6 +91,7 @@ impl Execution {
             selections: None,
             reader: None,
             updates: 0,
+            last_update: None,
             tool_directory: None,
             temporary_files: Vec::new(),
             output: CommandOutput::default(),
@@ -409,6 +411,19 @@ impl Execution {
         Ok(doc.text.to_string())
     }
 
+    pub fn set_statusline(&mut self, text: String) -> Result<()> {
+        ensure!(
+            matches!(self.callback, Callback::Command | Callback::Hook(_)),
+            "only commands and hooks can set a status line label"
+        );
+        ensure!(
+            text.len() <= 128 && !text.contains(char::is_control),
+            "invalid status line label"
+        );
+        self.output.statusline = Some(text);
+        Ok(())
+    }
+
     pub fn message(&mut self, text: String) -> Result<()> {
         ensure!(self.is_command(), "only commands can show a status message");
         ensure!(
@@ -650,16 +665,25 @@ impl Execution {
     pub fn progress(&mut self, message: String) -> Result<()> {
         ensure!(self.is_command(), "only commands can report progress");
         ensure!(
-            self.updates < 256
-                && message.len() <= MAX_STATUS_BYTES
-                && !message.contains(char::is_control),
-            "invalid or excessive progress messages"
+            message.len() <= MAX_STATUS_BYTES && !message.contains(char::is_control),
+            "invalid progress message"
         );
         let jobs = self
             .context
             .jobs
             .as_ref()
             .context("progress is unavailable")?;
+        // A fast stream can contain thousands of events. Skip intermediate
+        // frames without aborting the job or flooding the editor.
+        let now = std::time::Instant::now();
+        if self.updates >= 256
+            || self.last_update.is_some_and(|last| {
+                now.duration_since(last) < std::time::Duration::from_millis(100)
+            })
+        {
+            return Ok(());
+        }
+        self.last_update = Some(now);
         self.updates += 1;
         (jobs.progress)(message);
         Ok(())

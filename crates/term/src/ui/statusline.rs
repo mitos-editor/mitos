@@ -249,6 +249,14 @@ fn statusline_areas(viewport: Rect, right_width: u16) -> [Rect; 2] {
 
 fn render_element(context: &mut RenderContext<'_>, element_id: StatusLineElementID) {
     match element_id {
+        StatusLineElementID::Plugins => {
+            for label in context
+                .editor
+                .plugin_statusline(context.doc.workspace_root())
+            {
+                context.push_span(Span::raw(format!(" {label} ")));
+            }
+        }
         StatusLineElementID::Activity => render_activity(context),
         StatusLineElementID::Mode => render_mode(context),
         StatusLineElementID::Spinner => render_lsp_spinner(context),
