@@ -38,6 +38,13 @@ fn setup(editor: &mut Plugin) {
 
     use mitos_plugin::{DocumentLink, TextObject};
     editor.formatter("markdown", |text| Ok(text.to_uppercase()));
+    editor.code_lenses("markdown", |_| {
+        Ok(vec![mitos_plugin::CodeLens::new(
+            0,
+            "Ask about project",
+            "ask",
+        )])
+    });
     editor.document_links("markdown", |ctx| {
         Ok(if ctx.document().line(0)?.starts_with("(abc)") {
             vec![DocumentLink::new(1..4, "https://mitos.dev")]

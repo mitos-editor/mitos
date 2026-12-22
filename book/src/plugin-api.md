@@ -277,7 +277,7 @@ the language server. Plugin formatters run on the text in memory.
 
 ## Language features
 
-Mitos requests hover text at the cursor. It refreshes document links and
+Mitos requests hover text at the cursor. It refreshes document links, code lenses and
 text objects when the document changes. If a command or hook changes
 data used by these providers, call `ctx.refresh_providers()?`. For example,
 after reading the Git origin, refresh links so that `#42` opens the right
@@ -302,6 +302,20 @@ editor.document_links("markdown", |ctx| {
 
 Press `gf` on the word `Mitos` at the start of the first line to follow
 the link.
+
+A code lens suggests a command beside a line. Use a command registered with
+`editor.command` that accepts zero arguments. Press `Space l` on that line
+to choose a command.
+
+```rust,ignore
+editor.code_lenses("go", |ctx| {
+    let end = ctx.document().contents()?.chars().count() as u32;
+    Ok(ctx.syntax().nodes("function_declaration", 0..end)?
+        .into_iter()
+        .map(|node| CodeLens::new(node.range.start, "Run tests", "test"))
+        .collect())
+});
+```
 
 With `editor.text_object`, choose an unused key and return the inner and outer ranges. For example,
 `TextObject::new(1..4, 0..5)` describes `(abc)`. With the key `q`, use

@@ -69,7 +69,7 @@ impl_context!(CommandContext, DocumentContext, WorkspaceContext, WorkspaceOpenCo
         editor::set_statusline(label)
     }
 
-    /// Refresh this plugin's links and text objects after updating cached data.
+    /// Refresh this plugin's links, text objects and code lenses after updating cached data.
     pub fn refresh_providers(&self) -> Result {
         editor::refresh_providers()
     }

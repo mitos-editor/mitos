@@ -38,7 +38,7 @@ interface registry {
 
     /// Each provider has a private slot within this plugin.
     enum provider-kind {
-        formatter, hover, links, text-objects,
+        formatter, hover, links, text-objects, code-lenses,
     }
     register-provider: func(slot: u32, language: string, kind: provider-kind);
 
@@ -226,7 +226,7 @@ interface editor {
     /// if the path cannot be represented as UTF-8.
     workspace-root: func() -> result<string, string>;
 
-    /// Request fresh links and text objects from this plugin after the command or hook succeeds.
+    /// Request fresh links, text objects and code lenses from this plugin after the command or hook succeeds.
     refresh-providers: func() -> result<_, string>;
     /// Set this plugin's workspace status line label (up to 128 bytes). Empty clears it.
     set-statusline: func(text: string) -> result<_, string>;
@@ -442,6 +442,9 @@ interface callbacks {
     use editor.{range, position};
 
     record document-link { span: range, url: string }
+    /// Show a label at a character offset. Use a command registered by this plugin
+    /// that can run without arguments.
+    record code-lens { offset: u32, title: string, command: string }
     record text-object { inner: range, outer: range }
 
     /// Return only the result for this provider.
@@ -449,6 +452,7 @@ interface callbacks {
         formatted(string),
         hover(option<string>),
         links(list<document-link>),
+        lenses(list<code-lens>),
         objects(tuple<char, list<text-object>>),
     }
     /// Only hover receives a cursor position. Other providers read the document.

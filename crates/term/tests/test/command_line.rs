@@ -1766,7 +1766,21 @@ async fn wasm_providers_use_native_links_hover_and_text_objects() -> anyhow::Res
             .is_some()
     };
     assert!(has_object(&app));
+    let lens_command = |app: &term::application::TestApplication| {
+        view::current_ref!(&app.editor)
+            .1
+            .plugin_code_lenses()
+            .next()
+            .map(|lens| lens.command.clone())
+    };
+    assert_eq!(lens_command(&app).as_deref(), Some("lang.ask"));
+    keys(&mut app, "<space>l").await?;
+    wait_for_plugin_text(&mut app, "lang.ask").await?;
+    keys(&mut app, "<ret>").await?;
+    wait_for_plugin_text(&mut app, "Project:").await?;
+    keys(&mut app, "<esc>").await?;
     keys(&mut app, ":lang json<ret>").await?;
+    assert_eq!(lens_command(&app), None);
     assert!(!has_object(&app));
     keys(&mut app, ":lang markdown<ret>").await?;
     let package = app

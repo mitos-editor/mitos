@@ -26,6 +26,18 @@ impl Languages {
 }
 
 impl Document {
+    /// Commands are qualified by the plugin that provided the lens.
+    pub fn plugin_code_lenses(&self) -> impl Iterator<Item = &plugins::CodeLens> {
+        self.plugin_features
+            .providers
+            .values()
+            .filter_map(|features| match features {
+                DocumentFeatures::Lenses(items) => Some(items),
+                _ => None,
+            })
+            .flatten()
+    }
+
     pub(crate) fn plugin_links(&self) -> impl Iterator<Item = &(plugins::TextRange, stdx::Url)> {
         self.plugin_features
             .providers
@@ -103,7 +115,7 @@ impl Editor {
                         text: text.clone(),
                         selection: None,
                         mode: None,
-                        syntax: None,
+                        syntax: doc.plugin_syntax(),
                         language: Some(language.into()),
                         modified: doc.is_modified(),
                         binary: false,
@@ -171,7 +183,7 @@ impl Editor {
         let requests = self.language_requests(
             doc,
             doc.text(),
-            |kind| matches!(kind, Kind::Links | Kind::TextObjects),
+            |kind| matches!(kind, Kind::Links | Kind::TextObjects | Kind::CodeLenses),
             None,
             package,
         );

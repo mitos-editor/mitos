@@ -22,7 +22,7 @@ use view::{
     action::Action as CodeActionItem,
     align_view,
     editor::Action,
-    features::code_lenses::{self, CodeLensCommand},
+    features::code_lenses::{self, LensAction},
     features::navigation::{self, Location, NavigationKind},
     features::signature_help::SignatureHelpInvoked,
     quicklist::{QuicklistEntry, QuicklistPosition, QuicklistTarget},
@@ -51,11 +51,16 @@ macro_rules! language_server_with_feature {
     }};
 }
 
-impl ui::menu::Item for CodeLensCommand {
+impl ui::menu::Item for LensAction {
     type Data = ();
 
     fn format(&self, _: &Self::Data) -> Row<'_> {
-        command_row(&self.command.title, self.command.tooltip.as_deref(), false)
+        match self {
+            Self::Server(item) => {
+                command_row(&item.command.title, item.command.tooltip.as_deref(), false)
+            }
+            Self::Plugin { title, name, .. } => command_row(title, Some(name), false),
+        }
     }
 }
 
@@ -82,16 +87,40 @@ fn command_row<'a>(title: &'a str, tooltip: Option<&str>, llm_generated: bool) -
 
 pub fn show_code_lenses_under_cursor(cx: &mut Context) {
     let (view, doc) = current_ref!(cx.editor);
-    language_server_with_feature!(cx.editor, doc, LanguageServerFeature::CodeLens);
     let doc_id = doc.id();
     let view_id = view.id;
     let selection = doc.selection(view_id).clone();
     let line = doc
         .text()
         .char_to_line_idx(selection.primary().cursor(doc.text().slice(..)));
-    let Some(future) = code_lenses::resolve_code_lenses(cx.editor, doc_id, line) else {
+    let version = doc.version();
+    let mut actions = doc
+        .plugin_code_lenses()
+        .filter(|lens| doc.text().char_to_line_idx(lens.offset as usize) == line)
+        .filter_map(|lens| {
+            let command = cx.editor.plugin_commands().get(&lens.command)?;
+            cx.editor
+                .plugin_command_available(command)
+                .then(|| LensAction::Plugin {
+                    name: lens.command.clone(),
+                    title: lens.title.clone(),
+                    command: command.clone(),
+                })
+        })
+        .collect::<Vec<_>>();
+    if actions.is_empty() {
+        language_server_with_feature!(cx.editor, doc, LanguageServerFeature::CodeLens);
+    }
+    let pending = code_lenses::resolve_code_lenses(cx.editor, doc_id, line);
+    if pending.is_none() && actions.is_empty() {
         cx.editor.set_error(|| "No code lenses available");
         return;
+    }
+    let future = async move {
+        match pending {
+            Some(future) => future.await,
+            None => None,
+        }
     };
     cx.replace_or_push_layer(
         "code-lens",
@@ -102,35 +131,58 @@ pub fn show_code_lenses_under_cursor(cx: &mut Context) {
             future,
             move |compositor, cx, resolved| {
                 let editor = &mut *cx.editor;
-                let Some(mut resolved) = resolved else {
-                    return false;
-                };
+                let mut resolved = resolved;
                 let is_current = move |editor: &Editor| {
                     editor.tree.focus() == view_id
                         && editor
                             .tree
                             .try_get(view_id)
                             .is_some_and(|view| view.document_id() == doc_id)
-                        && editor
-                            .document(doc_id)
-                            .is_some_and(|doc| doc.selection(view_id) == &selection)
+                        && editor.document(doc_id).is_some_and(|doc| {
+                            doc.version() == version && doc.selection(view_id) == &selection
+                        })
                 };
-                if !resolved.is_current(editor) || !is_current(editor) {
+                if !is_current(editor) || resolved.as_ref().is_some_and(|r| !r.is_current(editor)) {
                     return false;
                 }
-                if resolved.commands.is_empty() {
+                if let Some(server) = &mut resolved {
+                    server.cache(editor);
+                    actions.extend(server.commands.drain(..).map(LensAction::Server));
+                }
+                if actions.is_empty() {
                     editor.set_error(|| "No code lenses available");
                     return false;
                 }
-                resolved.cache(editor);
-                let commands = std::mem::take(&mut resolved.commands);
-                let mut menu = ui::Menu::new(commands, (), move |editor, lens, event| {
-                    if event == PromptEvent::Validate
-                        && resolved.is_current(editor)
-                        && is_current(editor)
-                        && let Some(lens) = lens
-                    {
-                        editor.execute_lsp_command(lens.command.clone(), lens.language_server_id);
+                let mut menu = ui::Menu::on_accept(actions, (), move |lens, compositor, cx| {
+                    let editor = &mut *cx.editor;
+                    if !is_current(editor) {
+                        return;
+                    }
+                    match lens {
+                        LensAction::Server(lens)
+                            if resolved.as_ref().is_some_and(|r| r.is_current(editor)) =>
+                        {
+                            editor.execute_lsp_command(lens.command, lens.language_server_id)
+                        }
+                        LensAction::Plugin {
+                            name,
+                            title,
+                            command,
+                        } if editor
+                            .plugin_commands()
+                            .get(&name)
+                            .is_some_and(|live| std::sync::Arc::ptr_eq(live, &command))
+                            && editor.document(doc_id).is_some_and(|doc| {
+                                doc.plugin_code_lenses().any(|l| {
+                                    l.command == name
+                                        && l.title == title
+                                        && doc.text().char_to_line_idx(l.offset as usize) == line
+                                })
+                            }) =>
+                        {
+                            super::plugins::invoke(compositor, cx, name);
+                        }
+                        _ => (),
                     }
                 });
                 menu.move_down();

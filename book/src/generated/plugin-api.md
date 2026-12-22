@@ -168,6 +168,7 @@ enum provider-kind {
   hover,
   links,
   text-objects,
+  code-lenses,
 }
 ```
 
@@ -614,7 +615,7 @@ workspace-root: func() -> result<string, string>;
 </summary>
 <div class="plugin-api-description">
 
-Request fresh links and text objects from this plugin after the command or hook succeeds.
+Request fresh links, text objects and code lenses from this plugin after the command or hook succeeds.
 
 ```wit
 refresh-providers: func() -> result<_, string>;
@@ -1824,6 +1825,28 @@ record document-link {
 <details class="plugin-api-entry">
 <summary>
 
+### `callbacks.code-lens` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Show a label at a character offset. Use a command registered by this plugin
+that can run without arguments.
+
+```wit
+record code-lens {
+  offset: u32,
+  title: string,
+  command: string,
+}
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `callbacks.text-object` {.plugin-api-symbol}
 
 </summary>
@@ -1854,6 +1877,7 @@ variant contribution {
   formatted(string),
   hover(option<string>),
   links(list<document-link>),
+  lenses(list<code-lens>),
   objects(tuple<char, list<text-object>>),
 }
 ```

@@ -902,6 +902,7 @@ fn language_providers_run_independently_and_expire_on_reload() -> anyhow::Result
             };
             let hover = request(ProviderKind::Hover, Some(2));
             let links = request(ProviderKind::Links, None);
+            let lenses = request(ProviderKind::CodeLenses, None);
             let stale = request(ProviderKind::Hover, Some(2));
             assert!(
                 matches!(hover.run().await?, ProviderOutput::Hover(Some(text)) if text == "example 2")
@@ -909,6 +910,11 @@ fn language_providers_run_independently_and_expire_on_reload() -> anyhow::Result
             assert!(
                 matches!(links.run().await?, ProviderOutput::Document(crate::DocumentFeatures::Links(rows)) if rows.is_empty())
             );
+            let name = lenses.name.clone();
+            assert!(matches!(lenses.run().await?, ProviderOutput::Document(crate::DocumentFeatures::Lenses(rows)) if rows[0].command == "lang.ask"));
+            std::sync::Arc::make_mut(&mut plugins.commands).remove("lang.ask");
+            let missing = plugins.request_provider(&name, context("abc"), None).unwrap();
+            assert!(missing.run().await.is_err());
             plugins.replace_package(plugins.package_loader()?.installed(root.path(), "lang")?);
             assert!(stale.run().await.is_err());
             Ok(())
