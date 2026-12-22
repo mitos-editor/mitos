@@ -1488,6 +1488,7 @@ variant picker-action {
   message(string),
   open-url(string),
   open-file(file-target),
+  copy(string),
 }
 ```
 
@@ -1496,6 +1497,7 @@ variant picker-action {
 | `message` | Show a status message in the editor. |
 | `open-url` | Open an HTTP or HTTPS URL in the system browser. Leave credentials out of the URL. |
 | `open-file` | Open an existing file in the current workspace, respecting the chosen split. |
+| `copy` | Copy a single line to the system clipboard when the user chooses the action. |
 
 </div>
 </details>

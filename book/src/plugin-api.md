@@ -340,6 +340,7 @@ the row makes sense without colour.
 | Action | Result |
 | --- | --- |
 | `PickerAction::Message(text)` | Show a status message |
+| `PickerAction::Copy(text)` | Copy one line to the system clipboard when the user chooses the action |
 | `PickerAction::open_file(path, line)` | Open a workspace file, optionally at a one-based line |
 | `PickerAction::OpenUrl(url)` | Open an HTTP or HTTPS link without credentials in the browser |
 

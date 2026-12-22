@@ -391,6 +391,8 @@ interface ui {
         open-url(string),
         /// Open an existing file in the current workspace, respecting the chosen split.
         open-file(file-target),
+        /// Copy a single line to the system clipboard when the user chooses the action.
+        copy(string),
     }
 
     /// Return all row metadata together. Only request another page if more rows exist.
