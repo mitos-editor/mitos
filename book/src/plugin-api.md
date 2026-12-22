@@ -278,7 +278,8 @@ the language server. Plugin formatters run on the text in memory.
 ## Language features
 
 Mitos requests hover text at the cursor. It refreshes document links, code lenses and
-text objects when the document changes. If a command or hook changes
+text objects when the document changes, its syntax tree becomes ready or
+you save it. If a command or hook changes
 data used by these providers, call `ctx.refresh_providers()?`. For example,
 after reading the Git origin, refresh links so that `#42` opens the right
 repository without waiting for an edit. Mitos only runs your plugin's
