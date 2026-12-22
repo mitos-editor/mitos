@@ -1,6 +1,20 @@
 use mitos_plugin::Plugin;
 
 fn setup(editor: &mut Plugin) {
+    editor.command("ask", "Ask for a name", |ctx, _| {
+        ctx.prompt("Project", "review", &[])
+    });
+    editor
+        .command("review", "Review a project", |ctx, args| {
+            ctx.confirm(&format!("Use {}?", args[0]), "use", args)
+        })
+        .required("project");
+    editor
+        .command("use", "Use a project", |ctx, args| {
+            ctx.message(&format!("Using {}", args[0]))
+        })
+        .required("project");
+
     let owners = editor.completer("owners", |_, input| Ok(vec![format!("{input}-team")]));
     editor
         .command("owner", "Choose an owner", |ctx, args| {

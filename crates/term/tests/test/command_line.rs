@@ -1776,3 +1776,29 @@ async fn wasm_dynamic_command_completion_and_value_flags() -> anyhow::Result<()>
     );
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn wasm_dynamic_prompts_release_the_worker_and_cancel_cleanly() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    install_plugin(
+        root.path(),
+        "ask",
+        include_bytes!("../../../plugins/tests/fixtures/interactions.wasm"),
+    )?;
+    let mut app = AppBuilder::new().build()?;
+    load_plugins(&mut app, root.path()).await?;
+    keys(&mut app, ":ask.ask<ret>").await?;
+    assert!(screen(&app).contains("Project:"));
+    keys(&mut app, "my project<ret>").await?;
+    assert!(screen(&app).contains("Use my project?"), "{}", screen(&app));
+    keys(&mut app, "<esc>").await?;
+    assert!(!screen(&app).contains("Using my project"));
+    keys(&mut app, ":ask.ask<ret>").await?;
+    keys(&mut app, "my project<ret>").await?;
+    keys(&mut app, "y<ret>").await?;
+    assert_eq!(
+        app.editor.get_status().unwrap().0.as_ref(),
+        "Using my project"
+    );
+    Ok(())
+}

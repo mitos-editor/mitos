@@ -91,6 +91,7 @@ pub struct FinishedPlugin {
 
 /// The UI request returned after the editor applies a plugin's effects.
 pub struct PluginOutcome {
+    pub prompt: Option<plugins::PromptRequest>,
     pub picker: Option<PluginPicker>,
 }
 
@@ -289,6 +290,25 @@ impl Editor {
         } else {
             None
         };
+        let mut prompt = output.prompt.take();
+        if let Some(request) = &mut prompt {
+            let (id, _) = target.name.split_once('.').context("unknown plugin")?;
+            request.command = format!("{id}.{}", request.command);
+            let follow = self
+                .plugin_commands()
+                .get(&request.command)
+                .context("unknown prompt command")?;
+            let count = request.args.len() + usize::from(!request.confirm);
+            let (min, max) = follow.positionals();
+            anyhow::ensure!(
+                count >= min && max.is_none_or(|max| count <= max),
+                "wrong number of arguments for prompt command"
+            );
+            anyhow::ensure!(
+                follow.rules.prompt.is_none(),
+                "a prompt target cannot require another prompt"
+            );
+        }
         let CommandOutput {
             status,
             document: effect,
@@ -349,6 +369,7 @@ impl Editor {
             self.set_status(status);
         }
         Ok(Some(PluginOutcome {
+            prompt,
             picker: picker.map(|(picker, workspace)| self.start_plugin_picker(picker, workspace)),
         }))
     }

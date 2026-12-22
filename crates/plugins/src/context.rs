@@ -679,14 +679,39 @@ impl Execution {
         Ok(())
     }
 
+    pub fn request_prompt(&mut self, request: crate::PromptRequest) -> Result<()> {
+        ensure!(self.is_command(), "only commands can open prompts");
+        ensure!(
+            self.output.prompt.is_none() && self.output.picker.is_none(),
+            "a command can open one picker or prompt"
+        );
+        ensure!(
+            crate::valid_identifier(&request.command) && request.command.len() <= MAX_STATUS_BYTES,
+            "expected a local command name"
+        );
+        ensure!(
+            !request.label.trim().is_empty()
+                && request.label.len() <= MAX_STATUS_BYTES
+                && !request.label.contains(char::is_control),
+            "invalid prompt label"
+        );
+        crate::check_strings(
+            &request.args,
+            crate::MAX_ARGUMENTS - usize::from(!request.confirm),
+            "prompt arguments",
+        )?;
+        self.output.prompt = Some(request);
+        Ok(())
+    }
+
     pub fn open_picker(&mut self, spec: PickerSpec) -> Result<()> {
         ensure!(
             self.is_command(),
             "a picker can only be opened by a command"
         );
         ensure!(
-            self.output.picker.is_none(),
-            "a command can open one picker"
+            self.output.picker.is_none() && self.output.prompt.is_none(),
+            "a command can open one picker or prompt"
         );
         validate_spec(&spec)?;
         self.output.picker = Some(spec);

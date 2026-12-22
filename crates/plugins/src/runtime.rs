@@ -323,6 +323,12 @@ impl syntax::Host for PluginState {
 }
 
 impl ui::Host for PluginState {
+    fn request_prompt(&mut self, request: ui::PromptRequest) -> Result<(), String> {
+        self.executing()?
+            .request_prompt(request)
+            .map_err(host_error)
+    }
+
     fn picker_layout(&mut self, columns: Vec<String>, preview: bool) -> Result<(), String> {
         self.executing()?.output.layout =
             crate::picker::Layout::new(columns, preview).map_err(host_error)?;

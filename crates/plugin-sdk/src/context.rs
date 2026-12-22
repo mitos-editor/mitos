@@ -140,6 +140,26 @@ pub struct WorkspaceContext;
 pub struct PickerContext;
 
 impl CommandContext {
+    /// Ask for text, then pass it to another command in this plugin as the final argument.
+    pub fn prompt(&self, label: &str, command: &str, args: &[String]) -> Result {
+        ui::request_prompt(&ui::PromptRequest {
+            label: label.into(),
+            command: command.into(),
+            confirm: false,
+            args: args.to_vec(),
+        })
+    }
+
+    /// Run a command in this plugin only if the user answers yes.
+    pub fn confirm(&self, question: &str, command: &str, args: &[String]) -> Result {
+        ui::request_prompt(&ui::PromptRequest {
+            label: question.into(),
+            command: command.into(),
+            confirm: true,
+            args: args.to_vec(),
+        })
+    }
+
     /// Update the editor status before this command finishes.
     pub fn progress(&self, message: &str) -> Result {
         process::progress(message)
