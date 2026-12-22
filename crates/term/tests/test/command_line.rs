@@ -79,40 +79,40 @@ async fn wasm_revoking_trust_cancels_only_affected_invocations() -> anyhow::Resu
     Ok(())
 }
 
+async fn wait_for_plugin_text(
+    app: &mut term::application::TestApplication,
+    text: &str,
+) -> anyhow::Result<()> {
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            run_event_loop_until_idle(app).await;
+            if screen(app).contains(text) {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .map_err(|_| anyhow::anyhow!("expected {text}: {}", screen(app)))?;
+    Ok(())
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn wasm_picker_searches_and_accepts_a_provider_result() -> anyhow::Result<()> {
-    use std::time::Duration;
-
-    use term::application::TestApplication;
-
-    async fn wait_for(app: &mut TestApplication, text: &str) -> anyhow::Result<()> {
-        tokio::time::timeout(Duration::from_secs(10), async {
-            loop {
-                run_event_loop_until_idle(app).await;
-                if screen(app).contains(text) {
-                    return;
-                }
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
-        })
-        .await?;
-        Ok(())
-    }
-
     let root = tempfile::tempdir()?;
     install_text_tools(root.path(), "demo")?;
     let mut app = AppBuilder::new().build()?;
     load_plugins(&mut app, root.path()).await?;
 
     keys(&mut app, ":demo.browse flag<ret>").await?;
-    wait_for(&mut app, "Initial row").await?;
+    wait_for_plugin_text(&mut app, "Initial row").await?;
     assert!(screen(&app).contains("Plugin picker"));
     keys(&mut app, "very-specific-query").await?;
-    wait_for(&mut app, "Remote match").await?;
+    wait_for_plugin_text(&mut app, "Remote match").await?;
     assert!(screen(&app).contains("flag"));
     assert!(!screen(&app).contains("Initial row"));
     keys(&mut app, "<ret>").await?;
-    wait_for(&mut app, "Picked very-specific-query:row").await?;
+    wait_for_plugin_text(&mut app, "Picked very-specific-query:row").await?;
     assert!(!screen(&app).contains("Plugin picker"));
     Ok(())
 }
@@ -1512,7 +1512,8 @@ async fn wasm_fixed_picker_filters_locally_and_opens_a_workspace_location() -> a
     let mut app = AppBuilder::new().build()?;
     run_event_loop_until_idle(&mut app).await;
     std::fs::write(root.join("workspace/target.txt"), "one\ntwo\n")?;
-    keys(&mut app, ":demo.choose tar<tab><ret>").await?;
+    keys(&mut app, ":demo.choose tar<tab>").await?;
+    keys(&mut app, "<ret>").await?;
     keys(&mut app, "Second").await?;
     let results = screen(&app);
     assert!(
@@ -1520,12 +1521,15 @@ async fn wasm_fixed_picker_filters_locally_and_opens_a_workspace_location() -> a
         "{results}"
     );
     keys(&mut app, "<ret>").await?;
+    // Picker acceptance resolves the file on a worker after the prompt closes.
+    wait_for_plugin_text(&mut app, "target.txt").await?;
     let (view, doc) = view::current_ref!(app.editor);
     assert!(doc.path().unwrap().ends_with("target.txt"));
     assert_eq!(doc.selection(view.id).primary().from(), 4);
     keys(&mut app, ":demo.choose target.txt<ret>").await?;
     keys(&mut app, "First").await?;
     keys(&mut app, "<ret>").await?;
+    wait_for_plugin_text(&mut app, "First picked").await?;
     assert_eq!(app.editor.get_status().unwrap().0.as_ref(), "First picked");
 
     keys(&mut app, ":demo.choose ../outside<ret>").await?;
@@ -1704,7 +1708,10 @@ async fn wasm_decorations_clear_after_editing() -> anyhow::Result<()> {
     keys(&mut app, ":notes.clear-marks<ret>").await?;
     assert!(!screen(&app).contains("TODO"));
     assert!(screen(&app).contains("review"), "{}", screen(&app));
-    assert_eq!(view::current_ref!(&app.editor).1.text(), "one\n");
+    assert_eq!(
+        view::current_ref!(&app.editor).1.text().to_string(),
+        format!("one{}", editor_core::NATIVE_LINE_ENDING.as_str())
+    );
     keys(&mut app, "itwo<esc>").await?;
     assert!(!screen(&app).contains("review"));
     Ok(())
@@ -1785,9 +1792,15 @@ async fn wasm_formatter_runs_through_format_and_undo() -> anyhow::Result<()> {
     keys(&mut app, ":lang markdown<ret>").await?;
     keys(&mut app, "ihello<esc>").await?;
     keys(&mut app, ":format<ret>").await?;
-    assert_eq!(view::current_ref!(&app.editor).1.text(), "HELLO\n");
+    assert_eq!(
+        view::current_ref!(&app.editor).1.text().to_string(),
+        format!("HELLO{}", editor_core::NATIVE_LINE_ENDING.as_str())
+    );
     keys(&mut app, "u").await?;
-    assert_eq!(view::current_ref!(&app.editor).1.text(), "hello\n");
+    assert_eq!(
+        view::current_ref!(&app.editor).1.text().to_string(),
+        format!("hello{}", editor_core::NATIVE_LINE_ENDING.as_str())
+    );
     Ok(())
 }
 
