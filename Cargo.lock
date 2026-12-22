@@ -452,6 +452,7 @@ dependencies = [
  "memchr",
  "quickcheck",
  "regex",
+ "regex-syntax",
  "ropey",
  "schemars",
  "serde",
