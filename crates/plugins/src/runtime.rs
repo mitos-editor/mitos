@@ -16,10 +16,7 @@ wasmtime::component::bindgen!({
     world: "plugin",
     imports: {
         "mitos:plugin/registry.register-command": trappable,
-        "mitos:plugin/registry.register-completer": trappable,
-        "mitos:plugin/registry.configure-command": trappable,
         "mitos:plugin/registry.register-hook": trappable,
-        "mitos:plugin/registry.register-listener": trappable,
     },
 });
 
@@ -74,47 +71,10 @@ impl PluginState {
 }
 
 impl catalog_bindings::Host for PluginState {
-    fn register_completer(
-        &mut self,
-        command: String,
-        argument: String,
-        provider: String,
-    ) -> wasmtime::Result<()> {
-        self.registering()?
-            .completer(&command, argument, provider)
-            .map_err(|error| wasmtime::format_err!("{error:#}"))
-    }
-
     fn register_command(&mut self, spec: catalog_bindings::Command) -> wasmtime::Result<()> {
         self.registering()?
             .register(spec)
             .map_err(|error| wasmtime::format_err!("{error:#}"))
-    }
-
-    fn configure_command(
-        &mut self,
-        name: String,
-        rules: catalog_bindings::CommandRules,
-    ) -> wasmtime::Result<()> {
-        self.registering()?
-            .configure(&name, rules)
-            .map_err(|error| wasmtime::format_err!("{error:#}"))
-    }
-
-    fn register_listener(&mut self, spec: catalog_bindings::Listener) -> wasmtime::Result<()> {
-        self.registering()?
-            .subscribe(
-                spec.name,
-                crate::Hook {
-                    language: spec.language,
-                    events: spec.events,
-                },
-            )
-            .map_err(|error| wasmtime::format_err!("{error:#}"))
-    }
-
-    fn current_trigger(&mut self) -> Option<PluginEvent> {
-        self.execution.as_ref()?.event
     }
 
     fn register_hook(&mut self, spec: catalog_bindings::Hook) -> wasmtime::Result<()> {
@@ -179,10 +139,6 @@ impl editor_bindings::Host for PluginState {
         self.executing()?
             .replace_selections(replacements)
             .map_err(host_error)
-    }
-
-    fn buffer_info(&mut self) -> Option<editor_bindings::BufferMetadata> {
-        self.execution.as_ref()?.buffer_info()
     }
 
     fn document_metadata(&mut self) -> Option<editor_bindings::DocumentInfo> {
@@ -456,19 +412,26 @@ impl Runtime {
         let (result, execution) = self.invoke(context, event, |plugin, store| {
             let callbacks = plugin.mitos_plugin_callbacks();
             if let Some(event) = event {
-                let event = match event {
-                    PluginEvent::PostSave => catalog_bindings::Event::PostSave,
-                    PluginEvent::WorkspaceOpen
-                    | PluginEvent::WorkspaceClose
-                    | PluginEvent::ConfigChange => catalog_bindings::Event::WorkspaceOpen,
-                    _ => catalog_bindings::Event::DocumentOpen,
-                };
                 callbacks.call_handle_event(store, name, event)
             } else {
                 callbacks.call_run_command(store, name, args, options)
             }
         })?;
         Ok(result.map(|()| execution.finish()))
+    }
+
+    pub fn complete(
+        &mut self,
+        provider: &str,
+        input: &str,
+        context: ExecutionContext,
+    ) -> wasmtime::Result<Result<Vec<String>, String>> {
+        self.invoke(context, None, |plugin, store| {
+            plugin
+                .mitos_plugin_callbacks()
+                .call_complete(store, provider, input)
+        })
+        .map(|(values, _)| values)
     }
 
     pub fn search_picker(

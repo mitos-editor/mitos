@@ -5,141 +5,92 @@ use crate::{
     DocumentContext, Picker, PickerAction, PickerContext, PickerItem, Result, WorkspaceContext,
 };
 
-pub use registry::{Argument, Completion};
+use crate::{Arg, Args, Completer, CompletionContext, Flag};
+pub use registry::Event;
 
-/// The event delivered to a listener.
-pub use registry::Trigger as Event;
-
-impl From<&str> for Argument {
-    fn from(name: &str) -> Self {
-        (name, Completion::None).into()
-    }
-}
-
-impl From<(&str, Completion)> for Argument {
-    fn from((name, completion): (&str, Completion)) -> Self {
-        Self {
-            name: name.into(),
-            completion,
-        }
-    }
-}
-
-/// A registered command. Without positional metadata it accepts any number of arguments.
+/// A command takes no arguments unless its signature declares them.
 pub struct Command {
     spec: registry::Command,
-    rules: registry::CommandRules,
-    completers: Vec<(String, String)>,
 }
 
-/// A named source of suggestions for one or more arguments.
-pub struct Completer(Picker);
-
 impl Command {
-    /// Suggest values while the user types. Any value can still be submitted.
-    pub fn complete(&mut self, argument: &str, provider: &Completer) -> &mut Self {
-        self.completers
-            .push((argument.to_owned(), provider.0.provider.clone()));
-        self
-    }
-
     /// Offer this command in the native code action menu when it is available.
     pub fn code_action(&mut self, title: &str) -> &mut Self {
-        self.rules.action = Some(title.to_owned());
+        self.spec.action = Some(title.to_owned());
         self
     }
 
     /// Ask for the last argument when omitted. Declare that argument as optional.
     pub fn prompt(&mut self, label: &str) -> &mut Self {
-        self.rules.prompt = Some(label.to_owned());
-        self.rules.confirm = false;
+        self.spec.prompt = Some(label.to_owned());
+        self.spec.confirm = false;
         self
     }
 
     /// Ask for confirmation before the command runs.
     pub fn confirm(&mut self, question: &str) -> &mut Self {
-        self.rules.prompt = Some(question.to_owned());
-        self.rules.confirm = true;
+        self.spec.prompt = Some(question.to_owned());
+        self.spec.confirm = true;
         self
     }
 
-    /// Reject positional arguments. Long flags are still allowed.
-    pub fn no_args(&mut self) -> &mut Self {
-        self.rules.no_args = true;
+    /// Allow any number of extra positional arguments.
+    pub fn variadic(&mut self) -> &mut Self {
+        self.spec.variadic = true;
         self
     }
 
     /// Add another name within the same plugin.
     pub fn alias(&mut self, alias: &str) -> &mut Self {
-        self.rules.aliases.push(alias.into());
+        self.spec.aliases.push(alias.into());
         self
     }
 
     /// Require the active document to use this language.
     pub fn language(&mut self, language: &str) -> &mut Self {
-        self.rules.language = Some(language.into());
+        self.spec.language = Some(language.into());
         self
     }
 
     /// Match a file name glob such as `*_test.go`.
     pub fn filename(&mut self, glob: &str) -> &mut Self {
-        self.rules.filename = Some(glob.into());
+        self.spec.filename = Some(glob.into());
         self
     }
 
     /// Require at least one nonempty selection.
     pub fn requires_selection(&mut self) -> &mut Self {
-        self.rules.selection = true;
+        self.spec.selection = true;
         self
     }
 
     /// Suggest one unbound normal mode key. User and native bindings win.
     pub fn default_key(&mut self, key: &str) -> &mut Self {
-        self.rules.key = Some(key.into());
-        self
-    }
-
-    /// Declare a long flag that takes a value, for example `--limit=10`.
-    pub fn value_flag(&mut self, name: &str) -> &mut Self {
-        self.spec.flags.push(format!("{name}="));
-        self
-    }
-
-    /// Validate a positional argument as a signed integer before calling the handler.
-    pub fn integer(&mut self, name: &str) -> &mut Self {
-        self.rules.integers.push(name.into());
-        self
-    }
-
-    /// Offer these values for completion and reject other values.
-    pub fn choices(&mut self, name: &str, choices: &[&str]) -> &mut Self {
-        self.rules
-            .choices
-            .push((name.into(), choices.iter().map(|s| s.to_string()).collect()));
+        self.spec.key = Some(key.into());
         self
     }
 
     /// Declare a required positional by name, optionally paired with a native completer.
-    pub fn required(&mut self, argument: impl Into<Argument>) -> &mut Self {
-        self.spec.required.push(argument.into());
+    pub fn required(&mut self, argument: impl Into<Arg>) -> &mut Self {
+        self.spec.required.push(argument.into().0);
         self
     }
 
     /// Declare an optional positional after the required arguments.
-    pub fn optional(&mut self, argument: impl Into<Argument>) -> &mut Self {
-        self.spec.optional.push(argument.into());
+    pub fn optional(&mut self, argument: impl Into<Arg>) -> &mut Self {
+        self.spec.optional.push(argument.into().0);
         self
     }
 
-    /// Declare a boolean long flag without its leading hyphens.
-    pub fn flag(&mut self, name: &str) -> &mut Self {
-        self.spec.flags.push(name.into());
+    /// Add a switch or a named option with a value.
+    pub fn flag(&mut self, flag: impl Into<Flag>) -> &mut Self {
+        self.spec.flags.push(flag.into().0);
         self
     }
 }
 
-/// A document hook. By default it receives events for every language.
-pub struct Hook(registry::Listener);
+/// A subscription to editor events.
+pub struct Hook(registry::Hook);
 
 impl Hook {
     /// Give diagnostics a stable source independent of registration order.
@@ -170,7 +121,7 @@ impl<const N: usize> From<[Event; N]> for Events {
     }
 }
 
-type CommandHandler = Box<dyn FnMut(&CommandContext, &[String]) -> Result>;
+type CommandHandler = Box<dyn FnMut(&CommandContext, &Args<'_>) -> Result>;
 type HookHandler = Box<dyn FnMut(registry::Event) -> Result>;
 
 /// Register commands, hooks, and picker callbacks in your plugin's setup function.
@@ -178,6 +129,7 @@ type HookHandler = Box<dyn FnMut(registry::Event) -> Result>;
 pub struct Plugin {
     commands: Vec<(Command, CommandHandler)>,
     hooks: Vec<(Hook, HookHandler)>,
+    completers: BTreeMap<String, crate::command::Suggest>,
     pickers: BTreeMap<String, PickerCallbacks>,
 }
 
@@ -188,7 +140,7 @@ impl Plugin {
         &mut self,
         name: &str,
         description: &str,
-        handler: impl FnMut(&CommandContext, &[String]) -> Result + 'static,
+        handler: impl FnMut(&CommandContext, &Args<'_>) -> Result + 'static,
     ) -> &mut Command {
         self.commands.push((
             Command {
@@ -198,9 +150,7 @@ impl Plugin {
                     required: vec![],
                     optional: vec![],
                     flags: vec![],
-                },
-                rules: registry::CommandRules {
-                    no_args: false,
+                    variadic: false,
                     formatter: false,
                     action: None,
                     prompt: None,
@@ -210,10 +160,7 @@ impl Plugin {
                     filename: None,
                     selection: false,
                     key: None,
-                    integers: vec![],
-                    choices: vec![],
                 },
-                completers: Vec::new(),
             },
             Box::new(handler),
         ));
@@ -236,9 +183,8 @@ impl Plugin {
                     formatted,
                 )])
             })
-            .no_args()
             .language(language);
-        command.rules.formatter = true;
+        command.spec.formatter = true;
         command
     }
 
@@ -263,15 +209,12 @@ impl Plugin {
     ) -> &mut Hook {
         let events = events.into().0;
         self.hooks.push((
-            Hook(registry::Listener {
+            Hook(registry::Hook {
                 name: String::new(),
                 events,
                 language: None,
             }),
-            Box::new(move |_| {
-                let event = registry::current_trigger().ok_or("missing hook trigger")?;
-                handler(&DocumentContext, event)
-            }),
+            Box::new(move |event| handler(&DocumentContext, event)),
         ));
         &mut self.hooks.last_mut().unwrap().0
     }
@@ -280,9 +223,11 @@ impl Plugin {
     pub fn on_workspace_open(
         &mut self,
         name: &str,
-        handler: impl FnMut(&WorkspaceContext) -> Result + 'static,
+        mut handler: impl FnMut(&crate::WorkspaceOpenContext) -> Result + 'static,
     ) {
-        self.workspace_listener(name, Event::WorkspaceOpen, handler);
+        self.workspace_listener(name, Event::WorkspaceOpen, move |_| {
+            handler(&crate::WorkspaceOpenContext)
+        });
     }
 
     /// Run once when switching away from a workspace.
@@ -310,7 +255,7 @@ impl Plugin {
         mut handler: impl FnMut(&WorkspaceContext) -> Result + 'static,
     ) {
         self.hooks.push((
-            Hook(registry::Listener {
+            Hook(registry::Hook {
                 name: name.into(),
                 events: vec![event],
                 language: None,
@@ -323,19 +268,23 @@ impl Plugin {
     pub fn completer(
         &mut self,
         name: &str,
-        mut provide: impl FnMut(&PickerContext, &str) -> Result<Vec<String>> + 'static,
+        provide: impl FnMut(&CompletionContext, &str) -> Result<Vec<String>> + 'static,
     ) -> Completer {
-        Completer(self.picker(
-            name,
-            move |ctx, _, input| {
-                Ok(provide(ctx, input)?
-                    .into_iter()
-                    .enumerate()
-                    .map(|(index, label)| PickerItem::new(index.to_string(), label))
-                    .collect())
-            },
-            |_, _, _| Ok(None),
-        ))
+        assert!(
+            self.completers
+                .insert(name.into(), Box::new(provide))
+                .is_none(),
+            "duplicate completer '{name}'"
+        );
+        Completer(name.into())
+    }
+
+    pub(crate) fn complete(&mut self, name: &str, input: &str) -> Result<Vec<String>> {
+        let complete = self
+            .completers
+            .get_mut(name)
+            .ok_or("unknown argument completer")?;
+        complete(&CompletionContext, input)
     }
 
     /// Define a picker whose callbacks receive the arguments supplied when it opens.
@@ -394,10 +343,6 @@ impl Plugin {
     pub(crate) fn publish(&mut self) {
         for (command, _) in &self.commands {
             registry::register_command(&command.spec);
-            registry::configure_command(&command.spec.name, &command.rules);
-            for (arg, provider) in &command.completers {
-                registry::register_completer(&command.spec.name, arg, provider);
-            }
         }
 
         let reserved = self
@@ -414,17 +359,17 @@ impl Plugin {
             if hook.0.name.is_empty() {
                 hook.0.name = names.next().expect("hook name available");
             }
-            registry::register_listener(&hook.0);
+            registry::register_hook(&hook.0);
         }
     }
 
     pub(crate) fn run(&mut self, name: &str, ctx: &CommandContext, args: &[String]) -> Result {
-        let (_, handler) = self
+        let (command, handler) = self
             .commands
             .iter_mut()
             .find(|(command, _)| command.spec.name == name)
             .ok_or_else(|| format!("unknown command '{name}'"))?;
-        handler(ctx, args)
+        handler(ctx, &Args::new(&command.spec, args, &ctx.0))
     }
 
     pub(crate) fn handle(&mut self, name: &str, event: registry::Event) -> Result {

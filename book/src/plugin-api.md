@@ -11,7 +11,7 @@ Start with [Write a plugin](./writing-plugins.md) or try the
 Run `ms --health --summary` and look for **plugin API**. The Rust SDK and
 the WebAssembly interface (WIT) share this version.
 
-Patch releases such as `0.1.0` and `0.1.1` work together. When the minor
+Patch releases such as `0.2.0` and `0.2.1` work together. When the minor
 version changes, update your [SDK](./writing-plugins.md#create-the-project)
 or WIT bindings, then rebuild and reinstall your plugin.
 
@@ -26,7 +26,8 @@ Register commands and hooks in `setup`. Mitos passes each callback a context
 | --- | --- | --- |
 | `editor.command` | `&CommandContext` | Read and edit text, change selections, inspect syntax, run tools, report diagnostics, show a message, or open a picker |
 | `editor.on` | `&DocumentContext` | Read a document, react to changes, or report diagnostics |
-| `editor.on_workspace_open`, `on_workspace_close`, `on_config_change` | `&WorkspaceContext` | Read settings and saved values, or start a watcher on open |
+| `editor.on_workspace_open` | `&WorkspaceOpenContext` | Read settings and saved values or start a watcher |
+| `editor.on_workspace_close`, `editor.on_config_change` | `&WorkspaceContext` | Read settings and saved values |
 | `editor.picker` | `&PickerContext` | Run tools, return matching rows, or choose an action |
 
 All contexts can call `ctx.workspace_root()?`. Run `cargo doc --open` in your
@@ -81,27 +82,27 @@ take effect immediately. Persistent values are plain text. Keep secrets out.
 | --- | --- |
 | `.required("name")` | Require one positional argument |
 | `.optional("name")` | Accept another argument after the required ones |
-| `.required(("path", Completion::File))` | Complete file paths for this argument |
-| `.flag("verbose")` | Accept `--verbose` and expose it through `ctx.flag("verbose")` |
+| `.required(Arg::new("path").completion(Completion::File))` | Complete file paths for this argument |
+| `.flag("verbose")` | Accept `--verbose` and expose it through `args.flag("verbose")` |
 | `ctx.count()`, `ctx.register()` | Read the count or register supplied with a keybinding, or `None` if omitted |
 
-Use `Completion::File`, `Completion::Directory`, or `Completion::Buffer` with
-either `required` or `optional`. With no positional arguments declared, Mitos
-accepts any number. The second argument to a command, `args`, contains the
-positional values in order.
+Commands take no arguments by default. Call `.variadic()` to accept extra
+values. Use `args.get("name")` for one value, `args.integer("limit")?` for
+a number or `args.positionals()` for all positional arguments in order.
 
-Use `.no_args()` to reject positional arguments. Add `.alias("check")` for a
+Add `.alias("check")` for a
 second name in your plugin. Use `.language("go")`, `.filename("*_test.go")`
 or `.requires_selection()` to limit where a command is available.
 A `.default_key("F6")` works in normal mode only when the key is unbound.
 
 ```rust,ignore
 editor.command("list", "List items", |ctx, args| {
-    let owner = ctx.flag_value("owner").unwrap_or("me");
-    ctx.message(&format!("{} for {owner}", args[0]))
+    let owner = args.flag_value("owner").unwrap_or("me");
+    ctx.message(&format!("{} for {owner}", args.get("state").unwrap()))
 })
-.required("state").choices("state", &["open", "closed"])
-.optional("limit").integer("limit").value_flag("owner");
+.required(Arg::new("state").choices(["open", "closed"]))
+.optional(Arg::new("limit").integer())
+.flag(Flag::new("owner").value());
 ```
 
 Try `:text-tools.list open 10 --owner=team`. Mitos completes the choices
@@ -109,15 +110,16 @@ and checks the state and integer before running the command.
 
 For suggestions that depend on settings or saved state, register a
 completer. It runs on a worker and can suggest up to 256 values. Users
-can still enter their own value.
+can still enter their own value. The callback receives a `CompletionContext`
+with access to settings and saved values.
 
 ```rust,ignore
 let repos = editor.completer("repositories", |ctx, _input| {
     Ok(ctx.storage(StorageScope::User).get("recent")?.unwrap_or_default())
 });
 editor.command("browse", "Browse a repository", |ctx, args| {
-    ctx.message(&args[0])
-}).required("repository").complete("repository", &repos);
+    ctx.message(&args.positionals()[0])
+}).required(Arg::new("repository").complete(&repos));
 ```
 
 ## Code actions and prompts
@@ -126,7 +128,7 @@ Use the same command from the command line and the code action menu.
 
 ```rust,ignore
 editor.command("rename", "Rename the branch", |ctx, args| {
-    ctx.message(&format!("New name: {}", args[0]))
+    ctx.message(&format!("New name: {}", args.positionals()[0]))
 }).optional("name").prompt("New name").code_action("Rename branch");
 ```
 
@@ -144,7 +146,7 @@ editor.command("check", "Check the selected name", |ctx, _| {
     ctx.confirm(&format!("Use {name}?"), "use", &[name])
 });
 editor.command("use", "Use a name", |ctx, args| {
-    ctx.message(&args[0])
+    ctx.message(&args.positionals()[0])
 }).required("name");
 ```
 

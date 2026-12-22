@@ -15,10 +15,10 @@ use mitos_plugin::Plugin;
 
 fn setup(editor: &mut Plugin) {
     editor.command("wrap", "Wrap each selection", |ctx, args| {
-        let left = args.first().map_or("[", String::as_str);
-        let right = args.get(1).map_or("]", String::as_str);
+        let left = args.get("left").unwrap_or("[");
+        let right = args.get("right").unwrap_or("]");
         ctx.transform_selections(|text| {
-            if ctx.flag("upper") {
+            if args.flag("upper") {
                 format!("{left}{}{right}", text.to_uppercase())
             } else {
                 format!("{left}{text}{right}")
@@ -34,7 +34,7 @@ mitos_plugin::export!(setup);
 ```
 
 Mitos shows argument names in command help and checks how many you pass.
-`args` contains the positional arguments. Use `ctx.flag("upper")` to check
+`args` contains the positional arguments. Use `args.flag("upper")` to check
 for `--upper`. Put [`--`](./command-line.md#flags) before a value that
 starts with a hyphen.
 
@@ -140,7 +140,7 @@ fn setup(editor: &mut Plugin) {
     );
 
     editor.command("browse", "Browse notes", move |ctx, args| {
-        ctx.open_picker(&picker, "Notes", args)
+        ctx.open_picker(&picker, "Notes", args.positionals())
     });
 }
 

@@ -6,12 +6,16 @@ fn setup(editor: &mut Plugin) {
     });
     editor
         .command("review", "Review a project", |ctx, args| {
-            ctx.confirm(&format!("Use {}?", args[0]), "use", args)
+            ctx.confirm(
+                &format!("Use {}?", args.positionals()[0]),
+                "use",
+                args.positionals(),
+            )
         })
         .required("project");
     editor
         .command("use", "Use a project", |ctx, args| {
-            ctx.message(&format!("Using {}", args[0]))
+            ctx.message(&format!("Using {}", args.positionals()[0]))
         })
         .required("project");
 
@@ -20,13 +24,12 @@ fn setup(editor: &mut Plugin) {
         .command("owner", "Choose an owner", |ctx, args| {
             ctx.message(&format!(
                 "Owner {} {}",
-                args[0],
-                ctx.flag_value("limit").unwrap_or("all")
+                args.positionals()[0],
+                args.flag_value("limit").unwrap_or("all")
             ))
         })
-        .required("owner")
-        .complete("owner", &owners)
-        .value_flag("limit");
+        .required(mitos_plugin::Arg::new("owner").complete(&owners))
+        .flag(mitos_plugin::Flag::new("limit").value());
 
     editor.command("test", "Run tests", |ctx, _| {
         ctx.progress("Testing")?;
@@ -111,7 +114,7 @@ fn setup(editor: &mut Plugin) {
 
     editor
         .command("greet", "Greet someone", |ctx, args| {
-            ctx.message(&format!("Hello {}", args[0]))
+            ctx.message(&format!("Hello {}", args.positionals()[0]))
         })
         .optional("name")
         .alias("hello")
@@ -121,7 +124,6 @@ fn setup(editor: &mut Plugin) {
         .command("approve", "Confirm a change", |ctx, _| {
             ctx.message("Approved")
         })
-        .no_args()
         .confirm("Continue?");
 }
 

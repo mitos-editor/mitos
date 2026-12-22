@@ -15,6 +15,16 @@ fn init(editor: &mut Plugin) {
                 required: vec![],
                 optional: vec![],
                 flags: vec![],
+                variadic: false,
+                formatter: false,
+                prompt: None,
+                confirm: false,
+                aliases: vec![],
+                action: None,
+                language: None,
+                filename: None,
+                key: None,
+                selection: false,
                 description: "Register outside the registration call.".into(),
             });
             Ok(())
@@ -26,8 +36,8 @@ fn init(editor: &mut Plugin) {
             "wrap",
             "Wrap each selection in delimiters.",
             move |ctx, args| {
-                let left = args.first().unwrap_or(&brackets.0);
-                let right = args.get(1).unwrap_or(&brackets.1);
+                let left = args.get("left").unwrap_or(&brackets.0);
+                let right = args.get("right").unwrap_or(&brackets.1);
                 let mut count = 0;
                 ctx.transform_selections(|text| {
                     count += 1;
@@ -46,7 +56,9 @@ fn init(editor: &mut Plugin) {
             Err("invalid command".into())
         },
     );
-    editor.command("run", "Run a matching function.", run_test);
+    editor
+        .command("run", "Run a matching function.", run_test)
+        .variadic();
     editor.command("flip", "Reverse all ranges.", |ctx, _| {
         let mut selection = ctx.selection()?;
         for range in &mut selection.ranges {
@@ -69,13 +81,13 @@ fn init(editor: &mut Plugin) {
         .command("options", "Show command inputs.", |ctx, args| {
             ctx.message(&format!(
                 "{} {} {:?} {:?}",
-                args[0],
-                ctx.flag("verbose"),
+                args.get("file").unwrap(),
+                args.flag("verbose"),
                 ctx.count(),
                 ctx.register()
             ))
         })
-        .required(("file", Completion::File))
+        .required(mitos_plugin::Arg::new("file").completion(Completion::File))
         .flag("verbose");
     editor.command("nodes", "Inspect the named syntax path.", |ctx, _| {
         let path = ctx.syntax_path(ctx.cursor()?)?;
@@ -98,12 +110,12 @@ fn init(editor: &mut Plugin) {
                     ),
                     (
                         PickerItem::new("two", "Second choice"),
-                        PickerAction::open_file(&args[0], Some(2)),
+                        PickerAction::open_file(args.get("file").unwrap(), Some(2)),
                     ),
                 ],
             )
         })
-        .required(("file", Completion::File));
+        .required(mitos_plugin::Arg::new("file").completion(Completion::File));
     let picker = editor.picker(
         "browse",
         |_, args, query| {
@@ -131,16 +143,19 @@ fn init(editor: &mut Plugin) {
         },
         |_, _, id| Ok(Some(PickerAction::Message(format!("Picked {id}")))),
     );
-    editor.command("browse", "Open a test picker.", move |ctx, args| {
-        ctx.open_picker(&picker, "Plugin picker", args)
-    });
+    editor
+        .command("browse", "Open a test picker.", move |ctx, args| {
+            ctx.open_picker(&picker, "Plugin picker", args.positionals())
+        })
+        .variadic();
     editor
         .on([Event::DocumentOpen, Event::PostSave], check_json)
         .name("check-json")
         .language("json");
 }
 
-fn run_test(ctx: &CommandContext, args: &[String]) -> Result {
+fn run_test(ctx: &CommandContext, args: &mitos_plugin::Args) -> Result {
+    let args = args.positionals();
     let target = ctx
         .tag_at_cursor("function", "^Test")?
         .ok_or("no matching runnable at the cursor")?
@@ -169,6 +184,7 @@ fn check_json(ctx: &DocumentContext, event: Event) -> Result {
     let message = match event {
         Event::DocumentOpen => "Opened JSON object",
         Event::PostSave => "Saved JSON object",
+        _ => unreachable!(),
     };
     if ctx.buffer_text()?.starts_with('{') {
         ctx.set_diagnostics(&[Diagnostic::warning(0..1, message)])

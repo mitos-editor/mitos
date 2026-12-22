@@ -1,60 +1,47 @@
-package mitos:plugin@0.1.0;
+package mitos:plugin@0.2.0;
 
 /// Register commands and hooks during `setup`.
 interface registry {
-    /// Native completion for a positional argument.
-    enum completion {
-        none,
-        file,
-        directory,
-        buffer,
+    /// Choose one source of suggestions. Only choices restrict the accepted values.
+    variant completion {
+        none, file, directory, buffer, choices(list<string>), custom(string),
     }
-
-    /// The argument name appears in command help.
     record argument {
         name: string,
+        integer: bool,
         completion: completion,
     }
-
-    /// Metadata for a command that users can run from the command line, palette, or a keybinding.
-    record command {
-        /// The unqualified name, such as `wrap`. Start with a lowercase ASCII letter and use only
-        /// lowercase ASCII letters, digits, and hyphens. Mitos adds the package prefix.
+    record flag {
         name: string,
-        /// A short, nonempty description shown in command help and the palette.
+        takes-value: bool,
+    }
+
+    /// Register the signature, availability and menu entries together.
+    record command {
+        name: string,
         description: string,
-        /// Positional arguments in order. With both lists empty, accept any number.
         required: list<argument>,
         optional: list<argument>,
-        /// Long flags without the leading hyphens. A trailing equals sign requires a value.
-        %flags: list<string>,
+        variadic: bool,
+        %flags: list<flag>,
+        aliases: list<string>,
+        language: option<string>,
+        filename: option<string>,
+        selection: bool,
+        key: option<string>,
+        action: option<string>,
+        prompt: option<string>,
+        confirm: bool,
+        formatter: bool,
     }
+    register-command: func(spec: command);
 
-    /// Events that a plugin can subscribe to.
+    /// The exact event delivered to the hook.
     enum event {
-        /// A file was opened in the editor. The callback can read that document.
-        document-open,
-        /// A file was saved and the saved text is still current in the editor.
-        post-save,
-        /// The plugin is ready in the current workspace. This can also run after a workspace change,
-        /// plugin reload, or change in workspace execution trust.
-        workspace-open,
-    }
-
-    /// Events supported by listeners. Read the actual trigger during handle-event.
-    enum trigger {
         document-open, post-save, workspace-open, document-change, document-close,
         focus-gained, focus-lost, selection-change, mode-change, workspace-close,
         config-change, idle,
     }
-    record listener {
-        name: string,
-        events: list<trigger>,
-        language: option<string>,
-    }
-    /// Subscribe to editor events. The legacy event argument is retained for older plugins.
-    register-listener: func(spec: listener);
-    current-trigger: func() -> option<trigger>;
 
     /// A named callback that runs for one or more events.
     record hook {
@@ -66,36 +53,6 @@ interface registry {
         language: option<string>,
     }
 
-    /// Use a named search provider for suggestions. Its row labels become argument values.
-    register-completer: func(command:string, argument:string, provider:string);
-
-    /// Register a command. Its name must be unique among the package's commands and hooks.
-    register-command: func(spec: command);
-
-    /// Optional rules for the command just registered. Aliases stay in the same package.
-    record command-rules {
-        no-args: bool,
-        /// Use this zero-argument edit command as a formatter for its language.
-        formatter: bool,
-        /// Offer this command in the code action menu.
-        action: option<string>,
-        /// Ask for one argument or for confirmation before starting the command.
-        prompt: option<string>,
-        confirm: bool,
-        aliases: list<string>,
-        language: option<string>,
-        filename: option<string>,
-        selection: bool,
-        key: option<string>,
-        integers: list<string>,
-        choices: list<tuple<string, list<string>>>,
-    }
-
-    /// Attach argument validation, completions and context filters during setup.
-    configure-command: func(name: string, rules: command-rules);
-
-
-    /// Register a hook. Its name must be unique among the package's commands and hooks.
     register-hook: func(spec: hook);
 }
 
@@ -112,14 +69,6 @@ interface editor {
     /// Save a value, or delete the key with none. Each scope holds up to 64 KiB.
     storage-set: func(scope: storage-scope, key: string, value: option<string>) -> result<_, string>;
 
-
-    /// Metadata for the document associated with a command or document hook.
-    record buffer-metadata {
-        /// The language name when Mitos has identified one, such as `go`.
-        language: option<string>,
-        /// The filename without its directory, when available.
-        file-name: option<string>,
-    }
 
     /// A range highlight, inline text before an offset, or a marker on its line.
     enum decoration-kind { highlight, virtual-text, gutter }
@@ -233,10 +182,6 @@ interface editor {
     /// Queue one replacement for each nonempty selection, in the order returned by `selected-texts`.
     /// Available during a command. Mitos applies the replacements together as one undo step.
     replace-selections: func(replacements: list<string>) -> result<_, string>;
-
-    /// Read the document's language and filename without copying its text. Returns no value
-    /// for workspace hooks and picker callbacks.
-    buffer-info: func() -> option<buffer-metadata>;
 
     /// Document metadata captured when a command or document hook starts.
     record document-info {
@@ -484,7 +429,7 @@ interface callbacks {
 
     /// Explicit flags and optional count and register from a keybinding.
     record command-options {
-        %flags: list<string>,
+        %flags: list<tuple<string, option<string>>>,
         count: option<u32>,
         register: option<char>,
     }
@@ -497,6 +442,9 @@ interface callbacks {
     /// can read the triggering document. A `workspace-open` hook has workspace context.
     /// If the same event happens several times, Mitos may deliver only the latest one.
     handle-event: func(name: string, event: event) -> result<_, string>;
+
+    /// Suggest argument values without opening a picker or running a process.
+    complete: func(provider: string, input: string) -> result<list<string>, string>;
 
     /// Supply up to 256 rows for the initial empty query or when the query changes. Perform any
     /// filtering in this callback. Mitos ignores results for an older query.

@@ -66,11 +66,9 @@ impl CommandOptions {
     };
 }
 
-/// Optional command constraints declared by the provider.
+/// Conditions for showing or invoking a command.
 #[derive(Clone, PartialEq, Eq, Default)]
 pub struct CommandRules {
-    pub completers: BTreeMap<String, String>,
-    pub no_args: bool,
     pub formatter: bool,
     pub action: Option<String>,
     pub prompt: Option<String>,
@@ -80,8 +78,6 @@ pub struct CommandRules {
     pub filename: Option<String>,
     pub selection: bool,
     pub key: Option<String>,
-    pub integers: Vec<String>,
-    pub choices: BTreeMap<String, Vec<String>>,
 }
 
 /// Command help from the catalog. The command name is the key in [`Commands`].
@@ -91,17 +87,21 @@ pub struct Command {
     pub description: String,
     pub required: Vec<Argument>,
     pub optional: Vec<Argument>,
-    pub flags: Vec<String>,
+    pub flags: Vec<(String, bool)>,
+    pub variadic: bool,
 }
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct Argument {
+    pub integer: bool,
     pub name: String,
     pub completion: ArgumentCompletion,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum ArgumentCompletion {
+    Choices(Vec<String>),
+    Custom(String),
     None,
     File,
     Directory,
@@ -109,13 +109,10 @@ pub enum ArgumentCompletion {
 }
 
 impl Command {
-    /// Undeclared positional arguments keep the free-form command default.
+    /// Only explicitly variadic commands accept extra arguments.
     pub fn positionals(&self) -> (usize, Option<usize>) {
         let max = self.required.len() + self.optional.len();
-        (
-            self.required.len(),
-            (self.rules.no_args || max != 0).then_some(max),
-        )
+        (self.required.len(), (!self.variadic).then_some(max))
     }
 }
 
@@ -133,7 +130,7 @@ impl Hook {
 }
 
 /// The editor event that triggered a hook.
-pub use runtime::catalog_bindings::Trigger as PluginEvent;
+pub use runtime::catalog_bindings::Event as PluginEvent;
 
 /// Package-qualified command metadata that a prompt can keep across reloads.
 pub type Commands = Arc<BTreeMap<String, Arc<Command>>>;
@@ -382,14 +379,14 @@ impl Plugins {
             "wrong number of arguments for '{name}'"
         );
         for (spec, value) in command.required.iter().chain(&command.optional).zip(&args) {
-            if command.rules.integers.contains(&spec.name) {
+            if spec.integer {
                 ensure!(
                     value.parse::<i64>().is_ok(),
                     "expected an integer for '{}'",
                     spec.name
                 );
             }
-            if let Some(choices) = command.rules.choices.get(&spec.name) {
+            if let ArgumentCompletion::Choices(choices) = &spec.completion {
                 ensure!(
                     choices.contains(value),
                     "expected one of {} for '{}'",
@@ -398,21 +395,18 @@ impl Plugins {
                 );
             }
         }
-        check_strings(&options.flags, MAX_ARGUMENTS, "flags")?;
         let mut seen = std::collections::BTreeSet::new();
-        for flag in &options.flags {
-            let (key, has_value) = flag
-                .split_once('=')
-                .map_or((flag.as_str(), false), |(key, value)| {
-                    (key, !value.is_empty())
-                });
+        let mut bytes = 0;
+        for (key, value) in &options.flags {
+            bytes += key.len() + value.as_ref().map_or(0, String::len);
             ensure!(
-                seen.insert(key)
-                    && command.flags.iter().any(|spec| if has_value {
-                        spec.strip_suffix('=') == Some(key)
-                    } else {
-                        spec == key && flag == key
-                    }),
+                bytes <= MAX_TEXT_BYTES
+                    && seen.insert(key)
+                    && value.as_ref().is_none_or(|v| !v.is_empty())
+                    && command
+                        .flags
+                        .iter()
+                        .any(|(name, required)| name == key && *required == value.is_some()),
                 "invalid flags for '{name}'"
             );
         }
