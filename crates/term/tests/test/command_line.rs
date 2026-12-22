@@ -1718,6 +1718,36 @@ async fn wasm_decorations_clear_after_editing() -> anyhow::Result<()> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn wasm_providers_survive_language_settings_reload() -> anyhow::Result<()> {
+    let Some(root) = isolation::workspace(
+        "test::command_line::wasm_providers_survive_language_settings_reload",
+    )?
+    else {
+        return Ok(());
+    };
+    let packages = root.join("plugins");
+    install_plugin(
+        &packages,
+        "lang",
+        include_bytes!("../../../plugins/tests/fixtures/interactions.wasm"),
+    )?;
+    let path = root.join("workspace/guide.md");
+    std::fs::write(&path, "(abc)\n")?;
+    let mut app = AppBuilder::new().with_file(&path, None).build()?;
+    load_plugins(&mut app, &packages).await?;
+    let has_object = |app: &term::application::TestApplication| {
+        view::current_ref!(&app.editor)
+            .1
+            .plugin_text_object('q', 2, true, 1)
+            .is_some()
+    };
+    assert!(has_object(&app));
+    keys(&mut app, ":config-reload<ret>").await?;
+    assert!(has_object(&app));
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn wasm_providers_use_native_links_hover_and_text_objects() -> anyhow::Result<()> {
     let root = tempfile::tempdir()?;
     install_plugin(
