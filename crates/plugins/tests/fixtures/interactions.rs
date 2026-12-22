@@ -1,6 +1,22 @@
 use mitos_plugin::Plugin;
 
 fn setup(editor: &mut Plugin) {
+    use mitos_plugin::{Event, StorageScope};
+    editor.on([Event::DocumentChange, Event::Idle], |ctx, event| {
+        if event == Event::DocumentChange {
+            ctx.storage(StorageScope::Session)
+                .set("line", &ctx.line(0)?)?;
+        }
+        Ok(())
+    });
+    editor.command("last", "Read last change", |ctx, _| {
+        let line = ctx
+            .storage(StorageScope::Session)
+            .get::<String>("line")?
+            .unwrap_or_default();
+        ctx.message(&format!("Last: {line}"))
+    });
+
     editor
         .command("greet", "Greet someone", |ctx, args| {
             ctx.message(&format!("Hello {}", args[0]))

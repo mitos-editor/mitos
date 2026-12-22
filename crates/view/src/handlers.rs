@@ -46,6 +46,7 @@ pub(crate) struct DocumentServices {
 /// Services configured before an editor takes ownership. Access owned services through
 /// [`Editor::handlers()`]; use explicit editor methods when replacing a running service.
 pub struct Handlers {
+    pub(crate) plugin_changes: crate::features::plugins::Changes,
     /// Host destination consumed at editor construction; absent for a headless event receiver.
     pub config_requests: Option<crate::editor::ConfigRequests>,
     pub(crate) presentations: crate::presentation::Inbox,
@@ -114,9 +115,11 @@ impl Handlers {
     ) -> Self {
         let document_hooks = Arc::new(OnceLock::new());
         register_hooks(&events, Arc::downgrade(&document_hooks));
+        let plugin_changes = crate::features::plugins::register_hooks(&events);
         let presentations = crate::presentation::Inbox::default();
         let (status, status_messages) = event::status::StatusSender::channel();
         Self {
+            plugin_changes,
             config_requests: None,
             events,
             document_hooks,
@@ -280,5 +283,4 @@ fn register_hooks(events: &event::EventHub, document_hooks: DocumentHooks) {
     inline_completion::register_hooks(events);
     spelling::register_hooks(events, document_hooks);
     workspace_trust::register_hooks(events);
-    crate::features::plugins::register_hooks(events);
 }

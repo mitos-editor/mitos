@@ -7,12 +7,8 @@ use crate::{
 
 pub use registry::{Argument, Completion};
 
-/// A document event delivered to a hook.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Event {
-    DocumentOpen,
-    PostSave,
-}
+/// The event delivered to a listener.
+pub use registry::Trigger as Event;
 
 impl From<&str> for Argument {
     fn from(name: &str) -> Self {
@@ -129,7 +125,7 @@ impl Command {
 }
 
 /// A document hook. By default it receives events for every language.
-pub struct Hook(registry::Hook);
+pub struct Hook(registry::Listener);
 
 impl Hook {
     /// Give diagnostics a stable source independent of registration order.
@@ -214,29 +210,15 @@ impl Plugin {
         events: impl Into<Events>,
         mut handler: impl FnMut(&DocumentContext, Event) -> Result + 'static,
     ) -> &mut Hook {
-        let events = events
-            .into()
-            .0
-            .into_iter()
-            .map(|event| match event {
-                Event::DocumentOpen => registry::Event::DocumentOpen,
-                Event::PostSave => registry::Event::PostSave,
-            })
-            .collect();
+        let events = events.into().0;
         self.hooks.push((
-            Hook(registry::Hook {
+            Hook(registry::Listener {
                 name: String::new(),
                 events,
                 language: None,
             }),
-            Box::new(move |event| {
-                let event = match event {
-                    registry::Event::DocumentOpen => Event::DocumentOpen,
-                    registry::Event::PostSave => Event::PostSave,
-                    registry::Event::WorkspaceOpen => {
-                        return Err("expected a document event".into())
-                    }
-                };
+            Box::new(move |_| {
+                let event = registry::current_trigger().ok_or("missing hook trigger")?;
                 handler(&DocumentContext, event)
             }),
         ));
@@ -247,12 +229,39 @@ impl Plugin {
     pub fn on_workspace_open(
         &mut self,
         name: &str,
+        handler: impl FnMut(&WorkspaceContext) -> Result + 'static,
+    ) {
+        self.workspace_listener(name, Event::WorkspaceOpen, handler);
+    }
+
+    /// Run once when switching away from a workspace.
+    pub fn on_workspace_close(
+        &mut self,
+        name: &str,
+        handler: impl FnMut(&WorkspaceContext) -> Result + 'static,
+    ) {
+        self.workspace_listener(name, Event::WorkspaceClose, handler);
+    }
+
+    /// Run after the editor applies new settings.
+    pub fn on_config_change(
+        &mut self,
+        name: &str,
+        handler: impl FnMut(&WorkspaceContext) -> Result + 'static,
+    ) {
+        self.workspace_listener(name, Event::ConfigChange, handler);
+    }
+
+    fn workspace_listener(
+        &mut self,
+        name: &str,
+        event: Event,
         mut handler: impl FnMut(&WorkspaceContext) -> Result + 'static,
     ) {
         self.hooks.push((
-            Hook(registry::Hook {
+            Hook(registry::Listener {
                 name: name.into(),
-                events: vec![registry::Event::WorkspaceOpen],
+                events: vec![event],
                 language: None,
             }),
             Box::new(move |_| handler(&WorkspaceContext)),
@@ -332,7 +341,7 @@ impl Plugin {
             if hook.0.name.is_empty() {
                 hook.0.name = names.next().expect("hook name available");
             }
-            registry::register_hook(&hook.0);
+            registry::register_listener(&hook.0);
         }
     }
 

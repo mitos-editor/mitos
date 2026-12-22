@@ -129,12 +129,7 @@ impl Hook {
 }
 
 /// The editor event that triggered a hook.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum PluginEvent {
-    DocumentOpen,
-    PostSave,
-    WorkspaceOpen,
-}
+pub use runtime::catalog_bindings::Trigger as PluginEvent;
 
 /// Package-qualified command metadata that a prompt can keep across reloads.
 pub type Commands = Arc<BTreeMap<String, Arc<Command>>>;

@@ -18,6 +18,7 @@ wasmtime::component::bindgen!({
         "mitos:plugin/registry.register-command": trappable,
         "mitos:plugin/registry.configure-command": trappable,
         "mitos:plugin/registry.register-hook": trappable,
+        "mitos:plugin/registry.register-listener": trappable,
     },
 });
 
@@ -87,6 +88,22 @@ impl catalog_bindings::Host for PluginState {
             .map_err(|error| wasmtime::format_err!("{error:#}"))
     }
 
+    fn register_listener(&mut self, spec: catalog_bindings::Listener) -> wasmtime::Result<()> {
+        self.registering()?
+            .subscribe(
+                spec.name,
+                crate::Hook {
+                    language: spec.language,
+                    events: spec.events,
+                },
+            )
+            .map_err(|error| wasmtime::format_err!("{error:#}"))
+    }
+
+    fn current_trigger(&mut self) -> Option<PluginEvent> {
+        self.execution.as_ref()?.event
+    }
+
     fn register_hook(&mut self, spec: catalog_bindings::Hook) -> wasmtime::Result<()> {
         self.registering()?
             .register_hook(spec)
@@ -121,6 +138,10 @@ impl editor_bindings::Host for PluginState {
             .set(scope, workspace.as_deref(), key, value)
             .map_err(host_error)
     }
+    fn mode(&mut self) -> Option<String> {
+        self.execution.as_ref()?.mode()
+    }
+
     fn get_selection(&mut self) -> Result<editor_bindings::Selection, String> {
         self.executing()?.selection().map_err(host_error)
     }
@@ -364,9 +385,11 @@ impl Runtime {
             let callbacks = plugin.mitos_plugin_callbacks();
             if let Some(event) = event {
                 let event = match event {
-                    PluginEvent::DocumentOpen => catalog_bindings::Event::DocumentOpen,
                     PluginEvent::PostSave => catalog_bindings::Event::PostSave,
-                    PluginEvent::WorkspaceOpen => catalog_bindings::Event::WorkspaceOpen,
+                    PluginEvent::WorkspaceOpen
+                    | PluginEvent::WorkspaceClose
+                    | PluginEvent::ConfigChange => catalog_bindings::Event::WorkspaceOpen,
+                    _ => catalog_bindings::Event::DocumentOpen,
                 };
                 callbacks.call_handle_event(store, name, event)
             } else {

@@ -156,9 +156,13 @@ impl Registrations {
                 })
                 .collect(),
         };
-        validate_hook(&spec.name, &hook)?;
-        self.check_entry(&spec.name, hook.language.as_ref().map_or(0, String::len))?;
-        self.hooks.insert(spec.name, Arc::new(hook));
+        self.subscribe(spec.name, hook)
+    }
+
+    pub fn subscribe(&mut self, name: String, hook: Hook) -> Result<()> {
+        validate_hook(&name, &hook)?;
+        self.check_entry(&name, hook.language.as_ref().map_or(0, String::len))?;
+        self.hooks.insert(name, Arc::new(hook));
         Ok(())
     }
 
@@ -234,12 +238,18 @@ fn validate_hook(name: &str, hook: &Hook) -> Result<()> {
     validate_name(name)?;
     if let Some(language) = &hook.language {
         ensure!(
-            !language.trim().is_empty() && !hook.events.contains(&PluginEvent::WorkspaceOpen),
+            !language.trim().is_empty()
+                && !hook.events.iter().any(|e| matches!(
+                    e,
+                    PluginEvent::WorkspaceOpen
+                        | PluginEvent::WorkspaceClose
+                        | PluginEvent::ConfigChange
+                )),
             "invalid language filter for '{name}'"
         );
     }
     ensure!(
-        !hook.events.is_empty(),
+        (1..=12).contains(&hook.events.len()),
         "'{name}' must subscribe to an event"
     );
     ensure!(

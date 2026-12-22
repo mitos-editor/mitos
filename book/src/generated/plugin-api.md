@@ -16,6 +16,38 @@ Register commands and hooks during `setup`.
 <details class="plugin-api-entry">
 <summary>
 
+### `registry.register-listener` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Subscribe to editor events. The legacy event argument is retained for older plugins.
+
+```wit
+register-listener: func(spec: listener);
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `registry.current-trigger` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+```wit
+current-trigger: func() -> option<trigger>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `registry.register-command` {.plugin-api-symbol}
 
 </summary>
@@ -166,6 +198,55 @@ enum event {
 <details class="plugin-api-entry">
 <summary>
 
+### `registry.trigger` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Events supported by listeners. Read the actual trigger during handle-event.
+
+```wit
+enum trigger {
+  document-open,
+  post-save,
+  workspace-open,
+  document-change,
+  document-close,
+  focus-gained,
+  focus-lost,
+  selection-change,
+  mode-change,
+  workspace-close,
+  config-change,
+  idle,
+}
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `registry.listener` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+```wit
+record listener {
+  name: string,
+  events: list<trigger>,
+  language: option<string>,
+}
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `registry.hook` {.plugin-api-symbol}
 
 </summary>
@@ -228,6 +309,23 @@ record command-rules {
 
 Read the current document, edit text, or report problems. Mitos applies edits only
 if the command succeeds and the document, view, and selections are still current.
+
+<details class="plugin-api-entry">
+<summary>
+
+### `editor.mode` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+The focused editor mode, when the callback has a focused view.
+
+```wit
+mode: func() -> option<string>;
+```
+
+</div>
+</details>
 
 <details class="plugin-api-entry">
 <summary>

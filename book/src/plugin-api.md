@@ -169,6 +169,26 @@ cursor, starting with the innermost. Each has a `kind` and a `range`.
 Without syntax information the tag lookup returns `None` and the path is
 empty.
 
+## Editor events
+
+Use `editor.on` to react to document changes, focus, selection, mode or
+idle time. For expensive work, use `Idle` to wait until typing stops.
+
+```rust,ignore
+editor.on([Event::DocumentChange, Event::Idle], |ctx, event| {
+    if event == Event::Idle {
+        let line = ctx.position(ctx.cursor()?)?.line;
+        ctx.storage(StorageScope::Session).set("line", &line)?;
+    }
+    Ok(())
+});
+```
+
+Repeated events for the same document can be combined while a plugin is
+busy. Document hooks can read the focused selection. A `DocumentClose`
+hook can still read the final text. Use `on_config_change` to refresh
+settings and `on_workspace_close` when switching to another workspace.
+
 ## Diagnostics
 
 Use `Diagnostic::error`, `warning`, `info`, or `hint` with a document range and
