@@ -122,7 +122,10 @@ impl Command {
             Invocation::Plugin(name) => {
                 sequence.preview.abort(cx.editor);
                 let options = plugins::CommandOptions {
-                    flags: args.flags().map(str::to_owned).collect(),
+                    flags: args
+                        .flag_values()
+                        .map(|(n, v)| (n.into(), v.map(str::to_owned)))
+                        .collect(),
                     count: sequence
                         .keys
                         .count

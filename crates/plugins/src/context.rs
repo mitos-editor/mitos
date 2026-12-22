@@ -6,7 +6,7 @@ use stdx::rope::{RopeExt as _, LINE_TYPE};
 
 use crate::{
     picker::{validate_spec, PickerSpec},
-    runtime::editor_bindings::{self as api, BufferMetadata, Diagnostic, Location},
+    runtime::editor_bindings::{self as api, Diagnostic, Location},
     tool::validate_process,
     BackgroundProcess, BufferFinding, CommandOutput, DiagnosticUpdate, DocumentEffect, FileFinding,
     PluginEvent, ProcessOptions, ProcessOutput, RunProcess, SyntaxNode, SyntaxTag, MAX_SELECTIONS,
@@ -277,13 +277,6 @@ impl Execution {
 
     pub fn mode(&self) -> Option<String> {
         self.context.document.as_ref()?.mode.clone()
-    }
-
-    pub fn buffer_info(&self) -> Option<BufferMetadata> {
-        self.context.document.as_ref().map(|doc| BufferMetadata {
-            language: doc.language.clone(),
-            file_name: doc.file_name.clone(),
-        })
     }
 
     pub fn document_metadata(&self) -> Option<api::DocumentInfo> {

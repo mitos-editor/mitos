@@ -118,6 +118,16 @@ fn setup_caps_registration_text_across_commands_and_hooks() -> anyhow::Result<()
         required: vec![],
         optional: vec![],
         flags: vec![],
+        variadic: false,
+
+        prompt: None,
+        confirm: false,
+        aliases: vec![],
+        action: None,
+        language: None,
+        filename: None,
+        key: None,
+        selection: false,
     })?;
     let error = registrations
         .register_hook(api::Hook {
@@ -739,10 +749,12 @@ fn command_rules_apply_before_acquiring_a_worker() -> anyhow::Result<()> {
     let command = spec(&mut plugins);
     command.required.clear();
     command.optional.clear();
-    command.rules.no_args = true;
-    command.flags = vec!["limit=".into()];
+    command.variadic = false;
+    command.flags = vec![("limit".into(), true)];
     let flags = |s: &str| CommandOptions {
-        flags: vec![s.into()],
+        flags: vec![s
+            .split_once('=')
+            .map_or((s.into(), None), |(n, v)| (n.into(), Some(v.into())))],
         ..CommandOptions::EMPTY
     };
     assert!(plugins.prepare("example.wrap", vec!["a".into()]).is_err());
@@ -753,16 +765,11 @@ fn command_rules_apply_before_acquiring_a_worker() -> anyhow::Result<()> {
     }
     plugins.prepare_command("example.wrap", vec![], flags("limit=2"))?;
     let command = spec(&mut plugins);
-    command.rules.no_args = false;
     command.required.push(Argument {
         name: "count".into(),
-        completion: ArgumentCompletion::None,
+        integer: true,
+        completion: ArgumentCompletion::Choices(vec!["2".into(), "3".into()]),
     });
-    command.rules.integers.push("count".into());
-    command
-        .rules
-        .choices
-        .insert("count".into(), vec!["2".into(), "x".into()]);
     for invalid in ["x", "4"] {
         assert!(plugins
             .prepare("example.wrap", vec![invalid.into()])

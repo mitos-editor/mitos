@@ -4,6 +4,8 @@
 //! The crate version matches the WIT interface. Check `ms --health --summary` for
 //! the editor's plugin API version. Patch releases share the same interface.
 
+mod command;
+pub use command::{Arg, Args, Completer, Completion, Flag};
 mod context;
 mod language;
 pub use language::{DocumentLink, ProviderContext, TextObject};
@@ -11,15 +13,15 @@ mod picker;
 mod registry;
 
 pub use context::{
-    BufferMetadata, CommandContext, Decoration, Diagnostic, DocumentContext, FilePosition,
-    JobEvent, Location, OutputMode, PickerContext, Position, ProcessOptions, ProcessOutput, Range,
-    Selection, SelectionRange, Severity, Storage, StorageScope, SyntaxNode, SyntaxTag, TextEdit,
-    WorkspaceContext,
+    BufferMetadata, CommandContext, CompletionContext, Decoration, Diagnostic, DocumentContext,
+    FilePosition, JobEvent, Location, OutputMode, PickerContext, Position, ProcessOptions,
+    ProcessOutput, Range, Selection, SelectionRange, Severity, Storage, StorageScope, SyntaxNode,
+    SyntaxTag, TextEdit, WorkspaceContext, WorkspaceOpenContext,
 };
 pub use picker::{
     FileTarget, Picker, PickerAction, PickerDetail, PickerItem, PickerTone, RowOptions,
 };
-pub use registry::{Argument, Command, Completer, Completion, Event, Events, Hook, Plugin};
+pub use registry::{Command, Event, Events, Hook, Plugin};
 
 /// A callback error message for Mitos to display or log.
 pub type Result<T = ()> = std::result::Result<T, String>;
@@ -91,6 +93,9 @@ pub mod __private {
             REGISTRY.with_borrow_mut(|editor| editor.provide(slot, at))
         }
 
+        fn complete(provider: String, input: String) -> Result<Vec<String>> {
+            REGISTRY.with_borrow_mut(|editor| editor.complete(&provider, &input))
+        }
         fn search_picker(
             provider: String,
             args: Vec<String>,

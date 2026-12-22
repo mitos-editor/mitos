@@ -67,9 +67,10 @@ fn command_line_doc<'a>(input: &'a str, catalog: &Catalog) -> Option<Cow<'a, str
         Entry::Plugin(name, command) => {
             let mut doc = command.description.clone();
             for alias in &command.rules.aliases {
-                write!(doc, "\\nAlias: {}.{alias}", name.split_once('.').unwrap().0).unwrap();
+                write!(doc, "\nAlias: {}.{alias}", name.split_once('.').unwrap().0).unwrap();
             }
-            if !command.required.is_empty()
+            if command.variadic
+                || !command.required.is_empty()
                 || !command.optional.is_empty()
                 || !command.flags.is_empty()
             {
@@ -80,8 +81,11 @@ fn command_line_doc<'a>(input: &'a str, catalog: &Catalog) -> Option<Cow<'a, str
                 for arg in &command.optional {
                     write!(doc, " [{}]", arg.name).unwrap();
                 }
-                for flag in &command.flags {
-                    let suffix = if flag.ends_with('=') { "<value>" } else { "" };
+                if command.variadic {
+                    doc.push_str(" [args…]");
+                }
+                for (flag, takes_value) in &command.flags {
+                    let suffix = if *takes_value { "=<value>" } else { "" };
                     write!(doc, " [--{flag}{suffix}]").unwrap();
                 }
                 doc.push('`');
@@ -240,8 +244,9 @@ impl Declaration<'_> {
         match self {
             Self::Builtin(args) => args.complete(editor, n, input),
             Self::Plugin(name, command) => {
-                if let Some(argument) = command.required.iter().chain(&command.optional).nth(n)
-                    && command.rules.completers.contains_key(&argument.name)
+                let argument = command.required.iter().chain(&command.optional).nth(n);
+                if let Some(argument) = argument
+                    && matches!(argument.completion, ArgumentCompletion::Custom(_))
                     && let Some(suggest) =
                         editor.plugin_argument_suggestions(name, &argument.name, input)
                 {
@@ -263,24 +268,13 @@ impl Declaration<'_> {
                     }));
                 }
 
-                if let Some(values) = command
-                    .required
-                    .iter()
-                    .chain(&command.optional)
-                    .nth(n)
-                    .and_then(|a| command.rules.choices.get(&a.name))
-                {
+                let completion = argument.map(|arg| &arg.completion);
+                if let Some(ArgumentCompletion::Choices(values)) = completion {
                     return fuzzy_match(input, values.iter().map(String::as_str), MatchKind::Text)
                         .into_iter()
                         .map(|(value, _)| (0.., value.to_owned().into()))
                         .collect();
                 }
-                let completion = command
-                    .required
-                    .iter()
-                    .chain(&command.optional)
-                    .nth(n)
-                    .map(|arg| arg.completion);
                 match completion {
                     Some(ArgumentCompletion::File) => completers::filename(editor, input),
                     Some(ArgumentCompletion::Directory) => completers::directory(editor, input),
@@ -308,7 +302,7 @@ fn complete_args(
     offset: usize,
 ) -> CompletionResult {
     use command_line::{CompletionState, ExpansionKind, Signature, Tokenizer};
-    let (signature, flags): (_, &[String]) = match declaration {
+    let (signature, flags): (_, &[(String, bool)]) = match declaration {
         Declaration::Builtin(args) => (args.signature(), &[]),
         Declaration::Plugin(_, command) => (
             Signature {
@@ -385,11 +379,24 @@ fn complete_args(
                         .flags
                         .iter()
                         .map(|flag| flag.name)
-                        .chain(flags.iter().map(String::as_str)),
+                        .chain(flags.iter().map(|(name, _)| name.as_str())),
                     MatchKind::Text,
                 )
                 .into_iter()
-                .map(|(name, _)| ((offset + token.content_start).., format!("--{name}").into()))
+                .map(|(name, _)| {
+                    (
+                        (offset + token.content_start)..,
+                        format!(
+                            "--{name}{}",
+                            if flags.iter().any(|(f, t)| f == name && *t) {
+                                "="
+                            } else {
+                                ""
+                            }
+                        )
+                        .into(),
+                    )
+                })
                 .collect(),
                 CompletionState::FlagArgument(flag) => fuzzy_match(
                     &token.content,
