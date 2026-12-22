@@ -315,16 +315,14 @@ interface syntax {
 
 /// Open a picker after a command succeeds.
 interface ui {
-    /// Prompt after a command succeeds, then run a command in the same plugin.
+    /// Resume a private callback after input. With a value, ask for
+    /// confirmation and send that value only if the answer is yes.
     record prompt-request {
         label: string,
-        confirm: bool,
-        command: string,
-        args: list<string>,
+        handler: u32,
+        value: option<string>,
     }
-    /// Input appends one argument. Confirmation passes the arguments unchanged.
-    request-prompt: func(request:prompt-request)->result<_,string>;
-
+    request-prompt: func(request: prompt-request) -> result<_, string>;
 
     /// What a secondary label communicates. Mitos picks the colour from the editor theme.
     enum picker-tone {
@@ -349,6 +347,10 @@ interface ui {
         label: string,
         /// Up to six secondary labels, displayed in order. Pass an empty list to omit them.
         details: list<picker-detail>,
+        cells: list<string>,
+        preview: option<string>,
+        actions: list<tuple<string, picker-action>>,
+        location: option<file-target>,
     }
 
     /// A workspace-relative file and an optional one-based line to visit.
@@ -367,20 +369,11 @@ interface ui {
         open-file(file-target),
     }
 
-    /// Additional values for a row in a fixed picker or one search page.
-    record row-options {
-        cells: list<string>,
-        preview: option<string>,
-        actions: list<tuple<string,picker-action>>,
-        location: option<file-target>,
+    /// Return all row metadata together. Only request another page if more rows exist.
+    record page {
+        items: list<picker-item>,
+        has-more: bool,
     }
-    /// Configure up to three additional columns and an optional text preview.
-    picker-layout: func(columns:list<string>, preview:bool) -> result<_,string>;
-    /// Attach details to a row by ID before returning it.
-    describe-row: func(id:string, options:row-options) -> result<_, string>;
-    /// Dynamic searches start on page zero. Request another page with more-results.
-    page-index: func() -> u32;
-    more-results: func();
 
     /// A fixed choice with an action to apply on confirmation.
     record choice {
@@ -402,6 +395,8 @@ interface ui {
 
     /// The title and source of the rows to display.
     record picker-spec {
+        columns: list<string>,
+        preview: bool,
         title: string,
         source: picker-source,
     }
@@ -413,7 +408,7 @@ interface ui {
 /// Functions Mitos calls to set up your plugin and run commands, hooks, and pickers.
 interface callbacks {
     use registry.{event};
-    use ui.{picker-item, picker-action};
+    use ui.{page, picker-action};
     use editor.{range, position};
 
     record document-link { span: range, url: string }
@@ -450,13 +445,16 @@ interface callbacks {
     /// If the same event happens several times, Mitos may deliver only the latest one.
     handle-event: func(name: string, event: event) -> result<_, string>;
 
+    /// Resume the callback chosen by this plugin. A cancelled prompt has no response.
+    respond: func(handler: u32, value: string) -> result<_, string>;
+
     /// Suggest argument values without opening a picker or running a process.
     complete: func(provider: string, input: string) -> result<list<string>, string>;
 
     /// Supply up to 256 rows for the initial empty query or when the query changes. Perform any
     /// filtering in this callback. Mitos ignores results for an older query.
     /// In a trusted workspace you can run tools from the workspace root.
-    search-picker: func(provider: string, args: list<string>, query: string) -> result<list<picker-item>, string>;
+    search-picker: func(provider: string, args: list<string>, query: string, page-index: u32) -> result<page, string>;
 
     /// Run after the user selects a row. Return an action, or no value to close the picker.
     /// The callback has the same workspace context as `search-picker`.

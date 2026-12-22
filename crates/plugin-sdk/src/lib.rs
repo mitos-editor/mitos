@@ -11,6 +11,8 @@ mod language;
 pub use language::{DocumentLink, ProviderContext, TextObject};
 mod picker;
 mod registry;
+mod ui;
+pub use ui::{Response, Ui};
 
 pub use context::{
     BufferMetadata, CommandContext, CompletionContext, Decoration, Diagnostic, DocumentContext,
@@ -18,9 +20,7 @@ pub use context::{
     ProcessOutput, Range, Selection, SelectionRange, Severity, Storage, StorageScope, SyntaxNode,
     SyntaxTag, TextEdit, WorkspaceContext, WorkspaceOpenContext,
 };
-pub use picker::{
-    FileTarget, Picker, PickerAction, PickerDetail, PickerItem, PickerTone, RowOptions,
-};
+pub use picker::{FileTarget, Page, Picker, PickerAction, PickerDetail, PickerItem, PickerTone};
 pub use registry::{Command, Event, Events, Hook, Plugin};
 
 /// A callback error message for Mitos to display or log.
@@ -48,7 +48,7 @@ macro_rules! export {
 pub mod __private {
     use std::{cell::RefCell, marker::PhantomData};
 
-    use crate::{CommandContext, PickerAction, PickerItem, Plugin, Result};
+    use crate::{CommandContext, Page, PickerAction, Plugin, Result};
 
     pub mod bindings {
         wit_bindgen::generate!({
@@ -93,6 +93,9 @@ pub mod __private {
             REGISTRY.with_borrow_mut(|editor| editor.provide(slot, at))
         }
 
+        fn respond(handler: u32, value: String) -> Result {
+            REGISTRY.with_borrow_mut(|editor| editor.respond(handler, &value))
+        }
         fn complete(provider: String, input: String) -> Result<Vec<String>> {
             REGISTRY.with_borrow_mut(|editor| editor.complete(&provider, &input))
         }
@@ -100,8 +103,9 @@ pub mod __private {
             provider: String,
             args: Vec<String>,
             query: String,
-        ) -> Result<Vec<PickerItem>> {
-            REGISTRY.with_borrow_mut(|editor| editor.search_picker(&provider, &args, &query))
+            page: u32,
+        ) -> Result<Page> {
+            REGISTRY.with_borrow_mut(|editor| editor.search_picker(&provider, &args, &query, page))
         }
 
         fn accept_picker(
