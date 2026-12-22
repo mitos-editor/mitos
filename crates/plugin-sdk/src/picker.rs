@@ -82,6 +82,7 @@ impl Page {
         self
     }
 }
+
 impl Picker {
     pub fn columns(mut self, names: impl IntoIterator<Item = impl Into<String>>) -> Self {
         self.columns = names.into_iter().map(Into::into).collect();

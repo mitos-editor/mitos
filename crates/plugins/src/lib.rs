@@ -173,7 +173,7 @@ pub enum DocumentEffect {
 #[derive(Default)]
 pub struct CommandOutput {
     pub prompt: Option<PromptRequest>,
-    pub decorations: Option<Vec<Decoration>>,
+    pub decorations: BTreeMap<u8, Vec<Decoration>>,
     pub status: Option<String>,
     pub document: Option<DocumentEffect>,
     pub background_processes: Vec<BackgroundProcess>,

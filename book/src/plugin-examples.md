@@ -17,7 +17,7 @@ fn setup(editor: &mut Plugin) {
     editor.command("wrap", "Wrap each selection", |ctx, args| {
         let left = args.get("left").unwrap_or("[");
         let right = args.get("right").unwrap_or("]");
-        ctx.transform_selections(|text| {
+        ctx.selection().transform(|text| {
             if args.flag("upper") {
                 format!("{left}{}{right}", text.to_uppercase())
             } else {
@@ -40,7 +40,7 @@ starts with a hyphen.
 
 ## Edit several parts of a document
 
-Use `ctx.edit` to change text outside the selection. Run `:text-tools.notes`
+Use `ctx.document().edit` to change text outside the selection. Run `:text-tools.notes`
 to add a Markdown heading and footer. Press `u` to undo both changes.
 
 ```rust,ignore
@@ -48,8 +48,8 @@ use mitos_plugin::{Plugin, TextEdit};
 
 fn setup(editor: &mut Plugin) {
     editor.command("notes", "Add a heading and footer", |ctx, _| {
-        let end = ctx.buffer_text()?.chars().count() as u32;
-        ctx.edit(&[
+        let end = ctx.document().contents()?.chars().count() as u32;
+        ctx.document().edit(&[
             TextEdit::new(0..0, "# Notes\n\n"),
             TextEdit::new(end..end, "\n---\n"),
         ])
@@ -74,7 +74,7 @@ use mitos_plugin::{Diagnostic, Event, Plugin};
 
 fn setup(editor: &mut Plugin) {
     editor.on([Event::DocumentOpen, Event::PostSave], |ctx, _| {
-        if ctx.buffer_text()?.trim().is_empty() {
+        if ctx.document().contents()?.trim().is_empty() {
             let warning = Diagnostic::warning(0..0, "Expected a JSON value");
             return ctx.set_diagnostics(&[warning]);
         }
@@ -164,12 +164,12 @@ use mitos_plugin::Plugin;
 
 fn setup(editor: &mut Plugin) {
     editor.command("branch", "Show the current Git branch", |ctx, _| {
-        let output = ctx.run_process(&["git", "branch", "--show-current"])?;
+        let output = ctx.process().run(&["git", "branch", "--show-current"])?;
         if output.exit_code != Some(0) {
             return Err(output.stderr);
         }
         let branch = output.stdout.trim();
-        ctx.message(if branch.is_empty() { "Detached HEAD" } else { branch })
+        ctx.ui().message(if branch.is_empty() { "Detached HEAD" } else { branch })
     });
 }
 

@@ -72,6 +72,7 @@ interface editor {
     /// Read a value owned by this plugin. Missing keys return none.
     storage-get: func(scope: storage-scope, key: string) -> result<option<string>, string>;
     /// Save a value, or delete the key with none. Each scope holds up to 64 KiB.
+    /// Language providers and argument completers can only read values.
     storage-set: func(scope: storage-scope, key: string, value: option<string>) -> result<_, string>;
 
 
@@ -83,8 +84,8 @@ interface editor {
         scope: string,
         text: string,
     }
-    /// Replace this callback's decorations for this document. An empty list clears them.
-    set-decorations: func(items:list<decoration>)->result<_,string>;
+    /// Replace one of this plugin's 16 decoration layers. An empty list clears the layer.
+    set-decorations: func(layer: u8, items: list<decoration>) -> result<_, string>;
 
     /// How Mitos presents a diagnostic.
     enum severity {
@@ -208,7 +209,7 @@ interface editor {
 
     /// Read up to 256 KiB of document text as it was when the command or hook started.
     /// Returns an error when there is no document or it is binary or exceeds the size limit.
-    buffer-text: func() -> result<string, string>;
+    document-text: func() -> result<string, string>;
 
     /// Show a status message when the command succeeds. Available during a command.
     /// If called more than once, Mitos shows the last message.

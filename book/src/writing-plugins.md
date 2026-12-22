@@ -59,7 +59,7 @@ use mitos_plugin::Plugin;
 
 fn setup(editor: &mut Plugin) {
     editor.command("wrap", "Wrap each selection in brackets", |ctx, _| {
-        ctx.transform_selections(|text| format!("[{text}]"))
+        ctx.selection().transform(|text| format!("[{text}]"))
     });
 }
 

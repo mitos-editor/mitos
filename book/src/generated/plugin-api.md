@@ -278,6 +278,7 @@ storage-get: func(scope: storage-scope, key: string) -> result<option<string>, s
 <div class="plugin-api-description">
 
 Save a value, or delete the key with none. Each scope holds up to 64 KiB.
+Language providers and argument completers can only read values.
 
 ```wit
 storage-set: func(scope: storage-scope, key: string, value: option<string>) -> result<_, string>;
@@ -294,10 +295,10 @@ storage-set: func(scope: storage-scope, key: string, value: option<string>) -> r
 </summary>
 <div class="plugin-api-description">
 
-Replace this callback's decorations for this document. An empty list clears them.
+Replace one of this plugin's 16 decoration layers. An empty list clears the layer.
 
 ```wit
-set-decorations: func(items: list<decoration>) -> result<_, string>;
+set-decorations: func(layer: u8, items: list<decoration>) -> result<_, string>;
 ```
 
 </div>
@@ -532,7 +533,7 @@ word-at-cursor: func() -> result<string, string>;
 <details class="plugin-api-entry">
 <summary>
 
-### `editor.buffer-text` {.plugin-api-symbol}
+### `editor.document-text` {.plugin-api-symbol}
 
 </summary>
 <div class="plugin-api-description">
@@ -541,7 +542,7 @@ Read up to 256 KiB of document text as it was when the command or hook started.
 Returns an error when there is no document or it is binary or exceeds the size limit.
 
 ```wit
-buffer-text: func() -> result<string, string>;
+document-text: func() -> result<string, string>;
 ```
 
 </div>

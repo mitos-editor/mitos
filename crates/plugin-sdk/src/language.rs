@@ -63,7 +63,7 @@ impl Plugin {
         mut format: impl FnMut(&str) -> Result<String> + 'static,
     ) {
         self.provider(language, ProviderKind::Formatter, move |_| {
-            format(&ProviderContext.buffer_text()?).map(Contribution::Formatted)
+            format(&ProviderContext.document().contents()?).map(Contribution::Formatted)
         })
     }
 

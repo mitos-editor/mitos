@@ -1700,6 +1700,10 @@ async fn wasm_decorations_clear_after_editing() -> anyhow::Result<()> {
     keys(&mut app, "ione<esc>").await?;
     keys(&mut app, ":notes.decorate<ret>").await?;
     assert!(screen(&app).contains("review"), "{}", screen(&app));
+    assert!(screen(&app).contains("TODO"), "{}", screen(&app));
+    keys(&mut app, ":notes.clear-marks<ret>").await?;
+    assert!(!screen(&app).contains("TODO"));
+    assert!(screen(&app).contains("review"), "{}", screen(&app));
     assert_eq!(view::current_ref!(&app.editor).1.text(), "one\n");
     keys(&mut app, "itwo<esc>").await?;
     assert!(!screen(&app).contains("review"));

@@ -7,8 +7,9 @@ use wasmtime::{
 };
 
 use crate::{
-    context::Execution, registrations::Registrations, CommandOutput, ExecutionContext, PluginEvent,
-    API_VERSION,
+    context::{Callback, Execution},
+    registrations::Registrations,
+    CommandOutput, ExecutionContext, PluginEvent, API_VERSION,
 };
 
 wasmtime::component::bindgen!({
@@ -67,7 +68,7 @@ impl PluginState {
     fn executing(&mut self) -> Result<&mut Execution, String> {
         self.execution
             .as_mut()
-            .ok_or_else(|| "editor context is only available during a command or hook".into())
+            .ok_or_else(|| "editor context is only available during a callback".into())
     }
 }
 
@@ -118,7 +119,9 @@ impl editor_bindings::Host for PluginState {
         key: String,
         value: Option<String>,
     ) -> Result<(), String> {
-        let workspace = self.executing()?.workspace_root().ok();
+        let execution = self.executing()?;
+        execution.check_write().map_err(host_error)?;
+        let workspace = execution.workspace_root().ok();
         self.storage
             .set(scope, workspace.as_deref(), key, value)
             .map_err(host_error)
@@ -181,7 +184,7 @@ impl editor_bindings::Host for PluginState {
         self.executing()?.word_at_cursor().map_err(host_error)
     }
 
-    fn buffer_text(&mut self) -> Result<String, String> {
+    fn document_text(&mut self) -> Result<String, String> {
         self.executing()?.buffer_text().map_err(host_error)
     }
 
@@ -197,8 +200,14 @@ impl editor_bindings::Host for PluginState {
         self.executing()?.workspace_root().map_err(host_error)
     }
 
-    fn set_decorations(&mut self, items: Vec<editor_bindings::Decoration>) -> Result<(), String> {
-        self.executing()?.set_decorations(items).map_err(host_error)
+    fn set_decorations(
+        &mut self,
+        layer: u8,
+        items: Vec<editor_bindings::Decoration>,
+    ) -> Result<(), String> {
+        self.executing()?
+            .set_decorations(layer, items)
+            .map_err(host_error)
     }
 
     fn set_diagnostics(
@@ -390,14 +399,18 @@ impl Runtime {
         event: Option<PluginEvent>,
         context: ExecutionContext,
     ) -> wasmtime::Result<Result<CommandOutput, String>> {
-        let (result, execution) = self.invoke(context, event, |plugin, store| {
-            let callbacks = plugin.mitos_plugin_callbacks();
-            if let Some(event) = event {
-                callbacks.call_handle_event(store, name, event)
-            } else {
-                callbacks.call_run_command(store, name, args, options)
-            }
-        })?;
+        let (result, execution) = self.invoke(
+            context,
+            event.map_or(Callback::Command, Callback::Hook),
+            |plugin, store| {
+                let callbacks = plugin.mitos_plugin_callbacks();
+                if let Some(event) = event {
+                    callbacks.call_handle_event(store, name, event)
+                } else {
+                    callbacks.call_run_command(store, name, args, options)
+                }
+            },
+        )?;
         Ok(result.map(|()| execution.finish()))
     }
 
@@ -414,7 +427,7 @@ impl Runtime {
             Ok(pos) => pos,
             Err(error) => return Ok(Err(host_error(error))),
         };
-        let (result, execution) = self.invoke(context, None, |plugin, store| {
+        let (result, execution) = self.invoke(context, Callback::Query, |plugin, store| {
             plugin
                 .mitos_plugin_callbacks()
                 .call_provide(store, provider.slot, at)
@@ -432,7 +445,7 @@ impl Runtime {
         value: &str,
         context: ExecutionContext,
     ) -> wasmtime::Result<Result<CommandOutput, String>> {
-        let (result, execution) = self.invoke(context, None, |plugin, store| {
+        let (result, execution) = self.invoke(context, Callback::Command, |plugin, store| {
             plugin
                 .mitos_plugin_callbacks()
                 .call_respond(store, handler, value)
@@ -446,7 +459,7 @@ impl Runtime {
         input: &str,
         context: ExecutionContext,
     ) -> wasmtime::Result<Result<Vec<String>, String>> {
-        self.invoke(context, None, |plugin, store| {
+        self.invoke(context, Callback::Query, |plugin, store| {
             plugin
                 .mitos_plugin_callbacks()
                 .call_complete(store, provider, input)
@@ -461,7 +474,7 @@ impl Runtime {
         page: u32,
         context: ExecutionContext,
     ) -> wasmtime::Result<Result<ui::Page, String>> {
-        self.invoke(context, None, |plugin, store| {
+        self.invoke(context, Callback::Picker, |plugin, store| {
             plugin
                 .mitos_plugin_callbacks()
                 .call_search_picker(store, &spec.name, &spec.args, query, page)
@@ -475,7 +488,7 @@ impl Runtime {
         id: &str,
         context: ExecutionContext,
     ) -> wasmtime::Result<Result<Option<ui::PickerAction>, String>> {
-        self.invoke(context, None, |plugin, store| {
+        self.invoke(context, Callback::Picker, |plugin, store| {
             plugin
                 .mitos_plugin_callbacks()
                 .call_accept_picker(store, &spec.name, &spec.args, id)
@@ -487,11 +500,11 @@ impl Runtime {
     fn invoke<T>(
         &mut self,
         context: ExecutionContext,
-        event: Option<PluginEvent>,
+        callback: Callback,
         run: impl FnOnce(&Plugin, &mut Store<PluginState>) -> wasmtime::Result<T>,
     ) -> wasmtime::Result<(T, Execution)> {
         self.store.set_fuel(FUEL)?;
-        self.store.data_mut().execution = Some(Execution::new(context, event));
+        self.store.data_mut().execution = Some(Execution::new(context, callback));
         let result = run(&self.plugin, &mut self.store);
         let execution = self
             .store

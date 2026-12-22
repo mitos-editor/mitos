@@ -2,6 +2,7 @@ use std::{fs, path::Path};
 
 use editor_core::{Rope, Selection};
 
+use super::context::Callback;
 use super::{DocumentContext, ExecutionContext, Plugins};
 
 const MANIFEST: &str = "manifest-version = 1\n";
@@ -148,7 +149,7 @@ fn invalid_diagnostic_batch_stages_nothing() -> anyhow::Result<()> {
         DiagnosticUpdate, Severity,
     };
 
-    let mut execution = Execution::new(context("界"), None);
+    let mut execution = Execution::new(context("界"), Callback::Command);
     let finding = |end, message: &str| Diagnostic {
         location: Location::Document(Range { start: 0, end }),
         severity: Severity::Warning,
@@ -557,7 +558,7 @@ fn background_processes_require_workspace_open_and_trust() -> anyhow::Result<()>
         context
     };
 
-    let mut other_hook = Execution::new(workspace(true), Some(PluginEvent::PostSave));
+    let mut other_hook = Execution::new(workspace(true), Callback::Hook(PluginEvent::PostSave));
     assert!(other_hook
         .spawn("tool".into(), vec![])
         .unwrap_err()
@@ -565,7 +566,8 @@ fn background_processes_require_workspace_open_and_trust() -> anyhow::Result<()>
         .contains("workspace-open"));
     assert!(other_hook.finish().background_processes.is_empty());
 
-    let mut untrusted = Execution::new(workspace(false), Some(PluginEvent::WorkspaceOpen));
+    let mut untrusted =
+        Execution::new(workspace(false), Callback::Hook(PluginEvent::WorkspaceOpen));
     assert!(untrusted
         .spawn("tool".into(), vec![])
         .unwrap_err()
@@ -573,7 +575,7 @@ fn background_processes_require_workspace_open_and_trust() -> anyhow::Result<()>
         .contains("trust this workspace"));
     assert!(untrusted.finish().background_processes.is_empty());
 
-    let mut trusted = Execution::new(workspace(true), Some(PluginEvent::WorkspaceOpen));
+    let mut trusted = Execution::new(workspace(true), Callback::Hook(PluginEvent::WorkspaceOpen));
     trusted.spawn("tool".into(), vec![])?;
     assert_eq!(trusted.finish().background_processes[0].program, "tool");
     Ok(())
@@ -583,7 +585,7 @@ fn background_processes_require_workspace_open_and_trust() -> anyhow::Result<()>
 fn document_effects_exclude_each_other_in_either_order() -> anyhow::Result<()> {
     use crate::{context::Execution, runtime::editor_bindings as api};
 
-    let mut command = Execution::new(context("abc"), None);
+    let mut command = Execution::new(context("abc"), Callback::Command);
     command.replace_selections(vec!["ABC".into()])?;
     assert!(command.set_diagnostics(vec![]).is_err());
     assert!(command.set_selection(command.selection()?).is_err());
@@ -594,7 +596,7 @@ fn document_effects_exclude_each_other_in_either_order() -> anyhow::Result<()> {
     assert_eq!(output.status.as_deref(), Some("last"));
     assert_eq!(replacements(output), ["ABC"]);
 
-    let mut command = Execution::new(context("abc"), None);
+    let mut command = Execution::new(context("abc"), Callback::Command);
     command.set_diagnostics(vec![])?;
     assert!(command.set_diagnostics(vec![]).is_err());
     assert!(command.replace_selections(vec!["ABC".into()]).is_err());
@@ -614,7 +616,7 @@ fn document_effects_exclude_each_other_in_either_order() -> anyhow::Result<()> {
             exit_code: Some(0),
         })
     });
-    let mut picker = Execution::new(picker, None);
+    let mut picker = Execution::new(picker, Callback::Picker);
     assert!(picker.set_diagnostics(vec![]).is_err());
     picker.run_process(
         "check".into(),
@@ -648,7 +650,7 @@ fn selections_include_empty_ranges_and_respect_graphemes() -> anyhow::Result<()>
         smallvec![Range::new(0, 2), Range::new(3, 2), Range::point(3),],
         0,
     ));
-    let mut command = Execution::new(ctx, None);
+    let mut command = Execution::new(ctx, Callback::Command);
     assert_eq!(command.cursor()?, 0);
     assert_eq!(command.selected_texts()?, ["e\u{301}", "界"]);
     let mut value = command.selection()?;
@@ -682,7 +684,7 @@ fn selections_include_empty_ranges_and_respect_graphemes() -> anyhow::Result<()>
 #[test]
 fn invalid_edit_batches_stage_nothing() {
     use crate::{context::Execution, runtime::editor_bindings as api};
-    let mut command = Execution::new(context("界ab"), None);
+    let mut command = Execution::new(context("界ab"), Callback::Command);
     let edit = |start, end| api::TextEdit {
         range: api::Range { start, end },
         text: "x".into(),
@@ -712,7 +714,7 @@ fn snapshot_reads_are_bounded_and_use_character_offsets() -> anyhow::Result<()> 
     };
     let mut snapshot = context("aé\r\n猫猫\n");
     snapshot.document.as_mut().unwrap().selection = Some(Selection::point(4));
-    let execution = Execution::new(snapshot, None);
+    let execution = Execution::new(snapshot, Callback::Command);
     assert_eq!(execution.line_count()?, 3);
     assert_eq!(execution.line(0)?, "aé");
     assert_eq!(execution.line(2)?, "");
@@ -726,7 +728,10 @@ fn snapshot_reads_are_bounded_and_use_character_offsets() -> anyhow::Result<()> 
         .is_err());
     assert!(execution.line(3).is_err());
     assert!(execution.text(Range { start: 2, end: 1 }).is_err());
-    let large = Execution::new(context(&"a".repeat(super::MAX_TEXT_BYTES + 1)), None);
+    let large = Execution::new(
+        context(&"a".repeat(super::MAX_TEXT_BYTES + 1)),
+        Callback::Command,
+    );
     assert!(large.line(0).is_err());
     assert_eq!(large.text(Range { start: 0, end: 3 })?, "aaa");
     Ok(())
@@ -850,4 +855,24 @@ fn language_providers_run_independently_and_expire_on_reload() -> anyhow::Result
             assert!(stale.run().await.is_err());
             Ok(())
         })
+}
+
+#[test]
+fn queries_stay_read_only_even_with_a_selection() {
+    let mut query = super::context::Execution::new(context("abc"), Callback::Query);
+    assert!(query.check_write().is_err());
+    assert!(query.set_decorations(0, vec![]).is_err());
+    assert!(query.set_diagnostics(vec![]).is_err());
+    assert!(query.message("status".into()).is_err());
+    assert!(query.replace_selections(vec!["def".into()]).is_err());
+    assert!(query
+        .run_process(
+            "test".into(),
+            vec![],
+            crate::ProcessOptions {
+                stdout: crate::OutputMode::Discard,
+                stderr: crate::OutputMode::Discard,
+            }
+        )
+        .is_err());
 }

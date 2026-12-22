@@ -328,11 +328,14 @@ impl Editor {
                 background_processes,
             )?;
         }
-        if let Some(items) = output.decorations
+        if !output.decorations.is_empty()
             && let Some(id) = document
             && let Some(doc) = self.document_mut(id)
+            && let Some((package, _)) = target.name.split_once('.')
         {
-            doc.set_plugin_decorations(&target.name, items);
+            for (layer, items) in output.decorations {
+                doc.set_plugin_decorations(&format!("{package}.{layer}"), items);
+            }
         }
         let refresh_view = match effect {
             Some(DocumentEffect::Diagnostics(update)) => {
