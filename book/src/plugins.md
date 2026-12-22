@@ -1,6 +1,6 @@
 # Plugins
 
-Plugins add commands, themes, and language support to Mitos. To build your
+Plugins add commands, motions, themes, and language support to Mitos. To build your
 own, start with [Write a plugin](./writing-plugins.md).
 
 > [!WARNING]
