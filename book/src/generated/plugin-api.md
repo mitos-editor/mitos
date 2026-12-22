@@ -198,6 +198,7 @@ enum event {
   workspace-close,
   config-change,
   idle,
+  files-changed,
 }
 ```
 
@@ -219,6 +220,7 @@ record hook {
   name: string,
   events: list<event>,
   language: option<string>,
+  files: option<string>,
 }
 ```
 
@@ -227,6 +229,7 @@ record hook {
 | `name` | The hook name appears as the source of its diagnostics. Use the same naming rules as for commands. |
 | `events` | The events that trigger the callback. List at least one event and list each event once. |
 | `language` | Only deliver document events for this language. Omit for all languages. |
+| `files` | Required only for files-changed. A workspace-relative glob. |
 
 </div>
 </details>

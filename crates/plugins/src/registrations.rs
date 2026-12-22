@@ -91,7 +91,25 @@ impl Registrations {
     }
 
     pub fn register_hook(&mut self, spec: bindings::Hook) -> Result<()> {
+        ensure!(
+            spec.files.is_some() == spec.events.contains(&PluginEvent::FilesChanged),
+            "files-changed requires a file pattern"
+        );
+        let files = spec
+            .files
+            .map(|pattern| -> Result<_> {
+                ensure!(
+                    spec.events.len() == 1 && !pattern.is_empty() && pattern.len() <= 256,
+                    "invalid file subscription"
+                );
+                Ok(globset::GlobBuilder::new(&pattern)
+                    .literal_separator(true)
+                    .build()?
+                    .compile_matcher())
+            })
+            .transpose()?;
         let hook = Hook {
+            files,
             language: spec.language,
             events: spec.events,
         };
@@ -100,7 +118,14 @@ impl Registrations {
 
     pub fn subscribe(&mut self, name: String, hook: Hook) -> Result<()> {
         validate_hook(&name, &hook)?;
-        self.check_entry(&name, hook.language.as_ref().map_or(0, String::len))?;
+        self.check_entry(
+            &name,
+            hook.language.as_ref().map_or(0, String::len)
+                + hook
+                    .files
+                    .as_ref()
+                    .map_or(0, |matcher| matcher.glob().glob().len()),
+        )?;
         self.hooks.insert(name, Arc::new(hook));
         Ok(())
     }
@@ -246,6 +271,7 @@ fn validate_hook(name: &str, hook: &Hook) -> Result<()> {
                     PluginEvent::WorkspaceOpen
                         | PluginEvent::WorkspaceClose
                         | PluginEvent::ConfigChange
+                        | PluginEvent::FilesChanged
                 )),
             "invalid language filter for '{name}'"
         );

@@ -326,6 +326,39 @@ impl Editor {
         self.queue_workspace_event(PluginEvent::WorkspaceOpen, package, None);
     }
 
+    /// Reuse native watch filters and coalesce each batch by subscription.
+    pub(crate) fn queue_plugin_file_events(&mut self, events: &crate::file_watcher::Events) {
+        use crate::file_watcher::EventType;
+        if !self
+            .plugin_hooks()
+            .values()
+            .any(|hook| hook.files.is_some())
+            || !self.workspace_plugins_trusted()
+        {
+            return;
+        }
+        let root = stdx::path::canonicalize_existing(self.workspace.root());
+        let hooks = self.plugin_hooks().clone();
+        for (name, hook) in hooks.iter() {
+            let Some(matcher) = &hook.files else { continue };
+            if events.iter().any(|event| {
+                !matches!(event.ty, EventType::Tempfile)
+                    && event
+                        .path
+                        .as_std_path()
+                        .strip_prefix(&root)
+                        .is_ok_and(|path| matcher.is_match(path))
+            }) {
+                self.plugins.events.push(Pending {
+                    origin: Origin::Workspace(self.plugins.events.workspace.clone(), None),
+                    name: name.clone(),
+                    hook: hook.clone(),
+                    event: PluginEvent::FilesChanged,
+                });
+            }
+        }
+    }
+
     pub(super) fn queue_workspace_event(
         &mut self,
         event: PluginEvent,
