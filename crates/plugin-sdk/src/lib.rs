@@ -29,7 +29,7 @@ pub use context::{
     WorkspaceOpenContext,
 };
 pub use decorations::{Decoration, Decorations, Layer};
-pub use diagnostics::{Diagnostic, FilePosition, Location, Severity};
+pub use diagnostics::{Diagnostic, DiagnosticGroup, Diagnostics, FilePosition, Location, Severity};
 pub use document::{Document, DocumentInfo, Position, Range, TextEdit};
 pub use event::{Event, Events, Hook};
 pub use language::{DocumentLink, ProviderContext, TextObject};

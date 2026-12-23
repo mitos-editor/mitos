@@ -644,6 +644,24 @@ set-diagnostics: func(findings: list<diagnostic>) -> result<_, string>;
 <details class="plugin-api-entry">
 <summary>
 
+### `editor.set-group-diagnostics` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Replace a shared diagnostic group instead of the current command's findings.
+Groups 0 through 15 belong to this plugin. The same limits as set-diagnostics apply.
+
+```wit
+set-group-diagnostics: func(group: u8, findings: list<diagnostic>) -> result<_, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `editor.storage-scope` {.plugin-api-symbol}
 
 </summary>

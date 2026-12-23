@@ -452,6 +452,13 @@ impl Execution {
         Ok(())
     }
 
+    pub fn set_group_diagnostics(&mut self, group: u8, findings: Vec<Diagnostic>) -> Result<()> {
+        ensure!(group < 16, "diagnostic group must be between 0 and 15");
+        self.set_diagnostics(findings)?;
+        self.output.diagnostic_group = Some(group);
+        Ok(())
+    }
+
     pub fn set_diagnostics(&mut self, findings: Vec<Diagnostic>) -> Result<()> {
         let doc = self
             .context

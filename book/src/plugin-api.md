@@ -315,6 +315,13 @@ column. These findings appear in workspace diagnostics even for unopened files.
 Mitos skips symbolic links, unsaved edits, and files modified at or after
 the start of the check.
 
+When several commands report the same problems, give them a shared group.
+For example, register `let tests = editor.diagnostics("tests");` in setup.
+Both a test command and a rerun command can call
+`ctx.diagnostics(tests).set(&findings)?` on failure and
+`ctx.diagnostics(tests).clear()?` on success. Each plugin can register
+up to 16 groups.
+
 ## Pickers
 
 Use `ctx.ui().pick` for a [fixed list](./plugin-examples.md#open-a-picker) or
