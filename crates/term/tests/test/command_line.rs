@@ -1808,6 +1808,36 @@ async fn wasm_document_change_reads_the_latest_snapshot() -> anyhow::Result<()> 
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn wasm_sidebar_filters_and_stays_open_after_selection() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    install_plugin(
+        root.path(),
+        "demo",
+        include_bytes!("../../../plugins/tests/fixtures/interactions.wasm"),
+    )?;
+    let mut app = AppBuilder::new().build()?;
+    load_plugins(&mut app, root.path()).await?;
+
+    keys(&mut app, "<C-w>e<C-e>:demo.tasks<ret>").await?;
+    wait_for_plugin_text(&mut app, "Publish").await?;
+    assert!(app.editor.sidebar_open);
+    keys(&mut app, "/Pub<ret><ret>").await?;
+    wait_for_plugin_text(&mut app, "Task Publish").await?;
+    assert!(screen(&app).contains("Tasks"));
+    keys(&mut app, "ihello<esc>").await?;
+    assert!(view::current_ref!(&app.editor)
+        .1
+        .text()
+        .to_string()
+        .starts_with("hello"));
+    keys(&mut app, "<C-e>q").await?;
+    assert!(!app.editor.sidebar_open);
+    keys(&mut app, "<C-w>e").await?;
+    assert!(screen(&app).contains("File Explorer"));
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn wasm_picker_callbacks_receive_the_selected_id() -> anyhow::Result<()> {
     let root = tempfile::tempdir()?;
     install_plugin(

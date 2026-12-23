@@ -45,7 +45,15 @@ impl Editor {
             .argument_suggestions(command, argument, input, context)
     }
 
-    /// Starting a new plugin picker cancels work for the previous one.
+    /// Closing a sidebar cancels pending searches and selections.
+    pub fn close_plugin_sidebar(&mut self) {
+        if self.plugins.sidebar.take().is_some() {
+            self.sidebar_open = false;
+            self.redraw().request();
+        }
+    }
+
+    /// An overlay and a sidebar may both be active, even for the same provider.
     pub(super) fn start_plugin_picker(
         &mut self,
         command: String,
@@ -57,10 +65,12 @@ impl Editor {
             .plugin_settings
             .get(session.package_id())
             .cloned();
-        let (_, controller) = self
-            .plugins
-            .picker
-            .insert((session.package_id().to_owned(), super::Job::default()));
+        let slot = if session.is_sidebar() {
+            &mut self.plugins.sidebar
+        } else {
+            &mut self.plugins.picker
+        };
+        let (_, controller) = slot.insert((session.package_id().to_owned(), super::Job::default()));
         let lifetime = controller.restart(&workspace, &self.workspace_trust);
         PluginPicker {
             command,
@@ -74,6 +84,10 @@ impl Editor {
 }
 
 impl PluginPicker {
+    pub fn is_sidebar(&self) -> bool {
+        self.session.is_sidebar()
+    }
+
     pub fn response_command(&self, editor: &Editor) -> Option<&str> {
         (self.is_active() && crate::current_ref!(editor).1.workspace_root() == self.workspace)
             .then_some(&self.command)

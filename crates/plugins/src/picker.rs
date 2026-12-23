@@ -151,6 +151,13 @@ impl PickerSession {
         &self.package.id
     }
 
+    pub fn is_sidebar(&self) -> bool {
+        matches!(
+            self.spec.placement,
+            crate::runtime::ui::PickerPlacement::Sidebar
+        )
+    }
+
     pub fn title(&self) -> &str {
         &self.spec.title
     }

@@ -92,6 +92,7 @@ fn finish_input(editor: &mut Editor) {
 
 pub struct EditorView {
     pub(super) sidebar: Option<super::sidebar::Sidebar>,
+    parked_explorer: Option<super::sidebar::Sidebar>,
     sidebar_area: Option<Rect>,
     /// Opaque regions drawn above editor panes in the last frame.
     mouse_overlays: Vec<Rect>,
@@ -111,6 +112,7 @@ impl EditorView {
     pub fn new(keymaps: Keymaps) -> Self {
         Self {
             sidebar: None,
+            parked_explorer: None,
             sidebar_area: None,
             mouse_overlays: Vec::new(),
             resizing: None,
@@ -122,6 +124,37 @@ impl EditorView {
             completion: None,
             renderer: PaneRenderer::default(),
             terminal_focused: true,
+        }
+    }
+
+    pub(crate) fn open_plugin_sidebar<T: Send + Sync + 'static, D: Send + Sync + 'static>(
+        &mut self,
+        cx: &mut Context,
+        picker: super::Picker<T, D>,
+        session: view::features::plugins::PluginPicker,
+    ) {
+        let mut next = super::sidebar::Sidebar::with_picker(picker, Some(session));
+        if let Some(mut previous) = self.sidebar.take() {
+            next.width = previous.width;
+            previous.hide(cx.editor);
+            if previous.is_explorer() {
+                self.parked_explorer = Some(previous);
+            }
+        }
+        self.sidebar = Some(next);
+        self.focus_sidebar(cx);
+    }
+
+    fn discard_expired_sidebar(&mut self, editor: &mut Editor) {
+        if let Some(sidebar) = &self.sidebar
+            && sidebar.expired()
+        {
+            editor.sidebar_open = false;
+            let width = sidebar.width;
+            self.sidebar = self.parked_explorer.take();
+            if let Some(explorer) = &mut self.sidebar {
+                explorer.width = width;
+            }
         }
     }
 
@@ -140,6 +173,7 @@ impl EditorView {
     }
 
     fn open_sidebar(&mut self, editor: &mut Editor) {
+        self.discard_expired_sidebar(editor);
         if self.sidebar.is_none() {
             match super::sidebar::Sidebar::new(editor) {
                 Ok(sidebar) => self.sidebar = Some(sidebar),
@@ -610,6 +644,7 @@ impl Component for EditorView {
     }
 
     fn update(&mut self, area: Rect, cx: &mut Context) {
+        self.discard_expired_sidebar(cx.editor);
         // Restore the explorer without moving focus out of the active pane.
         if cx.editor.sidebar_open && self.sidebar.is_none() {
             self.open_sidebar(cx.editor);
