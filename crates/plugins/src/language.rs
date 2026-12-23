@@ -24,6 +24,7 @@ pub enum DocumentFeatures {
 pub enum ProviderOutput {
     Formatted(String),
     Hover(Option<String>),
+    Completions(Vec<crate::CompletionItem>),
     Document(DocumentFeatures),
 }
 
@@ -116,6 +117,36 @@ impl Execution {
                     "invalid hover text"
                 );
                 Ok(ProviderOutput::Hover(text))
+            }
+            (K::Completions, Contribution::Completions(items)) => {
+                ensure!(items.len() <= 256, "too many plugin completions");
+                let mut bytes = 0;
+                for item in &items {
+                    let single_line = |s: &str| {
+                        !s.trim().is_empty()
+                            && !s.contains(char::is_control)
+                            && !s.contains(['\u{2028}', '\u{2029}'])
+                    };
+                    ensure!(
+                        single_line(&item.label)
+                            && item.label.len() <= 512
+                            && item
+                                .kind
+                                .as_deref()
+                                .is_none_or(|k| k.len() <= 64 && single_line(k))
+                            && item.insert_text.as_deref().is_none_or(single_line)
+                            && item.documentation.as_deref().is_none_or(|s| !s
+                                .chars()
+                                .any(|c| c.is_control() && !matches!(c, '\n' | '\t'))),
+                        "invalid plugin completion"
+                    );
+                    bytes += item.label.len()
+                        + item.kind.as_ref().map_or(0, String::len)
+                        + item.insert_text.as_ref().map_or(0, String::len)
+                        + item.documentation.as_ref().map_or(0, String::len);
+                    ensure!(bytes <= MAX_TEXT_BYTES, "plugin completions too large");
+                }
+                Ok(ProviderOutput::Completions(items))
             }
             (K::CodeLenses, Contribution::Lenses(mut items)) => {
                 let text = self.document_text()?;

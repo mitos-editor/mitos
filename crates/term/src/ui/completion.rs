@@ -39,12 +39,16 @@ impl menu::Item for CompletionItem {
                         .as_ref()
                         .is_some_and(|tags| tags.contains(&lsp::CompletionItemTag::DEPRECATED))
             }
-            CompletionItem::Path(_) | CompletionItem::Word(_) | CompletionItem::Snippet(_) => false,
+            CompletionItem::Plugin(..)
+            | CompletionItem::Path(_)
+            | CompletionItem::Word(_)
+            | CompletionItem::Snippet(_) => false,
         };
 
         let label = match self {
             CompletionItem::Lsp(LspCompletionItem { item, .. }) => item.label.as_str(),
-            CompletionItem::Path(TextCompletion { label, .. })
+            CompletionItem::Plugin(_, TextCompletion { label, .. })
+            | CompletionItem::Path(TextCompletion { label, .. })
             | CompletionItem::Word(TextCompletion { label, .. })
             | CompletionItem::Snippet(SnippetCompletion {
                 text: TextCompletion { label, .. },
@@ -105,7 +109,8 @@ impl menu::Item for CompletionItem {
                 }
                 None => "".into(),
             },
-            CompletionItem::Path(TextCompletion { kind, .. })
+            CompletionItem::Plugin(_, TextCompletion { kind, .. })
+            | CompletionItem::Path(TextCompletion { kind, .. })
             | CompletionItem::Word(TextCompletion { kind, .. })
             | CompletionItem::Snippet(SnippetCompletion {
                 text: TextCompletion { kind, .. },
@@ -437,7 +442,8 @@ impl Component for Completion {
                 }
                 None => return,
             },
-            CompletionItem::Path(option)
+            CompletionItem::Plugin(_, option)
+            | CompletionItem::Path(option)
             | CompletionItem::Word(option)
             | CompletionItem::Snippet(SnippetCompletion { text: option, .. }) => {
                 let Some(doc) = option.documentation.as_deref() else {
