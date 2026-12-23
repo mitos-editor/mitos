@@ -87,7 +87,7 @@ fn component_versions_are_checked_before_setup() -> anyhow::Result<()> {
     fn targeting(version: &[u8; 5]) -> Vec<u8> {
         let mut bytes = COMPONENT.to_vec();
         for (i, name) in COMPONENT.windows(6).enumerate() {
-            if name == b"@0.2.0" {
+            if name == b"@0.3.0" {
                 bytes[i + 1..i + 6].copy_from_slice(version);
             }
         }
@@ -96,8 +96,8 @@ fn component_versions_are_checked_before_setup() -> anyhow::Result<()> {
 
     let engine = crate::runtime::engine()?;
     let load = |version| crate::runtime::Runtime::compile(&engine, &targeting(version));
-    load(b"0.2.1")?;
-    for version in [b"0.0.1", b"0.1.0"] {
+    load(b"0.3.1")?;
+    for version in [b"0.0.1", b"0.1.0", b"0.2.0"] {
         let error = load(version)
             .expect_err("incompatible component")
             .to_string();

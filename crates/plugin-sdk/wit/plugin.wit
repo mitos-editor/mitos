@@ -1,4 +1,4 @@
-package mitos:plugin@0.2.0;
+package mitos:plugin@0.3.0;
 
 /// Register commands and hooks during `setup`.
 interface registry {
@@ -222,6 +222,9 @@ interface editor {
     /// Read the workspace root from a command, hook, or picker. Returns an error
     /// if the path cannot be represented as UTF-8.
     workspace-root: func() -> result<string, string>;
+
+    /// Request fresh links and text objects from this plugin after the command or hook succeeds.
+    refresh-providers: func() -> result<_, string>;
 
     /// Available once per command or document hook. Cannot be combined with edits or a selection change.
     /// Replace the findings from this command or hook after the callback succeeds. Pass an empty

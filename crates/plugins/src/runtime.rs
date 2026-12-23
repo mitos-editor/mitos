@@ -200,6 +200,10 @@ impl editor_bindings::Host for PluginState {
         self.executing()?.workspace_root().map_err(host_error)
     }
 
+    fn refresh_providers(&mut self) -> Result<(), String> {
+        self.executing()?.refresh_providers().map_err(host_error)
+    }
+
     fn set_decorations(
         &mut self,
         layer: u8,

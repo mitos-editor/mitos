@@ -62,6 +62,13 @@ impl PickerContext {
     }
 }
 
+impl_context!(CommandContext, DocumentContext, WorkspaceContext, WorkspaceOpenContext => {
+    /// Refresh this plugin's links and text objects after updating cached data.
+    pub fn refresh_providers(&self) -> Result {
+        editor::refresh_providers()
+    }
+});
+
 impl_context!(CommandContext, DocumentContext => {
     /// Read the selection or change it in a command.
     pub fn selection(&self) -> Selections<'_, Self> {

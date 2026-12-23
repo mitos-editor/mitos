@@ -251,7 +251,11 @@ the language server. Plugin formatters run on the text in memory.
 ## Language features
 
 Mitos requests hover text at the cursor. It refreshes document links and
-text objects when the document changes. Register each feature separately.
+text objects when the document changes. If a command or hook changes
+data used by these providers, call `ctx.refresh_providers()?`. For example,
+after reading the Git origin, refresh links so that `#42` opens the right
+repository without waiting for an edit. Mitos only runs your plugin's
+providers again. Register each feature separately.
 
 ```rust,ignore
 editor.hover("markdown", |ctx, position| {

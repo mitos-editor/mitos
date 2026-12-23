@@ -31,20 +31,22 @@ manifest-version = 1
 ```
 
 In `Cargo.toml`, keep `[package]` and replace the empty `[dependencies]`
-section with the following. This example uses the experimental 0.2 SDK
-from the Mitos repository.
+section with the following. Choose the [SDK](https://crates.io/crates/mitos-plugin)
+that matches the plugin API in `ms --health --summary`. For API 0.2 use
 
 ```toml
 [lib]
 crate-type = ["cdylib"]
 
 [dependencies]
-mitos-plugin = { git = "https://github.com/mitos-editor/mitos", rev = "8e29c5453120f778b652cbf9c48a6d6e4a6f0857" }
+mitos-plugin = "0.2"
 ```
 
-If [crates.io](https://crates.io/crates/mitos-plugin) has a release for
-your plugin API version, you can use it instead. For example, for API 0.2
-use `mitos-plugin = "0.2"` once it is published.
+If you built Mitos from source and its API has no published SDK yet, put
+`text-tools` next to the `mitos` checkout. Replace the `mitos-plugin` line
+with `mitos-plugin = { path = "../mitos/crates/plugin-sdk" }`.
+
+For other languages, use `wit/plugin.wit` from the same crate.
 
 ## Add a command
 
