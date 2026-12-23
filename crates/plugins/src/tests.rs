@@ -87,7 +87,7 @@ fn component_versions_are_checked_before_setup() -> anyhow::Result<()> {
     fn targeting(version: &[u8; 5]) -> Vec<u8> {
         let mut bytes = COMPONENT.to_vec();
         for (i, name) in COMPONENT.windows(6).enumerate() {
-            if name == b"@0.2.0" {
+            if name == b"@0.3.0" {
                 bytes[i + 1..i + 6].copy_from_slice(version);
             }
         }
@@ -96,8 +96,8 @@ fn component_versions_are_checked_before_setup() -> anyhow::Result<()> {
 
     let engine = crate::runtime::engine()?;
     let load = |version| crate::runtime::Runtime::compile(&engine, &targeting(version));
-    load(b"0.2.1")?;
-    for version in [b"0.0.1", b"0.1.0"] {
+    load(b"0.3.1")?;
+    for version in [b"0.0.1", b"0.1.0", b"0.2.0"] {
         let error = load(version)
             .expect_err("incompatible component")
             .to_string();
@@ -127,17 +127,62 @@ fn setup_caps_registration_text_across_commands_and_hooks() -> anyhow::Result<()
         action: None,
         language: None,
         filename: None,
+        inside: None,
         key: None,
         selection: false,
     })?;
     let error = registrations
         .register_hook(api::Hook {
+            files: None,
             name: "opened".into(),
             events: vec![api::Event::DocumentOpen],
             language: Some("y".repeat(32 * 1024)),
         })
         .unwrap_err();
     assert!(error.to_string().contains("exceed"), "{error}");
+    Ok(())
+}
+
+#[test]
+fn file_diagnostics_keep_the_reporting_tools_directory() -> anyhow::Result<()> {
+    use crate::{context::Execution, runtime::editor_bindings as api, WorkingDirectory};
+
+    let mut ctx = context("");
+    ctx.workspace_trusted = true;
+    ctx.run_process = Box::new(|_, _, _| {
+        Ok(crate::ProcessOutput {
+            exit_code: Some(0),
+            stdout: String::new(),
+            stderr: String::new(),
+        })
+    });
+    let mut execution = Execution::new(ctx, Callback::Command);
+    let options = |directory| crate::ProcessOptions {
+        directory,
+        stdin: None,
+        stdout: crate::OutputMode::Discard,
+        stderr: crate::OutputMode::Discard,
+    };
+    execution.run_process("check".into(), vec![], options(WorkingDirectory::Workspace))?;
+    execution.set_diagnostics(vec![api::Diagnostic {
+        location: api::Location::File(api::FilePosition {
+            file: "main.rs".into(),
+            line: 1,
+            column: None,
+        }),
+        severity: api::Severity::Warning,
+        message: "problem".into(),
+    }])?;
+    execution.run_process("summary".into(), vec![], options(WorkingDirectory::Current))?;
+    assert!(matches!(
+        execution.finish().document,
+        Some(crate::DocumentEffect::Diagnostics(
+            crate::DiagnosticUpdate::Files {
+                directory: WorkingDirectory::Workspace,
+                ..
+            }
+        ))
+    ));
     Ok(())
 }
 
@@ -495,6 +540,15 @@ fn tool_command_requests_a_process_at_runtime() -> anyhow::Result<()> {
         let mut context = context("");
         struct Syntax;
         impl crate::SyntaxProvider for Syntax {
+            fn nodes(
+                &self,
+                _: editor_core::RopeSlice<'_>,
+                _: &str,
+                _: std::ops::Range<usize>,
+            ) -> anyhow::Result<Vec<crate::SyntaxNode>> {
+                Ok(vec![])
+            }
+
             fn syntax_path(
                 &self,
                 _: editor_core::RopeSlice<'_>,
@@ -519,6 +573,7 @@ fn tool_command_requests_a_process_at_runtime() -> anyhow::Result<()> {
             }
         }
         context.document.as_mut().unwrap().syntax = Some(Box::new(Syntax));
+        context.workspace_trusted = true;
         context.run_process = Box::new(move |program, args, options| {
             assert_eq!(program, "go");
             assert_eq!(args, ["test", "-run=^TestOne$"]);
@@ -609,6 +664,7 @@ fn document_effects_exclude_each_other_in_either_order() -> anyhow::Result<()> {
 
     let mut picker = context("");
     picker.document = None;
+    picker.workspace_trusted = true;
     picker.run_process = Box::new(|_, _, _| {
         Ok(crate::ProcessOutput {
             stdout: String::new(),
@@ -622,6 +678,8 @@ fn document_effects_exclude_each_other_in_either_order() -> anyhow::Result<()> {
         "check".into(),
         vec![],
         crate::ProcessOptions {
+            directory: crate::WorkingDirectory::Current,
+            stdin: None,
             stdout: crate::OutputMode::Capture,
             stderr: crate::OutputMode::Capture,
         },
@@ -844,6 +902,7 @@ fn language_providers_run_independently_and_expire_on_reload() -> anyhow::Result
             };
             let hover = request(ProviderKind::Hover, Some(2));
             let links = request(ProviderKind::Links, None);
+            let lenses = request(ProviderKind::CodeLenses, None);
             let stale = request(ProviderKind::Hover, Some(2));
             assert!(
                 matches!(hover.run().await?, ProviderOutput::Hover(Some(text)) if text == "example 2")
@@ -851,6 +910,11 @@ fn language_providers_run_independently_and_expire_on_reload() -> anyhow::Result
             assert!(
                 matches!(links.run().await?, ProviderOutput::Document(crate::DocumentFeatures::Links(rows)) if rows.is_empty())
             );
+            let name = lenses.name.clone();
+            assert!(matches!(lenses.run().await?, ProviderOutput::Document(crate::DocumentFeatures::Lenses(rows)) if rows[0].command == "lang.ask"));
+            std::sync::Arc::make_mut(&mut plugins.commands).remove("lang.ask");
+            let missing = plugins.request_provider(&name, context("abc"), None).unwrap();
+            assert!(missing.run().await.is_err());
             plugins.replace_package(plugins.package_loader()?.installed(root.path(), "lang")?);
             assert!(stale.run().await.is_err());
             Ok(())
@@ -870,6 +934,8 @@ fn queries_stay_read_only_even_with_a_selection() {
             "test".into(),
             vec![],
             crate::ProcessOptions {
+                directory: crate::WorkingDirectory::Current,
+                stdin: None,
                 stdout: crate::OutputMode::Discard,
                 stderr: crate::OutputMode::Discard,
             }

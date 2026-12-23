@@ -31,6 +31,7 @@ pub use picker::PluginPicker;
 #[derive(Default)]
 pub(crate) struct State {
     registry: Plugins,
+    statusline: BTreeMap<String, (PathBuf, String)>,
     provider_tasks: std::sync::Arc<()>,
     events: events::PendingEvents,
     background: background::BackgroundJobs,
@@ -87,6 +88,14 @@ impl Editor {
         self.plugins.registry.hooks()
     }
 
+    /// Labels contributed by plugins in the displayed workspace, ordered by package.
+    pub fn plugin_statusline<'a>(&'a self, workspace: &'a Path) -> impl Iterator<Item = &'a str> {
+        self.plugins
+            .statusline
+            .values()
+            .filter_map(move |(root, label)| (root == workspace).then_some(label.as_str()))
+    }
+
     /// Get a loader that can prepare packages off the editor thread before replacement.
     pub fn plugin_package_loader(&self) -> Result<plugins::PackageLoader> {
         self.plugins.registry.package_loader()
@@ -128,6 +137,7 @@ impl Editor {
     /// Replace a validated package, clearing its old jobs and findings before queueing workspace hooks.
     pub fn set_plugin_package(&mut self, package: plugins::PreparedPackage) {
         let id = package.id().to_owned();
+        self.plugins.statusline.remove(&id);
         self.plugins.events.remove_package(&id);
         self.plugins.background.remove_package(&id);
         if self
@@ -159,6 +169,7 @@ impl Editor {
         self.plugins.background.clear();
         self.plugins.picker = None;
         self.plugins.jobs.clear();
+        self.plugins.statusline.clear();
         self.clear_plugin_diagnostics(None);
         for doc in self.documents_mut() {
             doc.plugin_decorations.clear();
@@ -171,10 +182,14 @@ impl Editor {
 
     /// Invalidate old workspace hook results and cancel their background jobs.
     /// Queue fresh hooks under the current workspace and trust policy.
-    fn restart_workspace_plugin_hooks(&mut self) {
+    fn restart_workspace_plugin_hooks(&mut self, previous: Option<PathBuf>) {
         self.plugins.events.reset_workspace();
         self.plugins.background.clear();
         self.plugins.picker = None;
+        self.plugins.statusline.clear();
+        if let Some(previous) = previous {
+            self.queue_workspace_event(plugins::PluginEvent::WorkspaceClose, None, Some(previous));
+        }
         self.queue_workspace_plugin_hooks(None);
     }
 
@@ -198,14 +213,8 @@ impl Editor {
             .then(|| self.workspace.root().to_path_buf());
         self.workspace = workspace;
         self.plugins.refresh_trust(&self.workspace_trust);
-        if let Some(previous) = previous {
-            self.plugins.events.reset_workspace();
-            self.plugins.background.clear();
-            self.plugins.picker = None;
-            self.queue_workspace_event(plugins::PluginEvent::WorkspaceClose, None, Some(previous));
-            self.queue_workspace_plugin_hooks(None);
-        } else if was_trusted != self.workspace_plugins_trusted() {
-            self.restart_workspace_plugin_hooks();
+        if previous.is_some() || was_trusted != self.workspace_plugins_trusted() {
+            self.restart_workspace_plugin_hooks(previous);
         }
     }
 
@@ -213,7 +222,7 @@ impl Editor {
     pub(crate) fn plugin_workspace_trust_changed(&mut self, workspace: &Path, was_trusted: bool) {
         self.plugins.refresh_trust(&self.workspace_trust);
         if self.workspace.root() == workspace && was_trusted != self.workspace_plugins_trusted() {
-            self.restart_workspace_plugin_hooks();
+            self.restart_workspace_plugin_hooks(None);
         }
     }
 
@@ -222,5 +231,23 @@ impl Editor {
         std::sync::Arc::strong_count(&self.plugins.provider_tasks) > 1
             || self.plugins.registry.is_running()
             || !self.plugins.events.is_empty()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[tokio::test]
+    async fn explicit_trust_changes_clear_workspace_labels() {
+        let (mut editor, _root) = crate::editor::tests::editor("#[|a]#");
+        let workspace = editor.workspace.root().to_owned();
+        editor
+            .plugins
+            .statusline
+            .insert("tests".into(), (workspace.clone(), "passed".into()));
+        let trusted = editor.workspace_plugins_trusted();
+        editor.plugin_workspace_trust_changed(&workspace, trusted);
+        assert_eq!(editor.plugin_statusline(&workspace).next(), Some("passed"));
+        editor.plugin_workspace_trust_changed(&workspace, !trusted);
+        assert_eq!(editor.plugin_statusline(&workspace).next(), None);
     }
 }

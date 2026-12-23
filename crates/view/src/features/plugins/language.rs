@@ -26,6 +26,18 @@ impl Languages {
 }
 
 impl Document {
+    /// Commands are qualified by the plugin that provided the lens.
+    pub fn plugin_code_lenses(&self) -> impl Iterator<Item = &plugins::CodeLens> {
+        self.plugin_features
+            .providers
+            .values()
+            .filter_map(|features| match features {
+                DocumentFeatures::Lenses(items) => Some(items),
+                _ => None,
+            })
+            .flatten()
+    }
+
     pub(crate) fn plugin_links(&self) -> impl Iterator<Item = &(plugins::TextRange, stdx::Url)> {
         self.plugin_features
             .providers
@@ -103,7 +115,7 @@ impl Editor {
                         text: text.clone(),
                         selection: None,
                         mode: None,
-                        syntax: None,
+                        syntax: doc.plugin_syntax(),
                         language: Some(language.into()),
                         modified: doc.is_modified(),
                         binary: false,
@@ -154,16 +166,28 @@ impl Editor {
     }
 
     /// Recompute independent document snapshots. Moving the cursor does not cancel them.
-    pub(super) fn refresh_plugin_providers(&mut self, id: DocumentId, package: Option<&str>) {
+    pub(in crate::features) fn refresh_plugin_providers(
+        &mut self,
+        id: DocumentId,
+        package: Option<&str>,
+    ) {
         if self.plugin_providers().is_empty() {
             return;
         }
-        let Some(doc) = self.document(id) else { return };
+        // An unsuccessful refresh must not leave the previous links active.
+        let Some(doc) = self.document_mut(id) else {
+            return;
+        };
+        match package {
+            Some(id) => doc.plugin_features.remove(id),
+            None => doc.plugin_features.clear(),
+        }
+        let doc = self.document(id).unwrap();
         let version = doc.version();
         let requests = self.language_requests(
             doc,
             doc.text(),
-            |kind| matches!(kind, Kind::Links | Kind::TextObjects),
+            |kind| matches!(kind, Kind::Links | Kind::TextObjects | Kind::CodeLenses),
             None,
             package,
         );

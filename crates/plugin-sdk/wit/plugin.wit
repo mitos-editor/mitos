@@ -1,4 +1,4 @@
-package mitos:plugin@0.2.0;
+package mitos:plugin@0.3.0;
 
 /// Register commands and hooks during `setup`.
 interface registry {
@@ -27,6 +27,7 @@ interface registry {
         aliases: list<string>,
         language: option<string>,
         filename: option<string>,
+        inside: option<string>,
         selection: bool,
         key: option<string>,
         action: option<string>,
@@ -37,7 +38,7 @@ interface registry {
 
     /// Each provider has a private slot within this plugin.
     enum provider-kind {
-        formatter, hover, links, text-objects,
+        formatter, hover, links, text-objects, code-lenses,
     }
     register-provider: func(slot: u32, language: string, kind: provider-kind);
 
@@ -45,7 +46,7 @@ interface registry {
     enum event {
         document-open, post-save, workspace-open, document-change, document-close,
         focus-gained, focus-lost, selection-change, mode-change, workspace-close,
-        config-change, idle,
+        config-change, idle, files-changed,
     }
 
     /// A named callback that runs for one or more events.
@@ -56,6 +57,8 @@ interface registry {
         events: list<event>,
         /// Only deliver document events for this language. Omit for all languages.
         language: option<string>,
+        /// Required only for files-changed. A workspace-relative glob.
+        files: option<string>,
     }
 
     register-hook: func(spec: hook);
@@ -223,6 +226,11 @@ interface editor {
     /// if the path cannot be represented as UTF-8.
     workspace-root: func() -> result<string, string>;
 
+    /// Request fresh links, text objects and code lenses from this plugin after the command or hook succeeds.
+    refresh-providers: func() -> result<_, string>;
+    /// Set this plugin's workspace status line label (up to 128 bytes). Empty clears it.
+    set-statusline: func(text: string) -> result<_, string>;
+
     /// Available once per command or document hook. Cannot be combined with edits or a selection change.
     /// Replace the findings from this command or hook after the callback succeeds. Pass an empty
     /// list to clear its findings. Mitos accepts up to 256 findings, all using document ranges or
@@ -230,6 +238,10 @@ interface editor {
     /// or `process.run-with-options`. Mitos checks that the saved files still match
     /// the versions the tool ran against.
     set-diagnostics: func(findings: list<diagnostic>) -> result<_, string>;
+
+    /// Replace a shared diagnostic group instead of the current command's findings.
+    /// Groups 0 through 15 belong to this plugin. The same limits as set-diagnostics apply.
+    set-group-diagnostics: func(group: u8, findings: list<diagnostic>) -> result<_, string>;
 }
 
 /// Run tools through Mitos in workspaces trusted for plugin processes.
@@ -265,11 +277,24 @@ interface process {
         discard,
     }
 
-    /// Capture or discard each stream independently.
+    /// Current uses the saved file's directory, or the workspace for a picker or workspace hook.
+    enum working-directory { current, workspace }
+
+    /// Input is limited to 256 KiB. Only an explicit input allows unsaved edits.
     record process-options {
+        stdin: option<string>,
+        directory: working-directory,
         stdout: output-mode,
         stderr: output-mode,
     }
+
+    /// Check for an executable on PATH without starting it. Requires workspace trust.
+    executable-exists: func(name: string) -> result<bool, string>;
+
+    /// Create a private file for this callback. Mitos removes it when the callback ends.
+    temporary-file: func() -> result<string, string>;
+    /// Read up to 256 KiB of UTF-8 from a file created by this callback.
+    read-temporary-file: func(path: string) -> result<string, string>;
 
     /// Run an executable on `PATH`. Pass its name as the first item, followed by its arguments.
     /// During a command or document hook, the tool runs from the saved, unmodified file's
@@ -312,6 +337,8 @@ interface syntax {
     /// Up to 64 named nodes at a character offset, innermost first. Returns an empty list
     /// without a syntax tree. Available during a command.
     syntax-path: func(offset: u32) -> result<list<syntax-node>, string>;
+    /// Find named nodes of one kind contained in a character range. Up to 1024 matches.
+    nodes: func(kind: string, span: range) -> result<list<syntax-node>, string>;
 }
 
 /// Open a picker after a command succeeds.
@@ -368,6 +395,8 @@ interface ui {
         open-url(string),
         /// Open an existing file in the current workspace, respecting the chosen split.
         open-file(file-target),
+        /// Copy a single line to the system clipboard when the user chooses the action.
+        copy(string),
     }
 
     /// Return all row metadata together. Only request another page if more rows exist.
@@ -413,6 +442,9 @@ interface callbacks {
     use editor.{range, position};
 
     record document-link { span: range, url: string }
+    /// Show a label at a character offset. Use a command registered by this plugin
+    /// that can run without arguments.
+    record code-lens { offset: u32, title: string, command: string }
     record text-object { inner: range, outer: range }
 
     /// Return only the result for this provider.
@@ -420,6 +452,7 @@ interface callbacks {
         formatted(string),
         hover(option<string>),
         links(list<document-link>),
+        lenses(list<code-lens>),
         objects(tuple<char, list<text-object>>),
     }
     /// Only hover receives a cursor position. Other providers read the document.

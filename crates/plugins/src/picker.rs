@@ -233,7 +233,9 @@ pub(super) fn validate_spec(spec: &PickerSpec) -> Result<()> {
 
 fn validate_action(action: &PickerAction) -> Result<usize> {
     let field = match action {
-        PickerAction::Message(text) | PickerAction::OpenUrl(text) => text,
+        PickerAction::Message(text) | PickerAction::OpenUrl(text) | PickerAction::Copy(text) => {
+            text
+        }
         PickerAction::OpenFile(target) => {
             ensure!(
                 target.line != Some(0)

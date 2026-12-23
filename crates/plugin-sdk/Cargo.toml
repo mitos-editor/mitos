@@ -1,7 +1,7 @@
 [package]
 name = "mitos-plugin"
 description = "Rust SDK for Mitos WebAssembly plugins"
-version = "0.2.0"
+version = "0.3.0"
 include = ["src/**", "wit/**", "README.md"]
 edition.workspace = true
 license.workspace = true
@@ -11,4 +11,4 @@ repository.workspace = true
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
-wit-bindgen = { version = "0.62", default-features = false, features = ["macros", "realloc", "std"] }
+wit-bindgen = { version = "0.64", default-features = false, features = ["macros", "realloc", "std"] }

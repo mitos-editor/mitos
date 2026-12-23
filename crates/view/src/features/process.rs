@@ -73,7 +73,7 @@ pub(crate) async fn limited_output(
     command: Command,
     limits: OutputLimits,
 ) -> anyhow::Result<Output> {
-    output_with_stream(command, limits, None).await
+    output_with_stream(command, limits, None, None).await
 }
 
 pub(crate) enum OutputChunk {
@@ -85,6 +85,7 @@ pub(crate) async fn output_with_stream(
     mut command: Command,
     limits: OutputLimits,
     stream: Option<tokio::sync::mpsc::Sender<OutputChunk>>,
+    input: Option<String>,
 ) -> anyhow::Result<Output> {
     let stdio = |limit: Option<u64>| {
         if limit.is_some() {
@@ -95,13 +96,18 @@ pub(crate) async fn output_with_stream(
     };
     command
         .kill_on_drop(true)
-        .stdin(Stdio::null())
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(stdio(limits.stdout))
         .stderr(stdio(limits.stderr));
     let mut child = command.spawn().map_err(Error::Spawn)?;
     let stdout = child.stdout.take().zip(limits.stdout);
     let stderr = child.stderr.take().zip(limits.stderr);
-    let (status, stdout, stderr) = tokio::try_join!(
+    let stdin = child.stdin.take();
+    let (status, stdout, stderr, ()) = tokio::try_join!(
         async {
             child
                 .wait()
@@ -110,6 +116,16 @@ pub(crate) async fn output_with_stream(
         },
         read_limited(stdout, stream.as_ref(), OutputChunk::Stdout),
         read_limited(stderr, stream.as_ref(), OutputChunk::Stderr),
+        async move {
+            use tokio::io::AsyncWriteExt as _;
+            if let (Some(mut pipe), Some(data)) = (stdin, input)
+                && let Err(error) = pipe.write_all(data.as_bytes()).await
+                && error.kind() != io::ErrorKind::BrokenPipe
+            {
+                return Err(anyhow::Error::from(error));
+            }
+            Ok(())
+        },
     )?;
     Ok(Output {
         status,
