@@ -118,8 +118,9 @@ impl Command {
 }
 
 /// The subscriptions for a hook named in [`Hooks`].
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone)]
 pub struct Hook {
+    pub files: Option<globset::GlobMatcher>,
     pub events: Vec<PluginEvent>,
     pub language: Option<String>,
 }

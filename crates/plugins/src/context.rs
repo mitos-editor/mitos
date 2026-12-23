@@ -578,6 +578,7 @@ impl Execution {
                     | Callback::Hook(
                         PluginEvent::DocumentClose
                             | PluginEvent::ConfigChange
+                            | PluginEvent::FilesChanged
                             | PluginEvent::WorkspaceClose
                     )
             ),

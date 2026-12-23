@@ -46,7 +46,7 @@ interface registry {
     enum event {
         document-open, post-save, workspace-open, document-change, document-close,
         focus-gained, focus-lost, selection-change, mode-change, workspace-close,
-        config-change, idle,
+        config-change, idle, files-changed,
     }
 
     /// A named callback that runs for one or more events.
@@ -57,6 +57,8 @@ interface registry {
         events: list<event>,
         /// Only deliver document events for this language. Omit for all languages.
         language: option<string>,
+        /// Required only for files-changed. A workspace-relative glob.
+        files: option<string>,
     }
 
     register-hook: func(spec: hook);

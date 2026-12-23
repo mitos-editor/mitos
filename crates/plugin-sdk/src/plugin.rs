@@ -93,6 +93,7 @@ impl Plugin {
         let events = events.into().0.into_iter().map(Into::into).collect();
         self.hooks.push((
             Hook(registry::Hook {
+                files: None,
                 name: String::new(),
                 events,
                 language: None,
@@ -125,6 +126,24 @@ impl Plugin {
         self.workspace_listener(name, registry::Event::WorkspaceClose, handler);
     }
 
+    /// Run once per matching file-watcher batch in a trusted workspace.
+    pub fn on_files_changed(
+        &mut self,
+        name: &str,
+        pattern: &str,
+        mut handler: impl FnMut(&WorkspaceContext) -> Result + 'static,
+    ) {
+        self.hooks.push((
+            Hook(registry::Hook {
+                name: name.into(),
+                events: vec![registry::Event::FilesChanged],
+                language: None,
+                files: Some(pattern.into()),
+            }),
+            Box::new(move |_| handler(&WorkspaceContext)),
+        ));
+    }
+
     /// Run after the editor applies new settings.
     pub fn on_config_change(
         &mut self,
@@ -142,6 +161,7 @@ impl Plugin {
     ) {
         self.hooks.push((
             Hook(registry::Hook {
+                files: None,
                 name: name.into(),
                 events: vec![event],
                 language: None,

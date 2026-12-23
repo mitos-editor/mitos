@@ -133,6 +133,7 @@ fn setup_caps_registration_text_across_commands_and_hooks() -> anyhow::Result<()
     })?;
     let error = registrations
         .register_hook(api::Hook {
+            files: None,
             name: "opened".into(),
             events: vec![api::Event::DocumentOpen],
             language: Some("y".repeat(32 * 1024)),

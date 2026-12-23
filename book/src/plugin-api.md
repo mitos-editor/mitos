@@ -238,6 +238,17 @@ busy. Document hooks can read the focused selection. A `DocumentClose`
 hook can still read the final text. Use `on_config_change` to refresh
 settings and `on_workspace_close` when switching to another workspace.
 
+In trusted workspaces, use `editor.on_files_changed` to react to files
+that match a workspace-relative glob. The hook runs once per matching batch
+from Mitos's file watcher. The editor's ignore rules still apply.
+
+```rust,ignore
+editor.on_files_changed("manifest", "**/Cargo.toml", |ctx| {
+    ctx.storage().session().remove("packages")?;
+    ctx.refresh_providers()
+});
+```
+
 ## Show progress and status
 
 While a job runs, call `ctx.process().progress_count("Tests", done, Some(total))?`.
