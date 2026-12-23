@@ -16,6 +16,7 @@ Features live with the state they change; frontends adapt input and present resu
 | `view` | Documents, views, editor operations, configuration application, and feature coordination |
 | `theme` | Theme interpretation, palette resolution, icons, and style lookup |
 | `term` | Application composition, configuration loading, terminal input, commands, and interactive UI |
+| `remote` | Local editor request and response types, framing, and per-user connections |
 | `pane-layout` | Stable pane keys, split topology, geometry, and directional navigation |
 | `ui-core` | Shared geometry, input, typed keymap lookup, styles, and screen-buffer writes |
 | `tui` | Terminal backends, capability handling, and Ratatui integration |
@@ -62,6 +63,12 @@ in `ui-core`. Terminal parsing policy retains command labels and macro restricti
 component policy retains `no_op` and `unbound` actions. Action definitions, defaults,
 configuration composition, and execution belong to `term`. Buffer picker
 item actions call editor lifecycle operations from `term::commands::buffers`.
+
+The optional local listener belongs to one application. `remote` has no editor
+state. `term::remote` queues each operation on that application's `JobSender`.
+Read requests return owned snapshots without scheduling a redraw. File opens
+use the same bounded background reader as `:open` and check the original view
+binding before committing the load. A dropped reply receiver cancels queued work.
 Editor mode keymaps and their menu and binding labels also belong to `term`,
 where static commands, typable commands, and macros are resolved and executed.
 They reuse input types from `ui-core`; `command-line` only parses command arguments.
