@@ -61,6 +61,10 @@ tag = "red213"
 "ui.cursorline.secondary" = { bg = "blue46" }
 "ui.cursorcolumn.primary" = { bg = "blue46" }
 "ui.cursorcolumn.secondary" = { bg = "blue46" }
+"ui.diagnostic.inline.hint" = { fg = "green156" }
+"ui.diagnostic.inline.info" = { fg = "blue247" }
+"ui.diagnostic.inline.warning" = { fg = "red194" }
+"ui.diagnostic.inline.error" = { fg = "red214" }
 
 warning = "red194"
 error = "red214"
