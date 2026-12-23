@@ -28,6 +28,7 @@ pub mod health;
 pub mod job;
 pub mod keymap;
 pub mod logging;
+pub mod remote;
 mod smooth_scroll;
 pub mod ui;
 
