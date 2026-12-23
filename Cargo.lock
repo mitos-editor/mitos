@@ -3798,7 +3798,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "toml",
- "wasmparser 0.263.0",
+ "wasmparser 0.264.0",
  "wasmtime",
  "wit-component 0.263.0",
  "wit-parser 0.263.0",
