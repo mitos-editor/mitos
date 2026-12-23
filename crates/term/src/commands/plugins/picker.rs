@@ -357,6 +357,12 @@ fn apply(
         }
         match selection {
             Ok(Some(PickerAction::Message(message))) => cx.editor.set_status(message),
+            Ok(Some(PickerAction::Copy(text))) => {
+                match cx.editor.registers.write('+', vec![text]) {
+                    Ok(()) => cx.editor.set_status("Copied to clipboard"),
+                    Err(error) => cx.editor.set_error(|| error.to_string()),
+                }
+            }
             Ok(Some(PickerAction::OpenUrl(value))) => match plugins::web_url(&value) {
                 Some(url) => cx.jobs.callback(crate::open_external_url_callback(url)),
                 None => cx
