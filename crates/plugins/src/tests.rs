@@ -142,6 +142,49 @@ fn setup_caps_registration_text_across_commands_and_hooks() -> anyhow::Result<()
 }
 
 #[test]
+fn file_diagnostics_keep_the_reporting_tools_directory() -> anyhow::Result<()> {
+    use crate::{context::Execution, runtime::editor_bindings as api, WorkingDirectory};
+
+    let mut ctx = context("");
+    ctx.workspace_trusted = true;
+    ctx.run_process = Box::new(|_, _, _| {
+        Ok(crate::ProcessOutput {
+            exit_code: Some(0),
+            stdout: String::new(),
+            stderr: String::new(),
+        })
+    });
+    let mut execution = Execution::new(ctx, Callback::Command);
+    let options = |directory| crate::ProcessOptions {
+        directory,
+        stdin: None,
+        stdout: crate::OutputMode::Discard,
+        stderr: crate::OutputMode::Discard,
+    };
+    execution.run_process("check".into(), vec![], options(WorkingDirectory::Workspace))?;
+    execution.set_diagnostics(vec![api::Diagnostic {
+        location: api::Location::File(api::FilePosition {
+            file: "main.rs".into(),
+            line: 1,
+            column: None,
+        }),
+        severity: api::Severity::Warning,
+        message: "problem".into(),
+    }])?;
+    execution.run_process("summary".into(), vec![], options(WorkingDirectory::Current))?;
+    assert!(matches!(
+        execution.finish().document,
+        Some(crate::DocumentEffect::Diagnostics(
+            crate::DiagnosticUpdate::Files {
+                directory: WorkingDirectory::Workspace,
+                ..
+            }
+        ))
+    ));
+    Ok(())
+}
+
+#[test]
 fn invalid_diagnostic_batch_stages_nothing() -> anyhow::Result<()> {
     use super::{
         context::Execution,
@@ -519,6 +562,7 @@ fn tool_command_requests_a_process_at_runtime() -> anyhow::Result<()> {
             }
         }
         context.document.as_mut().unwrap().syntax = Some(Box::new(Syntax));
+        context.workspace_trusted = true;
         context.run_process = Box::new(move |program, args, options| {
             assert_eq!(program, "go");
             assert_eq!(args, ["test", "-run=^TestOne$"]);
@@ -609,6 +653,7 @@ fn document_effects_exclude_each_other_in_either_order() -> anyhow::Result<()> {
 
     let mut picker = context("");
     picker.document = None;
+    picker.workspace_trusted = true;
     picker.run_process = Box::new(|_, _, _| {
         Ok(crate::ProcessOutput {
             stdout: String::new(),
@@ -622,6 +667,8 @@ fn document_effects_exclude_each_other_in_either_order() -> anyhow::Result<()> {
         "check".into(),
         vec![],
         crate::ProcessOptions {
+            directory: crate::WorkingDirectory::Current,
+            stdin: None,
             stdout: crate::OutputMode::Capture,
             stderr: crate::OutputMode::Capture,
         },
@@ -870,6 +917,8 @@ fn queries_stay_read_only_even_with_a_selection() {
             "test".into(),
             vec![],
             crate::ProcessOptions {
+                directory: crate::WorkingDirectory::Current,
+                stdin: None,
                 stdout: crate::OutputMode::Discard,
                 stderr: crate::OutputMode::Discard,
             }

@@ -1,12 +1,14 @@
 use crate::{
     __private::bindings::mitos::plugin::process, CommandContext, Result, WorkspaceOpenContext,
 };
-pub use process::{JobEvent, OutputMode, ProcessOptions, ProcessOutput};
+pub use process::{JobEvent, OutputMode, ProcessOptions, ProcessOutput, WorkingDirectory};
 
 impl Default for ProcessOptions {
     /// Capture both output streams.
     fn default() -> Self {
         Self {
+            stdin: None,
+            directory: WorkingDirectory::Current,
             stdout: OutputMode::Capture,
             stderr: OutputMode::Capture,
         }
@@ -66,10 +68,35 @@ pub trait CanRun {}
 impl CanRun for crate::CommandContext {}
 
 impl CanRun for crate::PickerContext {}
+impl CanRun for WorkspaceOpenContext {}
+
+/// A tool output file that Mitos removes when the current callback ends.
+pub struct TemporaryFile(String);
+
+impl TemporaryFile {
+    pub fn path(&self) -> &str {
+        &self.0
+    }
+
+    /// Read up to 256 KiB from the original file.
+    pub fn read(&self) -> Result<String> {
+        process::read_temporary_file(&self.0)
+    }
+}
 
 impl CanRun for crate::DocumentContext {}
 
 impl<C: CanRun> Process<'_, C> {
+    /// Check for a tool on PATH in a trusted workspace.
+    pub fn executable_exists(&self, name: &str) -> Result<bool> {
+        process::executable_exists(name)
+    }
+
+    /// Create a file for a tool that requires an output path.
+    pub fn temporary_file(&self) -> Result<TemporaryFile> {
+        process::temporary_file().map(TemporaryFile)
+    }
+
     /// Run a program in a trusted workspace. Picker callbacks run from the workspace root.
     /// Commands and document hooks run from the saved file's directory. Both output streams
     /// are captured, up to 512 KiB per stream.
@@ -85,6 +112,6 @@ impl<C: CanRun> Process<'_, C> {
         options: ProcessOptions,
     ) -> Result<ProcessOutput> {
         let argv: Vec<_> = argv.iter().map(|arg| arg.as_ref().to_owned()).collect();
-        process::run_with_options(&argv, options)
+        process::run_with_options(&argv, &options)
     }
 }

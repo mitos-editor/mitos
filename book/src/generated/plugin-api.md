@@ -1032,6 +1032,57 @@ progress: func(message: string) -> result<_, string>;
 <details class="plugin-api-entry">
 <summary>
 
+### `process.executable-exists` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Check for an executable on PATH without starting it. Requires workspace trust.
+
+```wit
+executable-exists: func(name: string) -> result<bool, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `process.temporary-file` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Create a private file for this callback. Mitos removes it when the callback ends.
+
+```wit
+temporary-file: func() -> result<string, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `process.read-temporary-file` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Read up to 256 KiB of UTF-8 from a file created by this callback.
+
+```wit
+read-temporary-file: func(path: string) -> result<string, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `process.run` {.plugin-api-symbol}
 
 </summary>
@@ -1163,15 +1214,37 @@ enum output-mode {
 <details class="plugin-api-entry">
 <summary>
 
+### `process.working-directory` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Current uses the saved file's directory, or the workspace for a picker or workspace hook.
+
+```wit
+enum working-directory {
+  current,
+  workspace,
+}
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `process.process-options` {.plugin-api-symbol}
 
 </summary>
 <div class="plugin-api-description">
 
-Capture or discard each stream independently.
+Input is limited to 256 KiB. Only an explicit input allows unsaved edits.
 
 ```wit
 record process-options {
+  stdin: option<string>,
+  directory: working-directory,
   stdout: output-mode,
   stderr: output-mode,
 }
