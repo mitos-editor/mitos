@@ -3,36 +3,56 @@ use ratatui::buffer::{Buffer, Cell, CellDiffOption, CellWidth};
 use ratatui::style::Modifier;
 use ui_core::hyperlinks::HyperlinkBuffer;
 
-/// OSC 9 overlaps with terminal notifications. Only send progress to known
-/// implementations, and avoid sending it through unverified multiplexer paths.
-pub(super) fn supports_progress() -> bool {
-    let program = std::env::var("TERM_PROGRAM").ok();
-    let term = std::env::var("TERM").unwrap_or_default();
-    if std::env::var_os("TMUX").is_some()
-        || std::env::var_os("ZELLIJ").is_some()
-        || term.starts_with("screen")
-        || term.starts_with("tmux")
-    {
-        return false;
-    }
-    matches!(
-        program.as_deref(),
-        Some("ghostty" | "kitty" | "Windows_Terminal")
-    ) || matches!(term.as_str(), "xterm-kitty" | "xterm-ghostty")
-        || (cfg!(windows)
-            && (std::env::var_os("WT_SESSION").is_some()
-                || std::env::var_os("ConEmuPID").is_some()))
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Progress {
+    Osc9,
+    ProgramStatus,
 }
 
-pub(super) fn terminal_progress(
-    writer: &mut impl std::io::Write,
-    running: bool,
-) -> std::io::Result<()> {
-    writer.write_all(if running {
-        b"\x1b]9;4;3;0\x1b\\"
-    } else {
-        b"\x1b]9;4;0;0\x1b\\"
-    })
+impl Progress {
+    pub fn detect() -> Option<Self> {
+        Self::for_terminal(
+            std::env::var("TERM_PROGRAM").ok().as_deref(),
+            &std::env::var("TERM").unwrap_or_default(),
+            std::env::var_os("TMUX").is_some() || std::env::var_os("ZELLIJ").is_some(),
+            cfg!(windows)
+                && (std::env::var_os("WT_SESSION").is_some()
+                    || std::env::var_os("ConEmuPID").is_some()),
+        )
+    }
+
+    // OSC 9 overlaps with terminal notifications. Send progress only to known
+    // implementations, and avoid unverified multiplexer paths for both protocols.
+    fn for_terminal(
+        program: Option<&str>,
+        term: &str,
+        nested: bool,
+        windows: bool,
+    ) -> Option<Self> {
+        if nested || term.starts_with("screen") || term.starts_with("tmux") {
+            None
+        } else if program == Some("rex") {
+            Some(Self::ProgramStatus)
+        } else if matches!(program, Some("ghostty" | "kitty" | "Windows_Terminal"))
+            || matches!(term, "xterm-kitty" | "xterm-ghostty")
+            || windows
+        {
+            Some(Self::Osc9)
+        } else {
+            None
+        }
+    }
+
+    pub fn report(self, writer: &mut impl std::io::Write, running: bool) -> std::io::Result<()> {
+        writer.write_all(match (self, running) {
+            (Self::Osc9, true) => b"\x1b]9;4;3;0\x1b\\",
+            (Self::Osc9, false) => b"\x1b]9;4;0;0\x1b\\",
+            // Clearing the root would also remove unrelated status records.
+            // https://www.superlogical.com/rex/docs/build/program-status#records-and-ids
+            (Self::ProgramStatus, true) => b"\x1b]7501;state=working:app=mitos:id=mitos\x1b\\",
+            (Self::ProgramStatus, false) => b"\x1b]7501;state=clear:id=mitos\x1b\\",
+        })
+    }
 }
 
 /// Metadata-only changes supplement Ratatui's ordinary glyph/style diff.
@@ -164,11 +184,36 @@ pub(super) fn modifier_changes(
 
 #[cfg(test)]
 #[test]
-fn terminal_progress_sets_indeterminate_state_and_clears_it() {
+fn progress_protocol_depends_on_the_immediate_terminal() {
+    use Progress::*;
+    let detect = Progress::for_terminal;
+    assert_eq!(
+        detect(Some("rex"), "xterm-256color", false, true),
+        Some(ProgramStatus)
+    );
+    assert_eq!(detect(Some("rex"), "screen", false, false), None);
+    assert_eq!(detect(Some("rex"), "xterm", true, false), None);
+    assert_eq!(detect(Some("ghostty"), "tmux-256color", false, false), None);
+    assert_eq!(detect(Some("ghostty"), "xterm", false, false), Some(Osc9));
+    assert_eq!(detect(None, "xterm-kitty", false, false), Some(Osc9));
+    assert_eq!(detect(None, "xterm", false, true), Some(Osc9));
+    assert_eq!(detect(None, "xterm", false, false), None);
+}
+
+#[cfg(test)]
+#[test]
+fn terminal_progress_sets_indeterminate_state_and_clears_only_its_record() {
     let mut output = Vec::new();
-    terminal_progress(&mut output, true).unwrap();
-    terminal_progress(&mut output, false).unwrap();
+    Progress::Osc9.report(&mut output, true).unwrap();
+    Progress::Osc9.report(&mut output, false).unwrap();
     assert_eq!(output, b"\x1b]9;4;3;0\x1b\\\x1b]9;4;0;0\x1b\\");
+    output.clear();
+    Progress::ProgramStatus.report(&mut output, true).unwrap();
+    Progress::ProgramStatus.report(&mut output, false).unwrap();
+    assert_eq!(
+        output,
+        b"\x1b]7501;state=working:app=mitos:id=mitos\x1b\\\x1b]7501;state=clear:id=mitos\x1b\\"
+    );
 }
 
 #[cfg(test)]
