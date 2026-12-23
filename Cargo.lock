@@ -3800,8 +3800,8 @@ dependencies = [
  "toml",
  "wasmparser 0.264.0",
  "wasmtime",
- "wit-component 0.263.0",
- "wit-parser 0.263.0",
+ "wit-component 0.264.0",
+ "wit-parser 0.264.0",
 ]
 
 [[package]]
@@ -7121,8 +7121,8 @@ dependencies = [
  "toml_edit",
  "ui-core",
  "view",
- "wit-component 0.263.0",
- "wit-parser 0.263.0",
+ "wit-component 0.264.0",
+ "wit-parser 0.264.0",
  "workspace",
 ]
 

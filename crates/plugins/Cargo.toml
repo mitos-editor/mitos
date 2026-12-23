@@ -28,10 +28,10 @@ tempfile.workspace = true
 toml.workspace = true
 wasmparser = { version = "0.264", default-features = false, features = ["component-model", "validate"] }
 wasmtime.workspace = true
-wit-component = "0.263"
+wit-component = "0.264"
 
 [build-dependencies]
-wit-parser = { version = "0.263", default-features = false, features = ["std"] }
+wit-parser = { version = "0.264", default-features = false, features = ["std"] }
 
 [[bench]]
 name = "runtime"
