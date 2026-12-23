@@ -140,6 +140,7 @@ record command {
   aliases: list<string>,
   language: option<string>,
   filename: option<string>,
+  inside: option<string>,
   selection: bool,
   key: option<string>,
   action: option<string>,
@@ -1288,6 +1289,23 @@ without a syntax tree. Available during a command.
 
 ```wit
 syntax-path: func(offset: u32) -> result<list<syntax-node>, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `syntax.nodes` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Find named nodes of one kind contained in a character range. Up to 1024 matches.
+
+```wit
+nodes: func(kind: string, span: range) -> result<list<syntax-node>, string>;
 ```
 
 </div>

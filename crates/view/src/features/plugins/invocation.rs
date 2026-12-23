@@ -28,6 +28,56 @@ struct SyntaxContext {
 }
 
 impl plugins::SyntaxProvider for SyntaxContext {
+    fn nodes(
+        &self,
+        text: editor_core::RopeSlice<'_>,
+        kind: &str,
+        span: std::ops::Range<usize>,
+    ) -> Result<Vec<plugins::SyntaxNode>> {
+        let start = text.char_to_byte_idx(span.start) as u32;
+        let end = text.char_to_byte_idx(span.end) as u32;
+        let tree = self.syntax.tree_for_byte_range(start, end);
+        let mut cursor = tree.root_node().walk();
+        let mut matches = Vec::new();
+        // Walk only intersecting subtrees. Bound native work independently of Wasm fuel.
+        for _ in 0..65536 {
+            let node = cursor.node();
+            if node.start_byte() >= end {
+                return Ok(matches);
+            }
+            if node.end_byte() > start {
+                if node.is_named()
+                    && node.kind() == kind
+                    && node.start_byte() >= start
+                    && node.end_byte() <= end
+                {
+                    anyhow::ensure!(
+                        matches.len() < 1024,
+                        "more than 1024 syntax matches, narrow the range"
+                    );
+                    matches.push(plugins::SyntaxNode {
+                        kind: kind.into(),
+                        range: plugins::TextRange {
+                            start: text.byte_to_char_idx(node.start_byte() as usize) as u32,
+                            end: text.byte_to_char_idx(node.end_byte() as usize) as u32,
+                        },
+                    });
+                }
+                // Skip siblings before the range so a narrow query near the end
+                // of a long list does not spend its visit budget on the prefix.
+                if cursor.goto_first_child_for_byte(start).is_some() {
+                    continue;
+                }
+            }
+            while !cursor.goto_next_sibling() {
+                if !cursor.goto_parent() {
+                    return Ok(matches);
+                }
+            }
+        }
+        anyhow::bail!("syntax query too large, narrow the range")
+    }
+
     fn syntax_path(
         &self,
         text: editor_core::RopeSlice<'_>,
@@ -124,6 +174,17 @@ impl Editor {
                 doc.path().and_then(Path::file_name).is_some_and(|name| {
                     globset::Glob::new(pattern)
                         .is_ok_and(|glob| glob.compile_matcher().is_match(name))
+                })
+            })
+            && rules.inside.as_deref().is_none_or(|kind| {
+                let text = doc.text().slice(..);
+                let pos = doc.selection(view.id).primary().cursor(text);
+                let byte = text.char_to_byte_idx(pos) as u32;
+                doc.syntax().is_some_and(|syntax| {
+                    let node = syntax.named_descendant_for_byte_range(byte, byte.saturating_add(1));
+                    std::iter::successors(node, |n| n.parent())
+                        .take(64)
+                        .any(|n| n.is_named() && n.kind() == kind)
                 })
             })
             && (!rules.selection || doc.selection(view.id).iter().any(|r| !r.is_empty()))
@@ -428,4 +489,26 @@ async fn execute(
         Report { files, completion }
     })
     .await?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use plugins::SyntaxProvider as _;
+
+    #[test]
+    fn syntax_nodes_are_contained_in_the_requested_character_range() -> Result<()> {
+        let loader = Arc::new(language::loader::default_lang_loader(
+            loader::syntax::Resources::default(),
+        ));
+        let source = editor_core::Rope::from("fn π() { first(); second(); third(); }");
+        let text = source.slice(..);
+        let language = loader.language_for_name("rust").unwrap();
+        let syntax = language::Syntax::new(text, language, &loader).unwrap();
+        let context = SyntaxContext { syntax, loader };
+        let nodes = context.nodes(text, "call_expression", 10..29)?;
+        assert_eq!(nodes.len(), 1);
+        assert_eq!((nodes[0].range.start, nodes[0].range.end), (18, 26));
+        Ok(())
+    }
 }

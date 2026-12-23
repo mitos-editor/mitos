@@ -12,6 +12,11 @@ impl<C> Syntax<'_, C> {
         syntax::tag_at_cursor(kind, name_pattern)
     }
 
+    /// Read nodes of one kind inside a range, in document order.
+    pub fn nodes(&self, kind: &str, span: impl Into<crate::Range>) -> Result<Vec<SyntaxNode>> {
+        syntax::nodes(kind, span.into())
+    }
+
     /// Read named syntax nodes at a character offset, innermost first.
     pub fn path(&self, offset: u32) -> Result<Vec<SyntaxNode>> {
         syntax::syntax_path(offset)

@@ -212,6 +212,12 @@ cursor, starting with the innermost. Each has a `kind` and a `range`.
 Without syntax information the tag lookup returns `None` and the path is
 empty.
 
+Call `ctx.syntax().nodes("field_declaration", range)?` to find Go fields
+inside a struct. Results are in document order, with up to 1,024 matches.
+Add `.inside("struct_type")` to the command to make it available only
+when the cursor is inside a struct. The same condition applies to its
+code action and key binding.
+
 ## Editor events
 
 Use `editor.on` to react to document changes, focus, selection, mode or

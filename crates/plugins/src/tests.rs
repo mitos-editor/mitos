@@ -127,6 +127,7 @@ fn setup_caps_registration_text_across_commands_and_hooks() -> anyhow::Result<()
         action: None,
         language: None,
         filename: None,
+        inside: None,
         key: None,
         selection: false,
     })?;
@@ -538,6 +539,15 @@ fn tool_command_requests_a_process_at_runtime() -> anyhow::Result<()> {
         let mut context = context("");
         struct Syntax;
         impl crate::SyntaxProvider for Syntax {
+            fn nodes(
+                &self,
+                _: editor_core::RopeSlice<'_>,
+                _: &str,
+                _: std::ops::Range<usize>,
+            ) -> anyhow::Result<Vec<crate::SyntaxNode>> {
+                Ok(vec![])
+            }
+
             fn syntax_path(
                 &self,
                 _: editor_core::RopeSlice<'_>,

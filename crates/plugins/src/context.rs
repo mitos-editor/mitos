@@ -27,6 +27,12 @@ pub trait SyntaxProvider: Send {
         kind: &str,
         pattern: &regex::Regex,
     ) -> Option<SyntaxTag>;
+    fn nodes(
+        &self,
+        text: editor_core::RopeSlice<'_>,
+        kind: &str,
+        span: std::ops::Range<usize>,
+    ) -> Result<Vec<SyntaxNode>>;
     fn syntax_path(&self, text: editor_core::RopeSlice<'_>, offset: usize) -> Vec<SyntaxNode>;
 }
 
@@ -156,6 +162,20 @@ impl Execution {
         Ok(doc.syntax.as_ref().and_then(|syntax| {
             syntax.tag_at_cursor(text, selection.primary().cursor(text), kind, &pattern)
         }))
+    }
+
+    pub fn nodes(&self, kind: &str, span: api::Range) -> Result<Vec<SyntaxNode>> {
+        let (doc, _) = self.command_document()?;
+        ensure!(!kind.is_empty() && kind.len() <= 128, "invalid syntax kind");
+        let span = span.start as usize..span.end as usize;
+        ensure!(
+            span.start <= span.end && span.end <= doc.text.len_chars(),
+            "invalid syntax range"
+        );
+        let Some(syntax) = doc.syntax.as_ref() else {
+            return Ok(vec![]);
+        };
+        syntax.nodes(doc.text.slice(..), kind, span)
     }
 
     pub fn syntax_path(&self, offset: usize) -> Result<Vec<SyntaxNode>> {
