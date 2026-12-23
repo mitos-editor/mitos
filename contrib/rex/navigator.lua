@@ -52,6 +52,12 @@ local function request(self, method, args)
     return reply
 end
 
+-- The command line can include a multiline cause chain. Keep the primary
+-- error in the pane and leave the full message available to method callers.
+local function summary(message)
+    return (message:match("^[^\r\n]*"):gsub("%c", " "))
+end
+
 local function label(item)
     local path = item.path or ""
     local dir, name = path:match("^(.*)[/\\]([^/\\]+)$")
@@ -202,6 +208,14 @@ rex.block_type({
         head:print(1, 1, title("Mitos  " .. self.options.listener), " / ", cache.mode)
         if frame.height < 3 then return end
         local body, foot = rest:cut_bottom(1)
+        if cache.error and #cache.rows == 0 then
+            body:print(1, 1, warning("Could not load " .. cache.mode))
+            if body.height > 1 then
+                body:print(1, 2, summary(cache.error))
+            end
+            foot:hints({ { key = "r", label = "retry" } })
+            return
+        end
         if cache.rows and #cache.rows > 0 then
             cache.list = body:list({
                 items = cache.rows, selected = cache.selected,
@@ -211,7 +225,7 @@ rex.block_type({
             body:print(1, 1, cache.rows and ("No " .. cache.mode) or "Loading…")
         end
         if cache.error then
-            foot:print(1, 1, warning((cache.error:gsub("%c", " "))))
+            foot:print(1, 1, warning(summary(cache.error)))
         else
             foot:hints(hints)
         end

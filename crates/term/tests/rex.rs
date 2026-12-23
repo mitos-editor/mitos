@@ -200,7 +200,13 @@ fn navigator_controls_one_running_editor() -> Result<()> {
         json!([])
     );
 
-    rex.new_block("computer.mitos.navigator", json!({"listener":"other"}))?;
+    let other = rex.new_block("computer.mitos.navigator", json!({"listener":"other"}))?;
+    rex.run(&["block", "send-key", "-b", &other, "d"])?;
+    wait_for(|| {
+        let screen = rex.run(&["block", "capture", "-b", &other, "--trim"])?;
+        Ok(screen.contains("Could not load diagnostics") && !screen.contains("No diagnostics"))
+    })
+    .context("waiting for an unavailable editor to show an error")?;
     let error = rex
         .run(&["do", "-s", "test", "-b", &browser, "mitos_open_selected"])
         .unwrap_err();
