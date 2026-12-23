@@ -159,7 +159,7 @@ updated source.
 ## Terminal for the debugged program
 
 Some adapters ask Mitos to launch the program in another terminal or pane.
-Mitos detects supported tmux, Zellij, WezTerm, Kitty, and Alacritty sessions,
+Mitos detects supported tmux, Zellij, Rex, WezTerm, Kitty, and Alacritty sessions,
 and uses Windows Terminal or Conhost on Windows when needed. See
 [launcher configuration](./configuration.md#terminallauncher) for detection details.
 
