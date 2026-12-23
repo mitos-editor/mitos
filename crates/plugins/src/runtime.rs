@@ -23,15 +23,15 @@ wasmtime::component::bindgen!({
 });
 
 pub use editor_bindings::{Range as TextRange, Severity};
-pub use exports::mitos::plugin::callbacks::CommandOptions;
 pub(super) use exports::mitos::plugin::callbacks::Contribution;
+pub use exports::mitos::plugin::callbacks::{CodeLens, CommandOptions};
 pub use syntax::{SyntaxNode, SyntaxTag};
 
 pub(super) use mitos::plugin::editor as editor_bindings;
 pub use mitos::plugin::registry as catalog_bindings;
 pub(super) use mitos::plugin::ui;
 use mitos::plugin::{process, syntax};
-pub use process::{JobEvent, OutputMode, ProcessOptions, ProcessOutput};
+pub use process::{JobEvent, OutputMode, ProcessOptions, ProcessOutput, WorkingDirectory};
 
 const FUEL: u64 = 10_000_000;
 const MEMORY_LIMIT: usize = 16 * 1024 * 1024;
@@ -188,6 +188,10 @@ impl editor_bindings::Host for PluginState {
         self.executing()?.buffer_text().map_err(host_error)
     }
 
+    fn set_statusline(&mut self, text: String) -> Result<(), String> {
+        self.executing()?.set_statusline(text).map_err(host_error)
+    }
+
     fn message(&mut self, text: String) -> Result<(), String> {
         self.executing()?.message(text).map_err(host_error)
     }
@@ -200,6 +204,10 @@ impl editor_bindings::Host for PluginState {
         self.executing()?.workspace_root().map_err(host_error)
     }
 
+    fn refresh_providers(&mut self) -> Result<(), String> {
+        self.executing()?.refresh_providers().map_err(host_error)
+    }
+
     fn set_decorations(
         &mut self,
         layer: u8,
@@ -207,6 +215,16 @@ impl editor_bindings::Host for PluginState {
     ) -> Result<(), String> {
         self.executing()?
             .set_decorations(layer, items)
+            .map_err(host_error)
+    }
+
+    fn set_group_diagnostics(
+        &mut self,
+        group: u8,
+        findings: Vec<editor_bindings::Diagnostic>,
+    ) -> Result<(), String> {
+        self.executing()?
+            .set_group_diagnostics(group, findings)
             .map_err(host_error)
     }
 
@@ -221,6 +239,22 @@ impl editor_bindings::Host for PluginState {
 }
 
 impl process::Host for PluginState {
+    fn executable_exists(&mut self, name: String) -> Result<bool, String> {
+        self.executing()?
+            .executable_exists(&name)
+            .map_err(host_error)
+    }
+
+    fn temporary_file(&mut self) -> Result<String, String> {
+        self.executing()?.temporary_file().map_err(host_error)
+    }
+
+    fn read_temporary_file(&mut self, path: String) -> Result<String, String> {
+        self.executing()?
+            .read_temporary_file(&path)
+            .map_err(host_error)
+    }
+
     fn start_job(&mut self, argv: Vec<String>) -> Result<(), String> {
         let (program, args) = split_command(argv)?;
         self.executing()?
@@ -243,6 +277,8 @@ impl process::Host for PluginState {
         self.run_with_options(
             argv,
             ProcessOptions {
+                directory: WorkingDirectory::Current,
+                stdin: None,
                 stdout: OutputMode::Capture,
                 stderr: OutputMode::Capture,
             },
@@ -281,6 +317,10 @@ impl syntax::Host for PluginState {
         self.executing()?
             .tag_at_cursor(&kind, &name_pattern)
             .map_err(host_error)
+    }
+
+    fn nodes(&mut self, kind: String, span: TextRange) -> Result<Vec<SyntaxNode>, String> {
+        self.executing()?.nodes(&kind, span).map_err(host_error)
     }
 
     fn syntax_path(&mut self, offset: u32) -> Result<Vec<SyntaxNode>, String> {

@@ -90,17 +90,27 @@ pub(super) fn add<'a>(
             hidden_line,
         ));
     }
-    if document_config.lsp.enable
-        && document_config.lsp.code_lenses.enable
-        && !doc.code_lenses().is_empty()
-    {
-        decorations.add_decoration(text_decorations::code_lenses::CodeLensDecoration::new(
-            doc.text(),
-            doc.code_lenses(),
-            theme
-                .try_get_exact("ui.virtual.code-lens")
-                .unwrap_or_else(|| theme.get("ui.virtual.inlay-hint")),
-            hidden_line,
-        ));
+    let server = if document_config.lsp.enable {
+        doc.code_lenses()
+    } else {
+        &[]
+    };
+    let mut lenses = doc
+        .source()
+        .plugin_code_lenses()
+        .filter(move |_| doc.is_live())
+        .peekable();
+    if document_config.lsp.code_lenses.enable && (!server.is_empty() || lenses.peek().is_some()) {
+        decorations.add_decoration(
+            text_decorations::code_lenses::CodeLensDecoration::new(
+                doc.text(),
+                server,
+                theme
+                    .try_get_exact("ui.virtual.code-lens")
+                    .unwrap_or_else(|| theme.get("ui.virtual.inlay-hint")),
+                hidden_line,
+            )
+            .with_plugins(lenses),
+        );
     }
 }

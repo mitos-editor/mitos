@@ -27,6 +27,12 @@ pub trait SyntaxProvider: Send {
         kind: &str,
         pattern: &regex::Regex,
     ) -> Option<SyntaxTag>;
+    fn nodes(
+        &self,
+        text: editor_core::RopeSlice<'_>,
+        kind: &str,
+        span: std::ops::Range<usize>,
+    ) -> Result<Vec<SyntaxNode>>;
     fn syntax_path(&self, text: editor_core::RopeSlice<'_>, offset: usize) -> Vec<SyntaxNode>;
 }
 
@@ -68,10 +74,12 @@ pub(super) enum Callback {
 pub(super) struct Execution {
     pub(super) reader: Option<crate::JobReader>,
     updates: usize,
+    last_update: Option<std::time::Instant>,
     context: ExecutionContext,
     callback: Callback,
     selections: Option<Vec<String>>,
-    ran_process: bool,
+    tool_directory: Option<crate::WorkingDirectory>,
+    temporary_files: Vec<tempfile::NamedTempFile>,
     pub(super) output: CommandOutput,
 }
 
@@ -83,7 +91,9 @@ impl Execution {
             selections: None,
             reader: None,
             updates: 0,
-            ran_process: false,
+            last_update: None,
+            tool_directory: None,
+            temporary_files: Vec::new(),
             output: CommandOutput::default(),
         }
     }
@@ -156,8 +166,22 @@ impl Execution {
         }))
     }
 
+    pub fn nodes(&self, kind: &str, span: api::Range) -> Result<Vec<SyntaxNode>> {
+        let doc = self.context.document.as_ref().context("missing document")?;
+        ensure!(!kind.is_empty() && kind.len() <= 128, "invalid syntax kind");
+        let span = span.start as usize..span.end as usize;
+        ensure!(
+            span.start <= span.end && span.end <= doc.text.len_chars(),
+            "invalid syntax range"
+        );
+        let Some(syntax) = doc.syntax.as_ref() else {
+            return Ok(vec![]);
+        };
+        syntax.nodes(doc.text.slice(..), kind, span)
+    }
+
     pub fn syntax_path(&self, offset: usize) -> Result<Vec<SyntaxNode>> {
-        let (doc, _) = self.command_document()?;
+        let doc = self.context.document.as_ref().context("missing document")?;
         ensure!(
             offset <= doc.text.len_chars(),
             "syntax offset is out of bounds"
@@ -387,6 +411,19 @@ impl Execution {
         Ok(doc.text.to_string())
     }
 
+    pub fn set_statusline(&mut self, text: String) -> Result<()> {
+        ensure!(
+            matches!(self.callback, Callback::Command | Callback::Hook(_)),
+            "only commands and hooks can set a status line label"
+        );
+        ensure!(
+            text.len() <= 128 && !text.contains(char::is_control),
+            "invalid status line label"
+        );
+        self.output.statusline = Some(text);
+        Ok(())
+    }
+
     pub fn message(&mut self, text: String) -> Result<()> {
         ensure!(self.is_command(), "only commands can show a status message");
         ensure!(
@@ -443,6 +480,22 @@ impl Execution {
         Ok(())
     }
 
+    pub fn refresh_providers(&mut self) -> Result<()> {
+        ensure!(
+            matches!(self.callback, Callback::Command | Callback::Hook(_)),
+            "only commands and hooks can refresh providers"
+        );
+        self.output.refresh_providers = true;
+        Ok(())
+    }
+
+    pub fn set_group_diagnostics(&mut self, group: u8, findings: Vec<Diagnostic>) -> Result<()> {
+        ensure!(group < 16, "diagnostic group must be between 0 and 15");
+        self.set_diagnostics(findings)?;
+        self.output.diagnostic_group = Some(group);
+        Ok(())
+    }
+
     pub fn set_diagnostics(&mut self, findings: Vec<Diagnostic>) -> Result<()> {
         let doc = self
             .context
@@ -479,10 +532,6 @@ impl Execution {
                 }
                 Location::File(position) => {
                     ensure!(
-                        self.ran_process,
-                        "run a process before reporting file diagnostics"
-                    );
-                    ensure!(
                         !position.file.is_empty()
                             && position.line > 0
                             && position.column != Some(0),
@@ -507,13 +556,82 @@ impl Execution {
             match (buffer_findings.is_empty(), file_findings.is_empty()) {
                 (true, true) => DiagnosticUpdate::Clear,
                 (false, true) => DiagnosticUpdate::Buffer(buffer_findings),
-                (true, false) => DiagnosticUpdate::Files(file_findings),
+                (true, false) => DiagnosticUpdate::Files {
+                    directory: self
+                        .tool_directory
+                        .context("run a process before reporting file diagnostics")?,
+                    findings: file_findings,
+                },
                 (false, false) => {
                     anyhow::bail!("use document ranges or file positions in one list")
                 }
             },
         ));
         Ok(())
+    }
+
+    fn check_tool_access(&self) -> Result<()> {
+        ensure!(
+            !matches!(
+                self.callback,
+                Callback::Query
+                    | Callback::Hook(
+                        PluginEvent::DocumentClose
+                            | PluginEvent::ConfigChange
+                            | PluginEvent::FilesChanged
+                            | PluginEvent::WorkspaceClose
+                    )
+            ),
+            "this callback cannot run a process"
+        );
+        ensure!(
+            self.context.workspace_trusted,
+            "trust this workspace to use plugin tools"
+        );
+        Ok(())
+    }
+
+    pub fn executable_exists(&self, name: &str) -> Result<bool> {
+        self.check_tool_access()?;
+        validate_process(name, &[])?;
+        Ok(stdx::env::binary_exists(name))
+    }
+
+    pub fn temporary_file(&mut self) -> Result<String> {
+        self.check_tool_access()?;
+        ensure!(
+            self.temporary_files.len() < 4,
+            "up to four temporary files per callback"
+        );
+        let file = tempfile::NamedTempFile::new()?;
+        let path = file
+            .path()
+            .to_str()
+            .context("temporary path is not UTF-8")?
+            .to_owned();
+        self.temporary_files.push(file);
+        Ok(path)
+    }
+
+    pub fn read_temporary_file(&mut self, path: &str) -> Result<String> {
+        use std::io::{Read, Seek};
+        self.check_tool_access()?;
+        // Never reopen a guest-supplied path. Tools may replace it or rename it.
+        let file = self
+            .temporary_files
+            .iter_mut()
+            .find(|f| f.path().to_str() == Some(path))
+            .context("unknown temporary file")?
+            .as_file_mut();
+        file.rewind()?;
+        let mut text = String::new();
+        file.take(MAX_TEXT_BYTES as u64 + 1)
+            .read_to_string(&mut text)?;
+        ensure!(
+            text.len() <= MAX_TEXT_BYTES,
+            "temporary output exceeds 256 KiB"
+        );
+        Ok(text)
     }
 
     pub fn start_job(&mut self, program: String, args: Vec<String>) -> Result<()> {
@@ -532,7 +650,7 @@ impl Execution {
             .as_ref()
             .context("streaming is unavailable")?;
         self.reader = Some((host.start)(program, args)?);
-        self.ran_process = true;
+        self.tool_directory = Some(crate::WorkingDirectory::Current);
         Ok(())
     }
 
@@ -548,16 +666,25 @@ impl Execution {
     pub fn progress(&mut self, message: String) -> Result<()> {
         ensure!(self.is_command(), "only commands can report progress");
         ensure!(
-            self.updates < 256
-                && message.len() <= MAX_STATUS_BYTES
-                && !message.contains(char::is_control),
-            "invalid or excessive progress messages"
+            message.len() <= MAX_STATUS_BYTES && !message.contains(char::is_control),
+            "invalid progress message"
         );
         let jobs = self
             .context
             .jobs
             .as_ref()
             .context("progress is unavailable")?;
+        // A fast stream can contain thousands of events. Skip intermediate
+        // frames without aborting the job or flooding the editor.
+        let now = std::time::Instant::now();
+        if self.updates >= 256
+            || self.last_update.is_some_and(|last| {
+                now.duration_since(last) < std::time::Duration::from_millis(100)
+            })
+        {
+            return Ok(());
+        }
+        self.last_update = Some(now);
         self.updates += 1;
         (jobs.progress)(message);
         Ok(())
@@ -573,22 +700,27 @@ impl Execution {
             self.reader.is_none(),
             "finish the streaming job before running another tool"
         );
+        self.check_tool_access()?;
         ensure!(
-            !matches!(
-                self.callback,
-                Callback::Query
-                    | Callback::Hook(
-                        PluginEvent::WorkspaceOpen
-                            | PluginEvent::WorkspaceClose
-                            | PluginEvent::DocumentClose
-                            | PluginEvent::ConfigChange
-                    )
-            ),
-            "this callback cannot run a process"
+            options
+                .stdin
+                .as_ref()
+                .is_none_or(|s| s.len() <= MAX_TEXT_BYTES),
+            "plugin tool input exceeds 256 KiB"
+        );
+        let directory = options.directory;
+        let modified = self
+            .context
+            .document
+            .as_ref()
+            .is_some_and(|doc| doc.modified);
+        ensure!(
+            !modified || options.stdin.is_some(),
+            "save changes before running a plugin tool"
         );
         validate_process(&program, &args)?;
         let output = (self.context.run_process)(program, args, options)?;
-        self.ran_process = true;
+        self.tool_directory = (!modified).then_some(directory);
         Ok(output)
     }
 

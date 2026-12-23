@@ -12,7 +12,7 @@ use plugins::{
 use super::tool::ToolTarget;
 use super::PluginPicker;
 use crate::features::diagnostics::FileReport;
-use crate::{editing, features::request::CommandTarget, DocumentId, Editor, ViewId};
+use crate::{editing, features::request::CommandTarget, Document, DocumentId, Editor, ViewId};
 
 /// A command or hook with the editor context it needs to run on a worker.
 pub struct PluginTask {
@@ -27,7 +27,66 @@ struct SyntaxContext {
     loader: Arc<language::syntax::Loader>,
 }
 
+impl Document {
+    pub(super) fn plugin_syntax(&self) -> Option<Box<dyn plugins::SyntaxProvider>> {
+        Some(Box::new(SyntaxContext {
+            syntax: self.syntax()?.clone(),
+            loader: self.plugin_syntax_loader(),
+        }))
+    }
+}
+
 impl plugins::SyntaxProvider for SyntaxContext {
+    fn nodes(
+        &self,
+        text: editor_core::RopeSlice<'_>,
+        kind: &str,
+        span: std::ops::Range<usize>,
+    ) -> Result<Vec<plugins::SyntaxNode>> {
+        let start = text.char_to_byte_idx(span.start) as u32;
+        let end = text.char_to_byte_idx(span.end) as u32;
+        let tree = self.syntax.tree_for_byte_range(start, end);
+        let mut cursor = tree.root_node().walk();
+        let mut matches = Vec::new();
+        // Walk only intersecting subtrees. Bound native work independently of Wasm fuel.
+        for _ in 0..65536 {
+            let node = cursor.node();
+            if node.start_byte() >= end {
+                return Ok(matches);
+            }
+            if node.end_byte() > start {
+                if node.is_named()
+                    && node.kind() == kind
+                    && node.start_byte() >= start
+                    && node.end_byte() <= end
+                {
+                    anyhow::ensure!(
+                        matches.len() < 1024,
+                        "more than 1024 syntax matches, narrow the range"
+                    );
+                    matches.push(plugins::SyntaxNode {
+                        kind: kind.into(),
+                        range: plugins::TextRange {
+                            start: text.byte_to_char_idx(node.start_byte() as usize) as u32,
+                            end: text.byte_to_char_idx(node.end_byte() as usize) as u32,
+                        },
+                    });
+                }
+                // Skip siblings before the range so a narrow query near the end
+                // of a long list does not spend its visit budget on the prefix.
+                if cursor.goto_first_child_for_byte(start).is_some() {
+                    continue;
+                }
+            }
+            while !cursor.goto_next_sibling() {
+                if !cursor.goto_parent() {
+                    return Ok(matches);
+                }
+            }
+        }
+        anyhow::bail!("syntax query too large, narrow the range")
+    }
+
     fn syntax_path(
         &self,
         text: editor_core::RopeSlice<'_>,
@@ -126,6 +185,17 @@ impl Editor {
                         .is_ok_and(|glob| glob.compile_matcher().is_match(name))
                 })
             })
+            && rules.inside.as_deref().is_none_or(|kind| {
+                let text = doc.text().slice(..);
+                let pos = doc.selection(view.id).primary().cursor(text);
+                let byte = text.char_to_byte_idx(pos) as u32;
+                doc.syntax().is_some_and(|syntax| {
+                    let node = syntax.named_descendant_for_byte_range(byte, byte.saturating_add(1));
+                    std::iter::successors(node, |n| n.parent())
+                        .take(64)
+                        .any(|n| n.is_named() && n.kind() == kind)
+                })
+            })
             && (!rules.selection || doc.selection(view.id).iter().any(|r| !r.is_empty()))
     }
 
@@ -205,7 +275,13 @@ impl Editor {
             Ok(task)
         } else {
             Ok(PluginTask {
-                target: self.prepare_plugin_tool_target(name, None),
+                target: {
+                    let mut target = self.prepare_plugin_tool_target(name, None);
+                    if event == PluginEvent::WorkspaceOpen {
+                        target.directory = Some(target.workspace.clone());
+                    }
+                    target
+                },
                 command: None,
                 document: None,
                 invocation,
@@ -226,13 +302,7 @@ impl Editor {
         let selection = view.map(|view| doc.selection(view).clone());
         let context = DocumentContext {
             mode: view.map(|_| self.mode().to_string()),
-            syntax: match (&selection, doc.syntax()) {
-                (Some(_), Some(syntax)) => Some(Box::new(SyntaxContext {
-                    syntax: syntax.clone(),
-                    loader: doc.plugin_syntax_loader(),
-                })),
-                _ => None,
-            },
+            syntax: selection.as_ref().and_then(|_| doc.plugin_syntax()),
             text: doc.text().clone(),
             selection,
             language: doc.language_name().map(str::to_owned),
@@ -339,7 +409,13 @@ impl Editor {
         }
         let refresh_view = match effect {
             Some(DocumentEffect::Diagnostics(update)) => {
-                self.publish_plugin_diagnostics(&target, document, update, files);
+                self.publish_plugin_diagnostics(
+                    &target,
+                    document,
+                    output.diagnostic_group,
+                    update,
+                    files,
+                );
                 false
             }
             None => false,
@@ -366,6 +442,22 @@ impl Editor {
             view.sync_changes(doc);
             view.ensure_cursor_in_view(doc, scroll_padding);
         }
+        if let Some(label) = output.statusline
+            && let Some((package, _)) = target.name.split_once('.')
+        {
+            if label.is_empty() {
+                self.plugins.statusline.remove(package);
+            } else {
+                self.plugins
+                    .statusline
+                    .insert(package.to_owned(), (target.workspace.clone(), label));
+            }
+        }
+        if output.refresh_providers
+            && let Some((package, _)) = target.name.split_once('.')
+        {
+            self.refresh_open_plugin_providers(Some(package));
+        }
         if interactive && let Some(status) = status {
             self.set_status(status);
         }
@@ -382,6 +474,7 @@ async fn execute(
     invocation: Invocation,
 ) -> Result<Report> {
     let directory = target.directory.clone();
+    let workspace = target.workspace.clone();
     // Dropping this future cancels tools even if the blocking Wasm worker is still running.
     let mut lifetime = event::TaskController::new();
     let cancel = lifetime.restart();
@@ -397,12 +490,39 @@ async fn execute(
     Ok(tokio::task::spawn_blocking(move || {
         let started = SystemTime::now();
         let completion = invocation.run(context);
-        let files = super::diagnostics::file_report(
-            directory.as_deref(),
-            started,
-            completion.file_findings(),
-        );
+        let files = match completion.file_findings() {
+            Some((base, findings)) => {
+                let directory = match base {
+                    plugins::WorkingDirectory::Workspace => Some(workspace.as_path()),
+                    plugins::WorkingDirectory::Current => directory.as_deref(),
+                };
+                super::diagnostics::file_report(directory, started, findings)
+            }
+            None => FileReport::default(),
+        };
         Report { files, completion }
     })
     .await?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use plugins::SyntaxProvider as _;
+
+    #[test]
+    fn syntax_nodes_are_contained_in_the_requested_character_range() -> Result<()> {
+        let loader = Arc::new(language::loader::default_lang_loader(
+            loader::syntax::Resources::default(),
+        ));
+        let source = editor_core::Rope::from("fn π() { first(); second(); third(); }");
+        let text = source.slice(..);
+        let language = loader.language_for_name("rust").unwrap();
+        let syntax = language::Syntax::new(text, language, &loader).unwrap();
+        let context = SyntaxContext { syntax, loader };
+        let nodes = context.nodes(text, "call_expression", 10..29)?;
+        assert_eq!(nodes.len(), 1);
+        assert_eq!((nodes[0].range.start, nodes[0].range.end), (18, 26));
+        Ok(())
+    }
 }

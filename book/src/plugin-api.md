@@ -212,6 +212,12 @@ cursor, starting with the innermost. Each has a `kind` and a `range`.
 Without syntax information the tag lookup returns `None` and the path is
 empty.
 
+Call `ctx.syntax().nodes("field_declaration", range)?` to find Go fields
+inside a struct. Results are in document order, with up to 1,024 matches.
+Add `.inside("struct_type")` to the command to make it available only
+when the cursor is inside a struct. The same condition applies to its
+code action and key binding.
+
 ## Editor events
 
 Use `editor.on` to react to document changes, focus, selection, mode or
@@ -232,6 +238,27 @@ busy. Document hooks can read the focused selection. A `DocumentClose`
 hook can still read the final text. Use `on_config_change` to refresh
 settings and `on_workspace_close` when switching to another workspace.
 
+In trusted workspaces, use `editor.on_files_changed` to react to files
+that match a workspace-relative glob. The hook runs once per matching batch
+from Mitos's file watcher. The editor's ignore rules still apply.
+
+```rust,ignore
+editor.on_files_changed("manifest", "**/Cargo.toml", |ctx| {
+    ctx.storage().session().remove("packages")?;
+    ctx.refresh_providers()
+});
+```
+
+## Show progress and status
+
+While a job runs, call `ctx.process().progress_count("Tests", done, Some(total))?`.
+Use `None` if you only know how many finished. Mitos skips rapid updates.
+
+To keep the result visible after the command finishes, call
+`ctx.set_statusline("Tests passed")?`. Users can add `"plugins"` to
+`editor.statusline.left` or `editor.statusline.right`. Each plugin has
+one short label. Clear it with `ctx.set_statusline("")?`.
+
 ## Formatting
 
 Register a formatter for a language to use it with `:format` and format on
@@ -250,8 +277,13 @@ the language server. Plugin formatters run on the text in memory.
 
 ## Language features
 
-Mitos requests hover text at the cursor. It refreshes document links and
-text objects when the document changes. Register each feature separately.
+Mitos requests hover text at the cursor. It refreshes document links, code lenses and
+text objects when the document changes, its syntax tree becomes ready or
+you save it. If a command or hook changes
+data used by these providers, call `ctx.refresh_providers()?`. For example,
+after reading the Git origin, refresh links so that `#42` opens the right
+repository without waiting for an edit. Mitos only runs your plugin's
+providers again. Register each feature separately.
 
 ```rust,ignore
 editor.hover("markdown", |ctx, position| {
@@ -271,6 +303,20 @@ editor.document_links("markdown", |ctx| {
 
 Press `gf` on the word `Mitos` at the start of the first line to follow
 the link.
+
+A code lens suggests a command beside a line. Use a command registered with
+`editor.command` that accepts zero arguments. Press `Space l` on that line
+to choose a command.
+
+```rust,ignore
+editor.code_lenses("go", |ctx| {
+    let end = ctx.document().contents()?.chars().count() as u32;
+    Ok(ctx.syntax().nodes("function_declaration", 0..end)?
+        .into_iter()
+        .map(|node| CodeLens::new(node.range.start, "Run tests", "test"))
+        .collect())
+});
+```
 
 With `editor.text_object`, choose an unused key and return the inner and outer ranges. For example,
 `TextObject::new(1..4, 0..5)` describes `(abc)`. With the key `q`, use
@@ -305,11 +351,19 @@ that command or hook. Pass `&[]` to clear them. Report up to 256 findings at
 once, all using document ranges or all using file positions.
 
 After [running a tool](./plugin-examples.md#run-a-tool), use `Location::File`
-with a `FilePosition` for saved files in the tool's working directory. Supply
+with a `FilePosition` for saved files in the tool's working directory. Report
+the findings before running another tool in a different directory. Supply
 the file name, a one-based line number, and optionally a one-based UTF-8 byte
 column. These findings appear in workspace diagnostics even for unopened files.
 Mitos skips symbolic links, unsaved edits, and files modified at or after
 the start of the check.
+
+When several commands report the same problems, give them a shared group.
+For example, register `let tests = editor.diagnostics("tests");` in setup.
+Both a test command and a rerun command can call
+`ctx.diagnostics(tests).set(&findings)?` on failure and
+`ctx.diagnostics(tests).clear()?` on success. Each plugin can register
+up to 16 groups.
 
 ## Pickers
 
@@ -322,6 +376,7 @@ the row makes sense without colour.
 | Action | Result |
 | --- | --- |
 | `PickerAction::Message(text)` | Show a status message |
+| `PickerAction::Copy(text)` | Copy one line to the system clipboard when the user chooses the action |
 | `PickerAction::open_file(path, line)` | Open a workspace file, optionally at a one-based line |
 | `PickerAction::OpenUrl(url)` | Open an HTTP or HTTPS link without credentials in the browser |
 
@@ -355,6 +410,24 @@ start a program. Mitos captures
 up to 512 KiB each from standard output and standard error. Exceeding either
 limit returns an error. To ignore a stream, use `ctx.process().run_with` and
 set the corresponding field in `ProcessOptions` to `OutputMode::Discard`.
+
+Use `ctx.process().executable_exists("go")?` to check for a tool.
+Pass input directly to a command to work on unsaved changes in a file.
+For example, this formats the text in memory.
+
+```rust,ignore
+let output = ctx.process().run_with(&["gofmt"], ProcessOptions {
+    stdin: Some(ctx.document().contents()?),
+    ..ProcessOptions::default()
+})?;
+```
+
+Set `directory: WorkingDirectory::Workspace` to run from the project root.
+Workspace-open hooks can also run a tool there. If a tool needs an output
+file, use `let file = ctx.process().temporary_file()?;`. Pass `file.path()`
+to the tool, then call `file.read()?`. Mitos removes the file at the end of
+the callback. Each callback can create four files. Input and reads are
+limited to 256 KiB each.
 
 To start a watcher in the workspace root, register a workspace hook in `setup`.
 

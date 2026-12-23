@@ -62,6 +62,19 @@ impl PickerContext {
     }
 }
 
+impl_context!(CommandContext, DocumentContext, WorkspaceContext, WorkspaceOpenContext => {
+    /// Set the workspace label shown by the optional plugins status line element.
+    /// Pass an empty string to remove it.
+    pub fn set_statusline(&self, label: &str) -> Result {
+        editor::set_statusline(label)
+    }
+
+    /// Refresh this plugin's links, text objects and code lenses after updating cached data.
+    pub fn refresh_providers(&self) -> Result {
+        editor::refresh_providers()
+    }
+});
+
 impl_context!(CommandContext, DocumentContext => {
     /// Read the selection or change it in a command.
     pub fn selection(&self) -> Selections<'_, Self> {
@@ -76,6 +89,11 @@ impl_context!(CommandContext, DocumentContext => {
     /// The editor mode for a focused view.
     pub fn mode(&self) -> Option<String> {
         editor::mode()
+    }
+
+    /// Replace or clear findings shared by several commands and hooks.
+    pub fn diagnostics(&self, group: crate::DiagnosticGroup) -> crate::Diagnostics<'_, Self> {
+        crate::Diagnostics { _context: self, group }
     }
 
     /// Replace this command's or hook's findings. An empty slice clears them.

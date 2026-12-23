@@ -41,8 +41,8 @@ use package::Package;
 pub use package::{PackageLoader, PreparedPackage, PreparedPlugins};
 pub use runtime::ui::PromptRequest;
 pub use runtime::{
-    CommandOptions, JobEvent, OutputMode, ProcessOptions, ProcessOutput, Severity, SyntaxNode,
-    SyntaxTag, TextRange,
+    CodeLens, CommandOptions, JobEvent, OutputMode, ProcessOptions, ProcessOutput, Severity,
+    SyntaxNode, SyntaxTag, TextRange, WorkingDirectory,
 };
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 pub use tool::{BackgroundProcess, JobHost, JobReader, RunProcess};
@@ -76,6 +76,7 @@ pub struct CommandRules {
     pub aliases: Vec<String>,
     pub language: Option<String>,
     pub filename: Option<String>,
+    pub inside: Option<String>,
     pub selection: bool,
     pub key: Option<String>,
 }
@@ -117,8 +118,9 @@ impl Command {
 }
 
 /// The subscriptions for a hook named in [`Hooks`].
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone)]
 pub struct Hook {
+    pub files: Option<globset::GlobMatcher>,
     pub events: Vec<PluginEvent>,
     pub language: Option<String>,
 }
@@ -172,6 +174,9 @@ pub enum DocumentEffect {
 /// Effects staged by a successful callback for the editor to apply.
 #[derive(Default)]
 pub struct CommandOutput {
+    pub statusline: Option<String>,
+    pub diagnostic_group: Option<u8>,
+    pub refresh_providers: bool,
     pub prompt: Option<PromptRequest>,
     pub decorations: BTreeMap<u8, Vec<Decoration>>,
     pub status: Option<String>,
@@ -198,7 +203,10 @@ pub use picker::{PickerAction, PickerItem, PickerRow, PickerSession, PickerTone}
 pub enum DiagnosticUpdate {
     Clear,
     Buffer(Vec<BufferFinding>),
-    Files(Vec<FileFinding>),
+    Files {
+        directory: WorkingDirectory,
+        findings: Vec<FileFinding>,
+    },
 }
 
 /// A callback bound to a package instance with its worker slots reserved.
@@ -220,16 +228,19 @@ pub struct Completion<T = CommandOutput> {
 }
 
 impl Completion {
-    /// Files to check on the worker before the editor accepts the callback.
-    pub fn file_findings(&self) -> &[FileFinding] {
+    /// Resolve file findings relative to the tool that ran before they were reported.
+    pub fn file_findings(&self) -> Option<(WorkingDirectory, &[FileFinding])> {
         match self
             .result
             .as_ref()
             .ok()
             .and_then(|output| output.document.as_ref())
         {
-            Some(DocumentEffect::Diagnostics(DiagnosticUpdate::Files(findings))) => findings,
-            _ => &[],
+            Some(DocumentEffect::Diagnostics(DiagnosticUpdate::Files {
+                directory,
+                findings,
+            })) => Some((*directory, findings)),
+            _ => None,
         }
     }
 }

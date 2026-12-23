@@ -1,4 +1,4 @@
-//! Replace and clear findings by the command or hook that owns them.
+//! Replace and clear findings by command, hook or shared plugin group.
 
 use std::sync::Arc;
 use std::{collections::BTreeSet, path::Path, time::SystemTime};
@@ -18,14 +18,22 @@ impl Editor {
         &mut self,
         target: &ToolTarget,
         document: Option<DocumentId>,
+        group: Option<u8>,
         update: DiagnosticUpdate,
         files: FileReport,
     ) {
-        let provider = DiagnosticProvider::Plugin(Arc::from(target.name.as_str()));
+        let name = match (group, target.name.split_once('.')) {
+            // The extra separator keeps group keys distinct from command and hook names.
+            (Some(group), Some((package, _))) => {
+                Arc::from(format!("{package}.diagnostics.{group}"))
+            }
+            _ => Arc::from(target.name.as_str()),
+        };
+        let provider = DiagnosticProvider::Plugin(name);
         let findings = match update {
             DiagnosticUpdate::Clear => Vec::new(),
             DiagnosticUpdate::Buffer(findings) if document.is_some() => findings,
-            DiagnosticUpdate::Files(_) if target.is_trusted() => {
+            DiagnosticUpdate::Files { .. } if target.is_trusted() => {
                 if let Some(id) = document {
                     self.replace_buffer_findings(&provider, id, Vec::new());
                 }
@@ -145,6 +153,37 @@ mod tests {
             severity: plugins::Severity::Warning,
             message: "tool finding".into(),
         }
+    }
+
+    #[tokio::test]
+    async fn diagnostic_groups_are_shared_only_within_one_plugin() {
+        let (mut editor, _root) = editor("#[|a]#bc\n");
+        let id = crate::doc!(editor).id();
+        let mut publish = |command: &str, update| {
+            let target = editor.prepare_plugin_tool_target(command.into(), Some(id));
+            editor.publish_plugin_diagnostics(
+                &target,
+                Some(id),
+                Some(0),
+                update,
+                FileReport::default(),
+            );
+        };
+        for command in ["go.test", "other.test"] {
+            publish(
+                command,
+                DiagnosticUpdate::Buffer(vec![BufferFinding {
+                    start: 0,
+                    end: 1,
+                    severity: plugins::Severity::Warning,
+                    message: command.into(),
+                }]),
+            );
+        }
+        publish("go.retry", DiagnosticUpdate::Clear);
+        let diagnostics = editor.document(id).unwrap().diagnostics();
+        assert_eq!(diagnostics.len(), 1);
+        assert_eq!(diagnostics[0].message.as_ref(), "other.test");
     }
 
     #[tokio::test]

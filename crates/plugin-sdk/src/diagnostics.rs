@@ -31,3 +31,35 @@ impl Diagnostic {
         Self::document(range, Severity::Hint, message)
     }
 }
+
+/// A named group of findings shared by commands and document hooks in this plugin.
+#[derive(Clone, Copy)]
+pub struct DiagnosticGroup(u8);
+
+impl crate::Plugin {
+    /// Reuse a name to replace the same findings. Each plugin can use up to 16 groups.
+    pub fn diagnostics(&mut self, name: &str) -> DiagnosticGroup {
+        let next = self.diagnostic_groups.len() as u8;
+        let slot = *self
+            .diagnostic_groups
+            .entry(name.to_owned())
+            .or_insert(next);
+        assert!(slot < 16, "too many diagnostic groups");
+        DiagnosticGroup(slot)
+    }
+}
+
+pub struct Diagnostics<'a, C> {
+    pub(crate) _context: &'a C,
+    pub(crate) group: DiagnosticGroup,
+}
+
+impl<C> Diagnostics<'_, C> {
+    pub fn set(&self, findings: &[Diagnostic]) -> crate::Result {
+        editor::set_group_diagnostics(self.group.0, findings)
+    }
+
+    pub fn clear(&self) -> crate::Result {
+        self.set(&[])
+    }
+}
