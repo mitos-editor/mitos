@@ -1,4 +1,4 @@
-//! A retained file browser beside, and independent of, document splits.
+//! A retained picker beside, and independent of, document splits.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -6,10 +6,10 @@ use std::{
     path::PathBuf,
 };
 
-use view::{graphics::Rect, info::Info, Editor};
+use view::{features::plugins::PluginPicker, graphics::Rect, info::Info, Editor};
 
 use crate::{
-    compositor::{Component, Context, Cursor, DeferredEvent, DrawContext, Event, EventResult},
+    compositor::{Context, Cursor, DeferredEvent, DrawContext, Event, EventResult},
     keymap::{
         component::{ComponentKeymaps, PickerAction, SidebarAction},
         consume_count_key,
@@ -20,7 +20,9 @@ use ui_core::{
     keymap::{Binding, Keymap, KeymapState, Lookup},
 };
 
-use super::{editor::EditorView, layout::ApplicationLayout, FileExplorer};
+use super::{
+    editor::EditorView, layout::ApplicationLayout, picker::EmbeddedPicker, FileExplorer, Picker,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum State {
@@ -31,13 +33,14 @@ enum State {
 }
 
 pub(super) struct Sidebar {
-    pub picker: FileExplorer,
+    pub(super) picker: Box<dyn EmbeddedPicker>,
+    plugin: Option<PluginPicker>,
     state: State,
     active_path: Option<PathBuf>,
     keys: KeymapState,
     pub(super) count: Option<NonZeroUsize>,
     pending_action: Option<PickerAction>,
-    action_scheduled: bool,
+    deferred_action: event::TaskController,
     pub(super) width: Option<u16>,
     pending_input: Vec<DeferredEvent>,
 }
@@ -45,7 +48,15 @@ pub(super) struct Sidebar {
 impl Sidebar {
     pub fn new(editor: &Editor) -> std::io::Result<Self> {
         let root = workspace::ResolvedWorkspace::current().into_root();
-        let picker = super::file_explorer::picker(root, editor, true)?.embedded(|compositor, _| {
+        let picker = super::file_explorer::picker(root, editor, true)?;
+        Ok(Self::with_picker(picker, None))
+    }
+
+    pub(super) fn with_picker<T: Send + Sync + 'static, D: Send + Sync + 'static>(
+        picker: Picker<T, D>,
+        plugin: Option<PluginPicker>,
+    ) -> Self {
+        let picker = picker.embedded(|compositor, _| {
             if let Some(sidebar) = compositor
                 .find::<EditorView>()
                 .and_then(|editor| editor.sidebar.as_mut())
@@ -53,17 +64,34 @@ impl Sidebar {
                 sidebar.focus_buffer();
             }
         });
-        Ok(Self {
-            picker,
+        Self {
+            picker: Box::new(picker),
+            plugin,
             state: State::Visible,
             active_path: None,
             keys: KeymapState::default(),
             count: None,
             pending_action: None,
-            action_scheduled: false,
+            deferred_action: event::TaskController::new(),
             width: None,
             pending_input: Vec::new(),
-        })
+        }
+    }
+
+    fn title(&self) -> &str {
+        self.plugin
+            .as_ref()
+            .map_or("File Explorer", PluginPicker::title)
+    }
+
+    pub(super) fn is_explorer(&self) -> bool {
+        self.plugin.is_none()
+    }
+
+    pub(super) fn expired(&self) -> bool {
+        self.plugin
+            .as_ref()
+            .is_some_and(|session| !session.is_active())
     }
 
     pub fn focused(&self) -> bool {
@@ -89,6 +117,9 @@ impl Sidebar {
     }
 
     pub fn hide(&mut self, editor: &mut Editor) {
+        if self.plugin.as_ref().is_some_and(PluginPicker::is_active) {
+            editor.close_plugin_sidebar();
+        }
         editor.sidebar_open = false;
         self.clear_pending_input();
         self.state = State::Hidden;
@@ -99,8 +130,7 @@ impl Sidebar {
     fn reset_input(&mut self) {
         self.keys.clear();
         self.count = None;
-        self.picker.cancel_input();
-        self.picker.set_title("File Explorer");
+        self.picker.reset_prompt(self.title().to_owned());
     }
 
     pub fn cursor(&self, area: Rect, cx: &DrawContext) -> Cursor {
@@ -148,10 +178,11 @@ impl Sidebar {
     }
 
     fn keymap<'a>(&self, maps: &'a ComponentKeymaps) -> &'a Keymap<SidebarAction> {
-        if self.state == State::Filtering {
-            &maps.sidebar_filter
-        } else {
-            &maps.sidebar
+        match (self.is_explorer(), self.state == State::Filtering) {
+            (true, false) => &maps.sidebar,
+            (true, true) => &maps.sidebar_filter,
+            (false, false) => &maps.plugin_sidebar,
+            (false, true) => &maps.plugin_sidebar_filter,
         }
     }
 
@@ -178,7 +209,7 @@ impl Sidebar {
                 (keys.join(", "), description)
             })
             .collect();
-        (!body.is_empty()).then(|| Info::new("File Explorer", &body))
+        (!body.is_empty()).then(|| Info::new(self.title().to_owned(), &body))
     }
 
     pub fn has_pending_keys(&self) -> bool {
@@ -191,28 +222,30 @@ impl Sidebar {
 
     pub fn has_pending_render(&self) -> bool {
         // The picker can settle while its deferred input still needs to run.
-        self.action_scheduled || self.picker.has_pending_render()
+        self.deferred_action.is_running() || self.picker.has_pending_render()
     }
 
     fn clear_pending_input(&mut self) {
         self.pending_action = None;
-        self.action_scheduled = false;
+        self.deferred_action.cancel();
         self.pending_input.clear();
     }
 
     pub fn update(&mut self, area: Rect, cx: &mut Context) {
         let path = view::current_ref!(cx.editor).1.path();
-        if self.state != State::Filtering && path != self.active_path.as_deref() {
+        if self.state != State::Filtering
+            && path != self.active_path.as_deref()
+            && let Some(files) =
+                (&mut *self.picker as &mut dyn std::any::Any).downcast_mut::<FileExplorer>()
+        {
             self.active_path = path.map(PathBuf::from);
             if let Some(path) = path
-                && path.starts_with(&self.picker.editor_data().root)
-                && !self
-                    .picker
+                && path.starts_with(&files.editor_data().root)
+                && !files
                     .selection()
                     .is_some_and(|(selected, _)| selected == path)
             {
-                self.picker
-                    .reveal_query_item(cx.editor, &(path.to_owned(), false));
+                files.reveal_query_item(cx.editor, &(path.to_owned(), false));
             }
         }
         self.picker.update(area, cx);
@@ -221,23 +254,27 @@ impl Sidebar {
         }
         if self.picker.has_pending_render()
             || (self.pending_action.is_none() && self.pending_input.is_empty())
-            || self.action_scheduled
+            || self.deferred_action.is_running()
         {
             return;
         }
         // Keep collecting input until the callback has applied the action and
         // established its target, which may be a file-operation prompt.
-        self.action_scheduled = true;
+        let action = self.deferred_action.restart();
         cx.jobs
             .sender()
             .enqueue(crate::job::Callback::ui(move |compositor, cx| {
+                // A different sidebar may have replaced this one while input was queued.
+                if action.is_canceled() {
+                    return;
+                }
+                drop(action);
                 let Some(sidebar) = compositor
                     .find::<EditorView>()
                     .and_then(|view| view.sidebar.as_mut())
                 else {
                     return;
                 };
-                sidebar.action_scheduled = false;
                 let action = sidebar.pending_action.take();
                 let input = std::mem::take(&mut sidebar.pending_input);
                 let result = action.map(|action| sidebar.picker_action(action, 1, cx));
@@ -249,7 +286,7 @@ impl Sidebar {
     }
 
     fn picker_action(&mut self, action: PickerAction, steps: u32, cx: &mut Context) -> EventResult {
-        let result = self.picker.execute_actions_with_steps(&[action], steps, cx);
+        let result = self.picker.execute(action, steps, cx);
         if !matches!(result, EventResult::Consumed(Some(_))) && action == PickerAction::Accept {
             self.state = State::Navigating;
             self.reset_input();
@@ -315,7 +352,8 @@ impl Sidebar {
                 SidebarAction::Filter => {
                     self.picker.clear_filter(cx.editor);
                     self.state = State::Filtering;
-                    self.picker.set_title("File Explorer (filter)");
+                    self.picker
+                        .reset_prompt(format!("{} (filter)", self.title()));
                     return EventResult::Consumed(None);
                 }
                 SidebarAction::FocusEditor => self.focus_buffer(),
@@ -332,8 +370,7 @@ impl Sidebar {
                     self.focus_buffer();
                 }
                 SidebarAction::Picker(PickerAction::Cancel)
-                    if self.state == State::Filtering
-                        || self.picker.editor_data().tree.as_ref().unwrap().searching =>
+                    if self.state == State::Filtering || self.picker.filtering() =>
                 {
                     self.clear_pending_input();
                     self.picker.clear_filter(cx.editor);
@@ -382,6 +419,7 @@ impl Sidebar {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::compositor::Component;
 
     #[tokio::test]
     async fn shrinking_returns_focus_without_losing_the_visible_sidebar() -> anyhow::Result<()> {

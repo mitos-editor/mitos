@@ -249,6 +249,8 @@ pub struct ComponentKeymaps {
     pub file_explorer: Keymap<PickerAction>,
     pub sidebar: Keymap<SidebarAction>,
     pub sidebar_filter: Keymap<SidebarAction>,
+    pub plugin_sidebar: Keymap<SidebarAction>,
+    pub plugin_sidebar_filter: Keymap<SidebarAction>,
     pub menu: Keymap<MenuAction>,
     pub popup: Keymap<PopupAction>,
     pub hover: Keymap<PageAction>,
@@ -290,14 +292,7 @@ impl ComponentKeymaps {
         use DirectoryAction as D;
         use PickerAction as P;
         use SidebarAction as S;
-        let mut keys = Self::sidebar_filter(explorer);
-        keys.merge(bindings(&[
-            ("/", S::Filter),
-            ("j", S::Picker(P::MoveDown)),
-            ("k", S::Picker(P::MoveUp)),
-            ("q", S::Hide),
-        ]));
-        let goto = bindings(&[("g", S::Picker(P::MoveStart)), ("e", S::Picker(P::MoveEnd))]);
+        let mut keys = Self::sidebar_navigation(explorer);
         let directory = |action| S::Picker(P::Item(PickerItemAction::Directory(action)));
         let fold = bindings(&[
             ("o", directory(D::Open)),
@@ -305,6 +300,22 @@ impl ComponentKeymaps {
             ("a", directory(D::Toggle)),
             ("C", directory(D::CloseAll)),
         ]);
+        keys.bindings
+            .insert("z".parse().unwrap(), Binding::Node(fold));
+        keys
+    }
+
+    pub fn sidebar_navigation(picker: Keymap<PickerAction>) -> Keymap<SidebarAction> {
+        use PickerAction as P;
+        use SidebarAction as S;
+        let mut keys = Self::sidebar_filter(picker);
+        keys.merge(bindings(&[
+            ("/", S::Filter),
+            ("j", S::Picker(P::MoveDown)),
+            ("k", S::Picker(P::MoveUp)),
+            ("q", S::Hide),
+        ]));
+        let goto = bindings(&[("g", S::Picker(P::MoveStart)), ("e", S::Picker(P::MoveEnd))]);
         let windows = bindings(&[
             ("l", S::FocusEditor),
             ("C-l", S::FocusEditor),
@@ -318,7 +329,7 @@ impl ComponentKeymaps {
             ("r", S::Resize),
         ]);
         keys.bindings.extend(
-            [("g", goto), ("z", fold), ("C-w", windows)]
+            [("g", goto), ("C-w", windows)]
                 .map(|(key, node)| (key.parse().unwrap(), Binding::Node(node))),
         );
         keys
@@ -496,6 +507,8 @@ impl Default for ComponentKeymaps {
             stash_picker: Self::stash_picker(picker.clone()),
             history_picker: Self::history_picker(picker.clone()),
             file_explorer: Self::file_explorer(picker.clone()),
+            plugin_sidebar: Self::sidebar_navigation(Self::plugin_picker(picker.clone())),
+            plugin_sidebar_filter: Self::sidebar_filter(Self::plugin_picker(picker.clone())),
             sidebar: Self::sidebar(Self::file_explorer(picker.clone())),
             sidebar_filter: Self::sidebar_filter(Self::file_explorer(picker.clone())),
             picker,

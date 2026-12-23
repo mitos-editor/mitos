@@ -1669,6 +1669,71 @@ async fn wasm_document_change_reads_the_latest_snapshot() -> anyhow::Result<()> 
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn wasm_sidebar_filters_and_stays_open_after_selection() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    install_plugin(
+        root.path(),
+        "demo",
+        include_bytes!("../../../plugins/tests/fixtures/interactions.wasm"),
+    )?;
+    let mut app = AppBuilder::new().build()?;
+    load_plugins(&mut app, root.path()).await?;
+
+    keys(&mut app, "<C-w>e<C-e>:demo.tasks<ret>").await?;
+    wait_for_plugin_text(&mut app, "Publish").await?;
+    assert!(app.editor.sidebar_open);
+    keys(&mut app, "/Pub<ret><ret>").await?;
+    wait_for_plugin_text(&mut app, "Task Publish").await?;
+    assert!(screen(&app).contains("Tasks"));
+    keys(&mut app, "ihello<esc>").await?;
+    assert!(view::current_ref!(&app.editor)
+        .1
+        .text()
+        .to_string()
+        .starts_with("hello"));
+    keys(&mut app, "<C-e>q").await?;
+    assert!(!app.editor.sidebar_open);
+    keys(&mut app, "<C-w>e").await?;
+    assert!(screen(&app).contains("File Explorer"));
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn wasm_sidebar_search_survives_an_overlay_and_expires_on_reload() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    install_plugin(
+        root.path(),
+        "demo",
+        include_bytes!("../../../plugins/tests/fixtures/interactions.wasm"),
+    )?;
+    let mut app = AppBuilder::new().build()?;
+    load_plugins(&mut app, root.path()).await?;
+    keys(&mut app, ":demo.watch<ret>").await?;
+    wait_for_plugin_text(&mut app, "Issue 1").await?;
+    keys(&mut app, "/a<ret>").await?;
+    wait_for_plugin_text(&mut app, "aIssue 1").await?;
+    keys(&mut app, "<C-e>:demo.issues<ret>").await?;
+    wait_for_plugin_text(&mut app, "Body 0").await?;
+    keys(&mut app, "b").await?;
+    wait_for_plugin_text(&mut app, "bIssue 0").await?;
+    keys(&mut app, "<esc>").await?;
+    wait_for_plugin_text(&mut app, "aIssue 1").await?;
+    keys(&mut app, "<C-e>gg<ret>").await?;
+    wait_for_plugin_text(&mut app, "Issue 0 selected").await?;
+    assert!(app.editor.sidebar_open);
+
+    let package = app
+        .editor
+        .plugin_package_loader()?
+        .installed(root.path(), "demo")?;
+    app.editor.set_plugin_package(package);
+    assert!(!app.editor.sidebar_open);
+    run_event_loop_until_idle(&mut app).await;
+    assert!(!screen(&app).contains("Watch"));
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn wasm_picker_columns_pages_and_actions() -> anyhow::Result<()> {
     let root = tempfile::tempdir()?;
     install_plugin(

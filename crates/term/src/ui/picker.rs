@@ -567,20 +567,11 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
         }
     }
 
-    pub(super) fn cancel_input(&mut self) {
-        self.keys.clear();
-        self.prompt.cancel_input();
-    }
-
     pub(super) fn clear_filter(&mut self, editor: &Editor) {
         self.prompt.clear(editor);
         if self.handle_prompt_change(false) {
             self.refresh_query_options(editor, true);
         }
-    }
-
-    pub(super) fn set_title(&mut self, title: &'static str) {
-        self.title = Some(title.into());
     }
 
     pub fn truncate_start(mut self, truncate_start: bool) -> Self {
@@ -1529,6 +1520,7 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
             // Keep navigation available while replacements load or a resumed
             // picker waits for its old matcher before checking the current source.
             if (self.query_options.needs_refresh
+                || self.dynamic_query_pending()
                 || self.query_options.pending.is_some()
                 || self.results.is_refreshing()
                 || self.updates.as_ref().is_some_and(|updates| updates.resumed))
@@ -1811,6 +1803,43 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
         self.show_preview
             && (self.file_fn.is_some() || self.custom_preview.is_some())
             && area.width > MIN_AREA_WIDTH_FOR_PREVIEW
+    }
+}
+
+/// The sidebar owns navigation and focus. Each picker keeps its typed rows and actions.
+pub(super) trait EmbeddedPicker: Component {
+    fn suspend(&mut self);
+    fn reset_prompt(&mut self, title: String);
+    fn clear_filter(&mut self, editor: &Editor);
+    fn filtering(&self) -> bool;
+    fn prompt_handle_event(&mut self, event: &Event, cx: &mut Context) -> EventResult;
+    fn execute(&mut self, action: PickerAction, steps: u32, cx: &mut Context) -> EventResult;
+    fn take_query_failure(&mut self) -> bool;
+}
+
+impl<I: 'static + Send + Sync, D: 'static + Send + Sync> EmbeddedPicker for Picker<I, D> {
+    fn suspend(&mut self) {
+        self.suspend();
+    }
+    fn reset_prompt(&mut self, title: String) {
+        self.keys.clear();
+        self.prompt.cancel_input();
+        self.title = Some(title.into());
+    }
+    fn clear_filter(&mut self, editor: &Editor) {
+        self.clear_filter(editor);
+    }
+    fn filtering(&self) -> bool {
+        !self.prompt.line().is_empty()
+    }
+    fn prompt_handle_event(&mut self, event: &Event, cx: &mut Context) -> EventResult {
+        self.prompt_handle_event(event, cx)
+    }
+    fn execute(&mut self, action: PickerAction, steps: u32, cx: &mut Context) -> EventResult {
+        self.execute_actions_with_steps(&[action], steps, cx)
+    }
+    fn take_query_failure(&mut self) -> bool {
+        self.take_query_failure()
     }
 }
 

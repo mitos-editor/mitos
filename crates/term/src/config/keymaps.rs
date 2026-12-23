@@ -274,6 +274,14 @@ pub(super) fn resolve_keymaps(
     components.history_picker.merge(history_overrides);
     components.file_explorer = ComponentKeymaps::file_explorer(components.picker.clone());
     components.file_explorer.merge(explorer_overrides);
+    components.plugin_sidebar =
+        ComponentKeymaps::sidebar_navigation(components.plugin_picker.clone());
+    components.plugin_sidebar.merge(sidebar_overrides.clone());
+    components.plugin_sidebar_filter =
+        ComponentKeymaps::sidebar_filter(components.plugin_picker.clone());
+    components
+        .plugin_sidebar_filter
+        .merge(sidebar_filter_overrides.clone());
     components.sidebar = ComponentKeymaps::sidebar(components.file_explorer.clone());
     components.sidebar.merge(sidebar_overrides);
     components.sidebar_filter = ComponentKeymaps::sidebar_filter(components.file_explorer.clone());

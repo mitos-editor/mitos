@@ -1642,6 +1642,26 @@ variant picker-source {
 <details class="plugin-api-entry">
 <summary>
 
+### `ui.picker-placement` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+An overlay closes on selection. A sidebar stays beside the document.
+
+```wit
+enum picker-placement {
+  overlay,
+  sidebar,
+}
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `ui.picker-spec` {.plugin-api-symbol}
 
 </summary>
@@ -1651,6 +1671,7 @@ The title and source of the rows to display.
 
 ```wit
 record picker-spec {
+  placement: picker-placement,
   columns: list<string>,
   preview: bool,
   title: string,

@@ -39,11 +39,30 @@ impl<'a> Ui<'a> {
         title: &str,
         choices: impl IntoIterator<Item = (PickerItem, ui::PickerAction)>,
     ) -> Result {
+        self.choices(ui::PickerPlacement::Overlay, title, choices)
+    }
+
+    /// Keep a list of choices beside the document after a row is selected.
+    pub fn sidebar(
+        &self,
+        title: &str,
+        choices: impl IntoIterator<Item = (PickerItem, ui::PickerAction)>,
+    ) -> Result {
+        self.choices(ui::PickerPlacement::Sidebar, title, choices)
+    }
+
+    fn choices(
+        &self,
+        placement: ui::PickerPlacement,
+        title: &str,
+        choices: impl IntoIterator<Item = (PickerItem, ui::PickerAction)>,
+    ) -> Result {
         let items: Vec<_> = choices
             .into_iter()
             .map(|(item, action)| ui::Choice { item, action })
             .collect();
         ui::open_picker(&ui::PickerSpec {
+            placement,
             title: title.into(),
             columns: Vec::new(),
             preview: items
@@ -55,7 +74,23 @@ impl<'a> Ui<'a> {
 
     /// Queue one dynamic picker to open after the command succeeds.
     pub fn open_picker(&self, picker: &Picker, title: &str, args: &[String]) -> Result {
+        self.open(ui::PickerPlacement::Overlay, picker, title, args)
+    }
+
+    /// Show a searchable provider in the sidebar, without a preview pane.
+    pub fn open_sidebar(&self, picker: &Picker, title: &str, args: &[String]) -> Result {
+        self.open(ui::PickerPlacement::Sidebar, picker, title, args)
+    }
+
+    fn open(
+        &self,
+        placement: ui::PickerPlacement,
+        picker: &Picker,
+        title: &str,
+        args: &[String],
+    ) -> Result {
         ui::open_picker(&ui::PickerSpec {
+            placement,
             title: title.into(),
             columns: picker.columns.clone(),
             preview: picker.preview,

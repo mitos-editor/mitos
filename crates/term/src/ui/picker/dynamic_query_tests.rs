@@ -68,6 +68,39 @@ fn handler(
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_pending_search_cannot_accept_a_previous_row() -> anyhow::Result<()> {
+    use crate::{compositor::Event, ui::picker::test};
+
+    let mut app = application()?;
+    let mut picker = Picker::new(
+        app.editor.redraw().clone(),
+        [
+            Column::hidden("query"),
+            Column::new("name", |_: &u8, _: &()| "entry".into()),
+        ],
+        0,
+        [1],
+        (),
+        |cx, _, _| cx.editor.set_status("accepted"),
+    );
+    test::until(&mut picker, &mut app, |p| p.selection().is_some()).await?;
+    let jobs = Jobs::new();
+    let (_handler, _changes) = handler(&mut picker, &jobs);
+    picker.prompt.set_line("new".into(), &app.editor);
+    picker.handle_prompt_change(false);
+    assert!(picker.dynamic_query_pending());
+    assert_eq!(picker.selection(), Some(&1));
+    test::event_with_config(
+        &mut picker,
+        &mut app,
+        &Config::default(),
+        Event::Key("ret".parse().unwrap()),
+    );
+    assert!(app.editor.get_status().is_none());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn queued_queries_validate_picker_identity_and_generation() -> anyhow::Result<()> {
     for change in ["none", "replace", "supersede", "close"] {
         let mut app = application()?;
