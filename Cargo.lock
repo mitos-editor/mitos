@@ -3801,7 +3801,7 @@ dependencies = [
  "wasmparser 0.263.0",
  "wasmtime",
  "wit-component 0.264.0",
- "wit-parser 0.263.0",
+ "wit-parser 0.264.0",
 ]
 
 [[package]]
@@ -7194,7 +7194,7 @@ dependencies = [
  "ui-core",
  "view",
  "wit-component 0.264.0",
- "wit-parser 0.263.0",
+ "wit-parser 0.264.0",
  "workspace",
 ]
 
