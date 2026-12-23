@@ -78,6 +78,8 @@ pub(crate) fn register_hooks(events: &event::EventHub) -> Changes {
         let write = event.write;
         // A save may finish after another edit or after the document was closed.
         if event.editor.document(write.doc_id).is_some_and(|doc| doc.text() == &write.text) {
+            // The path and modified flag can change without a new text revision.
+            event.editor.refresh_plugin_providers(write.doc_id, None);
             event.editor.queue_plugin_event(write.doc_id, PluginEvent::PostSave, None);
         }
         Ok(())

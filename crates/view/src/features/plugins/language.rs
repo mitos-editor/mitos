@@ -166,7 +166,11 @@ impl Editor {
     }
 
     /// Recompute independent document snapshots. Moving the cursor does not cancel them.
-    pub(super) fn refresh_plugin_providers(&mut self, id: DocumentId, package: Option<&str>) {
+    pub(in crate::features) fn refresh_plugin_providers(
+        &mut self,
+        id: DocumentId,
+        package: Option<&str>,
+    ) {
         if self.plugin_providers().is_empty() {
             return;
         }
