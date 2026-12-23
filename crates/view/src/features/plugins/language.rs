@@ -158,7 +158,15 @@ impl Editor {
         if self.plugin_providers().is_empty() {
             return;
         }
-        let Some(doc) = self.document(id) else { return };
+        // An unsuccessful refresh must not leave the previous links active.
+        let Some(doc) = self.document_mut(id) else {
+            return;
+        };
+        match package {
+            Some(id) => doc.plugin_features.remove(id),
+            None => doc.plugin_features.clear(),
+        }
+        let doc = self.document(id).unwrap();
         let version = doc.version();
         let requests = self.language_requests(
             doc,

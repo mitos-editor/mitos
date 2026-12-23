@@ -59,6 +59,9 @@ pub(crate) fn register_hooks(events: &event::EventHub) -> Changes {
     });
     event::register_hook!(events => move |event: &mut ConfigDidChange<'_>| {
         event.editor.queue_workspace_event(PluginEvent::ConfigChange, None, None);
+        // Reloading language settings (including after a trust change) drops
+        // cached links and objects even when the language name stays the same.
+        event.editor.refresh_open_plugin_providers(None);
         Ok(())
     });
 
@@ -251,14 +254,25 @@ impl Editor {
         }
     }
 
-    /// Refresh open files after startup or a successful reload.
-    pub(super) fn queue_open_documents(&mut self, package: Option<&str>) {
-        if self.plugins.registry.providers().is_empty() && self.plugin_hooks().is_empty() {
+    /// Refresh document data without replaying hooks that may start tools.
+    pub(super) fn refresh_open_plugin_providers(&mut self, package: Option<&str>) {
+        if self.plugin_providers().is_empty() {
             return;
         }
         let documents: Vec<_> = self.documents().map(|doc| doc.id()).collect();
         for document in documents {
             self.refresh_plugin_providers(document, package);
+        }
+    }
+
+    /// Refresh open files after startup or a successful reload.
+    pub(super) fn queue_open_documents(&mut self, package: Option<&str>) {
+        self.refresh_open_plugin_providers(package);
+        if self.plugin_hooks().is_empty() {
+            return;
+        }
+        let documents: Vec<_> = self.documents().map(|doc| doc.id()).collect();
+        for document in documents {
             self.queue_plugin_event(document, PluginEvent::DocumentOpen, package);
         }
     }
