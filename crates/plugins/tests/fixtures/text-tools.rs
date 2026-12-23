@@ -23,6 +23,7 @@ fn init(editor: &mut Plugin) {
                 action: None,
                 language: None,
                 filename: None,
+                inside: None,
                 key: None,
                 selection: false,
                 description: "Register outside the registration call.".into(),

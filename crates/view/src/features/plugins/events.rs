@@ -59,6 +59,9 @@ pub(crate) fn register_hooks(events: &event::EventHub) -> Changes {
     });
     event::register_hook!(events => move |event: &mut ConfigDidChange<'_>| {
         event.editor.queue_workspace_event(PluginEvent::ConfigChange, None, None);
+        // Reloading language settings (including after a trust change) drops
+        // cached links and objects even when the language name stays the same.
+        event.editor.refresh_open_plugin_providers(None);
         Ok(())
     });
 
@@ -75,6 +78,8 @@ pub(crate) fn register_hooks(events: &event::EventHub) -> Changes {
         let write = event.write;
         // A save may finish after another edit or after the document was closed.
         if event.editor.document(write.doc_id).is_some_and(|doc| doc.text() == &write.text) {
+            // The path and modified flag can change without a new text revision.
+            event.editor.refresh_plugin_providers(write.doc_id, None);
             event.editor.queue_plugin_event(write.doc_id, PluginEvent::PostSave, None);
         }
         Ok(())
@@ -251,14 +256,25 @@ impl Editor {
         }
     }
 
-    /// Refresh open files after startup or a successful reload.
-    pub(super) fn queue_open_documents(&mut self, package: Option<&str>) {
-        if self.plugins.registry.providers().is_empty() && self.plugin_hooks().is_empty() {
+    /// Refresh document data without replaying hooks that may start tools.
+    pub(super) fn refresh_open_plugin_providers(&mut self, package: Option<&str>) {
+        if self.plugin_providers().is_empty() {
             return;
         }
         let documents: Vec<_> = self.documents().map(|doc| doc.id()).collect();
         for document in documents {
             self.refresh_plugin_providers(document, package);
+        }
+    }
+
+    /// Refresh open files after startup or a successful reload.
+    pub(super) fn queue_open_documents(&mut self, package: Option<&str>) {
+        self.refresh_open_plugin_providers(package);
+        if self.plugin_hooks().is_empty() {
+            return;
+        }
+        let documents: Vec<_> = self.documents().map(|doc| doc.id()).collect();
+        for document in documents {
             self.queue_plugin_event(document, PluginEvent::DocumentOpen, package);
         }
     }
@@ -310,6 +326,39 @@ impl Editor {
     /// Queue workspace-open hooks for the selected package or all live packages.
     pub(super) fn queue_workspace_plugin_hooks(&mut self, package: Option<&str>) {
         self.queue_workspace_event(PluginEvent::WorkspaceOpen, package, None);
+    }
+
+    /// Reuse native watch filters and coalesce each batch by subscription.
+    pub(crate) fn queue_plugin_file_events(&mut self, events: &crate::file_watcher::Events) {
+        use crate::file_watcher::EventType;
+        if !self
+            .plugin_hooks()
+            .values()
+            .any(|hook| hook.files.is_some())
+            || !self.workspace_plugins_trusted()
+        {
+            return;
+        }
+        let root = stdx::path::canonicalize_existing(self.workspace.root());
+        let hooks = self.plugin_hooks().clone();
+        for (name, hook) in hooks.iter() {
+            let Some(matcher) = &hook.files else { continue };
+            if events.iter().any(|event| {
+                !matches!(event.ty, EventType::Tempfile)
+                    && event
+                        .path
+                        .as_std_path()
+                        .strip_prefix(&root)
+                        .is_ok_and(|path| matcher.is_match(path))
+            }) {
+                self.plugins.events.push(Pending {
+                    origin: Origin::Workspace(self.plugins.events.workspace.clone(), None),
+                    name: name.clone(),
+                    hook: hook.clone(),
+                    event: PluginEvent::FilesChanged,
+                });
+            }
+        }
     }
 
     pub(super) fn queue_workspace_event(

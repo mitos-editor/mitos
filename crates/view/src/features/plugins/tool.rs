@@ -22,6 +22,7 @@ pub(super) struct ToolTarget {
     callbacks: crate::callbacks::EditorCallbackSender,
     pub name: String,
     pub settings: Option<std::sync::Arc<str>>,
+    modified: bool,
     pub directory: Option<PathBuf>,
     pub workspace: PathBuf,
     trust: WorkspaceTrust,
@@ -38,8 +39,8 @@ impl Editor {
         document: Option<DocumentId>,
     ) -> ToolTarget {
         let doc = document.and_then(|id| self.document(id));
+        let modified = doc.is_some_and(Document::is_modified);
         let directory = doc
-            .filter(|doc| !doc.is_modified())
             .and_then(Document::path)
             .and_then(Path::parent)
             .map(Path::to_path_buf);
@@ -52,8 +53,9 @@ impl Editor {
                 self.documents()
                     .filter_map(|doc| {
                         let path = doc.path()?;
-                        (path.parent() == Some(directory.as_path()))
-                            .then(|| (path.to_path_buf(), (doc.id(), doc.version())))
+                        (path.parent() == Some(directory.as_path())
+                            || path.parent() == Some(workspace.as_path()))
+                        .then(|| (path.to_path_buf(), (doc.id(), doc.version())))
                     })
                     .collect()
             })
@@ -66,6 +68,7 @@ impl Editor {
             .restart(&workspace, &self.workspace_trust);
         ToolTarget {
             callbacks: self.callback_sender().clone(),
+            modified,
             settings: name
                 .split_once('.')
                 .and_then(|(id, _)| self.config().plugin_settings.get(id).cloned()),
@@ -87,7 +90,7 @@ impl ToolTarget {
     }
 
     pub fn jobs(&self, cancel: TaskHandle) -> plugins::JobHost {
-        let directory = self.directory.clone();
+        let directory = self.directory.clone().filter(|_| !self.modified);
         let workspace = self.workspace.clone();
         let trust = self.trust.clone();
         let callbacks = self.callbacks.clone();
@@ -151,6 +154,7 @@ fn stream_job(
             command,
             process::OutputLimits::capture(OUTPUT_BYTES),
             Some(sender.clone()),
+            None,
         );
         let result = tokio::select! {
             biased;
@@ -183,9 +187,13 @@ pub(super) fn process_runner(
     let runtime = tokio::runtime::Handle::current();
     let deadline = Instant::now() + PROCESS_TIMEOUT;
     Box::new(move |program, args, options| {
-        let directory = directory
-            .as_ref()
-            .context("open a saved file and save changes before running a plugin tool")?;
+        let directory = if matches!(options.directory, plugins::WorkingDirectory::Workspace) {
+            &workspace
+        } else {
+            directory
+                .as_ref()
+                .context("open a saved file before running a plugin tool")?
+        };
         ensure!(
             trust
                 .query(&workspace, TrustQuery::PluginProcess)
@@ -216,10 +224,13 @@ async fn run_process(
         stdout: limit(options.stdout),
         stderr: limit(options.stderr),
     };
-    let output = tokio::time::timeout_at(deadline, process::limited_output(command, limits))
-        .await
-        .context("plugin tool timed out")?
-        .with_context(|| format!("running {program}"))?;
+    let output = tokio::time::timeout_at(
+        deadline,
+        process::output_with_stream(command, limits, None, options.stdin),
+    )
+    .await
+    .context("plugin tool timed out")?
+    .with_context(|| format!("running {program}"))?;
     Ok(ProcessOutput {
         exit_code: output.status.code(),
         stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
@@ -294,6 +305,8 @@ mod tests {
                 "sh".into(),
                 vec!["-c".into(), ": > started && exec sleep 15".into()],
                 ProcessOptions {
+                    directory: plugins::WorkingDirectory::Current,
+                    stdin: None,
                     stdout: OutputMode::Discard,
                     stderr: OutputMode::Discard,
                 },

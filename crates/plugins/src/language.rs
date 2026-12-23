@@ -16,6 +16,7 @@ pub struct Provider {
 
 /// Only document-wide features go into the editor's revision cache.
 pub enum DocumentFeatures {
+    Lenses(Vec<crate::CodeLens>),
     Links(Vec<(api::Range, stdx::Url)>),
     TextObjects(char, Vec<(api::Range, api::Range)>),
 }
@@ -28,6 +29,7 @@ pub enum ProviderOutput {
 
 pub struct ProviderRequest {
     package: Arc<Package>,
+    commands: crate::Commands,
     runner: Arc<Runner>,
     pub provider: std::sync::Weak<Provider>,
     pub name: String,
@@ -51,6 +53,7 @@ impl Plugins {
         Some(ProviderRequest {
             provider,
             package,
+            commands: self.commands.clone(),
             name: name.into(),
             runner: self.runner.clone(),
             context,
@@ -69,8 +72,22 @@ impl ProviderRequest {
                 anyhow::bail!("plugin was reloaded")
             };
             let _slots = (permit, worker);
-            self.package
-                .call(|rt| rt.provide(&provider, self.offset, self.context))
+            let mut output = self
+                .package
+                .call(|rt| rt.provide(&provider, self.offset, self.context))?;
+            if let ProviderOutput::Document(DocumentFeatures::Lenses(lenses)) = &mut output {
+                for lens in lenses {
+                    lens.command = format!("{}.{}", self.package.id, lens.command);
+                    ensure!(
+                        self.commands
+                            .get(&lens.command)
+                            .is_some_and(|command| command.required.is_empty()),
+                        "code lens requires a registered command without required arguments: {}",
+                        lens.command
+                    );
+                }
+            }
+            Ok::<_, anyhow::Error>(output)
         })
         .await??;
         ensure!(owner.upgrade().is_some(), "plugin was reloaded");
@@ -99,6 +116,23 @@ impl Execution {
                     "invalid hover text"
                 );
                 Ok(ProviderOutput::Hover(text))
+            }
+            (K::CodeLenses, Contribution::Lenses(mut items)) => {
+                let text = self.document_text()?;
+                ensure!(items.len() <= 512, "too many plugin code lenses");
+                for lens in &items {
+                    ensure!(
+                        lens.offset as usize <= text.len_chars()
+                            && !lens.title.trim().is_empty()
+                            && lens.title.len() <= 128
+                            && !lens.title.contains(char::is_control)
+                            && lens.command.len() <= 128
+                            && crate::valid_identifier(&lens.command),
+                        "invalid plugin code lens"
+                    );
+                }
+                items.sort_by_key(|lens| lens.offset);
+                Ok(ProviderOutput::Document(DocumentFeatures::Lenses(items)))
             }
             (K::Links, Contribution::Links(items)) => {
                 ensure!(items.len() <= 1024, "too many plugin links");

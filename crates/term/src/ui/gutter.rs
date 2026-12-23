@@ -114,7 +114,17 @@ fn code_lens<'doc>(
     theme: &Theme,
 ) -> GutterFn<'doc> {
     let info = theme.get("info");
-    let enabled = editor.config().lsp.enable && editor.config().lsp.code_lenses.enable;
+    let enabled = editor.config().lsp.code_lenses.enable;
+    let server = editor.config().lsp.enable;
+    let mut plugin_lines = Vec::new();
+    if enabled && doc.is_live() {
+        plugin_lines.extend(
+            doc.source()
+                .plugin_code_lenses()
+                .map(|lens| doc.text().char_to_line_idx(lens.offset as usize)),
+        );
+        plugin_lines.sort_unstable();
+    }
     Box::new(move |line, _, first_visual_line, out| {
         if !enabled || !first_visual_line {
             return None;
@@ -122,9 +132,11 @@ fn code_lens<'doc>(
         let start = doc.text().try_line_to_char_idx(line).ok()?;
         let lenses = doc.code_lenses();
         let index = lenses.partition_point(|lens| lens.char_idx < start);
-        if lenses
-            .get(index)
-            .is_some_and(|lens| doc.text().char_to_line_idx(lens.char_idx) == line)
+        if plugin_lines.binary_search(&line).is_ok()
+            || server
+                && lenses
+                    .get(index)
+                    .is_some_and(|lens| doc.text().char_to_line_idx(lens.char_idx) == line)
         {
             out.push('▶');
             Some(info)
