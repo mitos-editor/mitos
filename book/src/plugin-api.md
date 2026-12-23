@@ -9,10 +9,10 @@ Start with [Write a plugin](./writing-plugins.md) or try the
 ## Compatibility
 
 Run `ms --health --summary` and look for **plugin API**. The
-[Rust SDK](https://github.com/mitos-editor/mitos/tree/main/crates/plugin-sdk) and the
+[Rust SDK](https://crates.io/crates/mitos-plugin) and the
 WebAssembly interface (WIT) share this version.
 
-Patch releases such as `0.2.0` and `0.2.1` work together. When the minor
+Patch releases such as `0.3.0` and `0.3.1` work together. When the minor
 version changes, update your [SDK](./writing-plugins.md#create-the-project)
 or WIT bindings, then rebuild and reinstall your plugin.
 

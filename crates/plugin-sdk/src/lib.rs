@@ -1,8 +1,17 @@
 //! Register commands, event hooks, and pickers in a setup function exported with [`export!`].
 //! Each callback receives only the operations available to it.
 //!
-//! The crate version matches the WIT interface. Check `ms --health --summary` for
-//! the editor's plugin API version. Patch releases share the same interface.
+//! Run `ms --health --summary` to find your editor's plugin API version. Use the
+//! matching major and minor version of [mitos-plugin](https://crates.io/crates/mitos-plugin).
+//! For example, for API 0.3 add this to your plugin's `Cargo.toml`.
+//!
+//! ```toml
+//! [lib]
+//! crate-type = ["cdylib"]
+//!
+//! [dependencies]
+//! mitos-plugin = "0.3"
+//! ```
 //!
 //! [Write a plugin](https://github.com/mitos-editor/mitos/blob/main/book/src/writing-plugins.md)
 //! walks through building and testing your first command. For an unreleased API,
