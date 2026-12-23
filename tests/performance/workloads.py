@@ -13,6 +13,7 @@ import platform
 import pty
 import re
 import select
+import shutil
 import signal
 import struct
 import subprocess
@@ -337,6 +338,30 @@ def install_plugins(config_dir, count):
         (package / "plugin.wasm").write_bytes(component)
 
 
+def install_components(binary, config_dir, source):
+    """Keep package inputs separate from user configuration, caches and storage."""
+    packages = {}
+    for path in sorted(source.iterdir()):
+        if path.name.startswith(".") or not path.is_dir():
+            continue
+        component = path / "plugin.wasm"
+        if not component.is_file():
+            raise ValueError(f"expected a component at {component}")
+        target = config_dir / "plugins" / path.name
+        target.mkdir(parents=True)
+        for name in ("plugin.toml", "plugin.wasm"):
+            shutil.copyfile(path / name, target / name)
+        packages[path.name] = binary_hash(target / "plugin.wasm")
+    if not packages:
+        raise ValueError(f"no plugin components in {source}")
+    # Fail before timing if the binary cannot load the selected API or a package.
+    for name in packages:
+        subprocess.run([str(binary), "--inspect-plugin", name], check=True,
+                       env=dict(os.environ, MITOS_CONFIG_DIR=str(config_dir)),
+                       stdout=subprocess.DEVNULL)
+    return packages
+
+
 def run(args):
     binary, runtime = args.binary.resolve(), args.runtime.resolve()
     results = []
@@ -347,7 +372,11 @@ def run(args):
         fixtures(root, args.files, args.commits)
         config = base / "config" / "config.toml"
         config.parent.mkdir()
-        install_plugins(config.parent, args.plugins)
+        packages = {}
+        if args.plugin_dir:
+            packages = install_components(binary, config.parent, args.plugin_dir)
+        else:
+            install_plugins(config.parent, args.plugins)
         config.write_text('''[editor.completion]
 auto-trigger = false
 [editor.lsp]
@@ -403,7 +432,8 @@ F7 = "file_picker"
     return {"schema_version": 1, "platform": platform.platform(), "binary": str(binary),
             "binary_sha256": binary_hash(binary),
             "version": version, "runtime": str(runtime), "terminal": [120, 40],
-            "fixtures": {"files": args.files, "commits": args.commits, "plugins": args.plugins,
+            "fixtures": {"files": args.files, "commits": args.commits, "plugins": len(packages) or args.plugins,
+                         "plugin_sha256": packages,
                          "previews_requested": args.previews, "previews": min(args.previews, args.files - 1)},
             "measurements": results, "summary": {name: {"samples": len(values),
                 **{metric: {f"p{p}_ns": percentile([row[metric] for row in values], p) for p in [50, 95, 99]}
@@ -416,7 +446,9 @@ def main():
     parser.add_argument("--binary", type=Path, required=True)
     parser.add_argument("--runtime", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--plugins", type=int, default=0, help="copies of the text-tools fixture to install")
+    plugins = parser.add_mutually_exclusive_group()
+    plugins.add_argument("--plugin-dir", type=Path, help="directory of trusted component packages")
+    plugins.add_argument("--plugins", type=int, default=0, help="copies of the text-tools fixture to install")
     for name, default in [("samples", 5), ("files", 10_000), ("commits", 1000), ("previews", 20)]:
         parser.add_argument(f"--{name}", type=int, default=default)
     args = parser.parse_args()

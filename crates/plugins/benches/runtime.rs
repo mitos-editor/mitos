@@ -2,6 +2,7 @@
 //! Set MITOS_BENCH_PLUGINS to measure a single count under a memory profiler.
 use std::{
     fs,
+    path::Path,
     time::{Duration, Instant},
 };
 
@@ -9,14 +10,14 @@ use anyhow::{ensure, Context, Result};
 use editor_core::{Rope, Selection};
 use plugins::{DocumentContext, ExecutionContext, Plugins};
 
-fn invoke(plugins: &Plugins) -> Result<Duration> {
+fn invoke(plugins: &Plugins, command: &str) -> Result<Duration> {
     let start = Instant::now();
-    let invocation = plugins.prepare("demo0.wrap", Vec::new())?;
+    let invocation = plugins.prepare(command, Vec::new())?;
     let context = ExecutionContext {
         settings: None,
         document: Some(DocumentContext {
             mode: None,
-            text: Rope::from("hello"),
+            text: Rope::from("# Hello"),
             selection: Some(Selection::single(0, 5)),
             language: None,
             file_name: None,
@@ -47,11 +48,19 @@ fn measure(count: usize) -> Result<()> {
             include_bytes!("../tests/fixtures/text-tools.wasm"),
         )?;
     }
+    measure_packages(root.path(), count, "demo0.wrap")
+}
+
+fn measure_packages(root: &Path, count: usize, command: &str) -> Result<()> {
     let mut plugins = Plugins::default();
     let start = Instant::now();
-    let discovery = plugins::discover(root.path())?;
+    let discovery = plugins::discover(root)?;
     let discovery_time = start.elapsed();
-    ensure!(discovery.errors.is_empty() && discovery.components.len() == count);
+    ensure!(discovery.errors.is_empty(), "{:?}", discovery.errors);
+    ensure!(
+        discovery.components.len() == count,
+        "expected {count} components"
+    );
     print!("{count} plugins, discovery {discovery_time:.2?}");
     if count == 0 {
         println!();
@@ -65,9 +74,9 @@ fn measure(count: usize) -> Result<()> {
         plugins.replace_package(runtime.block_on(loader.load(component))?);
     }
     let setup = start.elapsed();
-    let first = invoke(&plugins)?;
+    let first = invoke(&plugins, command)?;
     let mut samples = (0..1000)
-        .map(|_| invoke(&plugins))
+        .map(|_| invoke(&plugins, command))
         .collect::<Result<Vec<_>>>()?;
     samples.sort_unstable();
     println!(
@@ -78,6 +87,14 @@ fn measure(count: usize) -> Result<()> {
 }
 
 fn main() -> Result<()> {
+    if let Some(path) = std::env::var_os("MITOS_BENCH_PLUGIN_DIR") {
+        let root = Path::new(&path);
+        let count = plugins::installed_names(root)?.len();
+        ensure!(count > 0, "no plugins found");
+        let command = std::env::var("MITOS_BENCH_COMMAND")
+            .context("set MITOS_BENCH_COMMAND to an editing command")?;
+        return measure_packages(root, count, &command);
+    }
     if let Ok(count) = std::env::var("MITOS_BENCH_PLUGINS") {
         return measure(count.parse()?);
     }

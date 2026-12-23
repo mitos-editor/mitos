@@ -13,6 +13,23 @@ SPEC.loader.exec_module(workloads)
 
 
 class PluginTests(unittest.TestCase):
+    def test_components_are_identified_and_checked_outside_the_timed_run(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, config = root / "source", root / "config"
+            workloads.install_plugins(source, 7)
+            packages = source / "plugins"
+            (packages / ".install-locks").mkdir()
+            (packages / "demo0" / "unrelated").touch()
+            with mock.patch("subprocess.run") as inspect:
+                hashes = workloads.install_components("ms", config, packages)
+            self.assertEqual(inspect.call_count, 7)
+            self.assertEqual(len(hashes), 7)
+            self.assertEqual(hashes["demo0"], workloads.binary_hash(packages / "demo0/plugin.wasm"))
+            self.assertFalse((config / "plugins/demo0/unrelated").exists())
+            with self.assertRaises(ValueError):
+                workloads.install_components("ms", config, packages / ".install-locks")
+
     def test_installs_only_the_requested_plugins_in_the_disposable_config(self):
         with tempfile.TemporaryDirectory() as directory:
             config = Path(directory)
