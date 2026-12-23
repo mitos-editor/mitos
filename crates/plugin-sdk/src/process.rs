@@ -26,6 +26,15 @@ impl Process<'_, CommandContext> {
         process::progress(message)
     }
 
+    /// Report completed work, for example "Tests 7/10". Omit the total when unknown.
+    pub fn progress_count(&self, label: &str, completed: u32, total: Option<u32>) -> Result {
+        match total {
+            Some(total) if completed > total => Err("progress exceeds the total".into()),
+            Some(total) => self.progress(&format!("{label} {completed}/{total}")),
+            None => self.progress(&format!("{label} {completed}")),
+        }
+    }
+
     /// Read output as it arrives. Return an error from the handler to stop the child.
     pub fn run_streaming(
         &self,

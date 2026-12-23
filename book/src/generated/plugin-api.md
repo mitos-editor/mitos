@@ -623,6 +623,23 @@ refresh-providers: func() -> result<_, string>;
 <details class="plugin-api-entry">
 <summary>
 
+### `editor.set-statusline` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Set this plugin's workspace status line label (up to 128 bytes). Empty clears it.
+
+```wit
+set-statusline: func(text: string) -> result<_, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `editor.set-diagnostics` {.plugin-api-symbol}
 
 </summary>

@@ -173,6 +173,7 @@ pub enum DocumentEffect {
 /// Effects staged by a successful callback for the editor to apply.
 #[derive(Default)]
 pub struct CommandOutput {
+    pub statusline: Option<String>,
     pub diagnostic_group: Option<u8>,
     pub refresh_providers: bool,
     pub prompt: Option<PromptRequest>,

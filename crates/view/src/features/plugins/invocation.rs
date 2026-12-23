@@ -439,6 +439,17 @@ impl Editor {
             view.sync_changes(doc);
             view.ensure_cursor_in_view(doc, scroll_padding);
         }
+        if let Some(label) = output.statusline
+            && let Some((package, _)) = target.name.split_once('.')
+        {
+            if label.is_empty() {
+                self.plugins.statusline.remove(package);
+            } else {
+                self.plugins
+                    .statusline
+                    .insert(package.to_owned(), (target.workspace.clone(), label));
+            }
+        }
         if output.refresh_providers
             && let Some((package, _)) = target.name.split_once('.')
         {

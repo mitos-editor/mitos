@@ -63,6 +63,12 @@ impl PickerContext {
 }
 
 impl_context!(CommandContext, DocumentContext, WorkspaceContext, WorkspaceOpenContext => {
+    /// Set the workspace label shown by the optional plugins status line element.
+    /// Pass an empty string to remove it.
+    pub fn set_statusline(&self, label: &str) -> Result {
+        editor::set_statusline(label)
+    }
+
     /// Refresh this plugin's links and text objects after updating cached data.
     pub fn refresh_providers(&self) -> Result {
         editor::refresh_providers()

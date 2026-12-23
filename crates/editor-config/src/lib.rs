@@ -983,6 +983,8 @@ impl Default for ModeConfig {
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum StatusLineElement {
+    /// Workspace labels supplied by plugins.
+    Plugins,
     /// Progress of explicitly requested user actions.
     Activity,
     /// The editor mode (Normal, Insert, Visual/Selection)

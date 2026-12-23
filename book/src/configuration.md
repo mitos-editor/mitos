@@ -504,6 +504,7 @@ Available statusline elements:
 | `total-line-numbers` | The total line numbers of the opened file |
 | `file-type` | The type of the opened file |
 | `diagnostics` | The number of warnings and/or errors in the current file |
+| `plugins` | Short status labels from plugins in this workspace |
 | `workspace-diagnostics` | The number of warnings and/or errors reported across files |
 | `selections` | The main selection index and selection count, shown only with multiple selections |
 | `search-position` | Last search match position and count, such as `[3/12]`; counts above the limit use `>N`, and unavailable counts use `?` |

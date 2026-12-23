@@ -238,6 +238,16 @@ busy. Document hooks can read the focused selection. A `DocumentClose`
 hook can still read the final text. Use `on_config_change` to refresh
 settings and `on_workspace_close` when switching to another workspace.
 
+## Show progress and status
+
+While a job runs, call `ctx.process().progress_count("Tests", done, Some(total))?`.
+Use `None` if you only know how many finished. Mitos skips rapid updates.
+
+To keep the result visible after the command finishes, call
+`ctx.set_statusline("Tests passed")?`. Users can add `"plugins"` to
+`editor.statusline.left` or `editor.statusline.right`. Each plugin has
+one short label. Clear it with `ctx.set_statusline("")?`.
+
 ## Formatting
 
 Register a formatter for a language to use it with `:format` and format on

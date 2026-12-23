@@ -188,6 +188,10 @@ impl editor_bindings::Host for PluginState {
         self.executing()?.buffer_text().map_err(host_error)
     }
 
+    fn set_statusline(&mut self, text: String) -> Result<(), String> {
+        self.executing()?.set_statusline(text).map_err(host_error)
+    }
+
     fn message(&mut self, text: String) -> Result<(), String> {
         self.executing()?.message(text).map_err(host_error)
     }
