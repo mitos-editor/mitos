@@ -137,6 +137,7 @@ pub(super) fn quicklist(editor: &Editor) -> Result<Response> {
         })
         .collect();
     Ok(Response::Quicklist {
+        revision: editor.quicklist.revision(),
         current: editor.quicklist.current(),
         entries,
     })

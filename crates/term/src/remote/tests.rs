@@ -4,6 +4,7 @@ use ::remote::call;
 use editor_core::{Range, Selection};
 use std::path::Path;
 use tempfile::tempdir;
+use view::editor::Action;
 
 async fn request(app: &mut TestApplication, request: Request) -> Result<Response> {
     let dir = tempdir()?;
@@ -146,16 +147,21 @@ async fn quicklist_updates_are_atomic_and_jump_to_the_same_points_as_open() -> R
     )
     .await
     .is_err());
-    let Response::Quicklist { current, entries } = request(&mut app, Request::Quicklist {}).await?
+    let Response::Quicklist {
+        current,
+        entries,
+        revision,
+    } = request(&mut app, Request::Quicklist {}).await?
     else {
         panic!()
     };
     assert_eq!(current, None);
     assert_eq!(entries.len(), 1);
     assert_eq!((entries[0].line, entries[0].column), (Some(2), Some(2)));
-    assert!(app
-        .editor
-        .jump_next_quicklist(app.editor.tree.focus(), 1, false));
+    let jump = || Request::JumpQuicklist { revision, index: 0 };
+    request(&mut app, jump()).await?;
+    assert_eq!(app.editor.quicklist.current(), Some(0));
+    assert!(request(&mut app, jump()).await.is_err());
     let (view, doc) = current_ref!(app.editor);
     assert_eq!(
         doc.selection(view.id)
@@ -163,6 +169,33 @@ async fn quicklist_updates_are_atomic_and_jump_to_the_same_points_as_open() -> R
             .cursor(doc.text().slice(..)),
         6
     );
+    assert!(app.close().await.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn quicklist_preserves_exact_selections_in_unnamed_buffers() -> Result<()> {
+    let mut app = application(false)?;
+    app.editor.enter_insert_mode();
+    for c in "one two".chars() {
+        app.editor.insert_char(c)?;
+    }
+    app.editor.enter_normal_mode();
+    let id = current_ref!(app.editor).1.id();
+    let selection = Selection::single(3, 0);
+    app.editor.replace_quicklist(vec![QuicklistEntry {
+        target: QuicklistTarget::Document(id),
+        position: QuicklistPosition::Selection(selection.clone()),
+    }]);
+    let revision = app.editor.quicklist.revision();
+    app.editor.new_file(Action::Replace);
+    let jump = |index| Request::JumpQuicklist { revision, index };
+    assert!(request(&mut app, jump(1)).await.is_err());
+    assert_ne!(current_ref!(app.editor).1.id(), id);
+    request(&mut app, jump(0)).await?;
+    let (view, doc) = current_ref!(app.editor);
+    assert_eq!(doc.id(), id);
+    assert_eq!(doc.selection(view.id), &selection);
     assert!(app.close().await.is_empty());
     Ok(())
 }
@@ -202,6 +235,31 @@ async fn diagnostics_include_unsaved_buffers_and_one_based_coordinates() -> Resu
     assert_eq!(items[0].severity, "warning");
     assert_eq!((items[0].line, items[0].column), (1, 2));
     assert_eq!((items[0].start, items[0].end), (2, 3));
+    let diagnostic = &items[0];
+    let focus = |version, offset| Request::Focus {
+        buffer: diagnostic.buffer.clone(),
+        version,
+        offset: Some(offset),
+    };
+    app.editor.new_file(Action::Replace);
+    let scratch = current_ref!(app.editor).1.id();
+    assert!(request(&mut app, focus(None, 2)).await.is_err());
+    assert!(request(&mut app, focus(Some(diagnostic.version + 1), 2))
+        .await
+        .is_err());
+    assert!(request(&mut app, focus(Some(diagnostic.version), 900))
+        .await
+        .is_err());
+    assert_eq!(current_ref!(app.editor).1.id(), scratch);
+    request(&mut app, focus(Some(diagnostic.version), diagnostic.start)).await?;
+    let (view, doc) = current_ref!(app.editor);
+    assert_eq!(doc.id().to_string(), diagnostic.buffer);
+    assert_eq!(
+        doc.selection(view.id)
+            .primary()
+            .cursor(doc.text().slice(..)),
+        2
+    );
     assert!(app.close().await.is_empty());
     Ok(())
 }

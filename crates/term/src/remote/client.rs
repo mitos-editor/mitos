@@ -14,6 +14,7 @@ Pass --share-selection at startup to allow selection --text.
 USAGE:
     ms --remote NAME open FILE[:LINE[:COLUMN]]
     ms --remote NAME buffers
+    ms --remote NAME focus BUFFER
     ms --remote NAME selection [--text]
     ms --remote NAME diagnostics
     ms --remote NAME quicklist
@@ -27,7 +28,7 @@ The client prints one JSON object on success and exits nonzero on error.";
 
 pub async fn run_client(args: Vec<String>) -> Result<()> {
     let args: Vec<_> = args.iter().map(String::as_str).collect();
-    if matches!(args.as_slice(), ["--help" | "-h"]) {
+    if matches!(args.as_slice(), ["--help" | "-h"] | [_, "--help" | "-h"]) {
         println!("{HELP}");
         return Ok(());
     }
@@ -45,6 +46,11 @@ pub async fn run_client(args: Vec<String>) -> Result<()> {
 fn parse(args: &[&str], input: impl Read) -> Result<Request> {
     let mut request = match args {
         ["buffers"] => Request::Buffers {},
+        ["focus", buffer] => Request::Focus {
+            buffer: (*buffer).into(),
+            version: None,
+            offset: None,
+        },
         ["diagnostics"] => Request::Diagnostics {},
         ["selection"] => Request::Selection { text: false },
         ["selection", "--text"] => Request::Selection { text: true },

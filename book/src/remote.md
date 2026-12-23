@@ -41,6 +41,7 @@ command list.
 | --- | --- |
 | `open FILE[:LINE[:COLUMN]]` | The opened buffer, under `opened` |
 | `buffers` | Open buffers in navigation order, including scratch buffers |
+| `focus BUFFER` | Switch to an open buffer by ID, including an unnamed one |
 | `selection` | The focused buffer, its selection ranges, and the primary range index |
 | `selection --text` | The same selection with the live text of each range, if allowed |
 | `diagnostics` | Current diagnostics from all open buffers |
@@ -83,6 +84,16 @@ you pass paths containing literal colons without parsing a line suffix.
 printf '%s\n' '{"method":"open","path":"src/main.rs","line":42}' | ms --remote work --json
 ```
 
-The methods are `open`, `buffers`, `selection`, `diagnostics`, `quicklist`,
+The methods include `open`, `buffers`, `selection`, `diagnostics`, `quicklist`,
 and `set_quicklist`. Use `"text": true` for selected text and `"entries": [...]`
 for quicklist locations. Requests are limited to 1 MiB and replies to 4 MiB.
+
+Two methods let a picker use locations from the running editor.
+
+- Use `{"method":"focus","buffer":"2"}` to visit an existing buffer.
+  To jump to a diagnostic, include its `version` and pass its `start` as
+  `offset`. Mitos rejects an offset if the buffer changed.
+- Use `{"method":"jump_quicklist","revision":3,"index":0}` to visit the
+  first entry in revision 3. Take the revision from the `quicklist` result.
+  This restores the original selection and updates the navigation position.
+  Fetch the list again if its revision changed.

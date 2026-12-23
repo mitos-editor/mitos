@@ -23,6 +23,12 @@ pub struct Location {
 #[serde(tag = "method", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
     Open(Location),
+    /// Visit an open buffer. An exact character offset requires its version.
+    Focus {
+        buffer: String,
+        version: Option<i32>,
+        offset: Option<usize>,
+    },
     Buffers {},
     Selection {
         #[serde(default)]
@@ -30,6 +36,11 @@ pub enum Request {
     },
     Diagnostics {},
     Quicklist {},
+    /// Activate an entry using its original location, including exact selections.
+    JumpQuicklist {
+        revision: u64,
+        index: usize,
+    },
     SetQuicklist {
         entries: Vec<Location>,
     },
@@ -47,6 +58,7 @@ pub enum Response {
     },
     Diagnostics(Vec<Diagnostic>),
     Quicklist {
+        revision: u64,
         current: Option<usize>,
         entries: Vec<QuicklistEntry>,
     },

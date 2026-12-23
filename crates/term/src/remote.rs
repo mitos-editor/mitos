@@ -2,6 +2,7 @@
 //! Background tasks handle I/O. Only the editor loop touches live state.
 
 mod client;
+mod navigation;
 mod snapshot;
 #[cfg(test)]
 mod tests;
@@ -14,12 +15,11 @@ use ::remote::{Listener, Location, Request, Response};
 use anyhow::{ensure, Context as _, Result};
 pub use client::run_client;
 use editor_core::Position;
+use navigation::Destination;
 use std::path::PathBuf;
 use tokio::sync::oneshot;
 use view::{
     callbacks::CallbackOutcome,
-    document::Mode,
-    editor::Action,
     quicklist::{QuicklistEntry, QuicklistPosition, QuicklistTarget},
 };
 
@@ -39,7 +39,19 @@ pub async fn serve(listener: Listener, jobs: JobSender, share_selection: bool) {
 
 async fn dispatch(jobs: JobSender, request: Request, share_selection: bool) -> Result<Response> {
     match request {
-        Request::Open(location) => open(&jobs, location).await,
+        Request::Open(location) => {
+            let position = position(&location)?;
+            let path = stdx::path::normalize(location.path);
+            navigation::open(&jobs, Destination::File { path, position }).await
+        }
+        Request::Focus {
+            buffer,
+            version,
+            offset,
+        } => navigation::focus(&jobs, buffer, version, offset).await,
+        Request::JumpQuicklist { index, revision } => {
+            navigation::open(&jobs, Destination::Quicklist { index, revision }).await
+        }
         Request::SetQuicklist { entries } => {
             let count = entries.len();
             ensure!(count <= snapshot::MAX_ITEMS, "too many quicklist entries");
@@ -120,74 +132,4 @@ fn quicklist_entry(location: Location) -> Result<QuicklistEntry> {
         target: QuicklistTarget::Path(stdx::path::normalize(location.path)),
         position,
     })
-}
-
-fn check_focus(compositor: &Compositor, cx: &Context) -> Result<()> {
-    ensure!(
-        cx.editor.mode() != Mode::Insert
-            && compositor.layer_count() == 1
-            && !compositor.has_pending_keys()
-            && cx.interaction.count.is_none()
-            && cx.interaction.selected_register.is_none(),
-        "finish the current editor interaction before opening a file"
-    );
-    Ok(())
-}
-
-async fn open(jobs: &JobSender, location: Location) -> Result<Response> {
-    let position = position(&location)?;
-    let path = stdx::path::normalize(location.path);
-    let target = path.clone();
-    let (origin, binding, version, reader, loader) =
-        on_editor(jobs, CallbackOutcome::None, move |compositor, cx| {
-            check_focus(compositor, cx)?;
-            let (view, doc) = current_ref!(cx.editor);
-            let loader = cx
-                .editor
-                .document_id_by_path(&target)
-                .is_none()
-                .then(|| cx.editor.file_loader());
-            Ok((
-                view.id,
-                view.binding_revision(),
-                doc.version(),
-                cx.jobs.file_reader.clone(),
-                loader,
-            ))
-        })
-        .await?;
-
-    // Unlike :open, a remote request must not capture the user's next keys
-    // while a file is loading. Recheck the target before applying the result.
-    let mut task = event::TaskController::new();
-    let file = if let Some(loader) = loader {
-        let cancel = task.restart();
-        let target = path.clone();
-        Some(reader.read(move || loader.load(&target, &cancel)).await??)
-    } else {
-        None
-    };
-    on_editor(jobs, CallbackOutcome::Redraw, move |compositor, cx| {
-        check_focus(compositor, cx)?;
-        let editor = &mut *cx.editor;
-        let (view, doc) = current_ref!(editor);
-        ensure!(
-            view.id == origin && view.binding_revision() == binding && doc.version() == version,
-            "editor focus or contents changed while opening the file"
-        );
-        if let Some(file) = file {
-            editor.finish_file_open(file, Action::Replace)?;
-        } else {
-            let id = editor.document_id_by_path(&path).context("buffer closed")?;
-            editor.switch(id, Action::Replace);
-        }
-        if let Some(position) = position {
-            crate::commands::set_open_position(editor, position);
-        }
-        Ok(Response::Opened(snapshot::buffer(
-            current_ref!(editor).1,
-            true,
-        )))
-    })
-    .await
 }
