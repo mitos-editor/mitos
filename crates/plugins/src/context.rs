@@ -167,7 +167,7 @@ impl Execution {
     }
 
     pub fn nodes(&self, kind: &str, span: api::Range) -> Result<Vec<SyntaxNode>> {
-        let (doc, _) = self.command_document()?;
+        let doc = self.context.document.as_ref().context("missing document")?;
         ensure!(!kind.is_empty() && kind.len() <= 128, "invalid syntax kind");
         let span = span.start as usize..span.end as usize;
         ensure!(
@@ -181,7 +181,7 @@ impl Execution {
     }
 
     pub fn syntax_path(&self, offset: usize) -> Result<Vec<SyntaxNode>> {
-        let (doc, _) = self.command_document()?;
+        let doc = self.context.document.as_ref().context("missing document")?;
         ensure!(
             offset <= doc.text.len_chars(),
             "syntax offset is out of bounds"

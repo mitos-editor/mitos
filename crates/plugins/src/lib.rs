@@ -41,8 +41,8 @@ use package::Package;
 pub use package::{PackageLoader, PreparedPackage, PreparedPlugins};
 pub use runtime::ui::PromptRequest;
 pub use runtime::{
-    CommandOptions, JobEvent, OutputMode, ProcessOptions, ProcessOutput, Severity, SyntaxNode,
-    SyntaxTag, TextRange, WorkingDirectory,
+    CodeLens, CommandOptions, JobEvent, OutputMode, ProcessOptions, ProcessOutput, Severity,
+    SyntaxNode, SyntaxTag, TextRange, WorkingDirectory,
 };
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 pub use tool::{BackgroundProcess, JobHost, JobReader, RunProcess};

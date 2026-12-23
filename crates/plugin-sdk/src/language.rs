@@ -4,11 +4,29 @@ use crate::__private::bindings::{
 };
 use crate::{Plugin, Position, Range, Result};
 use callbacks::Contribution;
-pub use callbacks::{DocumentLink, TextObject};
+pub use callbacks::{CodeLens, DocumentLink, TextObject};
 
 /// A read-only snapshot of the document being queried.
 #[non_exhaustive]
 pub struct ProviderContext;
+
+impl CodeLens {
+    /// Run a command from this plugin when the user chooses the label.
+    pub fn new(offset: u32, title: &str, command: &str) -> Self {
+        Self {
+            offset,
+            title: title.into(),
+            command: command.into(),
+        }
+    }
+}
+
+impl ProviderContext {
+    /// Inspect named nodes without changing the document.
+    pub fn syntax(&self) -> crate::Syntax<'_, Self> {
+        crate::Syntax { _context: self }
+    }
+}
 
 impl DocumentLink {
     pub fn new(span: impl Into<Range>, url: impl Into<String>) -> Self {
@@ -86,6 +104,17 @@ impl Plugin {
     ) {
         self.provider(language, ProviderKind::Links, move |_| {
             provide(&ProviderContext).map(Contribution::Links)
+        })
+    }
+
+    /// Add actions to the native code lens menu. Each command must accept zero arguments.
+    pub fn code_lenses(
+        &mut self,
+        language: &str,
+        mut provide: impl FnMut(&ProviderContext) -> Result<Vec<CodeLens>> + 'static,
+    ) {
+        self.provider(language, ProviderKind::CodeLenses, move |_| {
+            provide(&ProviderContext).map(Contribution::Lenses)
         })
     }
 

@@ -12,7 +12,7 @@ use plugins::{
 use super::tool::ToolTarget;
 use super::PluginPicker;
 use crate::features::diagnostics::FileReport;
-use crate::{editing, features::request::CommandTarget, DocumentId, Editor, ViewId};
+use crate::{editing, features::request::CommandTarget, Document, DocumentId, Editor, ViewId};
 
 /// A command or hook with the editor context it needs to run on a worker.
 pub struct PluginTask {
@@ -25,6 +25,15 @@ pub struct PluginTask {
 struct SyntaxContext {
     syntax: language::Syntax,
     loader: Arc<language::syntax::Loader>,
+}
+
+impl Document {
+    pub(super) fn plugin_syntax(&self) -> Option<Box<dyn plugins::SyntaxProvider>> {
+        Some(Box::new(SyntaxContext {
+            syntax: self.syntax()?.clone(),
+            loader: self.plugin_syntax_loader(),
+        }))
+    }
 }
 
 impl plugins::SyntaxProvider for SyntaxContext {
@@ -293,13 +302,7 @@ impl Editor {
         let selection = view.map(|view| doc.selection(view).clone());
         let context = DocumentContext {
             mode: view.map(|_| self.mode().to_string()),
-            syntax: match (&selection, doc.syntax()) {
-                (Some(_), Some(syntax)) => Some(Box::new(SyntaxContext {
-                    syntax: syntax.clone(),
-                    loader: doc.plugin_syntax_loader(),
-                })),
-                _ => None,
-            },
+            syntax: selection.as_ref().and_then(|_| doc.plugin_syntax()),
             text: doc.text().clone(),
             selection,
             language: doc.language_name().map(str::to_owned),

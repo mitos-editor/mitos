@@ -23,8 +23,8 @@ wasmtime::component::bindgen!({
 });
 
 pub use editor_bindings::{Range as TextRange, Severity};
-pub use exports::mitos::plugin::callbacks::CommandOptions;
 pub(super) use exports::mitos::plugin::callbacks::Contribution;
+pub use exports::mitos::plugin::callbacks::{CodeLens, CommandOptions};
 pub use syntax::{SyntaxNode, SyntaxTag};
 
 pub(super) use mitos::plugin::editor as editor_bindings;
