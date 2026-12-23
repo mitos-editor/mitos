@@ -106,7 +106,7 @@ impl Capabilities {
 /// Terminal backend supporting a wide variety of terminals
 pub struct CrosstermBackend<W: Write> {
     hyperlinks: super::output::HyperlinkState,
-    supports_progress: bool,
+    progress: Option<super::output::Progress>,
     progress_running: bool,
     buffer: W,
     config: Config,
@@ -127,7 +127,7 @@ where
         crossterm::style::force_color_output(true);
         CrosstermBackend {
             hyperlinks: Default::default(),
-            supports_progress: super::output::supports_progress(),
+            progress: super::output::Progress::detect(),
             progress_running: false,
             buffer,
             capabilities: Capabilities::from_env_or_default(&config),
@@ -318,12 +318,14 @@ where
     }
 
     fn supports_progress(&self) -> bool {
-        self.supports_progress
+        self.progress.is_some()
     }
 
     fn set_progress(&mut self, running: bool) -> io::Result<()> {
-        super::output::terminal_progress(&mut self.buffer, running)?;
-        self.progress_running = running;
+        if let Some(progress) = self.progress {
+            progress.report(&mut self.buffer, running)?;
+            self.progress_running = running;
+        }
         Ok(())
     }
 

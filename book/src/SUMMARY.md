@@ -33,6 +33,7 @@
 - [Jumplist](./jumplist.md)
 - [Sessions and recovery](./sessions.md)
 - [Control a running editor](./remote.md)
+  - [Mitos in Rex](./rex.md)
 - [Workspace trust](./workspace-trust.md)
 - [Image previews](./image-previews.md)
 

@@ -39,7 +39,7 @@ pub trait BackendExt {
     ) {
     }
 
-    /// Whether this terminal accepts OSC 9;4 progress reports.
+    /// Whether this terminal accepts progress reports.
     fn supports_progress(&self) -> bool {
         false
     }

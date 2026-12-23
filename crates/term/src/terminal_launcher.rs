@@ -29,6 +29,31 @@ pub struct TerminalLauncherConfig {
     pub args: Vec<String>,
 }
 
+fn rex_launcher() -> Option<TerminalLauncherConfig> {
+    let program = std::env::var("TERM_PROGRAM").ok()?;
+    let block = std::env::var("REX_BLOCK").ok()?;
+    rex_split(&program, &block).filter(|config| stdx::env::binary_exists(&config.command))
+}
+
+fn rex_split(program: &str, block: &str) -> Option<TerminalLauncherConfig> {
+    if program != "rex" || block.strip_prefix("block:")?.is_empty() {
+        return None;
+    }
+    // Focus may have moved since the debug request. Anchor the helper to
+    // this editor and pass its arguments directly, without a login shell.
+    Some(TerminalLauncherConfig {
+        command: "rex".into(),
+        args: vec![
+            "split".into(),
+            "--autostart=false".into(),
+            "-b".into(),
+            block.into(),
+            "--shell=none".into(),
+            "--".into(),
+        ],
+    })
+}
+
 #[cfg(windows)]
 pub fn default_launcher() -> Option<TerminalLauncherConfig> {
     use stdx::env::{binary_exists, env_var_is_set};
@@ -40,6 +65,9 @@ pub fn default_launcher() -> Option<TerminalLauncherConfig> {
             command: "zellij".to_string(),
             args: vec!["run".to_string(), "--".to_string()],
         });
+    }
+    if let Some(launcher) = rex_launcher() {
+        return Some(launcher);
     }
     if binary_exists("wt") {
         return Some(TerminalLauncherConfig {
@@ -76,6 +104,10 @@ pub fn default_launcher() -> Option<TerminalLauncherConfig> {
             command: "zellij".to_string(),
             args: vec!["run".to_string(), "--".to_string()],
         });
+    }
+
+    if let Some(launcher) = rex_launcher() {
+        return Some(launcher);
     }
 
     if env_var_is_set("WEZTERM_UNIX_SOCKET") && binary_exists("wezterm") {
@@ -289,6 +321,31 @@ mod tests {
             args: vec!["program".into()],
             env: None,
         }
+    }
+
+    #[test]
+    fn rex_split_targets_the_editors_own_block() {
+        for (program, block) in [
+            ("ghostty", "block:123"),
+            ("rex", ""),
+            ("rex", "block:"),
+            ("rex", "window:123"),
+        ] {
+            assert!(rex_split(program, block).is_none());
+        }
+        let config = rex_split("rex", "block:123").unwrap();
+        assert_eq!(config.command, "rex");
+        assert_eq!(
+            config.args,
+            [
+                "split",
+                "--autostart=false",
+                "-b",
+                "block:123",
+                "--shell=none",
+                "--"
+            ]
+        );
     }
 
     #[tokio::test]

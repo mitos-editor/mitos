@@ -518,7 +518,7 @@ Available statusline elements:
 | `debug-session` | Selected debugging session, its state, and total session count; hidden when no session exists |
 
 Mitos also reports command activity via OSC 9;4 in supported terminals,
-including Kitty and Ghostty.
+including Kitty and Ghostty. In [Rex](./rex.md) it uses OSC 7501.
 
 ### `[editor.debugger]`
 
@@ -932,12 +932,12 @@ ignore-regexes = ["^[A-Z0-9_]+$"]
 | `command` | string | Environment-dependent | External terminal or multiplexer executable. |
 | `args` | array of strings | `[]` | Arguments placed before the command Mitos asks the terminal to run. |
 
-Mitos automatically uses a tmux split inside tmux, a Zellij pane inside Zellij,
-a WezTerm split when its Unix socket is available, a Kitty pane when its remote
-control socket is configured, or an Alacritty window when its IPC socket is
-available. On Windows it uses Zellij when running inside it, Windows Terminal
-when available, or Conhost as the fallback. On other terminals, configure a
-launcher if your debug adapter needs an external terminal.
+Mitos tries tmux (on Unix) and Zellij first when running inside them. Inside
+[Rex](./rex.md) it opens a split beside the editor if the Rex CLI is available.
+On Unix it then tries WezTerm, Kitty and Alacritty when their respective control
+sockets are available. On Windows it tries Windows Terminal and falls back to
+Conhost. On other terminals, configure a launcher if your debug adapter needs
+an external terminal.
 
 ### `[editor.workspace-trust]`
 

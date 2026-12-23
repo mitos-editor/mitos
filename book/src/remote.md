@@ -19,6 +19,8 @@ buffer, including unsaved edits. Mitos refuses to switch files during
 insert mode, a prompt, or an unfinished key sequence. Finish the interaction
 and try again.
 
+In Rex you can also [browse the editor in a separate pane](./rex.md).
+
 ## Choose what to share
 
 A regular `ms` launch accepts no requests. Use a different name for each
