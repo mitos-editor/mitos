@@ -87,7 +87,7 @@ fn component_versions_are_checked_before_setup() -> anyhow::Result<()> {
     fn targeting(version: &[u8; 5]) -> Vec<u8> {
         let mut bytes = COMPONENT.to_vec();
         for (i, name) in COMPONENT.windows(6).enumerate() {
-            if name == b"@0.3.0" {
+            if name == b"@0.4.0" {
                 bytes[i + 1..i + 6].copy_from_slice(version);
             }
         }
@@ -96,8 +96,8 @@ fn component_versions_are_checked_before_setup() -> anyhow::Result<()> {
 
     let engine = crate::runtime::engine()?;
     let load = |version| crate::runtime::Runtime::compile(&engine, &targeting(version));
-    load(b"0.3.1")?;
-    for version in [b"0.0.1", b"0.1.0", b"0.2.0"] {
+    load(b"0.4.1")?;
+    for version in [b"0.0.1", b"0.1.0", b"0.2.0", b"0.3.0"] {
         let error = load(version)
             .expect_err("incompatible component")
             .to_string();
@@ -941,4 +941,35 @@ fn queries_stay_read_only_even_with_a_selection() {
             }
         )
         .is_err());
+}
+
+#[test]
+fn inline_decorations_require_whole_graphemes_on_one_line() -> anyhow::Result<()> {
+    use crate::{context::Execution, Decoration, DecorationKind as Kind, TextRange};
+    let mut command = Execution::new(context("e\u{301}x\r\ny"), Callback::Command);
+    let item = |kind, start, end, text: &str| Decoration {
+        kind,
+        span: TextRange { start, end },
+        text: text.into(),
+        scope: String::new(),
+    };
+    command.set_decorations(
+        0,
+        vec![
+            item(Kind::Conceal, 0, 2, ""),
+            item(Kind::Replace, 2, 3, "☑"),
+        ],
+    )?;
+    for bad in [
+        item(Kind::Conceal, 0, 1, ""),
+        item(Kind::Conceal, 2, 2, ""),
+        item(Kind::Conceal, 2, 5, ""),
+        item(Kind::Conceal, 2, 3, "x"),
+        item(Kind::Replace, 0, 2, ""),
+        item(Kind::Replace, 0, 2, "x\u{2028}"),
+    ] {
+        assert!(command.set_decorations(0, vec![bad]).is_err());
+    }
+    assert_eq!(command.finish().decorations[&0].len(), 2);
+    Ok(())
 }
