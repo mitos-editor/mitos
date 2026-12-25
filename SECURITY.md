@@ -1,19 +1,22 @@
 # Security Policy
 
-## Reporting a Vulnerability
+## Reporting a vulnerability
 
-Please **do not** open a public GitHub issue with exploit details.
+Please report suspected security vulnerabilities privately through
+[GitHub Security Advisories](https://github.com/mitos-editor/mitos/security/advisories/new).
 
-Instead, report suspected security vulnerabilities privately via **GitHub Security Advisories** (**Security → Advisories → Report a vulnerability** in this repository, once enabled in repository settings).
+Do not open a public issue or pull request for a security vulnerability.
 
-When reporting, please include:
+Please include:
 
-- Affected version or commit
+- The affected Mitos version or commit and operating system
 - Steps to reproduce or a minimal proof of concept
-- Expected impact
+- The potential security impact
 
-We will acknowledge reports privately and coordinate a fix before public disclosure.
+We will review reports privately and coordinate disclosure of confirmed
+vulnerabilities with the reporter.
 
-## Supported Versions
+## Supported versions
 
-Security fixes land on the `main` branch and ship in subsequent releases.
+Security fixes are applied to `main` and included in subsequent releases.
+We do not guarantee backports to older releases.
