@@ -279,7 +279,8 @@ preference. `:get lsp.hover.border-style` reports the current value, and
 | --- | --- | --- | --- |
 | `highlight-line` | boolean | `false` | Highlight every line containing a cursor. |
 | `highlight-column` | boolean | `false` | Highlight every column containing a cursor. |
-| `block-rendering` | `"software"`, `"native"` | `"software"` | Render the active primary block cursor with the editor theme or the terminal's cursor appearance. |
+| `block-rendering` | `"software"`, `"native"` | `"software"` | Choose whether Mitos or the terminal draws the active primary block cursor. |
+| `native-color` | `"terminal"`, `"theme"` | `"terminal"` | Choose the color source for native block, bar and underline cursors. |
 | `shape` | table | All modes `"block"` | Cursor shape by mode. See [`[editor.cursor.shape]`](#editorcursorshape). |
 
 ### `[editor.completion]`
@@ -582,6 +583,16 @@ This applies to modes whose shape is `"block"`. Secondary cursors and editor
 markers shown while a prompt owns the cursor still use the editor theme.
 Native cursors use a steady shape; cursor trails depend on terminal settings,
 and animated blinking is not enabled.
+
+Set `native-color = "theme"` under `[editor.cursor]` to use the background of
+`ui.cursor.primary.normal`, `ui.cursor.primary.insert` or `ui.cursor.primary.select`.
+The same theme fallbacks apply as for software cursors. Reversed styles and
+styles without an RGB background use the terminal's cursor color.
+
+This requires a terminal that supports OSC 12 and OSC 112.
+When Mitos releases a color, the terminal returns to its current default.
+If your shell sets a custom cursor color, use `native-color = "terminal"` to
+preserve it.
 
 <span id="editorauto-reload"></span>
 

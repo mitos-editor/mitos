@@ -68,6 +68,8 @@ Only the primary cursor can change shape in a terminal.
 To use the terminal's block cursor and cursor colors, set
 `block-rendering = "native"` under `[editor.cursor]`. The default, `"software"`,
 uses the editor theme. Secondary cursors remain software blocks.
+To keep the terminal's cursor animations and use the editor theme's cursor
+colors, set [`native-color = "theme"`](configuration.md#editorcursorshape).
 
 <span id="editorstatusline-section"></span>
 

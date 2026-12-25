@@ -19,6 +19,8 @@ mod crossterm;
 pub use self::crossterm::CrosstermBackend;
 
 #[cfg(feature = "native")]
+mod colors;
+#[cfg(feature = "native")]
 pub mod native;
 #[cfg(feature = "native")]
 mod output;
@@ -61,6 +63,10 @@ pub trait BackendExt {
     fn restore(&mut self) -> Result<(), io::Error>;
     /// Sets the cursor shape without changing its visibility.
     fn set_cursor_kind(&mut self, kind: CursorKind) -> Result<(), io::Error>;
+    /// Apply a native cursor override, or release one previously set by this backend.
+    fn set_cursor_color(&mut self, _color: Option<Color>) -> io::Result<()> {
+        Ok(())
+    }
     /// Begins a synchronized-output frame (if the terminal supports it), so the
     /// draw and cursor updates between `start_sync` and `end_sync` present as one
     /// frame instead of flickering.

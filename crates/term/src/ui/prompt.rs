@@ -1171,6 +1171,7 @@ impl Component for Prompt {
         Cursor::Native(
             (col as u16, area.y + line as u16).into(),
             Mode::Insert.cursor_shape(&editor.config().cursor.shape),
+            None,
         )
     }
 }

@@ -371,7 +371,7 @@ impl Compositor {
         cx.is_cursor_owner = false;
         let cursor = owner.map_or(Cursor::Hidden, |index| self.layers[index].cursor(area, cx));
         match cursor {
-            Cursor::Native(pos, _) | Cursor::Software(pos)
+            Cursor::Native(pos, ..) | Cursor::Software(pos)
                 if cx.cursor_exclusions.iter().any(|area| area.contains(pos)) =>
             {
                 Cursor::Hidden

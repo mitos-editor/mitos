@@ -1,3 +1,4 @@
+use super::colors::DynamicColor;
 use crate::{backend::BackendExt, terminal::Config};
 use crossterm::{
     cursor::{Hide, MoveTo, SetCursorStyle, Show},
@@ -107,7 +108,9 @@ impl Capabilities {
 pub struct CrosstermBackend<W: Write> {
     hyperlinks: super::output::HyperlinkState,
     supports_progress: bool,
+    supports_ansi: bool,
     progress_running: bool,
+    cursor_color: DynamicColor,
     buffer: W,
     config: Config,
     capabilities: Capabilities,
@@ -128,7 +131,9 @@ where
         CrosstermBackend {
             hyperlinks: Default::default(),
             supports_progress: super::output::supports_progress(),
+            supports_ansi: crossterm::ansi_support::supports_ansi(),
             progress_running: false,
+            cursor_color: DynamicColor::cursor(),
             buffer,
             capabilities: Capabilities::from_env_or_default(&config),
             config,
@@ -357,7 +362,7 @@ where
                 )
             )?;
         }
-        Ok(())
+        self.cursor_color.reapply(&mut self.buffer)
     }
 
     fn reconfigure(&mut self, config: Config) -> io::Result<()> {
@@ -375,6 +380,7 @@ where
     }
 
     fn restore(&mut self) -> io::Result<()> {
+        self.cursor_color.release(&mut self.buffer)?;
         if self.progress_running {
             self.set_progress(false)?;
         }
@@ -397,6 +403,13 @@ where
             terminal::LeaveAlternateScreen
         )?;
         terminal::disable_raw_mode()
+    }
+
+    fn set_cursor_color(&mut self, color: Option<theme::Color>) -> io::Result<()> {
+        if !self.supports_ansi {
+            return Ok(());
+        }
+        self.cursor_color.set(&mut self.buffer, color)
     }
 
     fn set_cursor_kind(&mut self, kind: CursorKind) -> io::Result<()> {
@@ -426,6 +439,14 @@ where
 
     fn set_background_color(&mut self, _color: Option<theme::Color>) -> io::Result<()> {
         Ok(())
+    }
+}
+
+impl<W: Write> Drop for CrosstermBackend<W> {
+    fn drop(&mut self) {
+        // Also release the override when unwinding without a normal restore.
+        let _ = self.cursor_color.release(&mut self.buffer);
+        let _ = self.buffer.flush();
     }
 }
 
@@ -529,5 +550,29 @@ fn color_to_crossterm(color: Color) -> CColor {
         Color::White => CColor::White,
         Color::Indexed(index) => CColor::AnsiValue(index),
         Color::Rgb(r, g, b) => CColor::Rgb { r, g, b },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cursor_color_requires_ansi_and_resets_on_drop() {
+        let config = Config {
+            enable_mouse_capture: false,
+            force_enable_extended_underlines: false,
+            kitty_keyboard_protocol: Default::default(),
+        };
+        let mut output = Vec::new();
+        let mut backend = CrosstermBackend::new(&mut output, config);
+        let color = Some(theme::Color::Rgb(0x12, 0x34, 0x56));
+        backend.supports_ansi = false;
+        backend.set_cursor_color(color).unwrap();
+        assert!(backend.buffer.is_empty());
+        backend.supports_ansi = true;
+        backend.set_cursor_color(color).unwrap();
+        drop(backend);
+        assert_eq!(output, b"\x1b]12;rgb:1212/3434/5656\x1b\\\x1b]112\x1b\\");
     }
 }
