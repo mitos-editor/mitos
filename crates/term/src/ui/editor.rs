@@ -1119,18 +1119,25 @@ impl Component for EditorView {
         if current_ref!(editor).1.is_binary() {
             return Cursor::Hidden;
         }
-        let kind = editor.mode().cursor_shape(&editor.config().cursor.shape);
+        let config = editor.config();
+        let kind = editor.mode().cursor_shape(&config.cursor.shape);
         let Some(pos) = cx.editor_cursor else {
             return Cursor::Hidden;
         };
         let pos = (pos.col as u16, pos.row as u16).into();
         if let Some(kind) = primary_native_cursor_kind(
             kind,
-            editor.config().cursor.block_rendering,
+            config.cursor.block_rendering,
             self.terminal_focused,
             true,
         ) {
-            Cursor::Native(pos, kind)
+            let color = match config.cursor.native_color {
+                editor_config::NativeCursorColor::Terminal => None,
+                editor_config::NativeCursorColor::Theme => {
+                    super::highlights::native_cursor_color(&editor.theme, editor.mode())
+                }
+            };
+            Cursor::Native(pos, kind, color)
         } else {
             Cursor::Software(pos)
         }

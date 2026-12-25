@@ -1,16 +1,14 @@
-use std::io::{self, Write};
-
 use ratatui::{
     backend::{Backend, ClearType, WindowSize as RatatuiWindowSize},
     buffer::Cell,
     layout::{Position, Size},
     style::{Color as RatatuiColor, Modifier},
 };
+use std::io::{self, Write};
 use termina::{
     escape::{
         csi::{self, Csi, SgrAttributes, SgrModifiers},
         dcs::{self, Dcs},
-        osc::{self, Osc},
     },
     style::{ColorSpec, CursorStyle, RgbColor},
     Event, OneBased, PlatformTerminal, Terminal as _, WindowSize as TerminaWindowSize,
@@ -23,7 +21,7 @@ use ui_core::{
 
 use crate::terminal::Config;
 
-use super::BackendExt;
+use super::{colors::DynamicColor, BackendExt};
 
 // These macros are helpers to set/unset modes like bracketed paste or enter/exit the alternate
 // screen.
@@ -75,6 +73,7 @@ struct Capabilities {
     extended_underlines: bool,
     /// OSC11 / OSC111 - change the terminal's background color.
     dynamic_background_color: bool,
+    cursor_color: bool,
     theme_mode_updates: bool,
     theme_mode: Option<theme::Mode>,
 }
@@ -103,10 +102,8 @@ pub struct TerminaBackend {
     capabilities: Capabilities,
     reset_cursor_command: String,
     is_synchronized_output_set: bool,
-    /// The requested terminal background color, set in `Self::set_background_color`.
-    background_color: Option<RgbColor>,
-    /// Whether Mitos currently owns an OSC 11 background override.
-    background_color_is_set: bool,
+    background_color: DynamicColor,
+    cursor_color: DynamicColor,
     /// Whether the alternate screen and input modes still need restoring.
     claimed: bool,
 }
@@ -125,12 +122,15 @@ impl TerminaBackend {
         let mut capabilities = Capabilities::default();
         let start = Instant::now();
 
+        let program = std::env::var("TERM_PROGRAM").ok();
+        let term = std::env::var("TERM").ok();
+        capabilities.cursor_color = term.as_deref() != Some("dumb");
         // HACK: emitting OSC11 / OSC111 seems to break SGR and cause flickering in tmux.
         capabilities.dynamic_background_color = supports_dynamic_background(
             std::env::var_os("TMUX").is_some(),
             std::env::var_os("ZELLIJ").is_some(),
-            std::env::var("TERM_PROGRAM").ok().as_deref(),
-            std::env::var("TERM").ok().as_deref(),
+            program.as_deref(),
+            term.as_deref(),
         );
 
         capabilities.kitty_keyboard = match config.kitty_keyboard_protocol {
@@ -246,10 +246,16 @@ impl TerminaBackend {
         // relied on `Drop`, the backtrace would be lost because it is printed before we would
         // clear and exit the alternate screen.
         let hook_reset_cursor_command = reset_cursor_command.clone();
+        let background_color = DynamicColor::background();
+        let cursor_color = DynamicColor::cursor();
+        let background_reset = background_color.reset_handle();
+        let cursor_reset = cursor_color.reset_handle();
         terminal.set_panic_hook(move |term| {
+            let _ = cursor_reset.release(term);
+            let _ = background_reset.release(term);
             let _ = write!(
                 term,
-                "{}{}{}{}{}{}{}{}{}{}{}{}",
+                "{}{}{}{}{}{}{}{}{}{}{}",
                 Csi::Keyboard(csi::Keyboard::PopFlags(1)),
                 decreset!(MouseTracking),
                 decreset!(ButtonEventMouse),
@@ -259,7 +265,6 @@ impl TerminaBackend {
                 hook_reset_cursor_command,
                 decreset!(BracketedPaste),
                 decreset!(FocusTracking),
-                Osc::ResetDynamicColor(osc::DynamicColorNumber::TextBackgroundColor),
                 Csi::Edit(csi::Edit::EraseInDisplay(csi::EraseInDisplay::EraseDisplay)),
                 decreset!(ClearAndEnableAlternateScreen),
             );
@@ -274,8 +279,8 @@ impl TerminaBackend {
             capabilities,
             reset_cursor_command,
             is_synchronized_output_set: false,
-            background_color: None,
-            background_color_is_set: false,
+            background_color,
+            cursor_color,
             claimed: false,
         })
     }
@@ -312,10 +317,6 @@ impl TerminaBackend {
             )?;
         }
         Ok(())
-    }
-
-    fn reset_background_color(&mut self) -> io::Result<()> {
-        write_reset_background_color(&mut self.terminal)
     }
 
     fn enable_extensions(&mut self) -> io::Result<()> {
@@ -395,14 +396,6 @@ impl TerminaBackend {
 
         Ok(())
     }
-}
-
-fn write_reset_background_color<W: Write>(writer: &mut W) -> io::Result<()> {
-    write!(
-        writer,
-        "{}",
-        Osc::ResetDynamicColor(osc::DynamicColorNumber::TextBackgroundColor)
-    )
 }
 
 impl Backend for TerminaBackend {
@@ -622,17 +615,8 @@ impl BackendExt for TerminaBackend {
             // things like mosh are buggy. See <https://github.com/helix-editor/helix/pull/1944>.
             Csi::Edit(csi::Edit::EraseInDisplay(csi::EraseInDisplay::EraseDisplay)),
         )?;
-        if let Some(color) = self.background_color {
-            write!(
-                self.terminal,
-                "{}",
-                Osc::ChangeDynamicColors(
-                    osc::DynamicColorNumber::TextBackgroundColor,
-                    vec![color.into()]
-                )
-            )?;
-            self.background_color_is_set = true;
-        }
+        self.background_color.reapply(&mut self.terminal)?;
+        self.cursor_color.reapply(&mut self.terminal)?;
         self.enable_mouse_capture()?;
         self.enable_extensions()?;
 
@@ -670,10 +654,8 @@ impl BackendExt for TerminaBackend {
             decreset!(FocusTracking),
             decreset!(ClearAndEnableAlternateScreen),
         )?;
-        if self.background_color_is_set {
-            self.reset_background_color()?;
-            self.background_color_is_set = false;
-        }
+        self.cursor_color.release(&mut self.terminal)?;
+        self.background_color.release(&mut self.terminal)?;
         self.terminal.flush()?;
         self.terminal.enter_cooked_mode()?;
         self.claimed = false;
@@ -726,28 +708,14 @@ impl BackendExt for TerminaBackend {
         if !self.capabilities.dynamic_background_color {
             return Ok(());
         }
-        match color {
-            Some(Color::Rgb(r, g, b)) => {
-                let color = RgbColor::new(r, g, b);
-                write!(
-                    self.terminal,
-                    "{}",
-                    Osc::ChangeDynamicColors(
-                        osc::DynamicColorNumber::TextBackgroundColor,
-                        vec![color.into()]
-                    )
-                )?;
-                self.background_color = Some(color);
-                self.background_color_is_set = true;
-            }
-            _ if self.background_color_is_set => {
-                self.reset_background_color()?;
-                self.background_color = None;
-                self.background_color_is_set = false;
-            }
-            _ => {}
+        self.background_color.set(&mut self.terminal, color)
+    }
+
+    fn set_cursor_color(&mut self, color: Option<Color>) -> io::Result<()> {
+        if !self.capabilities.cursor_color {
+            return Ok(());
         }
-        Ok(())
+        self.cursor_color.set(&mut self.terminal, color)
     }
 }
 
@@ -766,9 +734,8 @@ impl Drop for TerminaBackend {
                 decreset!(FocusTracking),
                 decreset!(ClearAndEnableAlternateScreen),
             );
-            if self.background_color_is_set {
-                let _ = self.reset_background_color();
-            }
+            let _ = self.cursor_color.release(&mut self.terminal);
+            let _ = self.background_color.release(&mut self.terminal);
             // NOTE: Drop for Platform terminal resets the mode and flushes the buffer when not
             // panicking.
         }
@@ -824,7 +791,7 @@ fn color_to_termina(color: RatatuiColor) -> ColorSpec {
 
 #[cfg(test)]
 mod tests {
-    use super::{supports_dynamic_background, write_reset_background_color};
+    use super::*;
 
     #[test]
     fn background_capability_preserves_terminal_managed_backgrounds() {
@@ -852,14 +819,5 @@ mod tests {
                 ));
             }
         }
-    }
-
-    #[test]
-    fn reset_background_color_releases_the_dynamic_background() {
-        let mut output = Vec::new();
-
-        write_reset_background_color(&mut output).unwrap();
-
-        assert_eq!(output, b"\x1b]111\x1b\\");
     }
 }

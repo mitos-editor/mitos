@@ -23,8 +23,12 @@ pub enum Cursor {
     /// The component draws the cursor in the buffer. Keep the terminal cursor
     /// invisible but positioned for input methods.
     Software(ratatui::layout::Position),
-    /// The terminal draws the cursor with the requested shape.
-    Native(ratatui::layout::Position, ui_core::graphics::CursorKind),
+    /// The terminal draws the cursor with the requested shape and optional color.
+    Native(
+        ratatui::layout::Position,
+        ui_core::graphics::CursorKind,
+        Option<ui_core::theme::Color>,
+    ),
 }
 
 /// Render the buffer, then apply its single active cursor. Cursor shape is set
@@ -56,7 +60,7 @@ where
     let (mut cursor, links) = render(buffer);
     let position = match cursor {
         Cursor::Hidden => None,
-        Cursor::Software(pos) | Cursor::Native(pos, _) => Some(pos),
+        Cursor::Software(pos) | Cursor::Native(pos, ..) => Some(pos),
     };
     if position.is_some_and(|pos| !buffer.area.contains(pos)) {
         cursor = Cursor::Hidden;
@@ -66,12 +70,13 @@ where
     let buffer = std::mem::take(terminal.current_buffer_mut());
     terminal.backend_mut().set_hyperlinks(links, &buffer);
     *terminal.current_buffer_mut() = buffer;
-    let native_position = if let Cursor::Native(pos, kind) = cursor {
+    let (native_position, color) = if let Cursor::Native(pos, kind, color) = cursor {
         terminal.backend_mut().set_cursor_kind(kind)?;
-        Some(pos)
+        (Some(pos), color)
     } else {
-        None
+        (None, None)
     };
+    terminal.backend_mut().set_cursor_color(color)?;
     terminal
         .apply_buffer_with_cursor(native_position)
         .map_err(std::io::Error::other)?;
@@ -99,9 +104,13 @@ mod tests {
         let mut terminal = Terminal::new(TestBackend::new(10, 3)).unwrap();
         for (cursor, visible, position) in [
             (Cursor::Software((1, 0).into()), false, (1, 0)),
-            (Cursor::Native((2, 0).into(), CursorKind::Bar), true, (2, 0)),
             (
-                Cursor::Native((3, 0).into(), CursorKind::Underline),
+                Cursor::Native((2, 0).into(), CursorKind::Bar, None),
+                true,
+                (2, 0),
+            ),
+            (
+                Cursor::Native((3, 0).into(), CursorKind::Underline, None),
                 true,
                 (3, 0),
             ),
@@ -122,7 +131,7 @@ mod tests {
     #[test]
     fn resize_hides_cursors_outside_the_viewport() {
         let mut terminal = Terminal::new(TestBackend::new(10, 3)).unwrap();
-        let native = Cursor::Native((8, 2).into(), CursorKind::Block);
+        let native = Cursor::Native((8, 2).into(), CursorKind::Block, None);
         draw_with_cursor(&mut terminal, |_| native).unwrap();
         assert!(terminal.backend().cursor_visible());
         terminal.backend_mut().resize(4, 1);
@@ -131,7 +140,7 @@ mod tests {
             assert!(!terminal.backend().cursor_visible());
         }
         draw_with_cursor(&mut terminal, |_| {
-            Cursor::Native((1, 0).into(), CursorKind::Bar)
+            Cursor::Native((1, 0).into(), CursorKind::Bar, None)
         })
         .unwrap();
         assert!(terminal.backend().cursor_visible());

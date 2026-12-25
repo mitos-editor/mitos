@@ -1590,8 +1590,21 @@ pub struct CursorConfig {
     pub highlight_column: bool,
     /// How to render the active primary block cursor. Defaults to software.
     pub block_rendering: BlockCursorRendering,
+    /// Color source for the native editor cursor. Defaults to terminal.
+    pub native_color: NativeCursorColor,
     /// Shape for cursor in each mode
     pub shape: CursorShapeConfig,
+}
+
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum NativeCursorColor {
+    /// Keep the terminal's cursor color.
+    #[default]
+    Terminal,
+    /// Use the primary cursor background from the editor theme when supported.
+    Theme,
 }
 
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
@@ -1601,7 +1614,7 @@ pub enum BlockCursorRendering {
     /// Draw the block with the editor theme's cursor colors.
     #[default]
     Software,
-    /// Use the terminal's block cursor and cursor colors.
+    /// Use the terminal's block cursor.
     Native,
 }
 
@@ -2001,7 +2014,12 @@ mod tests {
     }
 
     #[test]
-    fn block_cursor_rendering_is_opt_in_and_round_trips() {
+    fn cursor_rendering_and_color_are_opt_in_and_round_trip() {
+        assert_eq!(
+            CursorConfig::default().native_color,
+            NativeCursorColor::Terminal
+        );
+        assert!(toml::from_str::<CursorConfig>("native-color = 'invalid'").is_err());
         assert_eq!(
             CursorConfig::default().block_rendering,
             BlockCursorRendering::Software
@@ -2010,9 +2028,12 @@ mod tests {
             toml::from_str::<CursorConfig>("").unwrap().block_rendering,
             BlockCursorRendering::Software
         );
-        let config: CursorConfig =
-            toml::from_str("block-rendering = 'native'\n[shape]\ninsert = 'bar'").unwrap();
+        let config: CursorConfig = toml::from_str(
+            "block-rendering = 'native'\nnative-color = 'theme'\n[shape]\ninsert = 'bar'",
+        )
+        .unwrap();
         assert_eq!(config.block_rendering, BlockCursorRendering::Native);
+        assert_eq!(config.native_color, NativeCursorColor::Theme);
         assert_eq!(config.shape.normal, CursorKind::Block);
         assert_eq!(config.shape.insert, CursorKind::Bar);
         round_trip(&config);

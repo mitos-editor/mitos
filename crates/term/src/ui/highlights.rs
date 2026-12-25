@@ -346,6 +346,26 @@ pub(crate) fn document_link_highlights(
     Some(OverlayHighlights::Homogeneous { highlight, ranges })
 }
 
+fn primary_cursor_highlight(theme: &Theme, mode: Mode) -> Option<Highlight> {
+    theme.find_highlight(match mode {
+        Mode::Insert => "ui.cursor.primary.insert",
+        Mode::Select => "ui.cursor.primary.select",
+        Mode::Normal => "ui.cursor.primary.normal",
+    })
+}
+
+pub(super) fn native_cursor_color(theme: &Theme, mode: Mode) -> Option<theme::Color> {
+    let scope = primary_cursor_highlight(theme, mode)
+        .or_else(|| theme.find_highlight_exact("ui.selection"))?;
+    let style = theme.highlight(scope);
+    if style.add_modifier.contains(theme::Modifier::REVERSED) {
+        return None;
+    }
+    style
+        .bg
+        .filter(|color| matches!(color, theme::Color::Rgb(..)))
+}
+
 /// Get highlight spans for selections in a document view.
 pub(crate) fn selection_highlights(
     mode: Mode,
@@ -380,10 +400,6 @@ pub(crate) fn selection_highlights(
     let base_cursor_scope = theme
         .find_highlight_exact("ui.cursor")
         .unwrap_or(selection_scope);
-    let base_primary_cursor_scope = theme
-        .find_highlight("ui.cursor.primary")
-        .unwrap_or(base_cursor_scope);
-
     let cursor_scope = match mode {
         Mode::Insert => theme.find_highlight_exact("ui.cursor.insert"),
         Mode::Select => theme.find_highlight_exact("ui.cursor.select"),
@@ -391,12 +407,7 @@ pub(crate) fn selection_highlights(
     }
     .unwrap_or(base_cursor_scope);
 
-    let primary_cursor_scope = match mode {
-        Mode::Insert => theme.find_highlight_exact("ui.cursor.primary.insert"),
-        Mode::Select => theme.find_highlight_exact("ui.cursor.primary.select"),
-        Mode::Normal => theme.find_highlight_exact("ui.cursor.primary.normal"),
-    }
-    .unwrap_or(base_primary_cursor_scope);
+    let primary_cursor_scope = primary_cursor_highlight(theme, mode).unwrap_or(selection_scope);
 
     let mut spans = Vec::new();
     for (i, range) in selection.iter().enumerate() {
@@ -895,6 +906,21 @@ mod tests {
                 (6..7, red_style),
             ]
         );
+    }
+
+    #[test]
+    fn native_cursor_color_follows_the_primary_highlight() {
+        let theme = Theme::from(toml::Value::Table(toml::toml! {
+            "ui.cursor" = { bg = "#010203" }
+            "ui.cursor.primary.select" = { bg = "#123456", modifiers = ["reversed"] }
+            "ui.cursor.primary.insert" = { bg = "yellow" }
+        }));
+        assert_eq!(
+            native_cursor_color(&theme, Mode::Normal),
+            Some(theme::Color::Rgb(1, 2, 3))
+        );
+        assert_eq!(native_cursor_color(&theme, Mode::Select), None);
+        assert_eq!(native_cursor_color(&theme, Mode::Insert), None);
     }
 
     #[test]

@@ -781,8 +781,31 @@ async fn compositor_resolves_native_blocks_and_prompt_cursors() -> anyhow::Resul
 
     config.cursor.block_rendering = BlockCursorRendering::Native;
     app.apply_config_update(crate::config::ConfigEvent::UpdateEditor(Box::new(config)));
-    let block = Cursor::Native(position, CursorKind::Block);
+    let block = Cursor::Native(position, CursorKind::Block, None);
     assert_eq!(render_cursor(&mut app), block);
+
+    app.editor.theme = theme::Theme::from(toml::Value::Table(toml::toml! {
+        "ui.selection" = { bg = "green" }
+        "ui.cursor.primary" = { bg = "#123456" }
+        "ui.cursor.primary.insert" = { bg = "#abcdef" }
+    }));
+    assert_eq!(render_cursor(&mut app), block);
+    let mut config = (*app.editor.config()).clone();
+    config.cursor.native_color = editor_config::NativeCursorColor::Theme;
+    app.apply_config_update(crate::config::ConfigEvent::UpdateEditor(Box::new(config)));
+    let color = Some(theme::Color::Rgb(0x12, 0x34, 0x56));
+    let block = Cursor::Native(position, CursorKind::Block, color);
+    assert_eq!(render_cursor(&mut app), block);
+    app.editor.set_mode(view::document::Mode::Insert);
+    assert_eq!(
+        render_cursor(&mut app),
+        Cursor::Native(
+            position,
+            CursorKind::Bar,
+            Some(theme::Color::Rgb(0xab, 0xcd, 0xef))
+        )
+    );
+    app.editor.set_mode(view::document::Mode::Normal);
 
     #[cfg(not(windows))]
     let focus_events = [termina::Event::FocusOut, termina::Event::FocusIn];
@@ -804,7 +827,7 @@ async fn compositor_resolves_native_blocks_and_prompt_cursors() -> anyhow::Resul
     )));
     assert!(matches!(
         render_cursor(&mut app),
-        Cursor::Native(prompt_position, CursorKind::Bar) if prompt_position != position
+        Cursor::Native(prompt_position, CursorKind::Bar, None) if prompt_position != position
     ));
     app.compositor.pop();
     assert_eq!(render_cursor(&mut app), block);
@@ -821,7 +844,7 @@ async fn compositor_resolves_native_blocks_and_prompt_cursors() -> anyhow::Resul
     doc.set_view_offset(view.id, Default::default());
     assert!(matches!(
         render_cursor(&mut app),
-        Cursor::Native(_, CursorKind::Block)
+        Cursor::Native(_, CursorKind::Block, actual) if actual == color
     ));
     let (view, doc) = view::current!(app.editor);
     doc.set_selection(
@@ -833,7 +856,7 @@ async fn compositor_resolves_native_blocks_and_prompt_cursors() -> anyhow::Resul
     doc.set_selection(view.id, editor_core::Selection::point(0));
     assert!(matches!(
         render_cursor(&mut app),
-        Cursor::Native(_, CursorKind::Block)
+        Cursor::Native(_, CursorKind::Block, actual) if actual == color
     ));
     assert!(app.close().await.is_empty());
     Ok(())
