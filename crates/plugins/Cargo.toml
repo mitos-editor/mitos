@@ -19,6 +19,7 @@ language-config.workspace = true
 loader.workspace = true
 sha2.workspace = true
 regex.workspace = true
+semver = "1"
 serde.workspace = true
 serde_json.workspace = true
 stdx.workspace = true

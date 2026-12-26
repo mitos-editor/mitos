@@ -357,20 +357,24 @@ fn check_api_version(version: &str) -> Result<()> {
     Ok(())
 }
 
+/// Check the version written by the bindings, both during packaging and at load time.
+pub(super) fn check_interface(name: &str) -> Result<()> {
+    if let Some(interface) = name.strip_prefix("mitos:plugin/") {
+        let (_, version) = interface.split_once('@').with_context(|| {
+            format!("unversioned {name} interface. Rebuild the plugin for API {API_VERSION}.")
+        })?;
+        check_api_version(version)?;
+    }
+    Ok(())
+}
+
 impl Runtime {
     /// Compile and validate the component before running any guest code.
     pub(super) fn compile(engine: &Engine, bytes: &[u8]) -> Result<Component> {
         let component = Component::from_binary(engine, bytes)?;
         let ty = component.component_type();
         for (name, _) in ty.imports(engine).chain(ty.exports(engine)) {
-            if let Some(interface) = name.strip_prefix("mitos:plugin/") {
-                let (_, version) = interface.split_once('@').with_context(|| {
-                    format!(
-                        "unversioned {name} interface. Rebuild the plugin for API {API_VERSION}."
-                    )
-                })?;
-                check_api_version(version)?;
-            }
+            check_interface(name)?;
         }
         Ok(component)
     }
