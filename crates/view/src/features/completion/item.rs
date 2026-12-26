@@ -8,6 +8,8 @@ use lsp_client::{lsp, LanguageServerId};
 #[derive(Debug, PartialEq, Eq, Hash, Clone, Copy)]
 pub enum CompletionProvider {
     Lsp(LanguageServerId),
+    /// Index into the issuing session's live plugin registrations.
+    Plugin(usize),
     Path,
     Word,
     Snippet,
@@ -47,6 +49,7 @@ pub(super) enum CompletionItems {
         provider: LanguageServerId,
         items: Vec<lsp::CompletionItem>,
     },
+    Plugin(usize, Vec<TextCompletion>),
     Path(Vec<TextCompletion>),
     Word(Vec<TextCompletion>),
     Snippet(Vec<SnippetCompletion>),
@@ -57,7 +60,7 @@ impl CompletionItems {
         match self {
             Self::Lsp { items, .. } => items.is_empty(),
             Self::Snippet(items) => items.is_empty(),
-            Self::Path(items) | Self::Word(items) => items.is_empty(),
+            Self::Plugin(_, items) | Self::Path(items) | Self::Word(items) => items.is_empty(),
         }
     }
 }
@@ -67,6 +70,7 @@ impl CompletionResponse {
         match &self.items {
             CompletionItems::Lsp { provider, .. } => CompletionProvider::Lsp(*provider),
             CompletionItems::Snippet(_) => CompletionProvider::Snippet,
+            CompletionItems::Plugin(index, _) => CompletionProvider::Plugin(*index),
             CompletionItems::Path(_) => CompletionProvider::Path,
             CompletionItems::Word(_) => CompletionProvider::Word,
         }
@@ -85,6 +89,11 @@ impl CompletionResponse {
             CompletionItems::Snippet(items) => {
                 dst.extend(items.drain(..).map(CompletionItem::Snippet))
             }
+            CompletionItems::Plugin(index, items) => dst.extend(
+                items
+                    .drain(..)
+                    .map(|item| CompletionItem::Plugin(*index, item)),
+            ),
             CompletionItems::Path(items) => dst.extend(items.drain(..).map(CompletionItem::Path)),
             CompletionItems::Word(items) => dst.extend(items.drain(..).map(CompletionItem::Word)),
         }
@@ -118,6 +127,7 @@ impl LspCompletionItem {
 #[derive(Debug, PartialEq, Clone)]
 pub enum CompletionItem {
     Lsp(LspCompletionItem),
+    Plugin(usize, TextCompletion),
     Path(TextCompletion),
     Word(TextCompletion),
     Snippet(SnippetCompletion),
@@ -129,7 +139,9 @@ impl CompletionItem {
         match self {
             CompletionItem::Lsp(item) => item.filter_text(),
             CompletionItem::Snippet(item) => &item.text.label,
-            CompletionItem::Path(item) | CompletionItem::Word(item) => &item.label,
+            CompletionItem::Plugin(_, item)
+            | CompletionItem::Path(item)
+            | CompletionItem::Word(item) => &item.label,
         }
     }
 }
@@ -147,7 +159,7 @@ impl CompletionItem {
     pub fn provider_priority(&self) -> i8 {
         match self {
             CompletionItem::Lsp(item) => item.provider_priority,
-            CompletionItem::Snippet(_) => 0,
+            CompletionItem::Snippet(_) | CompletionItem::Plugin(..) => 0,
             // sorting path completions after LSP for now
             CompletionItem::Path(_) | CompletionItem::Word(_) => 1,
         }
@@ -157,6 +169,7 @@ impl CompletionItem {
         match self {
             CompletionItem::Lsp(item) => CompletionProvider::Lsp(item.provider),
             CompletionItem::Snippet(_) => CompletionProvider::Snippet,
+            CompletionItem::Plugin(index, _) => CompletionProvider::Plugin(*index),
             CompletionItem::Path(_) => CompletionProvider::Path,
             CompletionItem::Word(_) => CompletionProvider::Word,
         }
@@ -165,7 +178,10 @@ impl CompletionItem {
     pub fn preselect(&self) -> bool {
         match self {
             CompletionItem::Lsp(LspCompletionItem { item, .. }) => item.preselect.unwrap_or(false),
-            CompletionItem::Path(_) | CompletionItem::Word(_) | CompletionItem::Snippet(_) => false,
+            CompletionItem::Plugin(..)
+            | CompletionItem::Path(_)
+            | CompletionItem::Word(_)
+            | CompletionItem::Snippet(_) => false,
         }
     }
 }

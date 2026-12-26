@@ -1748,6 +1748,42 @@ async fn wasm_providers_survive_language_settings_reload() -> anyhow::Result<()>
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn wasm_completions_use_the_native_menu_preview_and_acceptance() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    install_plugin(
+        root.path(),
+        "lang",
+        include_bytes!("../../../plugins/tests/fixtures/interactions.wasm"),
+    )?;
+    let mut app = AppBuilder::new().with_input_text("p#[|l]#\n").build()?;
+    load_plugins(&mut app, root.path()).await?;
+    let text = |app: &term::application::TestApplication| {
+        view::current_ref!(&app.editor).1.text().to_string()
+    };
+    keys(&mut app, ":lang markdown<ret>a<C-x>").await?;
+    wait_for_plugin_text(&mut app, "planet").await?;
+    keys(&mut app, "<C-n>").await?;
+    wait_for_plugin_text(&mut app, "planet Earth").await?;
+    assert_eq!(text(&app).trim_end(), "pl");
+    keys(&mut app, "<ret><esc>").await?;
+    assert_eq!(text(&app).trim_end(), "planet Earth");
+    keys(&mut app, "u").await?;
+    assert_eq!(text(&app).trim_end(), "pl");
+
+    keys(&mut app, "ghla<C-x>").await?;
+    wait_for_plugin_text(&mut app, "planet").await?;
+    keys(&mut app, "<C-n>").await?;
+    let package = app
+        .editor
+        .plugin_package_loader()?
+        .installed(root.path(), "lang")?;
+    app.editor.set_plugin_package(package);
+    keys(&mut app, "<ret><esc>").await?;
+    assert_eq!(text(&app).trim_end(), "pl");
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn wasm_providers_use_native_links_hover_and_text_objects() -> anyhow::Result<()> {
     let root = tempfile::tempdir()?;
     install_plugin(

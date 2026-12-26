@@ -38,7 +38,7 @@ interface registry {
 
     /// Each provider has a private slot within this plugin.
     enum provider-kind {
-        formatter, hover, links, text-objects, code-lenses,
+        formatter, hover, links, text-objects, code-lenses, completions,
     }
     register-provider: func(slot: u32, language: string, kind: provider-kind);
 
@@ -443,6 +443,15 @@ interface callbacks {
     use ui.{page, picker-action};
     use editor.{range, position};
 
+    /// One suggestion in the editor's completion menu. The label is also
+    /// the filter text and the default insertion. Documentation is Markdown.
+    record completion-item {
+        label: string,
+        insert-text: option<string>,
+        kind: option<string>,
+        documentation: option<string>,
+    }
+
     record document-link { span: range, url: string }
     /// Show a label at a character offset. Use a command registered by this plugin
     /// that can run without arguments.
@@ -453,11 +462,12 @@ interface callbacks {
     variant contribution {
         formatted(string),
         hover(option<string>),
+        completions(list<completion-item>),
         links(list<document-link>),
         lenses(list<code-lens>),
         objects(tuple<char, list<text-object>>),
     }
-    /// Only hover receives a cursor position. Other providers read the document.
+    /// Hover and completion providers receive the cursor position. Other providers read the document.
     provide: func(slot: u32, at: option<position>) -> result<contribution, string>;
 
     /// Register the same commands and hooks each time. Mitos checks these registrations
