@@ -276,7 +276,8 @@ impl Editor {
                 Some(item.rendered.clone()),
                 None,
             ),
-            CompletionItem::Path(TextCompletion { transaction, .. })
+            CompletionItem::Plugin(_, TextCompletion { transaction, .. })
+            | CompletionItem::Path(TextCompletion { transaction, .. })
             | CompletionItem::Word(TextCompletion { transaction, .. }) => {
                 (transaction.clone(), None, None)
             }

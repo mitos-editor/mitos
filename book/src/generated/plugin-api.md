@@ -169,6 +169,7 @@ enum provider-kind {
   links,
   text-objects,
   code-lenses,
+  completions,
 }
 ```
 
@@ -1672,7 +1673,7 @@ Functions Mitos calls to set up your plugin and run commands, hooks, and pickers
 </summary>
 <div class="plugin-api-description">
 
-Only hover receives a cursor position. Other providers read the document.
+Hover and completion providers receive the cursor position. Other providers read the document.
 
 ```wit
 provide: func(slot: u32, at: option<position>) -> result<contribution, string>;
@@ -1811,6 +1812,29 @@ accept-picker: func(provider: string, args: list<string>, id: string) -> result<
 <details class="plugin-api-entry">
 <summary>
 
+### `callbacks.completion-item` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+One suggestion in the editor's completion menu. The label is also
+the filter text and the default insertion. Documentation is Markdown.
+
+```wit
+record completion-item {
+  label: string,
+  insert-text: option<string>,
+  kind: option<string>,
+  documentation: option<string>,
+}
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `callbacks.document-link` {.plugin-api-symbol}
 
 </summary>
@@ -1880,6 +1904,7 @@ Return only the result for this provider.
 variant contribution {
   formatted(string),
   hover(option<string>),
+  completions(list<completion-item>),
   links(list<document-link>),
   lenses(list<code-lens>),
   objects(tuple<char, list<text-object>>),

@@ -148,6 +148,14 @@ impl Editor {
     }
 
     pub(crate) fn plugin_hover_requests(&self) -> Vec<ProviderRequest> {
+        self.cursor_requests(Kind::Hover)
+    }
+
+    pub(in crate::features) fn plugin_completion_requests(&self) -> Vec<ProviderRequest> {
+        self.cursor_requests(Kind::Completions)
+    }
+
+    fn cursor_requests(&self, kind: Kind) -> Vec<ProviderRequest> {
         if self.plugin_providers().is_empty() {
             return vec![];
         }
@@ -156,13 +164,7 @@ impl Editor {
             .selection(view.id)
             .primary()
             .cursor(doc.text().slice(..));
-        self.language_requests(
-            doc,
-            doc.text(),
-            |k| k == Kind::Hover,
-            Some(cursor as u32),
-            None,
-        )
+        self.language_requests(doc, doc.text(), |k| k == kind, Some(cursor as u32), None)
     }
 
     /// Recompute independent document snapshots. Moving the cursor does not cancel them.

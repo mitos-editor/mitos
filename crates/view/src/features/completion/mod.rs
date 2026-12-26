@@ -41,6 +41,7 @@ mod acceptance;
 mod edit;
 mod item;
 mod path;
+mod plugin;
 mod request;
 mod resolve;
 mod snippet;
@@ -191,6 +192,7 @@ pub struct CompletionSession {
     cancel: TaskHandle,
     trigger: Trigger,
     uri: Option<Uri>,
+    plugin_providers: Vec<Weak<plugins::Provider>>,
     snippet_scope: String,
     local_snippets_trusted: bool,
 }
@@ -217,6 +219,7 @@ impl CompletionSession {
             cancel: handler.session_controller.restart(),
             trigger,
             uri,
+            plugin_providers: Vec::new(),
             snippet_scope,
             local_snippets_trusted,
         }
@@ -269,6 +272,11 @@ impl CompletionSession {
                         .is_trusted()
                         == self.local_snippets_trusted
             }
+            CompletionProvider::Plugin(index) => self
+                .plugin_providers
+                .get(index)
+                .and_then(Weak::upgrade)
+                .is_some_and(|p| doc.language_name() == Some(p.language.as_str())),
             CompletionProvider::Path => doc.path_completion_enabled(),
             CompletionProvider::Word => doc.word_completion_enabled(),
         }

@@ -4,11 +4,38 @@ use crate::__private::bindings::{
 };
 use crate::{Plugin, Position, Range, Result};
 use callbacks::Contribution;
-pub use callbacks::{CodeLens, DocumentLink, TextObject};
+pub use callbacks::{CodeLens, CompletionItem, DocumentLink, TextObject};
 
 /// A read-only snapshot of the document being queried.
 #[non_exhaustive]
 pub struct ProviderContext;
+
+impl CompletionItem {
+    /// Suggest a word. By default the editor inserts the label.
+    pub fn new(label: impl Into<String>) -> Self {
+        Self {
+            label: label.into(),
+            insert_text: None,
+            kind: None,
+            documentation: None,
+        }
+    }
+
+    pub fn insert_text(mut self, text: impl Into<String>) -> Self {
+        self.insert_text = Some(text.into());
+        self
+    }
+
+    pub fn kind(mut self, kind: impl Into<String>) -> Self {
+        self.kind = Some(kind.into());
+        self
+    }
+
+    pub fn documentation(mut self, markdown: impl Into<String>) -> Self {
+        self.documentation = Some(markdown.into());
+        self
+    }
+}
 
 impl CodeLens {
     /// Run a command from this plugin when the user chooses the label.
@@ -93,6 +120,18 @@ impl Plugin {
     ) {
         self.provider(language, ProviderKind::Hover, move |pos| {
             provide(&ProviderContext, pos.ok_or("missing hover position")?).map(Contribution::Hover)
+        })
+    }
+
+    /// Offer suggestions in the regular completion menu for this language.
+    pub fn completions(
+        &mut self,
+        language: &str,
+        mut provide: impl FnMut(&ProviderContext, Position) -> Result<Vec<CompletionItem>> + 'static,
+    ) {
+        self.provider(language, ProviderKind::Completions, move |pos| {
+            provide(&ProviderContext, pos.ok_or("missing completion position")?)
+                .map(Contribution::Completions)
         })
     }
 

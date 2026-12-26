@@ -264,13 +264,14 @@ pub(super) fn request_completions(
     if let Some(response) = super::snippet::completion(editor, &catalog, savepoint.clone()) {
         requests.spawn(async move { response });
     }
+    let mut session = CompletionSession::new(editor, trigger, epoch);
+    super::plugin::request(editor, &mut session, &mut requests, savepoint.clone());
     if let Some(word_completion_request) =
         word::completion(editor, trigger, handle.clone(), savepoint)
     {
         requests.spawn_blocking(word_completion_request);
     }
 
-    let session = CompletionSession::new(editor, trigger, epoch);
     editor.handlers.completions.session = Some(session.clone());
     let stream_session = session.clone();
     let request_completions = async move {

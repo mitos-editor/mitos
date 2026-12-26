@@ -41,7 +41,7 @@ pub use decorations::{Decoration, Decorations, Layer};
 pub use diagnostics::{Diagnostic, DiagnosticGroup, Diagnostics, FilePosition, Location, Severity};
 pub use document::{Document, DocumentInfo, Position, Range, TextEdit};
 pub use event::{Event, Events, Hook};
-pub use language::{CodeLens, DocumentLink, ProviderContext, TextObject};
+pub use language::{CodeLens, CompletionItem, DocumentLink, ProviderContext, TextObject};
 pub use picker::{FileTarget, Page, Picker, PickerAction, PickerDetail, PickerItem, PickerTone};
 pub use plugin::Plugin;
 pub use process::{

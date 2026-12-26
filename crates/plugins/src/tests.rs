@@ -877,6 +877,37 @@ fn streaming_plugin_job_reports_progress_and_exit_status() -> anyhow::Result<()>
 }
 
 #[test]
+fn completions_reject_unsafe_text_and_oversized_responses() {
+    use crate::{context::Execution, runtime::Contribution, CompletionItem, ProviderKind};
+    let execution = Execution::new(context("abc"), Callback::Query);
+    let valid = |items| {
+        execution
+            .validate_provider(ProviderKind::Completions, Contribution::Completions(items))
+            .is_ok()
+    };
+    let item = CompletionItem {
+        label: "planet".into(),
+        insert_text: None,
+        kind: None,
+        documentation: Some("first\nsecond".into()),
+    };
+    assert!(valid(vec![item.clone()]));
+    assert!(!valid(vec![item.clone(); 257]));
+    assert!(!valid(vec![CompletionItem {
+        insert_text: Some("a\nb".into()),
+        ..item.clone()
+    }]));
+    assert!(!valid(vec![CompletionItem {
+        label: "\x1b[0m".into(),
+        ..item.clone()
+    }]));
+    assert!(!valid(vec![CompletionItem {
+        documentation: Some("x".repeat(crate::MAX_TEXT_BYTES)),
+        ..item
+    }]));
+}
+
+#[test]
 fn language_providers_run_independently_and_expire_on_reload() -> anyhow::Result<()> {
     tokio::runtime::Builder::new_current_thread()
         .build()?
@@ -900,6 +931,9 @@ fn language_providers_run_independently_and_expire_on_reload() -> anyhow::Result
                     .request_provider(name, context("a界b"), at)
                     .unwrap()
             };
+            let suggestions = request(ProviderKind::Completions, Some(2));
+            assert!(matches!(suggestions.run().await?, ProviderOutput::Completions(items)
+                if items[0].label == "planet" && items[0].documentation.as_deref() == Some("Character 2")));
             let hover = request(ProviderKind::Hover, Some(2));
             let links = request(ProviderKind::Links, None);
             let lenses = request(ProviderKind::CodeLenses, None);

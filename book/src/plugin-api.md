@@ -275,6 +275,26 @@ An external formatter configured for the language takes priority. Mitos
 then tries the first matching formatter in plugin name and registration order, followed by
 the language server. Plugin formatters run on the text in memory.
 
+## Suggest completions
+
+Use `editor.completions` to add suggestions to the regular completion menu.
+For example, type `fix` in a Markdown document and press `Ctrl-x` in insert
+mode to see this suggestion alongside matches from other sources.
+
+```rust,ignore
+editor.completions("markdown", |_ctx, _position| {
+    Ok(vec![CompletionItem::new("fixme")
+        .insert_text("FIXME")
+        .kind("keyword")
+        .documentation("Mark a problem to fix later.")])
+});
+```
+
+Mitos filters by label and inserts the label unless you supply `insert_text`.
+It uses your normal completion settings for previews and word replacement.
+The callback receives a read-only document and the primary cursor position.
+Return up to 256 single-line suggestions per request.
+
 ## Language features
 
 Mitos requests hover text at the cursor. It refreshes document links, code lenses and

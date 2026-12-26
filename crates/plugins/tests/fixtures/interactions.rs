@@ -59,6 +59,13 @@ fn setup(editor: &mut Plugin) {
             vec![]
         })
     });
+    editor.completions("markdown", |ctx, pos| {
+        let offset = ctx.document().offset(pos)?;
+        Ok(vec![mitos_plugin::CompletionItem::new("planet")
+            .kind("keyword")
+            .insert_text("planet Earth")
+            .documentation(format!("Character {offset}"))])
+    });
     editor.hover("markdown", |ctx, pos| {
         Ok(Some(format!("example {}", ctx.document().offset(pos)?)))
     });
