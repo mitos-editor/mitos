@@ -108,6 +108,8 @@ pub enum DirectoryAction {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SidebarAction {
+    Collapse,
+    Expand,
     Filter,
     FocusEditor,
     Hide,
@@ -121,6 +123,8 @@ pub enum SidebarAction {
 impl SidebarAction {
     pub fn description(self) -> &'static str {
         match self {
+            Self::Collapse => "Collapse directory or go to parent",
+            Self::Expand => "Expand directory or open file",
             Self::Filter => "Filter files",
             Self::FocusEditor => "Focus document window",
             Self::Hide => "Hide file explorer",

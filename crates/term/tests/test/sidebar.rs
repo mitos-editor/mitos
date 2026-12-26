@@ -172,6 +172,61 @@ async fn folder_folds_keep_nested_expansion_until_collapse_all() -> anyhow::Resu
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn expand_and_collapse_walk_the_tree_like_h_and_l() -> anyhow::Result<()> {
+    if super::helpers::isolation::workspace(
+        "test::sidebar::expand_and_collapse_walk_the_tree_like_h_and_l",
+    )?
+    .is_none()
+    {
+        return Ok(());
+    }
+    let mut config = test_config();
+    config.editor.file_explorer.hidden = true;
+    config.component_keys = term::config::Config::load(
+        Ok(&"[keys.sidebar]\nl = 'expand'\nh = 'collapse'\n".to_owned()),
+        Err(term::config::ConfigLoadError::default()),
+    )
+    .unwrap()
+    .component_keys;
+    let (mut app, _dir, root) = sidebar_fixture(config)?;
+    let selected = |app: &TestApplication| -> Vec<String> {
+        app.editor
+            .registers
+            .read('"')
+            .unwrap()
+            .map(|path| path.into_owned())
+            .collect()
+    };
+    let relative = |path: &str| {
+        stdx::path::get_relative_path(&root.join(path))
+            .to_string_lossy()
+            .into_owned()
+    };
+
+    // Expanding an expanded directory is a no-op.
+    keys(&mut app, "<C-w>egglljlljll").await?;
+    assert!(screen(&app).contains("d.txt"));
+
+    // Collapsing from a file collapses and selects its parent.
+    keys(&mut app, "jh<A-y>").await?;
+    assert!(!screen(&app).contains("d.txt"));
+    assert_eq!(selected(&app), [relative("sub/deep")]);
+
+    // Collapsing a collapsed directory goes one level further up.
+    keys(&mut app, "h<A-y>").await?;
+    assert!(!screen(&app).contains("c.txt"));
+    assert_eq!(selected(&app), [relative("sub")]);
+
+    // Expanding a file opens it.
+    keys(&mut app, "ljjl").await?;
+    assert_eq!(
+        current_ref!(app.editor).1.path(),
+        Some(root.join("sub/c.txt").as_path())
+    );
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn enter_confirms_search_and_preserves_results_until_escape() -> anyhow::Result<()> {
     if super::helpers::isolation::workspace(
         "test::sidebar::enter_confirms_search_and_preserves_results_until_escape",
