@@ -140,10 +140,19 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> AsyncHook for DynamicQu
 
         self.jobs.send_blocking(move |compositor, cx| {
             let editor = &mut *cx.editor;
-            let Some(Overlay {
-                content: picker, ..
-            }) = compositor.find::<Overlay<Picker<T, D>>>()
-            else {
+            // The same provider may be open in a sidebar and an overlay at once.
+            let sidebar = compositor
+                .find::<crate::ui::EditorView>()
+                .and_then(|view| view.sidebar.as_mut())
+                .and_then(|sidebar| {
+                    (&mut *sidebar.picker as &mut dyn std::any::Any).downcast_mut::<Picker<T, D>>()
+                })
+                .filter(|picker| Arc::ptr_eq(&picker.results.version, &picker_version));
+            let picker = if let Some(picker) = sidebar {
+                picker
+            } else if let Some(overlay) = compositor.find::<Overlay<Picker<T, D>>>() {
+                &mut overlay.content
+            } else {
                 return;
             };
             if !Arc::ptr_eq(&picker.results.version, &picker_version)
@@ -173,7 +182,8 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> AsyncHook for DynamicQu
                 picker.results.discard_pending();
 
                 picker.results.preserve_selection = false;
-                picker.results.matcher.restart(false);
+                // After debounce, actions must never see rows from the previous query.
+                picker.results.matcher.restart(true);
                 picker.injector()
             };
             let get_options = (callback)(

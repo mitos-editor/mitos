@@ -209,7 +209,8 @@ pub(in crate::commands) fn open(
         columns.push(PickerColumn::new(name.as_str(), format));
     }
     columns.push(PickerColumn::new("detail", details_cell).without_filtering());
-    let preview = picker.preview();
+    let sidebar = picker.is_sidebar().then(|| picker.clone());
+    let preview = sidebar.is_none() && picker.preview();
     let marks = Arc::new(Mutex::new(HashSet::new()));
     let export = picker.clone();
     let title = picker.title().to_owned();
@@ -286,7 +287,13 @@ pub(in crate::commands) fn open(
     } else {
         picker
     };
-    compositor.push(Box::new(overlaid(picker)));
+    if let Some(session) = sidebar {
+        if let Some(view) = compositor.find::<crate::ui::EditorView>() {
+            view.open_plugin_sidebar(cx.editor, picker, session);
+        }
+    } else {
+        compositor.push(Box::new(overlaid(picker)));
+    }
 }
 
 fn search(

@@ -37,6 +37,7 @@ pub(crate) struct State {
     background: background::BackgroundJobs,
     jobs: BTreeMap<String, Job>,
     picker: Option<(String, Job)>,
+    sidebar: Option<(String, Job)>,
 }
 
 /// A document or picker can belong to a different workspace than the editor.
@@ -72,7 +73,7 @@ impl State {
         for job in self.jobs.values_mut() {
             job.refresh_trust(trust);
         }
-        if let Some((_, job)) = &mut self.picker {
+        for (_, job) in self.picker.iter_mut().chain(&mut self.sidebar) {
             job.refresh_trust(trust);
         }
     }
@@ -140,13 +141,14 @@ impl Editor {
         self.plugins.statusline.remove(&id);
         self.plugins.events.remove_package(&id);
         self.plugins.background.remove_package(&id);
+        self.plugins.picker.take_if(|(owner, _)| owner == &id);
         if self
             .plugins
-            .picker
+            .sidebar
             .as_ref()
             .is_some_and(|(owner, _)| owner == &id)
         {
-            self.plugins.picker = None;
+            self.close_plugin_sidebar();
         }
         self.plugins
             .jobs
@@ -168,6 +170,7 @@ impl Editor {
         self.plugins.events.clear();
         self.plugins.background.clear();
         self.plugins.picker = None;
+        self.close_plugin_sidebar();
         self.plugins.jobs.clear();
         self.plugins.statusline.clear();
         self.clear_plugin_diagnostics(None);
@@ -186,6 +189,7 @@ impl Editor {
         self.plugins.events.reset_workspace();
         self.plugins.background.clear();
         self.plugins.picker = None;
+        self.close_plugin_sidebar();
         self.plugins.statusline.clear();
         if let Some(previous) = previous {
             self.queue_workspace_event(plugins::PluginEvent::WorkspaceClose, None, Some(previous));
