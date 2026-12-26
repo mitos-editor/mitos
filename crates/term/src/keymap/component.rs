@@ -113,6 +113,9 @@ pub enum DirectoryAction {
 pub enum SidebarAction {
     Filter,
     FocusEditor,
+    ChooseView,
+    Explorer,
+    Close,
     Hide,
     NextView,
     PreviousView,
@@ -124,12 +127,15 @@ pub enum SidebarAction {
 impl SidebarAction {
     pub fn description(self) -> &'static str {
         match self {
-            Self::Filter => "Filter files",
+            Self::Filter => "Filter results",
             Self::FocusEditor => "Focus document window",
-            Self::Hide => "Hide file explorer",
+            Self::ChooseView => "Choose a sidebar view",
+            Self::Explorer => "Open file explorer sidebar",
+            Self::Close => "Close sidebar view",
+            Self::Hide => "Hide sidebar",
             Self::NextView => "Focus next window",
             Self::PreviousView => "Focus previous window",
-            Self::Resize => "Resize file explorer",
+            Self::Resize => "Resize sidebar",
             Self::Picker(action) => action.description(),
         }
     }
@@ -319,7 +325,7 @@ impl ComponentKeymaps {
             ("/", S::Filter),
             ("j", S::Picker(P::MoveDown)),
             ("k", S::Picker(P::MoveUp)),
-            ("q", S::Hide),
+            ("q", S::Close),
         ]));
         let goto = bindings(&[("g", S::Picker(P::MoveStart)), ("e", S::Picker(P::MoveEnd))]);
         let windows = bindings(&[
@@ -329,8 +335,10 @@ impl ComponentKeymaps {
             ("w", S::NextView),
             ("C-w", S::NextView),
             ("W", S::PreviousView),
-            ("q", S::Hide),
-            ("C-q", S::Hide),
+            ("q", S::Close),
+            ("C-q", S::Close),
+            ("e", S::Explorer),
+            ("p", S::ChooseView),
             ("b", S::Hide),
             ("r", S::Resize),
         ]);

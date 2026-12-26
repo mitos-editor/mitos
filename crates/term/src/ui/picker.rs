@@ -536,9 +536,16 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
     pub(crate) fn suspend(&mut self) {
         self.rendered_results = None;
         self.quicklist.cancel();
-        self.query_options.needs_refresh |= self.query_options.pending.is_some()
-            || (self.query_options.asynchronous.is_some() && self.results.is_refreshing())
-            || (self.dynamic_query.is_some() && !self.has_file_source());
+        // Keep completed sidebar searches so switching views preserves marks and selection.
+        let resume_search = self.dynamic_query.is_some()
+            && !self.has_file_source()
+            && (self.on_close.is_none()
+                || self.dynamic_query_pending()
+                || self.results.matcher.active_injectors() != 0
+                || self.results.is_refreshing());
+        self.query_options.needs_refresh |= resume_search
+            || self.query_options.pending.is_some()
+            || (self.query_options.asynchronous.is_some() && self.results.is_refreshing());
         self.cancel_query_options();
         self.keys.clear();
         self.cancel_replacement();

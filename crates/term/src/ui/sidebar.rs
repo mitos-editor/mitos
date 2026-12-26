@@ -80,7 +80,11 @@ impl Sidebar {
         }
     }
 
-    fn title(&self) -> &str {
+    pub(super) fn name(&self) -> Option<&str> {
+        self.plugin.as_ref().and_then(PluginPicker::sidebar_name)
+    }
+
+    pub(super) fn title(&self) -> &str {
         self.plugin
             .as_ref()
             .map_or("File Explorer", PluginPicker::title)
@@ -119,9 +123,7 @@ impl Sidebar {
     }
 
     pub fn hide(&mut self, editor: &mut Editor) {
-        if self.plugin.as_ref().is_some_and(PluginPicker::is_active) {
-            editor.close_plugin_sidebar();
-        }
+        editor.set_active_plugin_sidebar(None);
         editor.sidebar_open = false;
         self.clear_pending_input();
         self.state = State::Hidden;
@@ -369,6 +371,20 @@ impl Sidebar {
                 }
                 SidebarAction::FocusEditor => self.focus_buffer(),
                 SidebarAction::Hide => self.hide(cx.editor),
+                SidebarAction::Close => {
+                    cx.editor.close_plugin_sidebar();
+                    self.hide(cx.editor);
+                }
+                SidebarAction::ChooseView => {
+                    return EventResult::Consumed(Some(Box::new(EditorView::sidebar_picker)));
+                }
+                SidebarAction::Explorer => {
+                    return EventResult::Consumed(Some(Box::new(|compositor, cx| {
+                        if let Some(view) = compositor.find::<EditorView>() {
+                            view.select_sidebar(cx, None);
+                        }
+                    })));
+                }
                 SidebarAction::NextView | SidebarAction::PreviousView => {
                     let view = if action == SidebarAction::NextView {
                         cx.editor.tree.views().next().map(|(view, _)| view.id)

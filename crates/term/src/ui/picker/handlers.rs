@@ -154,6 +154,7 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> AsyncHook for DynamicQu
             let sidebar = compositor
                 .find::<crate::ui::EditorView>()
                 .and_then(|view| view.sidebar.as_mut())
+                .filter(|sidebar| sidebar.visible() && !sidebar.expired())
                 .and_then(|sidebar| {
                     (&mut *sidebar.picker as &mut dyn std::any::Any).downcast_mut::<Picker<T, D>>()
                 })

@@ -15,6 +15,7 @@ use crate::Editor;
 pub struct PluginPicker {
     command: String,
     session: PickerSession,
+    command: String,
     settings: Option<std::sync::Arc<str>>,
     workspace: PathBuf,
     trust: WorkspaceTrust,
@@ -45,15 +46,28 @@ impl Editor {
             .argument_suggestions(command, argument, input, context)
     }
 
-    /// Closing a sidebar cancels pending searches and selections.
+    /// Remember which view is displayed so reloading a hidden plugin cannot close another view.
+    pub fn set_active_plugin_sidebar(&mut self, name: Option<&str>) {
+        self.plugins.active_sidebar = name.map(str::to_owned);
+    }
+
     pub fn close_plugin_sidebar(&mut self) {
-        if self.plugins.sidebar.take().is_some() {
+        if let Some(name) = self.plugins.active_sidebar.take() {
+            self.plugins.sidebars.remove(&name);
             self.sidebar_open = false;
             self.redraw().request();
         }
     }
 
-    /// An overlay and a sidebar may both be active, even for the same provider.
+    pub(super) fn clear_plugin_sidebars(&mut self, package: Option<&str>) {
+        let affected = |name: &str| package.is_none_or(|id| plugins::belongs_to_package(name, id));
+        if self.plugins.active_sidebar.as_deref().is_some_and(affected) {
+            self.close_plugin_sidebar();
+        }
+        self.plugins.sidebars.retain(|name, _| !affected(name));
+    }
+
+    /// The qualified command is a stable view name even when the displayed title changes.
     pub(super) fn start_plugin_picker(
         &mut self,
         command: String,
@@ -65,16 +79,20 @@ impl Editor {
             .plugin_settings
             .get(session.package_id())
             .cloned();
-        let slot = if session.is_sidebar() {
-            &mut self.plugins.sidebar
+        let controller = if session.is_sidebar() {
+            self.plugins.sidebars.entry(command.clone()).or_default()
         } else {
-            &mut self.plugins.picker
+            let (_, controller) = self
+                .plugins
+                .picker
+                .insert((session.package_id().to_owned(), super::Job::default()));
+            controller
         };
-        let (_, controller) = slot.insert((session.package_id().to_owned(), super::Job::default()));
         let lifetime = controller.restart(&workspace, &self.workspace_trust);
         PluginPicker {
             command,
             session,
+            command,
             settings,
             workspace,
             trust: self.workspace_trust.clone(),
@@ -84,8 +102,16 @@ impl Editor {
 }
 
 impl PluginPicker {
-    pub fn is_sidebar(&self) -> bool {
-        self.session.is_sidebar()
+    pub fn sidebar_name(&self) -> Option<&str> {
+        self.session.is_sidebar().then_some(&self.command)
+    }
+
+    /// Pending row actions belong to the view the user selected them in.
+    pub fn is_current(&self, editor: &Editor) -> bool {
+        self.is_active()
+            && self.sidebar_name().is_none_or(|name| {
+                editor.sidebar_open && editor.plugins.active_sidebar.as_deref() == Some(name)
+            })
     }
 
     pub fn response_command(&self, editor: &Editor) -> Option<&str> {

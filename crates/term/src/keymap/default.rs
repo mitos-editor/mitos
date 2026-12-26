@@ -9,6 +9,7 @@ pub fn default() -> HashMap<Mode, KeyTrie> {
     let window = keymap!({ "Window"
         "b" => toggle_sidebar,
         "e" => focus_sidebar,
+        "p" => sidebar_picker,
         "C-w" | "w" => rotate_view,
         "W" => rotate_view_reverse,
         "C-s" | "s" => split_down,

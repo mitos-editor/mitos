@@ -3,6 +3,7 @@ use crate::keymap::KeyTrieNodeExt as _;
 mod mouse;
 mod render;
 mod resize;
+mod sidebar;
 use super::highlights::primary_native_cursor_kind;
 use crate::repeat::InsertEvent;
 use crate::{
@@ -92,7 +93,7 @@ fn finish_input(editor: &mut Editor) {
 
 pub struct EditorView {
     pub(super) sidebar: Option<super::sidebar::Sidebar>,
-    parked_explorer: Option<super::sidebar::Sidebar>,
+    parked_sidebars: Vec<super::sidebar::Sidebar>,
     sidebar_area: Option<Rect>,
     /// Opaque regions drawn above editor panes in the last frame.
     mouse_overlays: Vec<Rect>,
@@ -112,7 +113,7 @@ impl EditorView {
     pub fn new(keymaps: Keymaps) -> Self {
         Self {
             sidebar: None,
-            parked_explorer: None,
+            parked_sidebars: Vec::new(),
             sidebar_area: None,
             mouse_overlays: Vec::new(),
             resizing: None,
@@ -124,92 +125,6 @@ impl EditorView {
             completion: None,
             renderer: PaneRenderer::default(),
             terminal_focused: true,
-        }
-    }
-
-    pub(crate) fn open_plugin_sidebar<T: Send + Sync + 'static, D: Send + Sync + 'static>(
-        &mut self,
-        cx: &mut Context,
-        picker: super::Picker<T, D>,
-        session: view::features::plugins::PluginPicker,
-    ) {
-        let mut next = super::sidebar::Sidebar::with_picker(picker, Some(session));
-        if let Some(mut previous) = self.sidebar.take() {
-            next.width = previous.width;
-            previous.hide(cx.editor);
-            if previous.is_explorer() {
-                self.parked_explorer = Some(previous);
-            }
-        }
-        self.sidebar = Some(next);
-        self.focus_sidebar(cx);
-    }
-
-    fn discard_expired_sidebar(&mut self, editor: &mut Editor) {
-        if let Some(sidebar) = &self.sidebar
-            && sidebar.expired()
-        {
-            editor.sidebar_open = false;
-            let width = sidebar.width;
-            self.sidebar = self.parked_explorer.take();
-            if let Some(explorer) = &mut self.sidebar {
-                explorer.width = width;
-            }
-        }
-    }
-
-    pub(crate) fn focus_sidebar(&mut self, cx: &mut Context) {
-        self.run_pending_key(&mut commands::Context::from_ui(cx), DISMISS_KEY);
-        cx.editor.cancel_completions();
-        self.clear_completion(cx.editor);
-        self.keymaps.reset();
-        self.pending_auto_info_since = None;
-        self.pseudo_pending.clear();
-        cx.editor.autoinfo = None;
-        self.open_sidebar(cx.editor);
-        if let Some(sidebar) = &mut self.sidebar {
-            sidebar.focus();
-        }
-    }
-
-    fn open_sidebar(&mut self, editor: &mut Editor) {
-        self.discard_expired_sidebar(editor);
-        if self.sidebar.is_none() {
-            match super::sidebar::Sidebar::new(editor) {
-                Ok(sidebar) => self.sidebar = Some(sidebar),
-                Err(error) => editor.set_error(|| error.to_string()),
-            }
-        }
-        editor.sidebar_open = self.sidebar.is_some();
-    }
-
-    pub(crate) fn focus_visible_sidebar(&mut self, cx: &mut Context) -> bool {
-        if let Some(sidebar) = &mut self.sidebar
-            && sidebar.visible()
-            && self.sidebar_area.is_some()
-        {
-            self.focus_sidebar(cx);
-            true
-        } else {
-            false
-        }
-    }
-
-    pub(crate) fn switch_sidebar_focus(&mut self, cx: &mut Context) {
-        if self.sidebar_focused() {
-            self.sidebar.as_mut().unwrap().focus_buffer();
-        } else {
-            self.focus_sidebar(cx);
-        }
-    }
-
-    pub(crate) fn toggle_sidebar(&mut self, cx: &mut Context) {
-        if let Some(sidebar) = &mut self.sidebar
-            && sidebar.visible()
-        {
-            sidebar.hide(cx.editor);
-        } else {
-            self.focus_sidebar(cx);
         }
     }
 

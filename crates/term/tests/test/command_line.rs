@@ -1838,6 +1838,128 @@ async fn wasm_sidebar_filters_and_stays_open_after_selection() -> anyhow::Result
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn wasm_sidebar_switches_between_named_views_and_the_explorer() -> anyhow::Result<()> {
+    let Some(root) = isolation::workspace(
+        "test::command_line::wasm_sidebar_switches_between_named_views_and_the_explorer",
+    )?
+    else {
+        return Ok(());
+    };
+    std::fs::write(root.join("workspace/marker.txt"), "marker")?;
+    std::fs::write(root.join("workspace/other.txt"), "other")?;
+    let packages = root.join("packages");
+    install_plugin(
+        &packages,
+        "demo",
+        include_bytes!("../../../plugins/tests/fixtures/interactions.wasm"),
+    )?;
+    let mut app = AppBuilder::new().build()?;
+    load_plugins(&mut app, &packages).await?;
+
+    keys(&mut app, "<C-w>e").await?;
+    wait_for_plugin_text(&mut app, "other.txt").await?;
+    keys(&mut app, "/marker<ret><C-e>:demo.tasks<ret>").await?;
+    wait_for_plugin_text(&mut app, "Publish").await?;
+    keys(&mut app, "/Pub<ret><C-e>:demo.watch<ret>").await?;
+    wait_for_plugin_text(&mut app, "Issue 1").await?;
+    keys(&mut app, "/a<ret>").await?;
+    wait_for_plugin_text(&mut app, "aIssue 1").await?;
+    keys(&mut app, "j<C-w>e").await?;
+    wait_for_plugin_text(&mut app, "marker.txt").await?;
+    assert!(!screen(&app).contains("other.txt"));
+
+    keys(&mut app, "<C-w>p").await?;
+    wait_for_plugin_text(&mut app, "demo.watch").await?;
+    assert!(screen(&app).contains("demo.tasks"));
+    keys(&mut app, "demo.tasks<ret>").await?;
+    wait_for_plugin_text(&mut app, "Publish").await?;
+    assert!(!screen(&app).contains("Review"));
+    keys(&mut app, "<ret>").await?;
+    wait_for_plugin_text(&mut app, "Task Publish").await?;
+
+    keys(&mut app, "<C-w>pWatch<ret>").await?;
+    wait_for_plugin_text(&mut app, "aIssue 1").await?;
+    keys(&mut app, "<C-w>b").await?;
+    assert!(!app.editor.sidebar_open);
+    keys(&mut app, "<C-w>b<ret>").await?;
+    wait_for_plugin_text(&mut app, "Issue 1 selected").await?;
+
+    keys(&mut app, "<C-e>q<C-w>p").await?;
+    wait_for_plugin_text(&mut app, "demo.tasks").await?;
+    assert!(!screen(&app).contains("demo.watch"));
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn wasm_sidebar_refresh_and_reload_are_scoped_to_the_owner() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    let component = include_bytes!("../../../plugins/tests/fixtures/interactions.wasm");
+    install_plugin(root.path(), "one", component)?;
+    install_plugin(root.path(), "two", component)?;
+    let mut app = AppBuilder::new().build()?;
+    load_plugins(&mut app, root.path()).await?;
+
+    keys(&mut app, ":one.tasks<ret>").await?;
+    wait_for_plugin_text(&mut app, "Publish").await?;
+    keys(&mut app, "/Pub<ret><C-e>:two.tasks<ret>").await?;
+    wait_for_plugin_text(&mut app, "Review").await?;
+    keys(&mut app, "<C-e>:one.tasks<ret>").await?;
+    wait_for_plugin_text(&mut app, "Review").await?;
+    keys(&mut app, "<C-w>p").await?;
+    wait_for_plugin_text(&mut app, "one.tasks").await?;
+    assert_eq!(screen(&app).matches("one.tasks").count(), 1);
+    assert!(screen(&app).contains("two.tasks"));
+    keys(&mut app, "two.tasks<ret>").await?;
+    wait_for_plugin_text(&mut app, "Publish").await?;
+
+    let package = app
+        .editor
+        .plugin_package_loader()?
+        .installed(root.path(), "one")?;
+    app.editor.set_plugin_package(package);
+    assert!(app.editor.sidebar_open);
+    keys(&mut app, "<C-w>p").await?;
+    wait_for_plugin_text(&mut app, "two.tasks").await?;
+    assert!(!screen(&app).contains("one.tasks"));
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn wasm_sidebar_search_survives_an_overlay_and_expires_on_reload() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    install_plugin(
+        root.path(),
+        "demo",
+        include_bytes!("../../../plugins/tests/fixtures/interactions.wasm"),
+    )?;
+    let mut app = AppBuilder::new().build()?;
+    load_plugins(&mut app, root.path()).await?;
+    keys(&mut app, ":demo.watch<ret>").await?;
+    wait_for_plugin_text(&mut app, "Issue 1").await?;
+    keys(&mut app, "/a<ret>").await?;
+    wait_for_plugin_text(&mut app, "aIssue 1").await?;
+    keys(&mut app, "<C-e>:demo.issues<ret>").await?;
+    wait_for_plugin_text(&mut app, "Body 0").await?;
+    keys(&mut app, "b").await?;
+    wait_for_plugin_text(&mut app, "bIssue 0").await?;
+    keys(&mut app, "<esc>").await?;
+    wait_for_plugin_text(&mut app, "aIssue 1").await?;
+    keys(&mut app, "<C-e>gg<ret>").await?;
+    wait_for_plugin_text(&mut app, "Issue 0 selected").await?;
+    assert!(app.editor.sidebar_open);
+
+    let package = app
+        .editor
+        .plugin_package_loader()?
+        .installed(root.path(), "demo")?;
+    app.editor.set_plugin_package(package);
+    assert!(!app.editor.sidebar_open);
+    run_event_loop_until_idle(&mut app).await;
+    assert!(!screen(&app).contains("Watch"));
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn wasm_picker_callbacks_receive_the_selected_id() -> anyhow::Result<()> {
     let root = tempfile::tempdir()?;
     install_plugin(

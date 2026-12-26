@@ -289,16 +289,19 @@
 | `` <A-ret> `` | `` accept_keep_open `` |
 | `` <C-v> `` | `` accept_vertical_split `` |
 | `` <C-c> ``, `` <esc> `` | `` cancel `` |
+| `` <C-w>p `` | `` choose_view `` |
+| `` q ``, `` <C-w>q ``, `` <C-w><C-q> `` | `` close `` |
 | `` <A-c> `` | `` copy_path `` |
 | `` <A-n> `` | `` create_path `` |
 | `` <A-d> `` | `` delete_path `` |
+| `` <C-w>e `` | `` explorer `` |
 | `` / `` | `` filter `` |
 | `` <C-e> ``, `` <C-w>l ``, `` <C-w><C-l> ``, `` <C-w><right> `` | `` focus_editor `` |
 | `` zC `` | `` fold_all `` |
 | `` zc `` | `` fold_close `` |
 | `` zo `` | `` fold_open `` |
 | `` za `` | `` fold_toggle `` |
-| `` q ``, `` <C-w>b ``, `` <C-w>q ``, `` <C-w><C-q> `` | `` hide `` |
+| `` <C-w>b `` | `` hide `` |
 | `` j ``, `` <C-n> ``, `` <tab> ``, `` <down> `` | `` move_down `` |
 | `` ge ``, `` <end> `` | `` move_end `` |
 | `` <A-m> `` | `` move_path `` |

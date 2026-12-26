@@ -535,9 +535,12 @@ ctx.ui().sidebar("Tasks", [(
 ```
 
 For live search, pass the same picker to `ctx.ui().open_sidebar(&picker, "Tasks", &[])`.
-The sidebar has no preview pane. Use `j` and `k` to move, `/` to filter and
-Enter to choose a row. The list stays open. Press Ctrl-e to switch focus
-between the document and the list. Press `q` in the sidebar to close it.
+Each command opens one view. Running it again replaces that view. Use
+separate commands for lists you want to keep open together.
+
+Press `Ctrl-w p` to [switch views](./pickers.md#sidebar) without losing your
+search or selection. The sidebar has no preview pane. Press Enter to choose
+a row and return to the document, then `Ctrl-e` to return to the list.
 
 ### Previews, columns and actions
 

@@ -339,7 +339,7 @@ pub(in crate::commands) fn open(
         columns.push(PickerColumn::new(name.as_str(), format));
     }
     columns.push(PickerColumn::new("detail", details_cell).without_filtering());
-    let sidebar = picker.is_sidebar().then(|| picker.clone());
+    let sidebar = picker.sidebar_name().map(|_| picker.clone());
     let preview = sidebar.is_none() && picker.preview();
     let files = preview && matches!(picker.preview_mode(), Some(plugins::PreviewMode::Files));
     let language = match picker.preview_mode() {
@@ -513,7 +513,7 @@ fn apply(
     action: Action,
 ) -> Callback {
     Callback::ui(move |_, cx| {
-        if !picker.is_active() {
+        if !picker.is_current(cx.editor) {
             return;
         }
         match selection {

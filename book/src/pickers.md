@@ -125,10 +125,18 @@ these keys under [`[keys.file-explorer]`](./remapping.md#component-keys).
 
 ### Sidebar
 
-Press `Ctrl-e` in normal or select mode to open the file explorer sidebar at the
-workspace root. Press it again to return to the editor. In the editor,
-`Ctrl-w b` (or `Space w b`) shows or hides the sidebar, keeping expanded
-directories and your selection.
+Press `Ctrl-e` to switch focus between the editor and the sidebar.
+The sidebar starts with the file explorer at the workspace root.
+
+Plugins can open other views in the same space. Press `Ctrl-w p` to choose
+a view by title or plugin command. Press `Ctrl-w e` to go straight to the
+file explorer. Each view keeps its search and selection when you switch.
+
+Use `Ctrl-w b` to hide the sidebar and show it again. Press `q` in a plugin
+view to close that view and remove it from the list. You can reopen it
+by running its command again.
+
+In the file explorer, use these keys to navigate.
 
 | Key | Action |
 | --- | --- |
