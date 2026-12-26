@@ -425,7 +425,9 @@ impl<'a> TextRenderer<'a> {
         is_in_indent_area: &mut bool,
         mut position: DisplayPosition,
     ) -> usize {
-        if position.row < self.offset.row {
+        if position.row < self.offset.row
+            || matches!(&grapheme.raw, Grapheme::Other { g } if g.is_empty())
+        {
             return 0;
         }
         position.row -= self.offset.row;
@@ -719,6 +721,28 @@ mod whitespace_tests {
         let annotations = [InlineAnnotation::new(1, "\x1b\u{80}")];
         let surface = render_with_annotations("ab", "", 4, false, 0, &annotations);
         assert_eq!(row(&surface, 0), "a��b");
+    }
+
+    #[test]
+    fn hidden_markers_leave_no_space_or_cells_at_the_viewport_edge() {
+        use text_layout::text_annotations::Conceal;
+        let markers = [Conceal::hidden(0..2), Conceal::hidden(4..6)];
+        let mut annotations = TextAnnotations::default();
+        annotations.set_conceals(&markers);
+        for wrap in [false, true] {
+            for offset in [0, 1, 2, 4] {
+                let decorated = render_with_layout_annotations(
+                    "**界a**bc\ntail",
+                    "",
+                    4,
+                    wrap,
+                    offset,
+                    &annotations,
+                    true,
+                );
+                assert_eq!(decorated, render("界abc\ntail", "", 4, wrap, offset));
+            }
+        }
     }
 
     #[test]

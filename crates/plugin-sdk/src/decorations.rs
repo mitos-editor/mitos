@@ -3,6 +3,25 @@ use crate::{Plugin, Range, Result};
 pub use editor::Decoration;
 
 impl Decoration {
+    /// Hide a single-line range except on lines with a cursor.
+    pub fn conceal(span: impl Into<Range>) -> Self {
+        Self {
+            kind: editor::DecorationKind::Conceal,
+            span: span.into(),
+            scope: String::new(),
+            text: String::new(),
+        }
+    }
+
+    /// Show a label in place of a range without changing the document.
+    pub fn replace(span: impl Into<Range>, text: &str) -> Self {
+        Self {
+            kind: editor::DecorationKind::Replace,
+            text: text.into(),
+            ..Self::conceal(span)
+        }
+    }
+
     pub fn highlight(span: impl Into<Range>, scope: &str) -> Self {
         Self {
             kind: editor::DecorationKind::Highlight,

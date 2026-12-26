@@ -58,6 +58,8 @@ impl<'a> Grapheme<'a> {
             // ASCII almost all the time which already has a fastpath
             // it's okay to convert to u16 here because no codepoint has a width larger
             // than 2 and graphemes are usually atmost two visible codepoints wide
+            // Hidden source ranges advance the document without taking a cell.
+            Grapheme::Other { ref g } if g.is_empty() => 0,
             Grapheme::Other { ref g } => grapheme_width(g),
             Grapheme::Tab { width } => width,
             Grapheme::Newline => 1,

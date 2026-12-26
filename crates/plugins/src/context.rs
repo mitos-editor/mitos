@@ -450,14 +450,22 @@ impl Execution {
                     && editor_core::graphemes::ensure_grapheme_boundary_prev(doc, end) == end,
                 "invalid decoration range"
             );
+            let inline = matches!(item.kind, DecorationKind::Conceal | DecorationKind::Replace);
             ensure!(
-                !item.scope.is_empty()
+                item.scope.is_empty() == inline
                     && item.scope.len() <= 128
                     && !item.scope.contains(char::is_control)
                     && !item.text.contains(char::is_control),
                 "invalid decoration text or scope"
             );
             match item.kind {
+                DecorationKind::Conceal | DecorationKind::Replace => ensure!(
+                    start < end
+                        && doc.char_to_line_idx(start) == doc.char_to_line_idx(end)
+                        && item.text.is_empty() == matches!(item.kind, DecorationKind::Conceal)
+                        && !item.text.contains(['\u{2028}', '\u{2029}']),
+                    "expected a single-line range and a label only for replacement"
+                ),
                 DecorationKind::Highlight => ensure!(
                     start < end && item.text.is_empty(),
                     "expected a nonempty highlight range"

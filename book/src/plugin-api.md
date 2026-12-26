@@ -339,6 +339,12 @@ editor.command("review", "Mark the first word", move |ctx, _| {
 });
 ```
 
+Use `Decoration::conceal(0..2)` to hide the opening markers in `**bold**`,
+or `Decoration::replace(0..3, "☑")` to display `[x]` as a checkbox. Each
+range must stay on one line and cover whole characters, including combining
+marks. The original text appears on every line with a cursor. Copying and
+saving always use the source text. Folds take priority over decorations.
+
 A batch replaces only that layer in the current document. Use
 `ctx.decorations(reviews).clear()` to clear it. Mitos clears all layers on
 edits and plugin reload. A plugin can use up to 16 layers.

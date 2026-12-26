@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::fmt::Debug;
@@ -92,6 +93,14 @@ pub struct Conceal {
 impl Conceal {
     pub fn new(range: Range<usize>) -> Self {
         Self { range, text: None }
+    }
+
+    /// Consume source characters without drawing a placeholder.
+    pub fn hidden(range: Range<usize>) -> Self {
+        Self {
+            range,
+            text: Some(Tendril::default()),
+        }
     }
 
     /// Keep labels on the document's display row. Empty labels retain the
@@ -285,7 +294,7 @@ enum InlineHighlights<'a> {
 pub struct TextAnnotations<'a> {
     inline_annotations: Vec<Layer<'a, InlineAnnotation, InlineHighlights<'a>>>,
     overlays: Vec<Layer<'a, Overlay, Option<Highlight>>>,
-    conceals: &'a [Conceal],
+    conceals: Cow<'a, [Conceal]>,
     line_annotations: Vec<Box<dyn LineAnnotationFactory + 'a>>,
 }
 
@@ -325,11 +334,33 @@ impl<'a> TextAnnotations<'a> {
 
     /// Install disjoint conceal ranges shared by rendering and positioning.
     pub fn set_conceals(&mut self, conceals: &'a [Conceal]) {
-        self.conceals = conceals;
+        self.conceals = Cow::Borrowed(conceals);
+    }
+
+    /// Folds take precedence. For overlapping inline ranges, keep the first
+    /// in source order, preserving layer order for ties.
+    pub fn add_inline_conceals<'b>(&mut self, ranges: impl Iterator<Item = &'b Conceal>) {
+        let folds = self.conceals();
+        let mut inline: Vec<_> = ranges
+            .filter(|item| {
+                let next = folds.partition_point(|fold| fold.range.end <= item.range.start);
+                folds
+                    .get(next)
+                    .is_none_or(|fold| fold.range.start >= item.range.end)
+            })
+            .cloned()
+            .collect();
+        if inline.is_empty() {
+            return;
+        }
+        inline.extend_from_slice(folds);
+        inline.sort_by_key(|item| item.range.start);
+        inline.dedup_by(|next, prev| next.range.start < prev.range.end);
+        self.conceals = Cow::Owned(inline);
     }
 
     pub fn conceals(&self) -> &[Conceal] {
-        self.conceals
+        &self.conceals
     }
 
     /// The replacement anchor for a position inside concealed text.
