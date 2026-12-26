@@ -375,7 +375,8 @@ impl<'t> DocumentFormatter<'t> {
             self.conceal_graphemes = Some((conceal.text().graphemes(true).peekable(), end));
         }
         if let Some((label, end)) = &mut self.conceal_graphemes {
-            let grapheme = label.next().expect("nonempty conceal label");
+            // An empty label still consumes its entire source range.
+            let grapheme = label.next().unwrap_or_default();
             let consumed = if label.peek().is_none() {
                 *end - char_pos
             } else {

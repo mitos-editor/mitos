@@ -1,4 +1,4 @@
-package mitos:plugin@0.3.0;
+package mitos:plugin@0.4.0;
 
 /// Register commands and hooks during `setup`.
 interface registry {
@@ -80,7 +80,9 @@ interface editor {
 
 
     /// A range highlight, inline text before an offset, or a marker on its line.
-    enum decoration-kind { highlight, virtual-text, gutter }
+    /// Conceal and replace take a nonempty, single-line span and no scope.
+    /// Cursor lines reveal the source. Only replace accepts a nonempty label.
+    enum decoration-kind { highlight, virtual-text, gutter, conceal, replace }
     record decoration {
         kind: decoration-kind,
         span: range,

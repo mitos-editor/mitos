@@ -596,7 +596,8 @@ impl View {
         text_annotations.set_conceals(doc.folded_ranges(self.id));
         doc.annotate_conflicts(theme, &mut text_annotations);
         if doc.is_live() {
-            doc.source().annotate_plugins(theme, &mut text_annotations);
+            doc.source()
+                .annotate_plugins(self.id, theme, &mut text_annotations);
         }
 
         if let Some(labels) = doc.jump_labels(self.id) {
