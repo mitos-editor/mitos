@@ -14,6 +14,9 @@ For example, you can filter global-search, diagnostics, or symbol results and ca
 The quicklist is shared across all open files. Copying picker results replaces
 the list. Copying a picker with no matching locations clears it.
 
+External tools can also [replace the quicklist](./remote.md#replace-the-quicklist)
+in a running editor.
+
 ## Adding selections
 
 Press `Alt-q` in normal or select mode to add each selection as a separate entry

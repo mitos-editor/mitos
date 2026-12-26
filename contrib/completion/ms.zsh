@@ -15,6 +15,9 @@ _ms() {
 		"--version[Prints version information]" \
 		"--tutor[Loads the tutorial]" \
 		"--no-restore[Start without restoring or saving a session]" \
+		"--listen[Accept local requests]:name:" \
+		"--share-selection[Allow requests for selected text]" \
+		"--remote[Send a request to a named editor]:name:" \
 		"--health[Checks for errors in editor setup]:language:->health" \
 		"-g[Fetches or builds tree-sitter grammars]:action:->grammar" \
 		"--grammar[Fetches or builds tree-sitter grammars]:action:->grammar" \

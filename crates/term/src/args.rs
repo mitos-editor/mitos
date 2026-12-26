@@ -31,6 +31,8 @@ pub struct Args {
     pub working_directory: Option<PathBuf>,
     pub resume_session: Option<uuid::Uuid>,
     pub no_restore: bool,
+    pub listen: Option<String>,
+    pub share_selection: bool,
 }
 
 /// A plugin operation that runs without starting the editor.
@@ -106,6 +108,14 @@ impl Args {
                 "--no-color" => args.health_options.no_color = true,
                 "--tutor" => args.load_tutor = true,
                 "--no-restore" => args.no_restore = true,
+                "--listen" => {
+                    anyhow::ensure!(args.listen.is_none(), "choose one listener name");
+                    args.listen = Some(
+                        argv.next_if(|arg| !arg.starts_with('-'))
+                            .ok_or_else(|| anyhow::anyhow!("--listen requires a name"))?,
+                    );
+                }
+                "--share-selection" => args.share_selection = true,
                 "--vsplit" => match args.split {
                     Some(_) => anyhow::bail!("can only set a split once of a specific type"),
                     None => args.split = Some(Layout::Vertical),
@@ -248,6 +258,10 @@ impl Args {
             !args.no_restore || args.resume_session.is_none(),
             "--no-restore cannot be combined with --resume-session"
         );
+        anyhow::ensure!(
+            !args.share_selection || args.listen.is_some(),
+            "--share-selection requires --listen"
+        );
         Ok(args)
     }
 }
@@ -313,6 +327,20 @@ mod tests {
     use crate::{application::TestApplication, config::Config};
     use editor_core::Position;
     use std::path::PathBuf;
+
+    #[test]
+    fn remote_access_is_explicit() {
+        let parse = |args: &[&str]| Args::parse_args_from(args.iter().map(|arg| arg.to_string()));
+        let args = parse(&["ms", "remote"]).unwrap();
+        assert!(args.listen.is_none() && !args.share_selection);
+        assert_eq!(args.files.len(), 1);
+        assert!(parse(&["ms", "--share-selection"]).is_err());
+        assert!(parse(&["ms", "--listen", "--share-selection"]).is_err());
+        assert!(parse(&["ms", "--listen", "first", "--listen", "second"]).is_err());
+        let args = parse(&["ms", "--listen", "test", "--share-selection", "file"]).unwrap();
+        assert_eq!(args.listen.as_deref(), Some("test"));
+        assert!(args.share_selection);
+    }
 
     #[test]
     fn plugin_operations_require_one_action_and_its_arguments() {

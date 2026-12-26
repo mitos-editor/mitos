@@ -418,4 +418,8 @@ impl Compositor {
     pub fn layer_count(&self) -> usize {
         self.layers.len()
     }
+
+    pub(crate) fn has_pending_keys(&self) -> bool {
+        self.layers.iter().any(|layer| layer.has_pending_keys())
+    }
 }
