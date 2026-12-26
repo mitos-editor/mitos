@@ -181,6 +181,10 @@
 | `` g<minus> `` | Move backward in history | `` earlier `` |
 | `` g+ `` | Move forward in history | `` later `` |
 | `` gw `` | Extend to a two-character label | `` extend_to_word `` |
+| `` g; `` | Extend forward with a flash | `` extend_flash_forward `` |
+| `` g: `` | Extend backward with a flash | `` extend_flash_backward `` |
+| `` g' `` | Extend forward with a flash till a char | `` extend_flash_forward_till `` |
+| `` g" `` | Extend backward with a flash till a char | `` extend_flash_backward_till `` |
 
 ### `` m `` — Match
 
