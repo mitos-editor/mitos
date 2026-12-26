@@ -8,13 +8,13 @@ use editor_core::{
     chars::char_is_word, regex::Regex, Assoc, ChangeSet, Range, Rope, Selection, Transaction, Uri,
 };
 use lsp_client::{lsp, LanguageServerId, OffsetEncoding};
-use stdx::rope::RopeExt as _;
 
 pub(super) struct MirroredEdit {
     pub(super) combined: Transaction,
     pub(super) catchup: Transaction,
 }
 
+#[derive(Clone)]
 pub(super) struct Session {
     pub(super) view: ViewId,
     pub(super) server: LanguageServerId,
@@ -134,35 +134,37 @@ impl Session {
             )
     }
 
-    pub(super) fn contains_selection(
-        &self,
-        view: ViewId,
-        selection: &Selection,
-        text: &Rope,
-    ) -> bool {
+    pub(super) fn activate(&mut self, view: ViewId, cursors: &[usize]) -> bool {
+        if view != self.view {
+            return false;
+        }
         let leader = self.ranges[self.leader];
-        view == self.view
-            && selection.len() == 1
-            && selection.primary().cursor(text.slice(..)) >= leader.from()
-            && selection.primary().cursor(text.slice(..)) <= leader.to()
+        if cursors
+            .iter()
+            .any(|&cursor| leader.from() <= cursor && cursor <= leader.to())
+        {
+            return true;
+        }
+        if let Some(leader) = self
+            .ranges
+            .iter()
+            .position(|range| cursors.iter().any(|&cursor| range.contains(cursor)))
+        {
+            self.leader = leader;
+            return true;
+        }
+        false
     }
 
-    pub(super) fn mirror(
-        &mut self,
-        text: &Rope,
-        selection: &Selection,
-        transaction: &Transaction,
-    ) -> Option<MirroredEdit> {
-        self.mirror_inner(text, selection, transaction, false)
+    pub(super) fn contains_cursor(&self, cursor: usize) -> bool {
+        self.ranges[self.leader].to() == cursor
+            || self.ranges.iter().any(|range| range.contains(cursor))
     }
 
-    pub(super) fn reconcile(
-        &mut self,
-        text: &Rope,
-        selection: &Selection,
-        transaction: &Transaction,
-    ) -> Option<MirroredEdit> {
-        self.mirror_inner(text, selection, transaction, true)
+    pub(super) fn overlaps(&self, other: &Self) -> bool {
+        self.ranges
+            .iter()
+            .any(|range| other.ranges.iter().any(|other| range.overlaps(other)))
     }
 
     /// Project cached names through a completion's restoration to its checkpoint.
@@ -202,118 +204,241 @@ impl Session {
         Some(())
     }
 
-    fn mirror_inner(
-        &mut self,
-        text: &Rope,
-        selection: &Selection,
-        transaction: &Transaction,
+    /// Map the name through direct edits, recording which occurrences the user edited.
+    fn plan(
+        &self,
+        changed: &Rope,
+        changes: &[DirectEdit],
+        cursors: &[(Range, usize)],
         allow_outside: bool,
-    ) -> Option<MirroredEdit> {
-        let leader = self.ranges[self.leader];
-        if !transaction.changes_iter().all(|(from, to, _)| {
-            (from >= leader.from() && to <= leader.to())
-                || (allow_outside
-                    && self.ranges.iter().all(|range| {
-                        if from == to {
-                            from < range.from() || from > range.to()
-                        } else {
-                            to <= range.from() || from >= range.to()
-                        }
-                    }))
-        }) {
-            return None;
-        }
-        if transaction.changes().is_empty() {
-            return Some(MirroredEdit {
-                combined: transaction.clone(),
-                catchup: transaction.clone(),
-            });
-        }
-        let mut changed = text.clone();
-        transaction.apply(&mut changed);
-        let start = transaction.changes().map_pos(leader.from(), Assoc::Before);
-        let end = transaction.changes().map_pos(leader.to(), Assoc::After);
-        let value = changed.slice_chars(start..end).to_string();
-        if !self.valid_word(&value) {
-            return None;
-        }
-        let mut mapped = Vec::with_capacity(self.ranges.len());
-        for (index, range) in self.ranges.iter().enumerate() {
-            let mapped_range = if index == self.leader {
-                Range::new(start, end)
-            } else {
-                let (from, to) = if range.is_empty() {
-                    // Deleting adjacent names may collapse them onto the same
-                    // position. Reinsert each name on its original side of the leader.
-                    let assoc = if index < self.leader {
-                        Assoc::Before
-                    } else {
-                        Assoc::After
-                    };
-                    let at = transaction.changes().map_pos(range.from(), assoc);
-                    (at, at)
+    ) -> Option<Plan> {
+        // An edit changes the length of its occurrence and shifts later occurrences.
+        let mut lengths = vec![None; self.ranges.len()];
+        let mut shifts = vec![0; self.ranges.len() + 1];
+        for &DirectEdit { from, to, delta } in changes {
+            let first = self.ranges.partition_point(|range| range.to() <= from);
+            let owner = if from == to {
+                // Insertion at a boundary belongs to the active occurrence first.
+                let leader = self.ranges[self.leader];
+                if leader.from() <= from && from <= leader.to() {
+                    Some(self.leader)
                 } else {
-                    (
-                        transaction.changes().map_pos(range.from(), Assoc::After),
-                        transaction.changes().map_pos(range.to(), Assoc::Before),
-                    )
-                };
-                let mapped = Range::new(from, to);
-                if mapped.fragment(changed.slice(..)) != range.fragment(text.slice(..)) {
+                    self.ranges
+                        .iter()
+                        .position(|range| range.from() <= from && from <= range.to())
+                }
+            } else if let Some(range) = self.ranges.get(first).filter(|range| range.from() < to) {
+                if from < range.from() || to > range.to() {
                     return None;
                 }
-                mapped
+                Some(first)
+            } else {
+                None
             };
-            mapped.push(mapped_range);
-        }
-        let mirror = Transaction::change(
-            &changed,
-            mapped
-                .iter()
-                .enumerate()
-                .filter(|(index, _)| *index != self.leader)
-                .map(|(_, range)| (range.from(), range.to(), Some(value.as_str().into()))),
-        );
-        let selection = transaction
-            .selection()
-            .cloned()
-            .unwrap_or_else(|| selection.clone().map(transaction.changes()));
-        let cursor = selection.primary().cursor(changed.slice(..));
-        if selection.len() != 1 || cursor < start || cursor > end {
-            return None;
-        }
-        let length = value.chars().count();
-        let delta = length as i128 - (leader.to() - leader.from()) as i128;
-        // Mirrored replacements may touch the leader at either boundary. Keep
-        // the caret relative to the edited name rather than mapping it across
-        // a following replacement at the same position.
-        let leader_start = (start as i128 + self.leader as i128 * delta) as usize;
-        let source_range = selection.primary();
-        let selection = if source_range.from() >= start && source_range.to() <= end {
-            Selection::single(
-                leader_start + source_range.anchor - start,
-                leader_start + source_range.head - start,
-            )
-        } else if source_range.is_single_grapheme(changed.slice(..)) {
-            // A block cursor at a name's end selects the following delimiter.
-            Selection::point(leader_start + cursor - start)
-        } else {
-            return None;
-        };
-        let mut shift = 0i128;
-        for (index, (range, current)) in self.ranges.iter_mut().zip(mapped).enumerate() {
-            let start = (current.from() as i128 + shift) as usize;
-            *range = Range::new(start, start + length);
-            if index != self.leader {
-                shift += delta;
+            if let Some(owner) = owner {
+                if cursors.len() == 1 && owner != self.leader {
+                    return None;
+                }
+                *lengths[owner].get_or_insert(0) += delta;
+                shifts[owner + 1] += delta;
+            } else if allow_outside {
+                shifts[first] += delta;
+            } else {
+                return None;
             }
         }
-        let catchup = mirror.with_selection(selection);
-        Some(MirroredEdit {
-            combined: transaction.clone().compose(catchup.clone()),
-            catchup,
+
+        let mut shift = 0;
+        let ranges: Vec<_> = self
+            .ranges
+            .iter()
+            .zip(shifts)
+            .zip(&lengths)
+            .map(|((range, adjustment), length)| {
+                shift += adjustment;
+                let start = range.from().checked_add_signed(shift)?;
+                let length = (range.to() - range.from()).checked_add_signed(length.unwrap_or(0))?;
+                Some(Range::new(start, start + length))
+            })
+            .collect::<Option<_>>()?;
+
+        let edited = |index: usize| lengths[index].is_some();
+        let value = if let Some(first) = lengths.iter().position(Option::is_some) {
+            let value = ranges[first].fragment(changed.slice(..)).to_string();
+            if !self.valid_word(&value)
+                || ranges.iter().enumerate().any(|(index, range)| {
+                    edited(index) && range.fragment(changed.slice(..)) != value
+                })
+            {
+                return None;
+            }
+            Some(value)
+        } else {
+            None
+        };
+
+        // Preserve the caret at the end of a name even if a mirror starts there.
+        let mut has_cursor = false;
+        let mut active = Vec::new();
+        for (index, &(range, cursor)) in cursors.iter().enumerate() {
+            let leader = ranges[self.leader];
+            let occurrence = if leader.from() <= cursor && cursor <= leader.to() {
+                Some(self.leader)
+            } else {
+                ranges
+                    .iter()
+                    .position(|range| range.from() <= cursor && cursor <= range.to())
+            };
+            if let Some(occurrence) = occurrence {
+                let name = ranges[occurrence];
+                let relative = if name.contains_range(&range) {
+                    Range::new(range.anchor - name.from(), range.head - name.from())
+                } else if range.is_single_grapheme(changed.slice(..)) {
+                    Range::point(cursor - name.from())
+                } else {
+                    continue;
+                };
+                has_cursor = true;
+                if edited(occurrence) {
+                    active.push((index, occurrence, relative));
+                }
+            }
+        }
+        if !has_cursor {
+            return None;
+        }
+        let replace = ranges
+            .iter()
+            .enumerate()
+            .map(|(index, range)| {
+                value.as_deref().is_some_and(|value| {
+                    !edited(index) && range.fragment(changed.slice(..)) != value
+                })
+            })
+            .collect();
+        Some(Plan {
+            ranges,
+            value,
+            replace,
+            active,
         })
     }
+}
+
+struct DirectEdit {
+    from: usize,
+    to: usize,
+    delta: isize,
+}
+
+struct Plan {
+    ranges: Vec<Range>,
+    value: Option<String>,
+    replace: Vec<bool>,
+    active: Vec<(usize, usize, Range)>,
+}
+
+/// Apply all groups against the same source edit so an occurrence is written at most once.
+pub(super) fn mirror(
+    sessions: &mut Vec<Session>,
+    text: &Rope,
+    selection: &Selection,
+    source: &Transaction,
+    allow_outside: bool,
+) -> Option<MirroredEdit> {
+    if sessions.is_empty() || source.changes().is_empty() {
+        return None;
+    }
+    let mut changed = text.clone();
+    source.apply(&mut changed);
+    let selection = source
+        .selection()
+        .cloned()
+        .unwrap_or_else(|| selection.clone().map(source.changes()));
+    let changes: Vec<_> = source
+        .changes_iter()
+        .map(|(from, to, inserted)| DirectEdit {
+            from,
+            to,
+            delta: inserted.map_or(0, |text| text.chars().count()) as isize - (to - from) as isize,
+        })
+        .collect();
+    let cursors: Vec<_> = selection
+        .iter()
+        .map(|range| (*range, range.cursor(changed.slice(..))))
+        .collect();
+    let mut plans = Vec::with_capacity(sessions.len());
+    sessions.retain(|session| {
+        if let Some(plan) = session.plan(&changed, &changes, &cursors, allow_outside) {
+            plans.push(plan);
+            true
+        } else {
+            false
+        }
+    });
+    let mut occurrences: Vec<_> = plans
+        .iter()
+        .enumerate()
+        .flat_map(|(group, plan)| {
+            plan.ranges
+                .iter()
+                .enumerate()
+                .map(move |(index, range)| (*range, group, index))
+        })
+        .collect();
+    // Use original range order to break ties after adjacent names are deleted.
+    occurrences.sort_by_key(|(range, group, index)| {
+        (
+            range.from(),
+            sessions[*group].ranges[*index].from(),
+            *group,
+            *index,
+        )
+    });
+    if occurrences
+        .windows(2)
+        .any(|pair| pair[0].0.to() > pair[1].0.from())
+    {
+        sessions.clear();
+        return None;
+    }
+
+    let mut edits = Vec::new();
+    let mut shift = 0;
+    for (range, group, index) in occurrences {
+        let plan = &plans[group];
+        let length = if plan.replace[index] {
+            let value = plan.value.as_deref().unwrap();
+            edits.push((range.from(), range.to(), Some(value.into())));
+            value.chars().count()
+        } else {
+            range.to() - range.from()
+        };
+        let start = range.from().checked_add_signed(shift)?;
+        sessions[group].ranges[index] = Range::new(start, start + length);
+        shift += length as isize - (range.to() - range.from()) as isize;
+    }
+
+    if edits.is_empty() {
+        return None;
+    }
+    let mirror = Transaction::change(&changed, edits.into_iter());
+    let mut cursors = selection
+        .clone()
+        .map_no_normalize(mirror.changes())
+        .ranges()
+        .to_vec();
+    for (session, plan) in sessions.iter().zip(plans) {
+        for (index, occurrence, relative) in plan.active {
+            let start = session.ranges[occurrence].from();
+            cursors[index] = Range::new(start + relative.anchor, start + relative.head);
+        }
+    }
+    let catchup = mirror.with_selection(Selection::new(cursors.into(), selection.primary_index()));
+    Some(MirroredEdit {
+        combined: source.clone().compose(catchup.clone()),
+        catchup,
+    })
 }
 
 #[cfg(test)]
@@ -337,7 +462,7 @@ mod tests {
         let (editor, _dir) = crate::editor::tests::editor("#[|a]#a");
         let (view, doc) = current_ref!(editor);
         for leader in [0, 1] {
-            let mut session = Session::new(
+            let session = Session::new(
                 doc,
                 view.id,
                 Default::default(),
@@ -347,33 +472,43 @@ mod tests {
             )
             .unwrap();
             assert_eq!(session.leader, leader);
+            let mut sessions = vec![session];
             let mut text = doc.text().clone();
             let delete = Transaction::change(&text, [(leader, leader + 1, None)].into_iter())
                 .with_selection(Selection::point(leader));
-            session
-                .mirror(&text, &Selection::point(leader), &delete)
-                .unwrap()
-                .combined
-                .apply(&mut text);
+            mirror(
+                &mut sessions,
+                &text,
+                &Selection::point(leader),
+                &delete,
+                false,
+            )
+            .unwrap()
+            .combined
+            .apply(&mut text);
             assert_eq!(text, "");
             let insert = Transaction::insert(&text, &Selection::point(0), "x".into())
                 .with_selection(Selection::point(1));
-            let mirrored = session
-                .mirror(&text, &Selection::point(0), &insert)
-                .unwrap();
+            let mirrored =
+                mirror(&mut sessions, &text, &Selection::point(0), &insert, false).unwrap();
             mirrored.combined.apply(&mut text);
             assert_eq!(text, "xx");
             assert_eq!(
                 mirrored.combined.selection(),
                 Some(&Selection::point(leader + 1))
             );
-            assert_eq!(session.ranges, vec![Range::new(0, 1), Range::new(1, 2)]);
+            assert_eq!(sessions[0].ranges, vec![Range::new(0, 1), Range::new(1, 2)]);
             let cursor = leader + 1;
             let insert = Transaction::insert(&text, &Selection::point(cursor), "y".into())
                 .with_selection(Selection::point(cursor + 1));
-            let mirrored = session
-                .mirror(&text, &Selection::point(cursor), &insert)
-                .unwrap();
+            let mirrored = mirror(
+                &mut sessions,
+                &text,
+                &Selection::point(cursor),
+                &insert,
+                false,
+            )
+            .unwrap();
             mirrored.combined.apply(&mut text);
             assert_eq!(text, "xyxy");
             assert_eq!(
@@ -384,10 +519,32 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn agreeing_cursors_mirror_to_an_untouched_occurrence() {
+        let (editor, _dir) = crate::editor::tests::editor("t#[|a]#g tag tag");
+        let (view, doc) = current_ref!(editor);
+        let mut sessions = vec![Session::new(
+            doc,
+            view.id,
+            Default::default(),
+            1,
+            response(&[(0, 3), (4, 7), (8, 11)]),
+            OffsetEncoding::Utf16,
+        )
+        .unwrap()];
+        let selection = Selection::point(1).push(Range::point(5));
+        let source = Transaction::insert(doc.text(), &selection, "x".into());
+        let mut text = doc.text().clone();
+        let mirrored = mirror(&mut sessions, &text, &selection, &source, true).unwrap();
+        mirrored.combined.apply(&mut text);
+        assert_eq!(text, "txag txag txag");
+        assert_eq!(mirrored.combined.selection().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
     async fn missing_word_patterns_preserve_punctuation_in_server_selected_names() {
         let (editor, _dir) = crate::editor::tests::editor("#[|m]#y-tag my-tag");
         let (view, doc) = current_ref!(editor);
-        let mut session = Session::new(
+        let session = Session::new(
             doc,
             view.id,
             Default::default(),
@@ -396,15 +553,15 @@ mod tests {
             OffsetEncoding::Utf16,
         )
         .unwrap();
+        let mut sessions = vec![session];
         let mut text = doc.text().clone();
         let insert = Transaction::insert(&text, &Selection::point(2), "-".into());
-        session
-            .mirror(&text, &Selection::point(2), &insert)
+        mirror(&mut sessions, &text, &Selection::point(2), &insert, false)
             .unwrap()
             .combined
             .apply(&mut text);
         assert_eq!(text, "my--tag my--tag");
-        assert!(!session.valid_word("my tag"));
-        assert!(!session.valid_word("my<tag"));
+        assert!(!sessions[0].valid_word("my tag"));
+        assert!(!sessions[0].valid_word("my<tag"));
     }
 }

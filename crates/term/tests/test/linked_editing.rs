@@ -1,5 +1,5 @@
 //! Linked edits share the input transaction and respect server and session lifetimes.
-use editor_core::{Selection, Transaction};
+use editor_core::{Range, Selection, Transaction};
 use term::application::TestApplication;
 use view::{current, current_ref, document::Mode, editor::Action, features::linked_editing};
 
@@ -153,11 +153,21 @@ impl AutomaticFixture {
         cursor: usize,
         enabled: bool,
     ) -> anyhow::Result<Self> {
+        Self::with_selection(dir, args, TEXT, Selection::point(cursor), enabled).await
+    }
+
+    async fn with_selection(
+        dir: &std::path::Path,
+        args: &[&str],
+        text: &str,
+        selection: Selection,
+        enabled: bool,
+    ) -> anyhow::Result<Self> {
         let mut config = test_config();
         config.editor.lsp.linked_editing = enabled;
         let (mut app, callbacks, gate) = lsp::feature_app(
             dir,
-            TEXT,
+            text,
             "linked-test",
             &["alpha"],
             config,
@@ -178,7 +188,7 @@ impl AutomaticFixture {
             },
         )?;
         let (view, doc) = current!(app.editor);
-        doc.set_selection(view.id, Selection::point(cursor));
+        doc.set_selection(view.id, selection);
         gate.release()?;
         lsp::initialize(&mut app, 1).await?;
         Ok(Self {
@@ -628,5 +638,109 @@ async fn linked_editing_replaces_names_and_retains_one_visible_cursor() -> anyho
     f.app.editor.insert_char('x')?;
     assert_eq!(current_ref!(f.app.editor).1.text(), "😀 <x>body</x>\n");
     assert!(f.app.close().await.is_empty());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn linked_editing_mirrors_independent_cursor_groups_and_keeps_unlinked_edits(
+) -> anyhow::Result<()> {
+    for (cold, add_cursors, after_first_input) in [
+        (
+            false,
+            false,
+            "😀 <txag>body</txag>\n😀 <fxoo>body</fxoo>\noxther\n",
+        ),
+        (
+            true,
+            false,
+            "😀 <txag>body</tag>\n😀 <fxoo>body</foo>\noxther\n",
+        ),
+        (
+            false,
+            true,
+            "😀 <txag>body</txag>\n😀 <fxoo>body</foo>\noxther\n",
+        ),
+    ] {
+        let dir = tempfile::tempdir()?;
+        let text = "😀 <tag>body</tag>\n😀 <foo>body</foo>\nother\n";
+        let selection = Selection::new(
+            [Range::point(4), Range::point(22), Range::point(37)]
+                .into_iter()
+                .collect(),
+            2,
+        );
+        let mut args = vec!["--linked-per-line"];
+        if cold {
+            args.push("--hold-linked");
+        }
+        let initial = if add_cursors {
+            Selection::point(4)
+        } else {
+            selection.clone()
+        };
+        let mut f =
+            AutomaticFixture::with_selection(dir.path(), &args, text, initial, true).await?;
+        lsp::wait_message(&f.log, "textDocument/linkedEditingRange").await?;
+        if !cold {
+            f.response().await?(&mut f.app.editor);
+        }
+        if add_cursors {
+            let (view, doc) = current!(f.app.editor);
+            doc.set_selection(view.id, selection);
+        }
+        f.app.editor.enter_insert_mode();
+        f.app.editor.insert_char('x')?;
+        assert_eq!(current_ref!(f.app.editor).1.text(), after_first_input);
+        if cold {
+            Gate::new(dir.path().join("linked-response-ready")).release()?;
+        }
+        if cold || add_cursors {
+            f.response().await?(&mut f.app.editor);
+        }
+        assert_eq!(
+            current_ref!(f.app.editor).1.text(),
+            "😀 <txag>body</txag>\n😀 <fxoo>body</fxoo>\noxther\n"
+        );
+        f.app.editor.insert_char('y')?;
+        let (view, doc) = current!(f.app.editor);
+        assert_eq!(
+            doc.text(),
+            "😀 <txyag>body</txyag>\n😀 <fxyoo>body</fxyoo>\noxyther\n"
+        );
+        let selection = doc.selection(view.id);
+        let cursors: Vec<_> = selection
+            .iter()
+            .map(|range| range.cursor(doc.text().slice(..)))
+            .collect();
+        assert_eq!(cursors, [6, 28, 47]);
+        assert_eq!(selection.primary_index(), 2);
+        assert!(view::editing::undo(doc, view.id));
+        assert_eq!(doc.text(), text);
+        assert!(!view::editing::undo(doc, view.id));
+        assert!(f.app.close().await.is_empty());
+    }
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn linked_editing_preserves_direct_edits_to_the_same_group() -> anyhow::Result<()> {
+    for (second, expected) in [
+        (5, "😀 <txaxg>body</txaxg>\n"),
+        (14, "😀 <txag>body</txag>\n"),
+        (15, "😀 <txag>body</taxg>\n"),
+    ] {
+        let dir = tempfile::tempdir()?;
+        let selection = Selection::point(4).push(Range::point(second));
+        let mut f =
+            AutomaticFixture::with_selection(dir.path(), &[], TEXT, selection, true).await?;
+        f.response().await?(&mut f.app.editor);
+        f.app.editor.enter_insert_mode();
+        f.app.editor.insert_char('x')?;
+        let (view, doc) = current_ref!(f.app.editor);
+        assert_eq!(doc.text(), expected);
+        assert_eq!(doc.selection(view.id).len(), 2);
+        assert_eq!(doc.selection(view.id).primary_index(), 1);
+        assert!(f.app.close().await.is_empty());
+    }
     Ok(())
 }
