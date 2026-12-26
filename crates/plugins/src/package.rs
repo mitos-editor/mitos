@@ -88,11 +88,22 @@ impl PreparedPackage {
 }
 
 impl InstalledComponent {
+    /// Validate the installed manifest without compiling or running the component.
+    /// Asset-only packages have no component.
+    pub fn find(root: &Path, id: &str) -> Result<Option<Self>> {
+        ensure!(valid_identifier(id), "invalid plugin package name");
+        let directory = root.join(id);
+        read_manifest(&directory, id)?.component(&directory)
+    }
+
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
     fn load(self, runner: &Runner) -> Result<(Arc<Package>, Registrations)> {
-        let path = self.path;
-        read_component(&path)
-            .and_then(|bytes| Package::initialize(runner.engine()?, self.id, &bytes))
-            .with_context(|| format!("loading {}", path.display()))
+        read_component(&self.path)
+            .and_then(|bytes| Package::initialize(runner.engine()?, self.id.clone(), &bytes))
+            .context(self)
     }
 }
 
@@ -149,22 +160,10 @@ impl PackageLoader {
 
     /// Validate assets and run setup, returning no component for an asset-only package.
     pub fn inspect(self, root: &Path, id: &str) -> Result<Option<PreparedPackage>> {
-        ensure!(valid_identifier(id), "invalid plugin package name");
-        let directory = root.join(id);
-        let manifest = read_manifest(&directory, id)?;
-        let path = directory.join("plugin.wasm");
-        if !path.try_exists()? {
-            ensure!(
-                manifest.assets.is_some(),
-                "expected plugin.wasm or an asset contribution"
-            );
+        let Some(component) = InstalledComponent::find(root, id)? else {
             return Ok(None);
-        }
-        let (package, registrations) = InstalledComponent {
-            id: manifest.id,
-            path,
-        }
-        .load(&self.runner)?;
+        };
+        let (package, registrations) = component.load(&self.runner)?;
         Ok(Some(PreparedPackage {
             package,
             registrations,

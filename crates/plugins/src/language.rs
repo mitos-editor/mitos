@@ -14,6 +14,19 @@ pub struct Provider {
     pub kind: ProviderKind,
 }
 
+impl std::fmt::Display for Provider {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let feature = match self.kind {
+            ProviderKind::Formatter => "Formatter",
+            ProviderKind::Hover => "Hover",
+            ProviderKind::Links => "Document links",
+            ProviderKind::TextObjects => "Text objects",
+            ProviderKind::CodeLenses => "Code lenses",
+        };
+        write!(f, "{feature} ({})", self.language)
+    }
+}
+
 /// Only document-wide features go into the editor's revision cache.
 pub enum DocumentFeatures {
     Lenses(Vec<crate::CodeLens>),

@@ -36,9 +36,16 @@ pub struct Discovery {
     pub errors: Vec<anyhow::Error>,
 }
 
+#[derive(Debug)]
 pub struct InstalledComponent {
     pub(super) id: String,
     pub(super) path: PathBuf,
+}
+
+impl std::fmt::Display for InstalledComponent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "loading {}", self.path.display())
+    }
 }
 
 /// Return valid packages in package ID order and report per-package errors separately.
@@ -95,22 +102,30 @@ impl Discovery {
         let Some(manifest) = read_package(directory, id)? else {
             return Ok(());
         };
-        let path = directory.join("plugin.wasm");
-        if path.try_exists()? {
-            self.components.push(InstalledComponent {
-                id: manifest.id,
-                path,
-            });
-        } else {
-            ensure!(
-                manifest.assets.is_some(),
-                "expected plugin.wasm or an asset contribution"
-            );
+        if let Some(component) = manifest.component(directory)? {
+            self.components.push(component);
         }
         if let Some(assets) = manifest.assets {
             self.assets.push(assets);
         }
         Ok(())
+    }
+}
+
+impl PackageManifest {
+    pub(super) fn component(&self, directory: &Path) -> Result<Option<InstalledComponent>> {
+        let path = directory.join("plugin.wasm");
+        if !path.try_exists()? {
+            ensure!(
+                self.assets.is_some(),
+                "expected plugin.wasm or an asset contribution"
+            );
+            return Ok(None);
+        }
+        Ok(Some(InstalledComponent {
+            id: self.id.clone(),
+            path,
+        }))
     }
 }
 
