@@ -3,14 +3,14 @@
 //!
 //! Run `ms --health --summary` to find your editor's plugin API version. Use the
 //! matching major and minor version of [mitos-plugin](https://crates.io/crates/mitos-plugin).
-//! For example, for API 0.3 add this to your plugin's `Cargo.toml`.
+//! For example, for API 0.4 add this to your plugin's `Cargo.toml`.
 //!
 //! ```toml
 //! [lib]
 //! crate-type = ["cdylib"]
 //!
 //! [dependencies]
-//! mitos-plugin = "0.3"
+//! mitos-plugin = "0.4"
 //! ```
 //!
 //! [Write a plugin](https://github.com/mitos-editor/mitos/blob/main/book/src/writing-plugins.md)

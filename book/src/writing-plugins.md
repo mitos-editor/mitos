@@ -30,23 +30,24 @@ Create `plugin.toml` next to `Cargo.toml` with this one line.
 manifest-version = 1
 ```
 
-In `Cargo.toml`, keep `[package]` and replace the empty `[dependencies]`
-section with the following. Choose the [SDK](https://crates.io/crates/mitos-plugin)
-that matches the plugin API in `ms --health --summary`. This example uses API 0.3.
+Run `ms --health --summary` and look for **plugin API**. In `Cargo.toml`,
+keep `[package]` and replace the empty `[dependencies]` section with the
+following. Use the same major and minor version as your editor. For
+example, for API `0.4.0`, use `0.4`.
 
 ```toml
 [lib]
 crate-type = ["cdylib"]
 
 [dependencies]
-mitos-plugin = "0.3"
+mitos-plugin = "0.4"
 ```
 
 If you built Mitos from source and its API has no published SDK yet, put
 `text-tools` next to the `mitos` checkout. Replace the `mitos-plugin` line
 with `mitos-plugin = { path = "../mitos/crates/plugin-sdk" }`.
 
-For other languages, use `wit/plugin.wit` from the same crate.
+For other languages, see the [WebAssembly reference](./plugin-api.md#webassembly-reference).
 
 ## Add a command
 
@@ -118,11 +119,12 @@ Cargo uses an underscore in `text_tools.wasm`. The second command converts
 it to `plugin.wasm`. Mitos packages that file and `plugin.toml` together.
 Choose a new archive name if `text-tools.tar.gz` already exists.
 
-[Install the archive](./plugins.md#install-or-update-a-plugin) to try it.
-To share it on GitHub, create a public repository named `text-tools.ms` and
-attach `text-tools.tar.gz` to its latest release. People can then run
-`ms --install-plugin OWNER/text-tools.ms` with your GitHub username or
-organization in place of `OWNER`.
+Run `ms --install-plugin text-tools.tar.gz` to install the archive locally.
+
+To publish on GitHub, create a public repository named `text-tools.ms`.
+Attach `text-tools.tar.gz` to each release. Mitos looks for that exact
+filename. For example, if your GitHub username is `octocat`, users can
+install the latest release with `ms --install-plugin octocat/text-tools.ms`.
 
 ## Share a theme or language
 
