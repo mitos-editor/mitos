@@ -411,7 +411,7 @@ impl FilePreview {
             PathOrId::Id(id) => Some((Preview::EditorDocument(editor.document(id)?), range)),
             PathOrId::Path(path) => self
                 .preview_cache
-                .get(path)
+                .get(stdx::path::canonicalize(path).as_path())
                 .map(|entry| (Preview::Cached(&entry.preview), range)),
         }
     }
@@ -428,14 +428,13 @@ impl FilePreview {
         self.image_cache
             .get_or_insert_with(|| jobs.image_cache.clone());
         self.receive_changes(editor);
-        let target = resolve_target(editor, target);
-        self.cancel_loads(match target {
-            Some(PathOrId::Path(path)) => Some((path, image_size)),
-            _ => None,
-        });
-        let Some(PathOrId::Path(path)) = target else {
+        let Some(PathOrId::Path(path)) = resolve_target(editor, target) else {
+            self.cancel_loads(None);
             return;
         };
+        // Resolve `..` lexically, not through symlinks, so the preview matches what opens.
+        let path = &*stdx::path::canonicalize(path);
+        self.cancel_loads(Some((path, image_size)));
         let stamp = FileStamp::read(path);
         let loader = editor.syn_loader.load();
         let poll = &editor.config().files.reload.poll;
