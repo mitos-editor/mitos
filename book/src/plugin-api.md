@@ -12,7 +12,7 @@ Run `ms --health --summary` and look for **plugin API**. The
 [Rust SDK](https://crates.io/crates/mitos-plugin) and the
 WebAssembly interface (WIT) share this version.
 
-Patch releases such as `0.3.0` and `0.3.1` work together. When the minor
+Patch releases such as `0.4.0` and `0.4.1` work together. When the major or minor
 version changes, update your [SDK](./writing-plugins.md#create-the-project)
 or WIT bindings, then rebuild and reinstall your plugin.
 
@@ -30,23 +30,31 @@ mitos-plugin = { path = "../mitos/crates/plugin-sdk" }
 
 ## Rust callbacks
 
-Register commands and hooks in `setup`. Mitos passes each callback a context
-(`ctx`) with the methods it can use.
+Register commands, hooks and language features in `setup`. Most callbacks
+receive a context (`ctx`) that determines what they can do. Formatters
+receive the document text directly.
+
+To try the Rust snippets below, start with the
+[tutorial project](./writing-plugins.md). Put registrations such as
+`editor.command(...)` in `setup` and calls such as `ctx.storage()` inside
+a callback. Import the types you use from `mitos_plugin`, for example
+`use mitos_plugin::{Arg, Flag, Plugin};`.
 
 | Register with | Context | What you can do |
 | --- | --- | --- |
 | `editor.command` | `&CommandContext` | Read and edit text, change selections, inspect syntax, run tools, report diagnostics, show a message, or open a picker |
 | `editor.on` | `&DocumentContext` | Read a document, react to changes, or report diagnostics |
 | `editor.on_workspace_open` | `&WorkspaceOpenContext` | Read settings and saved values or start a watcher |
-| `editor.on_workspace_close`, `editor.on_config_change` | `&WorkspaceContext` | Read settings and saved values |
+| `editor.on_workspace_close`, `editor.on_config_change`, `editor.on_files_changed` | `&WorkspaceContext` | Read settings and saved values |
 | `editor.completer` | `&CompletionContext` | Suggest arguments using settings and saved values |
-| Language providers | `&ProviderContext` | Read the document and return results for one feature |
+| Hover, completions, links, code lenses and text objects | `&ProviderContext` | Read the document and return results for one feature |
 | `editor.picker` | `&PickerContext` | Run tools, return matching rows, or choose an action |
 
 All contexts can call `ctx.workspace_root()?`. Run `cargo doc --open` in your
 Rust project to browse the SDK.
 
-Give each command and hook a unique name and keep it the same across runs.
+Give each command a unique name. Mitos names document hooks automatically.
+Use `.name("check-json")` to give a hook a stable name in diagnostics.
 A [hook](./plugin-examples.md#check-a-file-on-open-and-save) can listen to
 several events. Use `.language("json")` to limit it to one language.
 
@@ -55,12 +63,13 @@ the plugin is busy, try again when the hook finishes.
 
 ## Read settings
 
-Use `ctx.settings()?` in any callback to read `[plugins.<name>.config]`
-from the user's `config.toml`. You get the contents of that table, or an
+Use `ctx.settings()?` in any callback that receives a context. It reads
+`[plugins.<name>.config]` from the user's `config.toml`. You get the contents of that table, or an
 empty object if it's missing. Settings can use up to 64 KiB of JSON.
 
 For example, add `serde = { version = "1", features = ["derive"] }` to your
-dependencies, then define the settings your command accepts.
+dependencies. Add the following to `setup` to read the
+[labels setting](./plugins.md#configure-a-plugin).
 
 ```rust,ignore
 #[derive(serde::Deserialize)]
@@ -84,10 +93,14 @@ let previous = state.get::<String>("repository")?;
 state.set("repository", "mitos-editor/mitos")?;
 ```
 
-Use `User` to share values across workspaces or `Session` to keep them in
-memory until the plugin reloads. Call `state.remove("repository")?` to
-forget a value. Each scope holds up to 64 KiB of JSON per plugin. Writes
-take effect immediately. Persistent values are plain text. Keep secrets out.
+Use `ctx.storage().user()` to share values across workspaces or
+`ctx.storage().session()` to keep them in memory until the plugin reloads.
+Call `state.remove("repository")?` to forget a value. Language providers
+and argument completers can read values but cannot change them.
+
+Each scope holds up to 64 KiB of JSON per plugin. Writes take effect
+immediately. Mitos saves persistent values as plain text, so avoid storing
+secrets.
 
 ## Command arguments
 
@@ -103,9 +116,9 @@ Commands take no arguments by default. Call `.variadic()` to accept extra
 values. Use `args.get("name")` for one value, `args.integer("limit")?` for
 a number or `args.positionals()` for all positional arguments in order.
 
-Add `.alias("check")` for a
-second name in your plugin. Use `.language("go")`, `.filename("*_test.go")`
-or `.requires_selection()` to limit where a command is available.
+Use `.alias("check")` to give a command a second name. To limit where a
+command is available, use `.language("go")`, `.filename("*_test.go")` or
+`.requires_selection()`.
 A `.default_key("F6")` works in normal mode only when the key is unbound.
 
 ```rust,ignore
@@ -122,9 +135,8 @@ Try `:text-tools.list open 10 --owner=team`. Mitos completes the choices
 and checks the state and integer before running the command.
 
 For suggestions that depend on settings or saved state, register a
-completer. It runs on a worker and can suggest up to 256 values. Users
-can still enter their own value. The callback receives a `CompletionContext`
-with access to settings and saved values.
+completer. It can suggest up to 256 values. Users can still enter their
+own value.
 
 ```rust,ignore
 let repos = editor.completer("repositories", |ctx, _input| {
@@ -137,7 +149,8 @@ editor.command("browse", "Browse a repository", |ctx, args| {
 
 ## Code actions and prompts
 
-Use the same command from the command line and the code action menu.
+Add `.code_action(...)` to show a command in the code action menu. This
+example asks for a branch name and displays it without changing any files.
 
 ```rust,ignore
 editor.command("rename", "Rename the branch", |ctx, args| {
@@ -150,8 +163,7 @@ to cancel. Use `.confirm("Delete branch?")` instead to require a yes before
 running a command. Language and selection filters also apply in the menu.
 
 If the question depends on a result, register a private response handler.
-Mitos releases the worker while it waits. Only the original command appears
-in the palette.
+Only the original command appears in the palette.
 
 ```rust,ignore
 let show = editor.response(|ctx, name| ctx.ui().message(name));
@@ -167,8 +179,9 @@ handler. Cancelling either prompt skips the handler.
 ## Text and selections
 
 Each command reads the text and selections as they were when it started.
-It can edit text, change selections, or report diagnostics once. A second
-change returns an error. Use `?` to return the error and discard pending edits.
+Choose one operation per command. You can edit text, change selections,
+or report diagnostics. A second operation returns an error. Use `?` to
+return the error and discard pending edits.
 
 Mitos applies edits only if the command succeeds and the view, document,
 text, and selections are unchanged. A command can also open one picker and
@@ -263,7 +276,7 @@ one short label. Clear it with `ctx.set_statusline("")?`.
 
 Register a formatter for a language to use it with `:format` and format on
 save. Return the formatted text or an error. For example, this formatter
-turns tabs into four spaces.
+turns each tab into four spaces.
 
 ```rust,ignore
 editor.formatter("markdown", |text| {
@@ -272,8 +285,9 @@ editor.formatter("markdown", |text| {
 ```
 
 An external formatter configured for the language takes priority. Mitos
-then tries the first matching formatter in plugin name and registration order, followed by
-the language server. Plugin formatters run on the text in memory.
+uses the first matching plugin formatter, ordered by plugin name and then
+by registration order. If none matches, Mitos tries the language server.
+Plugin formatters receive the text in memory, including unsaved edits.
 
 ## Suggest completions
 
@@ -297,13 +311,14 @@ Return up to 256 single-line suggestions per request.
 
 ## Language features
 
-Mitos requests hover text at the cursor. It refreshes document links, code lenses and
-text objects when the document changes, its syntax tree becomes ready or
-you save it. If a command or hook changes
-data used by these providers, call `ctx.refresh_providers()?`. For example,
-after reading the Git origin, refresh links so that `#42` opens the right
-repository without waiting for an edit. Mitos only runs your plugin's
-providers again. Register each feature separately.
+Mitos requests hover text at the cursor. It refreshes document links, code
+lenses and text objects when the document changes, when syntax information
+becomes available and when you save.
+
+If a command or hook changes the data behind these features, call
+`ctx.refresh_providers()?`. For example, after reading the Git remote,
+refresh your links so that `#42` opens the right repository without waiting
+for an edit. Only your plugin's links, code lenses and text objects refresh.
 
 ```rust,ignore
 editor.hover("markdown", |ctx, position| {
@@ -326,7 +341,8 @@ the link.
 
 A code lens suggests a command beside a line. Use a command registered with
 `editor.command` that accepts zero arguments. Press `Space l` on that line
-to choose a command.
+to choose a command. This example assumes you have registered a
+command called `test` in the same plugin.
 
 ```rust,ignore
 editor.code_lenses("go", |ctx| {
@@ -338,19 +354,20 @@ editor.code_lenses("go", |ctx| {
 });
 ```
 
-With `editor.text_object`, choose an unused key and return the inner and outer ranges. For example,
-`TextObject::new(1..4, 0..5)` describes `(abc)`. With the key `q`, use
+With `editor.text_object`, choose an unused key and return the inner and
+outer ranges. For example, `TextObject::new(1..4, 0..5)` describes `(abc)`.
+With the key `q`, use
 `miq` to select `abc` or `maq` to include the parentheses. Built-in keys
 take precedence.
 
 ## Decorate text
 
-Use theme names to highlight ranges, add text between characters or put
+Use theme scopes to highlight ranges, add text between characters or put
 a one-cell marker beside a line. Offsets count characters from zero.
 
 ```rust,ignore
 let reviews = editor.decorations("reviews");
-editor.command("review", "Mark the first word", move |ctx, _| {
+editor.command("review", "Mark the first three characters", move |ctx, _| {
     ctx.decorations(reviews).set(&[
         Decoration::highlight(0..3, "warning"),
         Decoration::virtual_text(3, " needs review", "comment"),
@@ -408,8 +425,8 @@ the row makes sense without colour.
 
 ### Previews, columns and actions
 
-Add `.columns(["author"]).preview()` to your picker. Return the data
-with each item.
+Add `.columns(["author"]).preview()` to your picker. In the search
+callback, return the author, preview and actions with each item.
 
 ```rust,ignore
 let issue = PickerItem::new(id, title)
@@ -419,7 +436,8 @@ let issue = PickerItem::new(id, title)
 Ok(Page::new([issue]).has_more(has_next_page))
 ```
 
-Press Alt-a for row actions. Use Alt-m to mark file locations and Ctrl-q
+Press Alt-a for row actions. Use `.location(path, line)` to attach a file location
+to a search result. Use Alt-m to mark file locations and Ctrl-q
 to send them to the quicklist. With no marks, Ctrl-q exports all matching
 locations. Fixed file choices supply their own location.
 
@@ -439,7 +457,9 @@ set the corresponding field in `ProcessOptions` to `OutputMode::Discard`.
 
 Use `ctx.process().executable_exists("go")?` to check for a tool.
 Pass input directly to a command to work on unsaved changes in a file.
-For example, this formats the text in memory.
+For example, this sends the current text to `gofmt`. The formatted text
+is in `output.stdout` if `output.exit_code == Some(0)`. The document stays
+unchanged until you apply the result.
 
 ```rust,ignore
 let output = ctx.process().run_with(&["gofmt"], ProcessOptions {
@@ -468,8 +488,8 @@ reload the plugin, or exit.
 
 ### Stream a command’s output
 
-Use `ctx.process().run_streaming` for a command that takes time. Mitos runs it on a
-worker. Press Ctrl-c to cancel. You can show progress while output arrives.
+Use `ctx.process().run_streaming` to show progress while a command runs.
+Press Ctrl-c to cancel.
 
 ```rust,ignore
 ctx.process().progress("Running tests")?;

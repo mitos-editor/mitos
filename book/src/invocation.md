@@ -50,11 +50,16 @@ Use `ms +42` to start piped input at line 42, or `ms +` to start at its
 last line. Use `:write <path>` to save the text. This requires an interactive terminal
 for the editor interface.
 
-## Install or package a plugin
+## Manage plugins
 
 | Flag | Purpose |
 | --- | --- |
-| `--install-plugin <source>` | [Install or update a plugin](./plugins.md#install-or-update-a-plugin) from GitHub (`OWNER/NAME.ms`) or a local `.tar.gz` file |
+| `--install-plugin <source>` | [Install or update a plugin](./plugins.md#install-or-update-a-plugin) from GitHub (`<owner>/<repository>`) or a local `.tar.gz` file |
+| `--list-plugins` | List installed plugins, their sources and release tags |
+| `--inspect-plugin <name>` | Load one plugin and show its features or errors |
+| `--sync-plugins` | [Install missing plugins and apply version pins](./plugins.md#keep-your-plugin-list-in-configtoml) from your user configuration |
+| `--update-plugin <name>` | Install the pinned or latest GitHub release for an installed plugin |
+| `--uninstall-plugin <name>` | [Remove an installed plugin](./plugins.md#remove-a-plugin) |
 | `--package-plugin <dir> <archive>` | [Package a plugin](./writing-plugins.md#share-your-plugin) in a new `.tar.gz` file |
 
 ## Setup and troubleshooting flags

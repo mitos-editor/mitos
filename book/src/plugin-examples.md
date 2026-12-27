@@ -1,12 +1,12 @@
 # Plugin examples
 
-Start with the [`text-tools` project](./writing-plugins.md). Each example
-replaces `src/lib.rs`. Save the file, then run `:plugin-dev .` from the
-`text-tools` directory to try it.
+Start with the [`text-tools` project](./writing-plugins.md). Try one example
+at a time. Replace the contents of `src/lib.rs` with the example, save it,
+then run `:plugin-dev .` in Mitos from the `text-tools` directory.
 
 ## Add arguments and flags
 
-Let the caller choose the brackets. With `hello` selected, run
+Choose the brackets when you run the command. With `hello` selected, run
 `:text-tools.wrap '(' ')' --upper` to get `(HELLO)`. With no arguments,
 `:text-tools.wrap` still gives you `[hello]`.
 
@@ -34,14 +34,14 @@ mitos_plugin::export!(setup);
 ```
 
 Mitos shows argument names in command help and checks how many you pass.
-`args` contains the positional arguments. Use `args.flag("upper")` to check
-for `--upper`. Put [`--`](./command-line.md#flags) before a value that
+Read each argument by name with `args.get`. Use `args.flag("upper")` to
+check for `--upper`. Put [`--`](./command-line.md#flags) before a value that
 starts with a hyphen.
 
 ## Edit several parts of a document
 
 Use `ctx.document().edit` to change text outside the selection. Run `:text-tools.notes`
-to add a Markdown heading and footer. Press `u` to undo both changes.
+in a nonempty document to add a Markdown heading and footer. Press `u` to undo both changes.
 
 ```rust,ignore
 use mitos_plugin::{Plugin, TextEdit};
@@ -65,9 +65,9 @@ need to account for the length of the heading.
 
 ## Check a file on open and save
 
-This hook checks JSON files when you open or save them. Open an empty
-`sample.json` to see the warning `Expected a JSON value`. Type `{}` and
-save the file to clear it.
+This hook checks for empty JSON files when you open or save them. Open an
+empty `sample.json` to see the warning `Expected a JSON value`. Type `{}`
+and save the file to clear it.
 
 ```rust,ignore
 use mitos_plugin::{Diagnostic, Event, Plugin};
@@ -118,9 +118,9 @@ inside it. You can also show a message or open an HTTP or HTTPS link.
 
 ### Search as the user types
 
-Use `editor.picker` to search as the user types. The first function returns
-matching rows. The second takes the chosen row's ID and returns an action
-or `None` to close the picker.
+Use `editor.picker` to search as the user types. The first callback
+returns matching rows. The second receives the selected row's ID. Return
+an action or `None` to close the picker without taking action.
 
 ```rust,ignore
 use mitos_plugin::{Page, PickerAction, PickerItem, Plugin};
