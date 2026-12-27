@@ -279,6 +279,12 @@ async fn preview_keeps_the_open_buffer_authoritative() -> anyhow::Result<()> {
     fixture.app.editor.open(&path, Action::Load)?;
     std::fs::write(&path, "external change\n")?;
     assert_eq!(fixture.read_preview(&path).as_deref(), Some("buffer\n"));
+    #[cfg(unix)]
+    {
+        let link = fixture.dir.path().join("link.txt");
+        std::os::unix::fs::symlink(&path, &link)?;
+        assert_eq!(fixture.read_preview(&link).as_deref(), Some("buffer\n"));
+    }
     Ok(())
 }
 
