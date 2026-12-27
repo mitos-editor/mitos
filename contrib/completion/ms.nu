@@ -20,6 +20,9 @@ export extern ms [
     --strict,                                   # Bail on error for commands that can fail
     --tutor,                                    # Loads the tutorial
     --no-restore,                               # Start without restoring or saving a session
+    --listen: string,                            # Accept local requests under this name
+    --share-selection,                           # Allow requests for selected text
+    --remote: string,                            # Send a request to a named editor
     --health: string@health_categories,         # Checks for potential errors in editor setup
     --grammar(-g): string@grammar_categories,   # Fetches or builds tree-sitter grammars listed in `languages.toml`
     --config(-c): glob,                         # Specifies a file to use for configuration

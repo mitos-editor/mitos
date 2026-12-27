@@ -15,6 +15,7 @@
 //! target should be restored:
 //! - `QuicklistPosition::Selection` preserves an exact selection.
 //! - `QuicklistPosition::LineRange` stores a coarse zero-based line span.
+//! - `QuicklistPosition::Point` stores a zero-based line and grapheme column.
 //! - `QuicklistPosition::LineColRange` stores a zero-based line/column range.
 //! - `QuicklistPosition::LspRange` stores an LSP-native range with its offset
 //!   encoding for exact restoration.
@@ -43,6 +44,8 @@ pub enum QuicklistPosition {
     Selection(#[serde(with = "stored_selection")] Selection),
     /// Coarse zero-based line range.
     LineRange { start: usize, end: usize },
+    /// A cursor location in the same grapheme coordinates as a file argument.
+    Point { line: usize, column: usize },
     /// Zero-based line/column range.
     LineColRange {
         start_line: usize,
@@ -108,6 +111,7 @@ impl QuicklistPosition {
                 text.map(|text| clamp_selection(selection, text).primary().line_range(text))
             }
             Self::LineRange { start, end } => Some((*start, *end)),
+            Self::Point { line, .. } => Some((*line, *line)),
             Self::LineColRange {
                 start_line,
                 end_line,

@@ -11,7 +11,7 @@ use view::{editor::Action, Editor};
 use workspace::ResolvedWorkspace;
 
 /// Apply an explicit file location before remembered positions can take effect.
-pub(super) fn set_open_position(editor: &mut Editor, position: editor_core::Position) {
+pub(crate) fn set_open_position(editor: &mut Editor, position: editor_core::Position) {
     let (view, doc) = view::current!(editor);
     let offset = editor_core::pos_at_coords(doc.text().slice(..), position, true);
     doc.set_open_selection(view.id, editor_core::Selection::point(offset));
@@ -315,44 +315,36 @@ pub(super) mod typed {
         let (origin, document) = view::current_ref!(cx.editor);
         let (origin, binding, document) = (origin.id, origin.binding_revision(), document.id());
         let loader = cx.editor.file_loader();
-        let slots = cx.jobs.file_read_slots.clone();
+        let reader = cx.jobs.file_reader.clone();
         let activity = cx.editor.start_activity("Opening", Some(document));
         let pending = ui::Pending::for_activity(
             "file-open",
             cx.editor.redraw().clone(),
             activity,
-            move |cancel| async move {
-                let slot = slots.acquire_owned().await?;
-                let (send, receive) = tokio::sync::oneshot::channel();
-                // A filesystem call can remain blocked after cancellation. A
-                // detached reader lets the event loop and process still exit.
-                std::thread::Builder::new()
-                    .name("file-open".into())
-                    .spawn(move || {
-                        let _slot = slot;
-                        let mut loaded = Vec::new();
-                        for (path, position, open) in paths {
-                            if cancel.is_canceled() {
-                                break;
-                            }
-                            let target = if open {
-                                Ok(Target::OpenBuffer(path))
-                            } else if path.is_dir() {
-                                Ok(Target::Directory(path))
-                            } else {
-                                loader
-                                    .load(&path, &cancel)
-                                    .map(|file| Target::File(Box::new(file)))
-                            };
-                            let stop = target.is_err();
-                            loaded.push((position, target));
-                            if stop {
-                                break;
-                            }
+            move |cancel| {
+                reader.read(move || {
+                    let mut loaded = Vec::new();
+                    for (path, position, open) in paths {
+                        if cancel.is_canceled() {
+                            break;
                         }
-                        let _ = send.send(loaded);
-                    })?;
-                Ok::<_, anyhow::Error>(receive.await?)
+                        let target = if open {
+                            Ok(Target::OpenBuffer(path))
+                        } else if path.is_dir() {
+                            Ok(Target::Directory(path))
+                        } else {
+                            loader
+                                .load(&path, &cancel)
+                                .map(|file| Target::File(Box::new(file)))
+                        };
+                        let stop = target.is_err();
+                        loaded.push((position, target));
+                        if stop {
+                            break;
+                        }
+                    }
+                    loaded
+                })
             },
             move |compositor, cx, loaded| {
                 let editor = &mut *cx.editor;

@@ -1108,6 +1108,19 @@ impl Editor {
                     ),
                 )
             }
+            QuicklistPosition::Point { line, column } => {
+                if *line >= text.len_lines(stdx::rope::LINE_TYPE) {
+                    self.set_error(|| {
+                        "The quicklist entry no longer points to a valid line in the file."
+                    });
+                    return false;
+                }
+                Selection::point(editor_core::pos_at_coords(
+                    text.slice(..),
+                    editor_core::Position::new(*line, *column),
+                    true,
+                ))
+            }
             QuicklistPosition::LineColRange {
                 start_line,
                 start_col,

@@ -73,7 +73,7 @@ jobs:
 
       - name: Run native platform tests
         if: env.FULL_TEST_SUITE == 'false'
-        run: cargo test -p clipboard -p file-watch -p tui --lib --profile integration --locked
+        run: cargo test -p clipboard -p file-watch -p remote -p tui --lib --profile integration --locked
 
     strategy:
       fail-fast: false

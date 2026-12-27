@@ -50,6 +50,12 @@ Use `ms +42` to start piped input at line 42, or `ms +` to start at its
 last line. Use `:write <path>` to save the text. This requires an interactive terminal
 for the editor interface.
 
+## Send requests to a running editor
+
+Start Mitos with `ms --listen work`, then use `ms --remote work open src/main.rs:42`
+from another terminal. See [Control a running editor](./remote.md) for selections,
+diagnostics, and quicklists.
+
 ## Install or package a plugin
 
 | Flag | Purpose |

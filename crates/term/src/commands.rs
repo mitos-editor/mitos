@@ -54,6 +54,7 @@ pub use dap::{
 };
 pub use diagnostics::{diagnostics_picker, workspace_diagnostics_picker};
 pub(crate) use editing::replace_selections;
+pub(crate) use files::set_open_position;
 pub use files::typed::{write_all_impl, MoveBufferOptions};
 pub use insert::{CommentContinuation, Open};
 pub use lsp::{

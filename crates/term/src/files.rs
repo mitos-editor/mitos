@@ -1,4 +1,34 @@
-//! Translate frontend file-discovery settings into the shared traversal policy.
+//! Frontend file discovery and bounded background reads.
+
+use std::sync::Arc;
+use tokio::sync::{oneshot, Semaphore};
+
+/// Shared by interactive and external opens. A filesystem call can remain
+/// blocked after cancellation. A detached thread lets the editor still exit,
+/// and keeps its slot until the actual read finishes.
+#[derive(Clone)]
+pub(crate) struct FileReader(Arc<Semaphore>);
+
+impl FileReader {
+    pub(crate) fn new() -> Self {
+        Self(Arc::new(Semaphore::new(2)))
+    }
+
+    pub(crate) async fn read<T: Send + 'static>(
+        self,
+        read: impl FnOnce() -> T + Send + 'static,
+    ) -> anyhow::Result<T> {
+        let slot = self.0.acquire_owned().await?;
+        let (send, receive) = oneshot::channel();
+        std::thread::Builder::new()
+            .name("file-open".into())
+            .spawn(move || {
+                let _slot = slot;
+                let _ = send.send(read());
+            })?;
+        Ok(receive.await?)
+    }
+}
 
 pub(crate) fn picker_options(config: &editor_config::FilePickerConfig) -> search::Options {
     search::Options {

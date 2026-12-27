@@ -36,6 +36,12 @@ fn main() -> Result<()> {
 
 #[tokio::main]
 async fn main_impl(resume_token: Option<OsString>) -> Result<i32> {
+    // The client has its own arguments and never loads editor configuration.
+    let mut argv = std::env::args().skip(1);
+    if argv.next().as_deref() == Some("--remote") {
+        term::remote::run_client(argv.collect()).await?;
+        return Ok(0);
+    }
     let args = Args::parse_args().context("could not parse arguments")?;
     let resume_token = resume_token.filter(|_| {
         !args.load_tutor
@@ -55,6 +61,7 @@ async fn main_impl(resume_token: Option<OsString>) -> Result<i32> {
 
 USAGE:
     mitos [FLAGS] [files]...
+    ms --remote <name> <operation> [args]...
 
 ARGS:
     <files>...    Set the input file to use, with an optional position file:row[:col]
@@ -93,6 +100,9 @@ FLAGS:
     -w, --working-dir <path>       Specify an initial working directory
     --resume-session <id>          Restore a terminal resume checkpoint
     --no-restore                   Start without restoring or saving a session
+    --listen <name>                Accept local requests from ms --remote
+    --share-selection              Allow selection --text on this listener
+    --remote --help                Show commands for a running editor
     +[N]                           Open the first file or piped input at line N, or the last line
                                    if N is not specified.
 ",
@@ -157,6 +167,12 @@ FLAGS:
         return Ok(0);
     }
 
+    let listener = args
+        .listen
+        .as_deref()
+        .map(term::remote::listen)
+        .transpose()?;
+    let share_selection = args.share_selection;
     setup_logging(args.verbosity).context("failed to initialize logging")?;
 
     // NOTE: Set the working directory early so the correct configuration is loaded. Be aware that
@@ -220,7 +236,13 @@ FLAGS:
     }
     let mut events = app.event_stream();
 
-    let exit_code = app.run(&mut events).await?;
-
-    Ok(exit_code)
+    if let Some(listener) = listener {
+        let server = term::remote::serve(listener, app.job_sender(), share_selection);
+        tokio::select! {
+            result = app.run(&mut events) => result,
+            () = server => unreachable!("listener runs until the editor exits"),
+        }
+    } else {
+        app.run(&mut events).await
+    }
 }
