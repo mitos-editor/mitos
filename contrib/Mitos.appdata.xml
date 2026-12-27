@@ -36,6 +36,15 @@
   <url type="bugtracker">https://github.com/mitos-editor/mitos/issues</url>
 
   <releases>
+    <release version="0.4.0" date="2026-12-27">
+      <url type="details">https://github.com/mitos-editor/mitos/releases/tag/v0.4.0</url>
+      <description>
+        <p>Resume your workspace with files, splits, and recorded macros. Review unsaved edits
+        after a crash with :recover. Local plain-text recovery drafts are enabled by default.</p>
+        <p>Install experimental WebAssembly plugins and inspect them with :plugins.
+        Ctrl-C now cancels commands. Use Space c to toggle comments.</p>
+      </description>
+    </release>
     <release version="0.3.0" date="2026-12-05">
       <url type="details">https://github.com/mitos-editor/mitos/releases/tag/v0.3.0</url>
       <description>
