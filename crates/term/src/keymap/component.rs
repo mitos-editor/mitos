@@ -1,7 +1,10 @@
 //! Actions and defaults owned by the terminal components that execute them.
 
 use serde::{Deserialize, Serialize};
-use ui_core::keymap::{Binding, Keymap};
+use ui_core::{
+    input::KeyEvent,
+    keymap::{Binding, Keymap},
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -89,6 +92,8 @@ pub enum PickerItemAction {
     CopyPath,
     DeletePath,
     YankPath,
+    EnterDirectory,
+    LeaveDirectory,
     #[serde(untagged)]
     Directory(DirectoryAction),
 }
@@ -178,6 +183,8 @@ impl PickerAction {
                 PickerItemAction::CopyPath => "Copy file or directory",
                 PickerItemAction::DeletePath => "Delete file or directory",
                 PickerItemAction::YankPath => "Yank path",
+                PickerItemAction::EnterDirectory => "Enter directory or open file",
+                PickerItemAction::LeaveDirectory => "Collapse or go to parent directory",
                 PickerItemAction::Directory(action) => match action {
                     DirectoryAction::Collapse => "Collapse directory or its parent",
                     DirectoryAction::Expand => "Expand directory or open file",
@@ -288,6 +295,17 @@ fn quicklist_picker_keymap(picker: &Keymap<PickerAction>) -> Keymap<PickerAction
 impl ComponentKeymaps {
     pub fn sidebar_filter(explorer: Keymap<PickerAction>) -> Keymap<SidebarAction> {
         let mut keys = explorer.map_actions(SidebarAction::Picker);
+        // While searching, the arrow keys move the cursor in the query.
+        let arrows = ["left", "right"].map(|key| key.parse::<KeyEvent>().unwrap());
+        keys.bindings.retain(|key, binding| {
+            !arrows.contains(key)
+                || !matches!(
+                    binding.actions(),
+                    Some([SidebarAction::Picker(PickerAction::Item(
+                        PickerItemAction::EnterDirectory | PickerItemAction::LeaveDirectory
+                    ))])
+                )
+        });
         keys.merge(bindings(&[("C-e", SidebarAction::FocusEditor)]));
         keys
     }
@@ -296,8 +314,9 @@ impl ComponentKeymaps {
         use DirectoryAction as D;
         use PickerAction as P;
         use SidebarAction as S;
-        let mut keys = Self::sidebar_filter(explorer);
+        let mut keys = explorer.map_actions(SidebarAction::Picker);
         keys.merge(bindings(&[
+            ("C-e", S::FocusEditor),
             ("/", S::Filter),
             ("j", S::Picker(P::MoveDown)),
             ("k", S::Picker(P::MoveUp)),
@@ -366,6 +385,8 @@ impl ComponentKeymaps {
             ("A-c", PickerAction::Item(I::CopyPath)),
             ("A-d", PickerAction::Item(I::DeletePath)),
             ("A-y", PickerAction::Item(I::YankPath)),
+            ("right", PickerAction::Item(I::EnterDirectory)),
+            ("left", PickerAction::Item(I::LeaveDirectory)),
         ]));
         shared
     }

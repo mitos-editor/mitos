@@ -32,6 +32,7 @@ mod updates;
 
 use crate::{
     compositor::{self, Component, Compositor, Context, Cursor, Event, EventResult},
+    key,
     ui::{self, panel, picker::query::PickerQuery},
 };
 use event::AsyncHook;
@@ -788,6 +789,16 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
             PickerCallbackResult::KeepOpen => PickerClose::KeepOpen(None),
             PickerCallbackResult::KeepOpenWithCallback(callback) => {
                 PickerClose::KeepOpen(Some(callback))
+            }
+            PickerCallbackResult::Select(matches) => {
+                let snapshot = self.results.matcher.snapshot();
+                if let Some(row) = snapshot
+                    .matched_items(0..snapshot.matched_item_count())
+                    .position(|item| matches(item.data))
+                {
+                    self.results.cursor = row as u32;
+                }
+                PickerClose::KeepOpen(None)
             }
             PickerCallbackResult::Replace {
                 options,
@@ -1597,6 +1608,16 @@ impl<I: 'static + Send + Sync, D: 'static + Send + Sync> Component for Picker<I,
             Lookup::Actions([PickerAction::OpenAll]) if !self.supports_open_all() => {
                 return self.prompt_handle_event(event, ctx);
             }
+            // The arrow keys move through a query once there is one to edit.
+            Lookup::Actions(
+                [PickerAction::Item(
+                    PickerItemAction::EnterDirectory | PickerItemAction::LeaveDirectory,
+                )],
+            ) if matches!(key_event, key!(Left) | key!(Right))
+                && !self.active_prompt().line().is_empty() =>
+            {
+                return self.prompt_handle_event(event, ctx);
+            }
             Lookup::Actions(actions) => actions,
             Lookup::Pending => return EventResult::Consumed(None),
             Lookup::Unbound => return self.prompt_handle_event(event, ctx),
@@ -1646,6 +1667,8 @@ pub(crate) enum PickerCallbackResult<T, D> {
     CloseWithCallback(compositor::Callback),
     KeepOpen,
     KeepOpenWithCallback(compositor::Callback),
+    /// Move to the first matching row, or keep the selection if there is none.
+    Select(Box<dyn Fn(&T) -> bool>),
     Replace {
         options: Vec<T>,
         editor_data: D,

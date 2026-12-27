@@ -145,7 +145,7 @@ belong in `keys.normal`, `keys.insert`, and `keys.select`.
 | `keys.worktree-picker` | All `keys.picker` actions, plus `create_worktree`, `remove_worktree`, `lock_worktree`, `unlock_worktree` |
 | `keys.stash-picker` | All `keys.picker` actions, plus `apply_stash`, `apply_stash_with_index`, `actions` |
 | `keys.history-picker` | All `keys.picker` actions, plus `actions`, `back` |
-| `keys.file-explorer` | All `keys.picker` actions, plus `create_path`, `move_path`, `copy_path`, `delete_path`, `yank_path` |
+| `keys.file-explorer` | All `keys.picker` actions, plus `create_path`, `move_path`, `copy_path`, `delete_path`, `yank_path`, `enter_directory`, `leave_directory` |
 | `keys.sidebar`, `keys.sidebar-filter` | All `keys.file-explorer` actions, plus `expand`, `collapse`, `filter`, `focus_editor`, `hide`, `next_view`, `previous_view`, `resize`, `fold_open`, `fold_close`, `fold_toggle`, `fold_all` |
 | `keys.menu` | `accept`, `cancel`, `move_up`, `move_down`, `page_up`, `page_down` |
 | `keys.popup` | `cancel`, `scroll_up`, `scroll_down` |

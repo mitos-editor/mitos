@@ -131,6 +131,58 @@ async fn alt_a_confirms_large_batches_before_opening_files() -> anyhow::Result<(
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn left_and_right_change_directory_until_a_query_is_typed() -> anyhow::Result<()> {
+    // The preview lists directories too, so only look at the results beside it.
+    fn results(screen: &str) -> String {
+        screen
+            .lines()
+            .map(|line| line.chars().take(line.chars().count() / 2).collect())
+            .collect::<Vec<String>>()
+            .join("\n")
+    }
+    let (mut app, _dir, root) = explorer().await?;
+    // `../` is listed first and is not entered with Right, so Right cannot undo itself.
+    keys(&mut app, "<right>").await?;
+    wait_for(&mut app, |screen| results(screen).contains("sub/")).await?;
+    keys(&mut app, "<down><right>").await?;
+    wait_for(&mut app, |screen| {
+        let results = results(screen);
+        results.contains("c.txt") && !results.contains("b.txt")
+    })
+    .await?;
+    keys(&mut app, "<left>").await?;
+    wait_for(&mut app, |screen| {
+        let results = results(screen);
+        results.contains("sub/") && results.contains("b.txt")
+    })
+    .await?;
+    // With a query, the arrow keys move its cursor: "btxt" becomes "b.txt".
+    keys(&mut app, "btxt<left><left><left><left><right>.").await?;
+    wait_for(&mut app, |screen| {
+        let results = results(screen);
+        results.contains("> b.txt") && !results.contains("sub/")
+    })
+    .await?;
+    keys(&mut app, "<ret>").await?;
+    assert_eq!(
+        current_ref!(app.editor).1.path().and_then(Path::file_name),
+        Some("b.txt".as_ref())
+    );
+    // On a file, Right opens it like Enter does and closes the explorer.
+    keys(&mut app, "<space>E").await?;
+    wait_for(&mut app, |screen| results(screen).contains("sub/")).await?;
+    keys(&mut app, "<down><down><right>").await?;
+    assert_eq!(
+        current_ref!(app.editor).1.path().and_then(Path::file_name),
+        Some("a.txt".as_ref())
+    );
+    wait_for(&mut app, |screen| !results(screen).contains("sub/")).await?;
+    assert!(app.editor.document_by_path(root.join("b.txt")).is_some());
+    assert_eq!(app.editor.tree.views().count(), 1);
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn alt_n_creates_files_and_directories_in_the_shown_directory() -> anyhow::Result<()> {
     let (mut app, _dir, root) = explorer().await?;
     keys(&mut app, "<A-n>new.txt<ret>").await?;
