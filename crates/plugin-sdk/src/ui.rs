@@ -33,6 +33,18 @@ impl<'a> Ui<'a> {
             value: Some(value.into()),
         })
     }
+
+    /// Open a searchable list of workspace locations with native file previews.
+    /// Use details for the kind and an optional language to highlight each label.
+    pub fn open_locations(
+        &self,
+        title: &str,
+        items: &[PickerItem],
+        language: Option<&str>,
+    ) -> Result {
+        ui::open_locations(title, items, language)
+    }
+
     /// Open a locally filtered list of choices. Each row has a unique ID and an action.
     pub fn pick(
         &self,

@@ -32,6 +32,7 @@ impl Editor {
         let context = ExecutionContext {
             document: None,
             jobs: None,
+            search_syntax: None,
             workspace: self.workspace.root().to_str().map(str::to_owned),
             settings: self.config().plugin_settings.get(package).cloned(),
             workspace_trusted: false,
@@ -73,6 +74,10 @@ impl Editor {
 impl PluginPicker {
     pub fn title(&self) -> &str {
         self.session.title()
+    }
+
+    pub fn layout(&self) -> &plugins::PickerLayout {
+        self.session.layout()
     }
 
     pub fn columns(&self) -> &[String] {
@@ -139,6 +144,7 @@ impl PluginPicker {
                 .query(&self.workspace, TrustQuery::PluginProcess)
                 .is_trusted(),
             jobs: None,
+            search_syntax: None,
             run_process: process_runner(
                 Some(self.workspace.clone()),
                 self.workspace.clone(),

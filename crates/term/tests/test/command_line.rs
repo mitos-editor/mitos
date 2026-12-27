@@ -1648,6 +1648,42 @@ async fn wasm_fixed_picker_filters_locally_and_opens_a_workspace_location() -> a
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn wasm_locations_search_comments_and_open_the_previewed_line() -> anyhow::Result<()> {
+    let Some(root) = isolation::workspace(
+        "test::command_line::wasm_locations_search_comments_and_open_the_previewed_line",
+    )?
+    else {
+        return Ok(());
+    };
+    let packages = root.join("packages");
+    install_plugin(
+        &packages,
+        "demo",
+        include_bytes!("../../../plugins/tests/fixtures/interactions.wasm"),
+    )?;
+    let first = "const LABEL: &str = \"NOTE example\";\n";
+    std::fs::write(
+        root.join("workspace/target.rs"),
+        format!("{first}// NOTE fix #12\n"),
+    )?;
+    let mut app = AppBuilder::new().build()?;
+    load_plugins(&mut app, &packages).await?;
+    keys(&mut app, ":demo.locations<ret>").await?;
+    wait_for_plugin_text(&mut app, "fix #12").await?;
+    let results = screen(&app);
+    assert!(
+        results.contains("NOTE") && results.contains("target.rs"),
+        "{results}"
+    );
+    keys(&mut app, "<ret>").await?;
+    wait_for_plugin_text(&mut app, "target.rs").await?;
+    let (view, doc) = view::current_ref!(app.editor);
+    assert!(doc.path().unwrap().ends_with("target.rs"));
+    assert_eq!(doc.selection(view.id).primary().from(), first.len());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn wasm_callbacks_receive_only_their_own_settings() -> anyhow::Result<()> {
     let Some(root) =
         isolation::workspace("test::command_line::wasm_callbacks_receive_only_their_own_settings")?

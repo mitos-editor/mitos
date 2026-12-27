@@ -25,6 +25,7 @@ pub(super) struct ToolTarget {
     modified: bool,
     pub directory: Option<PathBuf>,
     pub workspace: PathBuf,
+    pub(super) syntax_loader: std::sync::Arc<language::syntax::Loader>,
     trust: WorkspaceTrust,
     pub documents: BTreeMap<PathBuf, (DocumentId, i32)>,
     pub cancel: TaskHandle,
@@ -68,6 +69,7 @@ impl Editor {
             .restart(&workspace, &self.workspace_trust);
         ToolTarget {
             callbacks: self.callback_sender().clone(),
+            syntax_loader: self.syn_loader.load_full(),
             modified,
             settings: name
                 .split_once('.')

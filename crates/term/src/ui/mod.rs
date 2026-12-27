@@ -37,6 +37,7 @@ pub use completion::Completion;
 pub use editor::EditorView;
 use editor_core::search::SearchSyntax;
 pub(crate) use icons::icon_span;
+pub(crate) use markdown::highlighted_code_block;
 pub use markdown::Markdown;
 pub use menu::Menu;
 pub use panel::PopupBorder;

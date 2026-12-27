@@ -10,6 +10,21 @@ fn setup(editor: &mut Plugin) {
         ctx.ui().input("Project", review)
     });
 
+    editor.command("locations", "Find notes in a source file", |ctx, _| {
+        let hits = ctx
+            .syntax()
+            .search_files(&["target.rs".into()], &["line_comment"], "NOTE")?;
+        let rows: Vec<_> = hits
+            .into_iter()
+            .map(|hit| {
+                mitos_plugin::PickerItem::new(hit.line.to_string(), hit.suffix.trim())
+                    .detail(hit.matched, mitos_plugin::PickerTone::Info)
+                    .location(hit.path, Some(hit.line))
+            })
+            .collect();
+        ctx.ui().open_locations("Notes", &rows, Some("comment"))
+    });
+
     let owners = editor.completer("owners", |_, input| Ok(vec![format!("{input}-team")]));
     editor
         .command("owner", "Choose an owner", |ctx, args| {

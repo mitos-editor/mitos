@@ -12,7 +12,8 @@ Run `ms --health --summary` and look for **plugin API**. The
 [Rust SDK](https://crates.io/crates/mitos-plugin) and the
 WebAssembly interface (WIT) share this version.
 
-Patch releases such as `0.4.0` and `0.4.1` work together. When the major or minor
+A plugin built for `0.4.0` still works in `0.4.1`. If you use a function
+added in `0.4.1`, users need that patch or a later one. When the major or minor
 version changes, update your [SDK](./writing-plugins.md#create-the-project)
 or WIT bindings, then rebuild and reinstall your plugin.
 
@@ -231,6 +232,25 @@ Add `.inside("struct_type")` to the command to make it available only
 when the cursor is inside a struct. The same condition applies to its
 code action and key binding.
 
+### Search saved files
+
+In a trusted workspace, a command can search inside named Tree-sitter nodes.
+Pass paths relative to the workspace root. For example, this finds whole
+words in Rust comments and skips strings.
+
+```rust,ignore
+let hits = ctx.syntax().search_files(
+    &["src/lib.rs".into()],
+    &["line_comment", "block_comment"],
+    r"\bNOTE\b",
+)?;
+```
+
+Each hit includes the path, one-based line number, matched text and the
+rest of that line inside the node. Mitos skips files without a parser.
+Call this once per command with up to 1,024 paths. Narrow the list first
+if the files total more than 32 MiB. You get up to 256 matches.
+
 ## Editor events
 
 Use `editor.on` to react to document changes, focus, selection, mode or
@@ -422,6 +442,17 @@ the row makes sense without colour.
 | `PickerAction::Copy(text)` | Copy one line to the system clipboard when the user chooses the action |
 | `PickerAction::open_file(path, line)` | Open a workspace file, optionally at a one-based line |
 | `PickerAction::OpenUrl(url)` | Open an HTTP or HTTPS link without credentials in the browser |
+
+### Preview file locations
+
+Use `ctx.ui().open_locations("Notes", &items, Some("comment"))?` in a trusted
+workspace to show a file preview next to the results. Give each `PickerItem`
+a `.location(path, Some(line))`. The picker shows details in the kind column,
+the label in the message column and the file path on the right. Press Enter
+to open the file at that line.
+
+Pass a grammar name to highlight messages, or `None` for plain text.
+Mitos supplies the columns and preview for you.
 
 ### Previews, columns and actions
 

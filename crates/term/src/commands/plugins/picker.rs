@@ -5,15 +5,19 @@ use crate::{
     keymap::component::PickerItemAction,
     ui::picker::{scroll::PreviewScroll, PickerCallbackResult, PickerPreview, PreviewAction},
 };
-use std::sync::Arc;
-use std::{collections::HashSet, sync::Mutex};
+use std::{
+    collections::{HashMap, HashSet},
+    path::Path,
+    sync::{Arc, Mutex, OnceLock},
+};
 use view::{
     graphics::Rect,
     quicklist::{QuicklistEntry, QuicklistPosition, QuicklistTarget},
 };
 
+use crate::commands::picker::PathStyleConfig;
 use futures_util::{future::BoxFuture, FutureExt as _};
-use plugins::{PickerAction, PickerRow, PickerTone};
+use plugins::{PickerAction, PickerLayout, PickerRow, PickerTone};
 use theme::{Color, Style};
 use tui::{
     layout::Constraint,
@@ -33,6 +37,85 @@ struct Source {
     picker: PluginPicker,
     jobs: JobSender,
     colors: DetailColors,
+    locations: Option<LocationColumns>,
+}
+
+struct LocationColumns {
+    paths: PathStyleConfig,
+    messages: Arc<OnceLock<HashMap<String, Line<'static>>>>,
+}
+
+impl LocationColumns {
+    fn new(cx: &mut Context, rows: &[PickerRow], language: Option<&str>) -> Self {
+        let messages = Arc::new(OnceLock::new());
+        if let Some(language) = language {
+            let language = language.to_owned();
+            let loader = cx.editor.syn_loader.load_full();
+            let theme = cx.editor.theme.clone();
+            let redraw = cx.editor.redraw().clone();
+            let target = Arc::downgrade(&messages);
+            let labels: Vec<_> = rows
+                .iter()
+                .map(|row| (row.id.clone(), row.label.clone()))
+                .collect();
+            // The picker works immediately. Compile the grammar and style its
+            // labels once off the UI thread, without changing the matcher text.
+            cx.jobs.spawn(async move {
+                tokio::task::spawn_blocking(move || {
+                    let mut lines = HashMap::new();
+                    for (id, label) in labels {
+                        if target.strong_count() == 0 {
+                            return;
+                        }
+                        let text = crate::ui::highlighted_code_block(
+                            &label,
+                            &language,
+                            Some(&theme),
+                            &loader,
+                            None,
+                        );
+                        if let Some(line) = text.lines.into_iter().next() {
+                            lines.insert(id, line);
+                        }
+                    }
+                    if let Some(target) = target.upgrade() {
+                        let _ = target.set(lines);
+                        redraw.request();
+                    }
+                })
+                .await?;
+                Ok(())
+            });
+        }
+        Self {
+            paths: PathStyleConfig::new(cx.editor),
+            messages,
+        }
+    }
+}
+
+fn message_cell<'a>(row: &'a PickerRow, source: &'a Source) -> Cell<'a> {
+    source
+        .locations
+        .as_ref()
+        .and_then(|locations| locations.messages.get())
+        .and_then(|lines| lines.get(&row.id))
+        .cloned()
+        .map(Cell::from)
+        .unwrap_or_else(|| row.label.as_str().into())
+}
+
+fn path_cell<'a>(row: &'a PickerRow, source: &'a Source) -> Cell<'a> {
+    let (Some(location), Some(columns), PickerLayout::Locations { root, .. }) =
+        (&row.location, &source.locations, source.picker.layout())
+    else {
+        return Cell::default();
+    };
+    let path = Path::new(&location.path);
+    columns.paths.stylize(
+        Some(path.strip_prefix(root).unwrap_or(path)),
+        location.line.map(|line| line as usize - 1),
+    )
 }
 
 struct DetailColors {
@@ -192,23 +275,38 @@ pub(in crate::commands) fn open(
 ) {
     let items = picker.items();
     let dynamic = items.is_none();
+    let locations = match picker.layout() {
+        PickerLayout::Locations { language, .. } => Some(LocationColumns::new(
+            cx,
+            items.as_deref().unwrap_or_default(),
+            language.as_deref(),
+        )),
+        PickerLayout::Standard => None,
+    };
+    let file_preview = locations.is_some();
     let mut columns = Vec::new();
-    if dynamic {
-        columns.push(PickerColumn::hidden("query"));
+    if file_preview {
+        columns.push(PickerColumn::new("kind", details_cell).with_prefix(marked));
+        columns.push(PickerColumn::new("message", message_cell).with_width(Constraint::Min(10)));
+        columns.push(PickerColumn::new("path", path_cell).with_width(Constraint::Percentage(35)));
+    } else {
+        if dynamic {
+            columns.push(PickerColumn::hidden("query"));
+        }
+        columns.push(
+            PickerColumn::new("result", |row: &PickerRow, _| row.label.as_str().into())
+                .with_width(Constraint::Min(10))
+                .with_prefix(marked),
+        );
+        for (name, format) in picker.columns().iter().zip([
+            column::<0> as fn(&PickerRow, &Source) -> Cell<'static>,
+            column::<1>,
+            column::<2>,
+        ]) {
+            columns.push(PickerColumn::new(name.as_str(), format));
+        }
+        columns.push(PickerColumn::new("detail", details_cell).without_filtering());
     }
-    columns.push(
-        PickerColumn::new("result", |row: &PickerRow, _| row.label.as_str().into())
-            .with_width(Constraint::Min(10))
-            .with_prefix(marked),
-    );
-    for (name, format) in picker.columns().iter().zip([
-        column::<0> as fn(&PickerRow, &Source) -> Cell<'static>,
-        column::<1>,
-        column::<2>,
-    ]) {
-        columns.push(PickerColumn::new(name.as_str(), format));
-    }
-    columns.push(PickerColumn::new("detail", details_cell).without_filtering());
     let preview = picker.preview();
     let marks = Arc::new(Mutex::new(HashSet::new()));
     let export = picker.clone();
@@ -225,13 +323,14 @@ pub(in crate::commands) fn open(
     let picker = Picker::new(
         cx.editor.redraw().clone(),
         columns,
-        0,
+        usize::from(file_preview),
         items.unwrap_or_default(),
         Source {
             picker,
             marks: marks.clone(),
             jobs: cx.jobs.sender(),
             colors,
+            locations,
         },
         move |cx, row, action| accept(cx.jobs, selection.clone(), row.id.clone(), action),
     )
@@ -276,7 +375,16 @@ pub(in crate::commands) fn open(
     .truncate_start(false)
     .preserve_selection_colors()
     .with_item_key(|row| row.id.clone());
-    let picker = if preview {
+    let picker = if file_preview {
+        picker.with_preview(|_, row| {
+            let location = row.location.as_ref()?;
+            let line = location.line.map(|line| line as usize - 1);
+            Some((
+                Path::new(&location.path).into(),
+                line.map(|line| (line, line)),
+            ))
+        })
+    } else if preview {
         picker.with_custom_preview(Preview::default())
     } else {
         picker

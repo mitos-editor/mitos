@@ -2,7 +2,7 @@
 
 use std::{collections::HashSet, sync::Arc};
 
-use crate::runtime::ui::{PickerSource, Provider};
+use crate::runtime::ui::{Choice, PickerSource, Provider};
 use anyhow::{ensure, Context as _, Result};
 
 use crate::{
@@ -54,6 +54,16 @@ fn validate_details(options: &PickerItem) -> Result<usize> {
     Ok(bytes)
 }
 
+/// How the editor should display a plugin picker.
+#[derive(Clone)]
+pub enum PickerLayout {
+    Standard,
+    Locations {
+        language: Option<String>,
+        root: std::path::PathBuf,
+    },
+}
+
 /// A provider bound to the package instance and arguments that opened the picker.
 /// The frontend owns cancellation and decides whether a result is still current.
 #[derive(Clone)]
@@ -61,6 +71,7 @@ pub struct PickerSession {
     package: Arc<Package>,
     runner: Arc<Runner>,
     spec: Arc<PickerSpec>,
+    layout: PickerLayout,
 }
 
 impl crate::Plugins {
@@ -99,11 +110,17 @@ impl crate::Plugins {
 }
 
 impl PickerSession {
-    pub(super) fn new(package: Arc<Package>, runner: Arc<Runner>, spec: PickerSpec) -> Self {
+    pub(super) fn new(
+        package: Arc<Package>,
+        runner: Arc<Runner>,
+        spec: PickerSpec,
+        layout: PickerLayout,
+    ) -> Self {
         Self {
             package,
             runner,
             spec: Arc::new(spec),
+            layout,
         }
     }
 
@@ -113,6 +130,10 @@ impl PickerSession {
 
     pub fn title(&self) -> &str {
         &self.spec.title
+    }
+
+    pub fn layout(&self) -> &PickerLayout {
+        &self.layout
     }
 
     /// Fixed choices use the native picker matcher and never start a worker.
@@ -204,6 +225,51 @@ impl PickerSession {
         })
         .await?
     }
+}
+
+/// Validate guest paths before doing any file I/O. Only preview paths become
+/// absolute. Selection still resolves the original workspace-relative action.
+pub(super) fn locations(
+    workspace: &str,
+    title: String,
+    items: Vec<PickerItem>,
+    language: Option<String>,
+) -> Result<(PickerSpec, PickerLayout)> {
+    ensure!(valid_field(&title), "invalid plugin picker title");
+    ensure!(
+        language
+            .as_ref()
+            .is_none_or(|s| valid_field(s) && s.len() <= 128),
+        "invalid picker language"
+    );
+    validate_rows(items.iter())?;
+    let root = std::fs::canonicalize(workspace)?;
+    let mut choices = Vec::with_capacity(items.len());
+    for mut item in items {
+        ensure!(
+            item.cells.is_empty() && item.preview.is_none(),
+            "locations use native columns and previews"
+        );
+        let file = item.location.as_mut().context("missing picker location")?;
+        let action = PickerAction::OpenFile(file.clone());
+        let path = root.join(&file.path).canonicalize()?;
+        ensure!(
+            path.starts_with(&root) && path.is_file(),
+            "expected a file in the current workspace"
+        );
+        file.path = path
+            .into_os_string()
+            .into_string()
+            .map_err(|_| anyhow::anyhow!("non-UTF-8 preview path"))?;
+        choices.push(Choice { item, action });
+    }
+    let spec = PickerSpec {
+        title,
+        columns: vec![],
+        preview: true,
+        source: PickerSource::Items(choices),
+    };
+    Ok((spec, PickerLayout::Locations { language, root }))
 }
 
 pub(super) fn validate_spec(spec: &PickerSpec) -> Result<()> {

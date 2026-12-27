@@ -485,6 +485,7 @@ async fn execute(
         workspace: target.workspace.to_str().map(str::to_owned),
         workspace_trusted: target.is_trusted(),
         jobs: Some(target.jobs(cancel.clone())),
+        search_syntax: Some(target.syntax_search(cancel.clone())),
         run_process: target.process_runner(cancel),
     };
     Ok(tokio::task::spawn_blocking(move || {

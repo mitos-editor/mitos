@@ -1,4 +1,4 @@
-package mitos:plugin@0.4.0;
+package mitos:plugin@0.4.1;
 
 /// Register commands and hooks during `setup`.
 interface registry {
@@ -315,7 +315,7 @@ interface process {
     spawn: func(argv: list<string>) -> result<_, string>;
 }
 
-/// Look up syntax information in the current document.
+/// Inspect the current document or search saved workspace files.
 interface syntax {
     use editor.{range};
 
@@ -331,6 +331,21 @@ interface syntax {
         kind: string,
         range: range,
     }
+
+    /// A match in a saved file. The line number starts at one. The suffix is the
+    /// rest of the line inside the matched node, up to 256 characters.
+    record syntax-match {
+        path: string,
+        line: u32,
+        matched: string,
+        suffix: string,
+    }
+
+    /// Search once per command in a trusted workspace. Pass up to 1024 relative
+    /// paths, named Tree-sitter node kinds, and a regular expression. Returns up to
+    /// 256 nonempty, single-line matches (up to 1024 bytes each). Skips files
+    /// without a parser, invalid UTF-8 and files over 2 MiB. Search at most 32 MiB.
+    search-files: func(paths: list<string>, kinds: list<string>, pattern: string) -> result<list<syntax-match>, string>;
 
     /// Find the innermost tag containing the primary cursor in a command. Pass a kind
     /// such as `function` and a regular expression for its name. Returns none if unavailable.
@@ -432,6 +447,11 @@ interface ui {
         title: string,
         source: picker-source,
     }
+
+    /// List file locations in a trusted workspace. Each item needs a location.
+    /// Details form a kind column. The label can use a grammar such as "comment".
+    /// Mitos previews the file and opens it on selection.
+    open-locations: func(title: string, items: list<picker-item>, language: option<string>) -> result<_, string>;
 
     /// Open a searchable picker. Call this at most once from a command callback.
     open-picker: func(spec: picker-spec) -> result<_, string>;

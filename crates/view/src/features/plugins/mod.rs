@@ -21,6 +21,7 @@ mod invocation;
 mod language;
 pub(crate) use language::Languages;
 mod picker;
+mod syntax_search;
 mod tool;
 
 pub(crate) use events::{register_hooks, Changes};

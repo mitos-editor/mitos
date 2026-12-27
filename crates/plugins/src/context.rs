@@ -50,9 +50,14 @@ pub struct DocumentContext {
     pub syntax: Option<Box<dyn SyntaxProvider>>,
 }
 
+/// Search named nodes on the command worker, using the editor's language loader.
+pub type SyntaxSearch =
+    dyn FnOnce(&[String], &[String], &regex::Regex) -> Result<Vec<crate::SyntaxMatch>> + Send;
+
 /// Owned context and host tool callbacks supplied by the editor for one invocation.
 pub struct ExecutionContext {
     pub jobs: Option<crate::JobHost>,
+    pub search_syntax: Option<Box<SyntaxSearch>>,
     /// JSON for this plugin only, captured when the callback or picker starts.
     pub settings: Option<std::sync::Arc<str>>,
     pub document: Option<DocumentContext>,
@@ -164,6 +169,42 @@ impl Execution {
         Ok(doc.syntax.as_ref().and_then(|syntax| {
             syntax.tag_at_cursor(text, selection.primary().cursor(text), kind, &pattern)
         }))
+    }
+
+    pub fn search_files(
+        &mut self,
+        paths: Vec<String>,
+        kinds: Vec<String>,
+        pattern: String,
+    ) -> Result<Vec<crate::SyntaxMatch>> {
+        ensure!(
+            self.is_command() && self.context.workspace_trusted,
+            "searching workspace files requires a command in a trusted workspace"
+        );
+        crate::check_strings(&paths, 1024, "syntax search paths")?;
+        ensure!(
+            !kinds.is_empty()
+                && kinds.len() <= 32
+                && kinds
+                    .iter()
+                    .all(|kind| !kind.is_empty() && kind.len() <= 128),
+            "expected one to 32 syntax node kinds"
+        );
+        ensure!(
+            !pattern.is_empty() && pattern.len() <= MAX_STATUS_BYTES,
+            "invalid syntax search pattern"
+        );
+        let re = regex::RegexBuilder::new(&pattern)
+            .size_limit(1024 * 1024)
+            .build()
+            .context("invalid syntax search pattern")?;
+        ensure!(!re.is_match(""), "syntax search must match nonempty text");
+        let search = self
+            .context
+            .search_syntax
+            .take()
+            .context("syntax search is available once per command")?;
+        search(&paths, &kinds, &re)
     }
 
     pub fn nodes(&self, kind: &str, span: api::Range) -> Result<Vec<SyntaxNode>> {
@@ -787,7 +828,34 @@ impl Execution {
         Ok(())
     }
 
+    pub fn open_locations(
+        &mut self,
+        title: String,
+        items: Vec<crate::PickerItem>,
+        language: Option<String>,
+    ) -> Result<()> {
+        self.check_picker()?;
+        ensure!(
+            self.context.workspace_trusted,
+            "previewing workspace files requires a trusted workspace"
+        );
+        self.output.picker = Some(crate::picker::locations(
+            &self.workspace_root()?,
+            title,
+            items,
+            language,
+        )?);
+        Ok(())
+    }
+
     pub fn open_picker(&mut self, spec: PickerSpec) -> Result<()> {
+        self.check_picker()?;
+        validate_spec(&spec)?;
+        self.output.picker = Some((spec, crate::PickerLayout::Standard));
+        Ok(())
+    }
+
+    fn check_picker(&self) -> Result<()> {
         ensure!(
             self.is_command(),
             "a picker can only be opened by a command"
@@ -796,8 +864,6 @@ impl Execution {
             self.output.picker.is_none() && self.output.prompt.is_none(),
             "a command can open one picker or prompt"
         );
-        validate_spec(&spec)?;
-        self.output.picker = Some(spec);
         Ok(())
     }
 

@@ -32,7 +32,9 @@ pub use archive::{
     Release,
 };
 pub use assets::Assets;
-pub use context::{Decoration, DecorationKind, DocumentContext, ExecutionContext, SyntaxProvider};
+pub use context::{
+    Decoration, DecorationKind, DocumentContext, ExecutionContext, SyntaxProvider, SyntaxSearch,
+};
 pub use development::{DevelopmentBuild, BUILD_OUTPUT_LIMIT};
 pub use diagnostics::{BufferFinding, FileFinding};
 pub use language::{DocumentFeatures, Provider, ProviderKind, ProviderOutput, ProviderRequest};
@@ -42,7 +44,7 @@ pub use package::{PackageLoader, PreparedPackage, PreparedPlugins};
 pub use runtime::ui::PromptRequest;
 pub use runtime::{
     CodeLens, CommandOptions, CompletionItem, JobEvent, OutputMode, ProcessOptions, ProcessOutput,
-    Severity, SyntaxNode, SyntaxTag, TextRange, WorkingDirectory,
+    Severity, SyntaxMatch, SyntaxNode, SyntaxTag, TextRange, WorkingDirectory,
 };
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 pub use tool::{BackgroundProcess, JobHost, JobReader, RunProcess};
@@ -182,7 +184,7 @@ pub struct CommandOutput {
     pub status: Option<String>,
     pub document: Option<DocumentEffect>,
     pub background_processes: Vec<BackgroundProcess>,
-    picker: Option<picker::PickerSpec>,
+    picker: Option<(picker::PickerSpec, PickerLayout)>,
 }
 
 /// Allow plugins to open HTTP or HTTPS links with a host and without credentials.
@@ -197,7 +199,7 @@ pub fn web_url(value: &str) -> Option<stdx::Url> {
     .then_some(url)
 }
 
-pub use picker::{PickerAction, PickerItem, PickerRow, PickerSession, PickerTone};
+pub use picker::{PickerAction, PickerItem, PickerLayout, PickerRow, PickerSession, PickerTone};
 
 /// Replace the callback's diagnostic batch. An absent update keeps the prior batch.
 pub enum DiagnosticUpdate {
@@ -480,12 +482,13 @@ impl Plugins {
 
     /// Turn a command's UI request into a session bound to its package.
     pub fn take_picker(&self, name: &str, output: &mut CommandOutput) -> Option<PickerSession> {
-        let spec = output.picker.take()?;
+        let (spec, layout) = output.picker.take()?;
         let (package, _) = name.split_once('.')?;
         Some(PickerSession::new(
             self.packages.get(package)?.clone(),
             self.runner.clone(),
             spec,
+            layout,
         ))
     }
 

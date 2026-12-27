@@ -25,7 +25,7 @@ wasmtime::component::bindgen!({
 pub use editor_bindings::{Range as TextRange, Severity};
 pub(super) use exports::mitos::plugin::callbacks::Contribution;
 pub use exports::mitos::plugin::callbacks::{CodeLens, CommandOptions, CompletionItem};
-pub use syntax::{SyntaxNode, SyntaxTag};
+pub use syntax::{SyntaxMatch, SyntaxNode, SyntaxTag};
 
 pub(super) use mitos::plugin::editor as editor_bindings;
 pub use mitos::plugin::registry as catalog_bindings;
@@ -309,6 +309,17 @@ fn split_command(argv: Vec<String>) -> Result<(String, Vec<String>), String> {
 }
 
 impl syntax::Host for PluginState {
+    fn search_files(
+        &mut self,
+        paths: Vec<String>,
+        kinds: Vec<String>,
+        pattern: String,
+    ) -> Result<Vec<SyntaxMatch>, String> {
+        self.executing()?
+            .search_files(paths, kinds, pattern)
+            .map_err(host_error)
+    }
+
     fn tag_at_cursor(
         &mut self,
         kind: String,
@@ -331,6 +342,17 @@ impl syntax::Host for PluginState {
 }
 
 impl ui::Host for PluginState {
+    fn open_locations(
+        &mut self,
+        title: String,
+        items: Vec<ui::PickerItem>,
+        language: Option<String>,
+    ) -> Result<(), String> {
+        self.executing()?
+            .open_locations(title, items, language)
+            .map_err(host_error)
+    }
+
     fn request_prompt(&mut self, request: ui::PromptRequest) -> Result<(), String> {
         self.executing()?
             .request_prompt(request)

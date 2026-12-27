@@ -33,6 +33,7 @@ fn context(text: &str) -> ExecutionContext {
         workspace: None,
         workspace_trusted: false,
         jobs: None,
+        search_syntax: None,
         run_process: Box::new(|_, _, _| anyhow::bail!("unexpected process")),
     }
 }
@@ -599,6 +600,64 @@ fn tool_command_requests_a_process_at_runtime() -> anyhow::Result<()> {
             Some("tool output")
         );
     }
+    Ok(())
+}
+
+#[test]
+fn workspace_search_and_previews_require_a_trusted_command() -> anyhow::Result<()> {
+    use crate::{context::Execution, runtime::ui::FileTarget, PickerItem, PluginEvent};
+    let root = tempfile::tempdir()?;
+    fs::write(root.path().join("target.rs"), "// NOTE")?;
+    let invocation = |trusted, callback| {
+        let mut ctx = context("");
+        ctx.workspace = Some(root.path().to_str().unwrap().into());
+        ctx.workspace_trusted = trusted;
+        ctx.search_syntax = Some(Box::new(|_, _, _| Ok(Vec::new())));
+        Execution::new(ctx, callback)
+    };
+    let search = |ctx: &mut Execution| {
+        ctx.search_files(
+            vec!["target.rs".into()],
+            vec!["comment".into()],
+            "NOTE".into(),
+        )
+    };
+    let preview = |ctx: &mut Execution, path: &str| {
+        let row = PickerItem {
+            id: "1".into(),
+            label: "Note".into(),
+            cells: vec![],
+            details: vec![],
+            actions: vec![],
+            preview: None,
+            location: Some(FileTarget {
+                path: path.into(),
+                line: Some(1),
+            }),
+        };
+        ctx.open_locations("Notes".into(), vec![row], None)
+    };
+    for mut ctx in [
+        invocation(false, Callback::Command),
+        invocation(true, Callback::Hook(PluginEvent::PostSave)),
+        invocation(true, Callback::Query),
+    ] {
+        assert!(search(&mut ctx).is_err());
+        assert!(preview(&mut ctx, "target.rs").is_err());
+        assert!(ctx.finish().picker.is_none());
+    }
+    let mut ctx = invocation(true, Callback::Command);
+    search(&mut ctx)?;
+    assert!(search(&mut ctx).is_err());
+    assert!(preview(&mut ctx, "../target.rs").is_err());
+    #[cfg(unix)]
+    {
+        let outside = tempfile::NamedTempFile::new()?;
+        std::os::unix::fs::symlink(outside.path(), root.path().join("link.rs"))?;
+        assert!(preview(&mut ctx, "link.rs").is_err());
+    }
+    preview(&mut ctx, "target.rs")?;
+    assert!(preview(&mut ctx, "target.rs").is_err());
     Ok(())
 }
 
