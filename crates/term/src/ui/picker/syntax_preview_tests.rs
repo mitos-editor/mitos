@@ -243,6 +243,34 @@ async fn directory_previews_follow_unwatched_membership_changes() -> anyhow::Res
     Ok(())
 }
 
+/// With `a/link -> x/y`, previewing `a/link/..` shows `a`, not `x`.
+#[cfg(unix)]
+#[tokio::test]
+async fn parent_directory_previews_resolve_lexically() -> anyhow::Result<()> {
+    let mut fixture = Fixture::new()?;
+    let root = fixture.dir.path().to_owned();
+    std::fs::create_dir_all(root.join("a"))?;
+    std::fs::create_dir_all(root.join("x/y"))?;
+    std::os::unix::fs::symlink(root.join("x/y"), root.join("a/link"))?;
+    std::fs::write(root.join("a/file.txt"), "")?;
+
+    let path = root.join("a/link/..");
+    fixture.read_preview(&path);
+    let picker = fixture
+        .compositor
+        .find::<Overlay<Picker<(), ()>>>()
+        .unwrap();
+    let Some((Preview::Cached(CachedPreview::Directory(entries)), _)) = picker
+        .content
+        .preview
+        .cached(&fixture.app.editor, (PathOrId::Path(&path), None))
+    else {
+        panic!("expected directory preview");
+    };
+    assert!(entries.iter().any(|(path, _)| path.ends_with("file.txt")));
+    Ok(())
+}
+
 #[tokio::test]
 async fn preview_keeps_the_open_buffer_authoritative() -> anyhow::Result<()> {
     let mut fixture = Fixture::new()?;
@@ -251,6 +279,12 @@ async fn preview_keeps_the_open_buffer_authoritative() -> anyhow::Result<()> {
     fixture.app.editor.open(&path, Action::Load)?;
     std::fs::write(&path, "external change\n")?;
     assert_eq!(fixture.read_preview(&path).as_deref(), Some("buffer\n"));
+    #[cfg(unix)]
+    {
+        let link = fixture.dir.path().join("link.txt");
+        std::os::unix::fs::symlink(&path, &link)?;
+        assert_eq!(fixture.read_preview(&link).as_deref(), Some("buffer\n"));
+    }
     Ok(())
 }
 

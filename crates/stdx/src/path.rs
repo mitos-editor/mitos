@@ -59,7 +59,11 @@ where
 /// Resolve existing ancestors, including symlinks, while allowing a missing leaf.
 /// Native events use real paths; editor paths may retain symlinks such as macOS `/var`.
 pub fn canonicalize_existing(path: &Path) -> PathBuf {
-    let path = canonicalize(path);
+    resolve_symlinks(&canonicalize(path))
+}
+
+/// Resolve symlinks in an already normalized absolute path, preserving missing descendants.
+pub fn resolve_symlinks(path: &Path) -> PathBuf {
     for ancestor in path.ancestors() {
         if let Ok(real) = ancestor.canonicalize() {
             let suffix = path.strip_prefix(ancestor).unwrap();
@@ -70,7 +74,7 @@ pub fn canonicalize_existing(path: &Path) -> PathBuf {
             };
         }
     }
-    path
+    path.to_owned()
 }
 
 /// Normalize a path without resolving symlinks.
