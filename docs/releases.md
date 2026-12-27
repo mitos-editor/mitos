@@ -94,9 +94,18 @@ into this repository.
 1. Review `Cargo.toml`, `Cargo.lock`, and `CHANGELOG.md`. Editor crates must share
    `workspace.package.version`; keep vendored versions and external dependency
    versions unchanged.
-2. Curate the changelog in plain English. Add custom notes, link feature
-   documentation and upstream libraries, and explain breaking changes and how
-   to upgrade. The generated entries are a starting point.
+2. Write the highlights and upgrade notes **above the generated commit list**.
+   Give major features their own headings. Explain what changed in plain English,
+   show how to try it, and link to relevant documentation and upstream libraries.
+   Call out changed defaults, breaking changes, and how to upgrade.
+
+   Keep the full git-cliff list, including entries already covered in the
+   highlights. The generated sections are **Features**, **Fixes**,
+   **Performance**, **Documentation**, and **Other changes**. Empty sections
+   are omitted.
+   Before committing, run `git cliff --unreleased --tag "$tag"` without
+   `--prepend` to preview the list. Check that each generated entry appears
+   once in the list with its PR links intact.
 3. Add a release entry to `contrib/Mitos.appdata.xml` following the
    [AppStream release metadata specification](https://www.freedesktop.org/software/appstream/docs/sect-Metadata-Releases.html).
    This metadata and the desktop icon are included in Debian, AppImage, and Nix
@@ -106,15 +115,14 @@ into this repository.
    `nix/grammar-sources.json` against `languages.toml`; regenerate changed pins
    with `cargo xtask update-nix-grammar-sources` on a machine with Nix installed.
 5. Open the release PR, wait for CI, and merge it. Merging does not create a tag
-   or release. If release-plz already opened a PR, it can be curated and merged
-   manually in the same way.
+   or release.
 
 ## Tag and publish
 
 Use the merged release PR's full commit SHA, so later commits on `main` do not
-enter the release accidentally. Save the curated version entry from
-`CHANGELOG.md`, without its heading or older entries, to
-`/tmp/mitos-release-notes.md`.
+enter the release accidentally. Save the full version entry from `CHANGELOG.md`,
+including the highlights, upgrade notes, and generated commit list, to
+`/tmp/mitos-release-notes.md`. Leave out the version heading and older entries.
 
 Set the prepared version and merged commit below, then save the draft release
 before pushing the tag:

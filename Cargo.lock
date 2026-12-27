@@ -234,7 +234,7 @@ dependencies = [
 
 [[package]]
 name = "buffer"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "core",
  "serde",
@@ -345,7 +345,7 @@ dependencies = [
 
 [[package]]
 name = "clipboard"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "clipboard-win",
  "libc",
@@ -411,7 +411,7 @@ dependencies = [
 
 [[package]]
 name = "command-line"
-version = "0.3.0"
+version = "0.4.0"
 
 [[package]]
 name = "compact_str"
@@ -444,7 +444,7 @@ dependencies = [
 
 [[package]]
 name = "core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "encoding_rs",
  "jiff",
@@ -790,7 +790,7 @@ dependencies = [
 
 [[package]]
 name = "dap"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "dap-types",
@@ -808,7 +808,7 @@ dependencies = [
 
 [[package]]
 name = "dap-types"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "schemars",
  "serde",
@@ -865,7 +865,7 @@ dependencies = [
 
 [[package]]
 name = "debugger"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "dap-types",
@@ -951,7 +951,7 @@ dependencies = [
 
 [[package]]
 name = "diagnostics"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "core",
  "schemars",
@@ -1033,7 +1033,7 @@ checksum = "78e4f79b296fbaab6ce2e22d52cb4c7f010fe0ebe7a32e34fa25885fd797bd02"
 
 [[package]]
 name = "editor-config"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "clipboard",
@@ -1132,7 +1132,7 @@ dependencies = [
 
 [[package]]
 name = "event"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "futures-executor",
@@ -1191,7 +1191,7 @@ dependencies = [
 
 [[package]]
 name = "file-watch"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "filesentry",
  "ignore",
@@ -1398,7 +1398,7 @@ dependencies = [
 
 [[package]]
 name = "fuzzy"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "nucleo-matcher",
 ]
@@ -2444,7 +2444,7 @@ dependencies = [
 
 [[package]]
 name = "grammar-build"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "cc",
@@ -3084,7 +3084,7 @@ checksum = "bf36173d4167ed999940f804952e6b08197cae5ad5d572eb4db150ce8ad5d58f"
 
 [[package]]
 name = "language"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -3105,7 +3105,7 @@ dependencies = [
 
 [[package]]
 name = "language-config"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "core",
@@ -3189,7 +3189,7 @@ checksum = "11d3d7f243d5c5a8b9bb5d6dd2b1602c0cb0b9db1621bafc7ed66e35ff9fe092"
 
 [[package]]
 name = "loader"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "etcetera",
@@ -3247,7 +3247,7 @@ checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
 
 [[package]]
 name = "lsp"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "core",
@@ -3597,7 +3597,7 @@ dependencies = [
 
 [[package]]
 name = "pane-layout"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "schemars",
  "serde",
@@ -3662,7 +3662,7 @@ dependencies = [
 
 [[package]]
 name = "parsec"
-version = "0.3.0"
+version = "0.4.0"
 
 [[package]]
 name = "percent-encoding"
@@ -3778,7 +3778,7 @@ checksum = "7edddbd0b52d732b21ad9a5fab5c704c14cd949e5e9a1ec5929a24fded1b904c"
 
 [[package]]
 name = "plugins"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "core",
@@ -4660,7 +4660,7 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
 name = "search"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "core",
@@ -4956,7 +4956,7 @@ checksum = "b7c388c1b5e93756d0c740965c41e8822f866621d41acbdf6336a6a168f8840c"
 
 [[package]]
 name = "snippets"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "core",
@@ -5030,7 +5030,7 @@ dependencies = [
 
 [[package]]
 name = "spelling"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "core",
@@ -5057,7 +5057,7 @@ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
 name = "stdx"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "dunce",
  "etcetera",
@@ -5172,7 +5172,7 @@ dependencies = [
 
 [[package]]
 name = "syntax-symbols"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -5228,7 +5228,7 @@ dependencies = [
 
 [[package]]
 name = "term"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -5403,7 +5403,7 @@ dependencies = [
 
 [[package]]
 name = "text-diff"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "core",
  "gix-imara-diff",
@@ -5416,7 +5416,7 @@ dependencies = [
 
 [[package]]
 name = "text-io"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "chardetng",
@@ -5427,7 +5427,7 @@ dependencies = [
 
 [[package]]
 name = "text-layout"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "core",
  "stdx",
@@ -5436,7 +5436,7 @@ dependencies = [
 
 [[package]]
 name = "text-render"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "core",
  "editor-config",
@@ -5460,7 +5460,7 @@ dependencies = [
 
 [[package]]
 name = "theme"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "arrayvec",
@@ -5773,7 +5773,7 @@ checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
 
 [[package]]
 name = "tui"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "crossterm",
  "log",
@@ -5799,7 +5799,7 @@ checksum = "2896d95c02a80c6d6a5d6e953d479f5ddf2dfdb6a244441010e373ac0fb88971"
 
 [[package]]
 name = "ui-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "bitflags 2.13.2",
@@ -5938,7 +5938,7 @@ dependencies = [
 
 [[package]]
 name = "vcs"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -5964,7 +5964,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "view"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -7058,7 +7058,7 @@ dependencies = [
 
 [[package]]
 name = "word-index"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "core",
  "foldhash 0.2.0",
@@ -7069,7 +7069,7 @@ dependencies = [
 
 [[package]]
 name = "workspace"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "globset",
  "log",
@@ -7096,7 +7096,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "core",
  "gix",

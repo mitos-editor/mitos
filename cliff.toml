@@ -15,8 +15,8 @@ body = """
 ### {{ group }}
 
 {% for commit in commits -%}
-- {% if commit.scope %}**{{ commit.scope }}:** {% endif %}{% if commit.breaking %}**Breaking:** {% endif %}{{ commit.message }}
-{% endfor %}
+- {% if commit.scope %}*({{ commit.scope }})* {% endif %}{% if commit.breaking %}**Breaking:** {% endif %}{{ commit.message | split(pat="\\n") | first }}
+{% endfor -%}
 {% endfor %}
 """
 trim = true
