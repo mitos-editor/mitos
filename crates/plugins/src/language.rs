@@ -19,6 +19,7 @@ impl std::fmt::Display for Provider {
         let feature = match self.kind {
             ProviderKind::Formatter => "Formatter",
             ProviderKind::Hover => "Hover",
+            ProviderKind::Completions => "Completions",
             ProviderKind::Links => "Document links",
             ProviderKind::TextObjects => "Text objects",
             ProviderKind::CodeLenses => "Code lenses",

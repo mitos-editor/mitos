@@ -11,7 +11,6 @@ rust-version.workspace = true
 language-config.workspace = true
 core.workspace = true
 loader.workspace = true
-workspace.workspace = true
 stdx.workspace = true
 tree-house.workspace = true
 ropey.workspace = true

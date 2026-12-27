@@ -48,11 +48,6 @@ jiff.workspace = true
 
 textwrap.workspace = true
 
-
-[dev-dependencies]
-tempfile.workspace = true
-quickcheck.workspace = true
-
 [[bench]]
 name = "byte_transactions"
 harness = false

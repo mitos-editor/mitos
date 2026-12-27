@@ -450,7 +450,6 @@ dependencies = [
  "jiff",
  "log",
  "memchr",
- "quickcheck",
  "regex",
  "ropey",
  "schemars",
@@ -460,7 +459,6 @@ dependencies = [
  "stdx",
  "str_indices",
  "strcase",
- "tempfile",
  "textwrap",
  "unicode-general-category",
  "unicode-segmentation",
@@ -3103,7 +3101,6 @@ dependencies = [
  "tempfile",
  "toml",
  "tree-house",
- "workspace",
 ]
 
 [[package]]
@@ -4215,7 +4212,6 @@ dependencies = [
  "rustix 0.38.44",
  "self_cell",
  "thiserror 1.0.69",
- "tokio",
  "windows",
 ]
 
