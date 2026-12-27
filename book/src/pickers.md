@@ -100,7 +100,7 @@ match positions. These bindings can be changed under `[keys.picker]`.
 
 Press `Space e` to browse the workspace, or `Space E` for the current file's
 directory. Select a directory and press `Enter` to enter it. Select `../` to
-go to its parent. While the query is empty, `Right` also enters the selected
+go to its parent. While the query is empty, `Right` enters the selected
 directory or opens the selected file, and `Left` goes to the parent. The query
 filters entries in the directory being displayed.
 
@@ -136,7 +136,7 @@ directories and your selection.
 | --- | --- |
 | `j` / `k` or `Down` / `Up` | Move by one entry, or use a count such as `10j` |
 | `g g` / `g e` | Select the first or last entry |
-| `Right` | Expand a directory, select its first entry if it is already expanded, or open a file |
+| `Right` | Expand a directory, if expanded select the first entry, or open a file |
 | `Left` | Collapse an expanded directory, or select the parent directory |
 | `Enter` | Expand or collapse a directory, or open a file |
 | `z o` / `z c` / `z a` | Expand, collapse, or toggle the selected directory |
