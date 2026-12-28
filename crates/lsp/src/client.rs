@@ -1,5 +1,6 @@
 //! Shared client state and JSON-RPC request, notification, and response dispatch.
 
+mod capabilities;
 mod diagnostics;
 mod document;
 mod file_operations;
