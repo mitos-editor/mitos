@@ -3,6 +3,27 @@
 Mitos separates text algorithms, shared editor behavior, and terminal interaction.
 Features live with the state they change; frontends adapt input and present results.
 
+## Find the code for a change
+
+| Change | Start here | Example test |
+| --- | --- | --- |
+| Key binding or command | [Defaults](../crates/term/src/keymap/default.rs) and [command catalog](../crates/term/src/commands/catalog.rs) | [Parsing and aliases](../crates/term/src/commands/mappable.rs) |
+| Selection or motion | [Text motions](../crates/view/src/editing/movement/text.rs) and [word boundaries](../crates/core/src/movement.rs) | [Selection changes](../crates/view/src/editing/movement/text.rs) |
+| What happens after an edit | [Mutation order](../crates/view/src/document/mutation.rs) and [event hooks](../crates/view/src/handlers.rs) | [Document transactions](../crates/view/tests/handler_setup/document_transactions.rs) |
+| Saving a file | [Save preparation](../crates/view/src/save.rs), [queue](../crates/view/src/save/queue.rs) and [disk I/O](../crates/view/src/document/file.rs) | [Save paths](../crates/view/tests/handler_setup/save_paths.rs) |
+| Picker | [Interaction](../crates/term/src/ui/picker.rs), [results](../crates/term/src/ui/picker/results.rs) and [previews](../crates/term/src/ui/picker/preview.rs) | [Component keymaps](../crates/term/tests/test/component_keymaps.rs) |
+| Language server feature | [Color requests](../crates/view/src/features/document_colors/requests.rs) and [response validation](../crates/view/src/features/request.rs) | [Document features](../crates/term/tests/test/document_features.rs) |
+| Setting | [Editor](../crates/editor-config/src/lib.rs), [terminal](../crates/term/src/config/schema.rs) and [live updates](../crates/term/src/application/configuration.rs) | [Config layers](../crates/term/src/config/tests.rs) |
+
+For example, follow the default `w` binding. Normal mode runs
+`move_next_word_start` and select mode runs `extend_next_word_start`.
+Both use the same word boundary. To change where a word begins, start with
+`move_word` in core. To change which end of the selection moves, follow
+`move_text` in view. Run `cargo test -p view --lib counted_word_motion`
+to compare the two behaviors.
+
+## Workspace crates
+
 | Crate | Responsibility |
 | --- | --- |
 | `core` | Ropes, selections, transactions, and text editing algorithms |
