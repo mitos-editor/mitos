@@ -1420,6 +1420,40 @@ open-document: func(content: document-spec) -> result<_, string>;
 <details class="plugin-api-entry">
 <summary>
 
+### `ui.open-stream` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Start one live, read-only log in a split. Each run needs a fresh document without a key.
+
+```wit
+open-stream: func(content: document-spec) -> result<_, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `ui.append-stream` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Append UTF-8 output to the current command's log. At most 512 KiB in total.
+
+```wit
+append-stream: func(text: string) -> result<_, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `ui.request-prompt` {.plugin-api-symbol}
 
 </summary>

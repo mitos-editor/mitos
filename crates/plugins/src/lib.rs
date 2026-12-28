@@ -45,7 +45,7 @@ pub use runtime::{
     Severity, SyntaxNode, SyntaxTag, TextRange, WorkingDirectory,
 };
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
-pub use tool::{BackgroundProcess, JobHost, JobReader, RunProcess};
+pub use tool::{BackgroundProcess, JobHost, JobReader, RunProcess, StreamEvent};
 use wasmtime::Engine;
 
 /// Version of the WebAssembly interface used by this editor's bindings.

@@ -64,6 +64,17 @@ impl DocumentSpec {
     }
 }
 
+/// A live log scoped to the current command.
+pub struct OutputStream<'a> {
+    _command: &'a CommandContext,
+}
+
+impl OutputStream<'_> {
+    pub fn append(&self, text: &str) -> Result {
+        ui::append_stream(text)
+    }
+}
+
 /// A private callback. The editor keeps the response until the user accepts.
 #[derive(Clone, Copy)]
 pub struct Response(pub(crate) u32);
@@ -81,6 +92,14 @@ impl<'a> Ui<'a> {
     /// Open or revisit a document when this command succeeds.
     pub fn open_document(&self, spec: DocumentSpec) -> Result {
         ui::open_document(&spec)
+    }
+
+    /// Open a live log in a split without moving focus away from the caller.
+    pub fn stream(&self, content: DocumentSpec) -> Result<OutputStream<'a>> {
+        ui::open_stream(&content)?;
+        Ok(OutputStream {
+            _command: self._command,
+        })
     }
 
     pub fn message(&self, text: &str) -> Result {

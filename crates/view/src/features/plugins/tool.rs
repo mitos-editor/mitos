@@ -19,6 +19,7 @@ const PROCESS_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// The workspace, saved-file directory, and document versions for one invocation.
 pub(super) struct ToolTarget {
+    origin: Option<DocumentId>,
     callbacks: crate::callbacks::EditorCallbackSender,
     pub name: String,
     pub settings: Option<std::sync::Arc<str>>,
@@ -67,6 +68,7 @@ impl Editor {
             .or_default()
             .restart(&workspace, &self.workspace_trust);
         ToolTarget {
+            origin: document,
             callbacks: self.callback_sender().clone(),
             modified,
             settings: name
@@ -89,6 +91,57 @@ impl ToolTarget {
             .is_trusted()
     }
 
+    fn stream(&self, cancel: TaskHandle) -> Box<dyn Fn(plugins::StreamEvent) + Send> {
+        let callbacks = self.callbacks.clone();
+        let lifetime = self.cancel.clone();
+        let workspace = self.workspace.clone();
+        let origin = self.origin;
+        let package = self
+            .name
+            .split_once('.')
+            .map(|(id, _)| id.to_owned())
+            .unwrap_or_default();
+        let destination = std::sync::Arc::new(std::sync::OnceLock::new());
+        Box::new(move |event| {
+            if cancel.is_canceled() {
+                return;
+            }
+            let lifetime = lifetime.clone();
+            let destination = destination.clone();
+            let workspace = workspace.clone();
+            let package = package.clone();
+            callbacks.send_blocking(move |editor| {
+                if lifetime.is_canceled() {
+                    return;
+                }
+                match event {
+                    plugins::StreamEvent::Open(content) => {
+                        let Some(view) = editor.tree.try_get(editor.tree.focus()) else {
+                            return;
+                        };
+                        if Some(view.document_id()) != origin {
+                            return;
+                        }
+                        match editor.open_plugin_stream(&package, workspace, content) {
+                            Ok(id) => {
+                                let _ = destination.set(id);
+                            }
+                            Err(error) => editor.set_error(|| error.to_string()),
+                        }
+                    }
+                    plugins::StreamEvent::Append(text) => {
+                        if let Some(id) = destination.get()
+                            && let Some(doc) = editor.document_mut(*id)
+                            && let Err(error) = doc.append_plugin_stream(text)
+                        {
+                            editor.set_error(|| error.to_string());
+                        }
+                    }
+                }
+            });
+        })
+    }
+
     pub fn jobs(&self, cancel: TaskHandle) -> plugins::JobHost {
         let directory = self.directory.clone().filter(|_| !self.modified);
         let workspace = self.workspace.clone();
@@ -98,6 +151,7 @@ impl ToolTarget {
         let deadline = Instant::now() + PROCESS_TIMEOUT;
         let name = self.name.clone();
         plugins::JobHost {
+            stream: self.stream(cancel.clone()),
             progress: Box::new(move |message| {
                 let token = lifetime.clone();
                 let text = format!("{name}: {message}");

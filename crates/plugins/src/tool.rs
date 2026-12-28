@@ -17,7 +17,13 @@ pub type RunProcess = dyn Fn(String, Vec<String>, ProcessOptions) -> Result<Proc
 /// One streaming process owned by a command. Dropping the reader stops it.
 pub type JobReader = Box<dyn FnMut() -> Result<crate::JobEvent> + Send>;
 
+pub enum StreamEvent {
+    Open(crate::DocumentSpec),
+    Append(String),
+}
+
 pub struct JobHost {
+    pub stream: Box<dyn Fn(StreamEvent) + Send>,
     pub start: Box<dyn Fn(String, Vec<String>) -> Result<JobReader> + Send>,
     pub progress: Box<dyn Fn(String) + Send>,
 }

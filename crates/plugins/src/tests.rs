@@ -925,6 +925,38 @@ fn command_rules_apply_before_acquiring_a_worker() -> anyhow::Result<()> {
 }
 
 #[test]
+fn streaming_logs_are_fresh_read_only_and_bounded() -> anyhow::Result<()> {
+    use crate::{context::Execution, DocumentSpec, JobHost, StreamEvent};
+    let mut ctx = context("");
+    let (writer, events) = std::sync::mpsc::channel();
+    ctx.jobs = Some(JobHost {
+        stream: Box::new(move |event| writer.send(event).unwrap()),
+        progress: Box::new(|_| panic!("unexpected progress")),
+        start: Box::new(|_, _| panic!("unexpected tool")),
+    });
+    let mut command = Execution::new(ctx, Callback::Command);
+    let mut log = DocumentSpec {
+        title: "Test log".into(),
+        text: "start".into(),
+        key: Some("draft".into()),
+        kind: Some("tests".into()),
+        data: None,
+        language: None,
+        read_only: false,
+    };
+    assert!(command.open_stream(log.clone()).is_err());
+    log.key = None;
+    command.open_stream(log.clone())?;
+    assert!(command.open_document(log).is_err());
+    assert!(matches!(events.try_recv()?, StreamEvent::Open(spec) if spec.read_only));
+    command.append_stream("done".into())?;
+    assert!(matches!(events.try_recv()?, StreamEvent::Append(text) if text == "done"));
+    assert!(command.append_stream("x".repeat(512 * 1024)).is_err());
+    assert!(events.try_recv().is_err());
+    Ok(())
+}
+
+#[test]
 fn streaming_plugin_job_reports_progress_and_exit_status() -> anyhow::Result<()> {
     use crate::{JobEvent, JobHost};
     let root = tempfile::tempdir()?;
@@ -938,6 +970,7 @@ fn streaming_plugin_job_reports_progress_and_exit_status() -> anyhow::Result<()>
     ctx.workspace_trusted = true;
     let (progress, messages) = std::sync::mpsc::channel();
     ctx.jobs = Some(JobHost {
+        stream: Box::new(|_| panic!("unexpected stream")),
         progress: Box::new(move |message| progress.send(message).unwrap()),
         start: Box::new(|program, args| {
             assert_eq!(program, "go");

@@ -365,6 +365,11 @@ interface ui {
     /// Without a key each call opens a new document.
     open-document: func(content: document-spec) -> result<_, string>;
 
+    /// Start one live, read-only log in a split. Each run needs a fresh document without a key.
+    open-stream: func(content: document-spec) -> result<_, string>;
+    /// Append UTF-8 output to the current command's log. At most 512 KiB in total.
+    append-stream: func(text: string) -> result<_, string>;
+
     /// Resume a private callback after input. With a value, ask for
     /// confirmation and send that value only if the answer is yes.
     record prompt-request {

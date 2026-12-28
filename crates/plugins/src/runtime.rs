@@ -355,6 +355,14 @@ impl ui::Host for PluginState {
         self.executing()?.open_document(content).map_err(host_error)
     }
 
+    fn open_stream(&mut self, content: ui::DocumentSpec) -> Result<(), String> {
+        self.executing()?.open_stream(content).map_err(host_error)
+    }
+
+    fn append_stream(&mut self, text: String) -> Result<(), String> {
+        self.executing()?.append_stream(text).map_err(host_error)
+    }
+
     fn request_prompt(&mut self, request: ui::PromptRequest) -> Result<(), String> {
         self.executing()?
             .request_prompt(request)

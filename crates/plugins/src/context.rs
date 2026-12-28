@@ -76,6 +76,7 @@ pub(super) enum Callback {
 pub(super) struct Execution {
     pub(super) reader: Option<crate::JobReader>,
     updates: usize,
+    stream: Option<(usize, usize)>,
     last_update: Option<std::time::Instant>,
     context: ExecutionContext,
     callback: Callback,
@@ -93,6 +94,7 @@ impl Execution {
             selections: None,
             reader: None,
             updates: 0,
+            stream: None,
             last_update: None,
             tool_directory: None,
             temporary_files: Vec::new(),
@@ -787,12 +789,13 @@ impl Execution {
     }
 
     fn surface_available(&self) -> bool {
-        self.output.open_document.is_none()
+        self.stream.is_none()
+            && self.output.open_document.is_none()
             && self.output.prompt.is_none()
             && self.output.picker.is_none()
     }
 
-    pub fn open_document(&mut self, content: crate::DocumentSpec) -> Result<()> {
+    fn validate_document(&self, content: &crate::DocumentSpec) -> Result<()> {
         ensure!(
             self.is_command() && self.surface_available(),
             "a command can open one document, picker or prompt"
@@ -826,7 +829,38 @@ impl Execution {
             ensure!(data.len() <= 16 * 1024, "document data exceeds 16 KiB");
             serde_json::from_str::<serde_json::Value>(data).context("invalid document JSON")?;
         }
+        Ok(())
+    }
+
+    pub fn open_document(&mut self, content: crate::DocumentSpec) -> Result<()> {
+        self.validate_document(&content)?;
         self.output.open_document = Some(content);
+        Ok(())
+    }
+
+    pub fn open_stream(&mut self, mut content: crate::DocumentSpec) -> Result<()> {
+        self.validate_document(&content)?;
+        ensure!(
+            content.key.is_none(),
+            "a live log cannot reuse a document key"
+        );
+        content.read_only = true;
+        let jobs = self.context.jobs.as_ref().context("missing stream host")?;
+        self.stream = Some((content.text.len(), 0));
+        (jobs.stream)(crate::StreamEvent::Open(content));
+        Ok(())
+    }
+
+    pub fn append_stream(&mut self, text: String) -> Result<()> {
+        let (bytes, chunks) = self.stream.as_mut().context("open a stream first")?;
+        ensure!(
+            !text.contains('\0') && *bytes + text.len() <= 512 * 1024 && *chunks < 2048,
+            "a stream accepts up to 512 KiB in 2048 text chunks"
+        );
+        *bytes += text.len();
+        *chunks += 1;
+        let jobs = self.context.jobs.as_ref().context("missing stream host")?;
+        (jobs.stream)(crate::StreamEvent::Append(text));
         Ok(())
     }
 

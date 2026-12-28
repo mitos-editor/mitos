@@ -24,13 +24,51 @@ impl PluginDocument {
     }
 }
 
+impl Document {
+    pub(super) fn append_plugin_stream(&mut self, text: String) -> anyhow::Result<()> {
+        let end = self.text().len_chars();
+        let update =
+            Transaction::change(self.text(), std::iter::once((end, end, Some(text.into()))));
+        self.replace_readonly_content(update.changes(), false)?;
+        Ok(())
+    }
+}
+
 impl Editor {
+    pub(super) fn open_plugin_stream(
+        &mut self,
+        package: &str,
+        workspace: PathBuf,
+        spec: plugins::DocumentSpec,
+    ) -> anyhow::Result<crate::DocumentId> {
+        anyhow::ensure!(
+            spec.read_only && spec.key.is_none(),
+            "expected a fresh read-only log"
+        );
+        let origin = self.tree.focus();
+        let log =
+            self.present_plugin_document(package, workspace, spec, Action::HorizontalSplit)?;
+        self.focus(origin);
+        Ok(log)
+    }
+
     pub(super) fn open_plugin_document(
         &mut self,
         package: &str,
         workspace: PathBuf,
         spec: plugins::DocumentSpec,
     ) -> anyhow::Result<()> {
+        self.present_plugin_document(package, workspace, spec, Action::Replace)?;
+        Ok(())
+    }
+
+    fn present_plugin_document(
+        &mut self,
+        package: &str,
+        workspace: PathBuf,
+        spec: plugins::DocumentSpec,
+        action: Action,
+    ) -> anyhow::Result<crate::DocumentId> {
         let identity = PluginDocument {
             workspace,
             title: spec.title,
@@ -74,7 +112,7 @@ impl Editor {
             if crate::current_ref!(self).1.id() != id {
                 self.switch(id, Action::Replace);
             }
-            return Ok(());
+            return Ok(id);
         }
 
         let initial = if spec.read_only {
@@ -85,7 +123,7 @@ impl Editor {
         let mut doc = Document::from(initial, None, self.config.clone(), loader);
         doc.set_plugin_document(identity);
         doc.language = language;
-        self.new_file_from_document(Action::Replace, doc);
+        let id = self.new_file_from_document(action, doc);
         if !spec.read_only && !spec.text.is_empty() {
             // Like stdin, the initial insertion is undoable and counts as unsaved work.
             let (view, doc) = crate::current!(self);
@@ -96,12 +134,36 @@ impl Editor {
             doc.commit_changes();
             view.sync_changes(doc);
         }
-        Ok(())
+        Ok(id)
     }
 }
 
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn logs_keep_focus_and_never_steal_a_draft_key() -> anyhow::Result<()> {
+        let (mut editor, root) = crate::editor::tests::editor("#[a|]#");
+        editor.open_plugin_document("demo", root.path().into(), draft("42", "Draft"))?;
+        let original = editor.tree.focus();
+        let id = crate::current_ref!(editor).1.id();
+        let mut output = draft("42", "start\n");
+        output.read_only = true;
+        assert!(editor
+            .open_plugin_stream("demo", root.path().into(), output.clone())
+            .is_err());
+        output.key = None;
+        let log = editor.open_plugin_stream("demo", root.path().into(), output)?;
+        assert_eq!(editor.tree.focus(), original);
+        let doc = editor.document_mut(log).unwrap();
+        doc.append_plugin_stream("✓".into())?;
+        assert_eq!(doc.text(), "start\n✓");
+        assert!(doc.is_readonly() && !doc.is_modified());
+        assert!(editor.close_document(log, false).is_ok());
+        assert!(editor.document_mut(log).is_none());
+        assert_eq!(editor.document(id).unwrap().text(), "Draft");
+        Ok(())
+    }
+
     fn draft(number: &str, body: &str) -> plugins::DocumentSpec {
         plugins::DocumentSpec {
             kind: Some("pr-description".into()),

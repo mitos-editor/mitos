@@ -566,6 +566,20 @@ Chunks can split a line or a UTF-8 character. Buffer incomplete data before
 decoding it. Return an error from the callback to stop the process. The
 usual trust, timeout and output limits apply.
 
+### Stream a log
+
+Open a log when a command produces output over time. Mitos shows it in
+a read-only split and keeps the original document focused.
+
+```rust,ignore
+let log = ctx.ui().stream(DocumentSpec::new().title("Build log"))?;
+log.append("Starting build…\n")?;
+```
+
+Each run opens a fresh log, so leave the key unset. You can append up to
+2,048 chunks, with a total of 512 KiB including the initial text. Closing
+the log stops updates to it. If the command fails, the log stays available.
+
 ## WebAssembly reference
 
 If you're using another language, generate bindings from the
