@@ -19,6 +19,7 @@ wasmtime::component::bindgen!({
         "mitos:plugin/registry.register-command": trappable,
         "mitos:plugin/registry.register-provider": trappable,
         "mitos:plugin/registry.register-hook": trappable,
+        "mitos:plugin/registry.register-timer": trappable,
     },
 });
 
@@ -99,6 +100,17 @@ impl catalog_bindings::Host for PluginState {
     fn register_command(&mut self, spec: catalog_bindings::Command) -> wasmtime::Result<()> {
         self.registering()?
             .register(spec)
+            .map_err(|error| wasmtime::format_err!("{error:#}"))
+    }
+
+    fn register_timer(
+        &mut self,
+        name: String,
+        interval_ms: u32,
+        handler: u32,
+    ) -> wasmtime::Result<()> {
+        self.registering()?
+            .register_timer(name, interval_ms, handler)
             .map_err(|error| wasmtime::format_err!("{error:#}"))
     }
 
@@ -512,8 +524,9 @@ impl Runtime {
         handler: u32,
         value: &str,
         context: ExecutionContext,
+        callback: Callback,
     ) -> wasmtime::Result<Result<CommandOutput, String>> {
-        let (result, execution) = self.invoke(context, Callback::Command, |plugin, store| {
+        let (result, execution) = self.invoke(context, callback, |plugin, store| {
             plugin
                 .mitos_plugin_callbacks()
                 .call_respond(store, handler, value)

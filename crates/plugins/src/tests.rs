@@ -1210,6 +1210,23 @@ fn language_providers_run_independently_and_expire_on_reload() -> anyhow::Result
 }
 
 #[test]
+fn timer_registrations_bound_frequency_and_count() -> anyhow::Result<()> {
+    let mut registry = crate::registrations::Registrations::default();
+    assert!(registry.register_timer("fast".into(), 999, 0).is_err());
+    assert!(registry
+        .register_timer("slow".into(), 86_400_001, 0)
+        .is_err());
+    for id in 0..8 {
+        registry.register_timer(format!("tick-{id}"), 1000, id)?;
+    }
+    assert!(registry.register_timer("extra".into(), 1000, 9).is_err());
+    let mut timer = super::context::Execution::new(context("abc"), Callback::Timer);
+    assert!(timer.message("inactive".into()).is_err());
+    timer.set_statusline("ready".into())?;
+    Ok(())
+}
+
+#[test]
 fn queries_stay_read_only_even_with_a_selection() {
     let mut query = super::context::Execution::new(context("abc"), Callback::Query);
     assert!(query.check_write().is_err());

@@ -90,6 +90,33 @@ impl Registrations {
         Ok(())
     }
 
+    pub fn register_timer(&mut self, name: String, interval_ms: u32, handler: u32) -> Result<()> {
+        ensure!(
+            (1000..=86_400_000).contains(&interval_ms),
+            "timer interval must be between one second and one day"
+        );
+        ensure!(
+            self.hooks
+                .values()
+                .filter(|hook| hook.interval().is_some())
+                .count()
+                < 8,
+            "too many plugin timers"
+        );
+        self.subscribe(
+            name,
+            Hook {
+                timer: Some((
+                    std::time::Duration::from_millis(interval_ms.into()),
+                    handler,
+                )),
+                events: Vec::new(),
+                language: None,
+                files: None,
+            },
+        )
+    }
+
     pub fn register_hook(&mut self, spec: bindings::Hook) -> Result<()> {
         ensure!(
             spec.files.is_some() == spec.events.contains(&PluginEvent::FilesChanged),
@@ -109,6 +136,7 @@ impl Registrations {
             })
             .transpose()?;
         let hook = Hook {
+            timer: None,
             files,
             language: spec.language,
             events: spec.events,
@@ -277,7 +305,7 @@ fn validate_hook(name: &str, hook: &Hook) -> Result<()> {
         );
     }
     ensure!(
-        (1..=12).contains(&hook.events.len()),
+        hook.interval().is_some() || (1..=12).contains(&hook.events.len()),
         "'{name}' must subscribe to an event"
     );
     ensure!(

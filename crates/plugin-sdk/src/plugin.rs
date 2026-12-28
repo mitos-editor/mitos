@@ -20,6 +20,7 @@ pub struct Plugin {
     responses: Vec<crate::ui::Respond>,
     commands: Vec<(Command, CommandHandler)>,
     hooks: Vec<(Hook, HookHandler)>,
+    timers: Vec<(String, u32, crate::Response)>,
     completers: BTreeMap<String, crate::command::Suggest>,
     pickers: BTreeMap<String, PickerCallbacks>,
 }
@@ -119,6 +120,19 @@ impl Plugin {
             }),
         ));
         &mut self.hooks.last_mut().unwrap().0
+    }
+
+    /// Run a workspace callback periodically. Busy timers skip missed ticks.
+    /// Use a unique name and an interval between one second and one day.
+    pub fn every(
+        &mut self,
+        name: &str,
+        interval: std::time::Duration,
+        mut tick: impl FnMut(&WorkspaceContext) -> Result + 'static,
+    ) {
+        let handler = self.response(move |_, _| tick(&WorkspaceContext));
+        let millis = interval.as_millis().try_into().unwrap_or(u32::MAX);
+        self.timers.push((name.into(), millis, handler));
     }
 
     /// Register a named callback for workspace activation and execution trust changes.
@@ -272,6 +286,10 @@ impl Plugin {
             registry::register_command(&command.spec);
         }
 
+        for (name, interval, handler) in &self.timers {
+            registry::register_timer(name, *interval, handler.0);
+        }
+
         self.assign_hook_names();
         for (hook, _) in &self.hooks {
             registry::register_hook(&hook.0);
@@ -286,6 +304,7 @@ impl Plugin {
                 std::iter::once(&command.spec.name).chain(&command.spec.aliases)
             })
             .chain(self.hooks.iter().map(|(hook, _)| &hook.0.name))
+            .chain(self.timers.iter().map(|(name, _, _)| name))
             .cloned()
             .collect::<std::collections::BTreeSet<_>>();
         let mut names = (0..)

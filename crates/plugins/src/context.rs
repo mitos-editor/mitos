@@ -75,6 +75,7 @@ impl ExecutionContext {
 /// The host enforces the same permissions for Rust and direct WIT callers.
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Callback {
+    Timer,
     Command,
     Hook(PluginEvent),
     Picker,
@@ -442,7 +443,10 @@ impl Execution {
 
     pub fn set_statusline(&mut self, text: String) -> Result<()> {
         ensure!(
-            matches!(self.callback, Callback::Command | Callback::Hook(_)),
+            matches!(
+                self.callback,
+                Callback::Command | Callback::Hook(_) | Callback::Timer
+            ),
             "only commands and hooks can set a status line label"
         );
         ensure!(
@@ -524,7 +528,10 @@ impl Execution {
 
     pub fn refresh_providers(&mut self) -> Result<()> {
         ensure!(
-            matches!(self.callback, Callback::Command | Callback::Hook(_)),
+            matches!(
+                self.callback,
+                Callback::Command | Callback::Hook(_) | Callback::Timer
+            ),
             "only commands and hooks can refresh providers"
         );
         self.output.refresh_providers = true;
@@ -612,6 +619,7 @@ impl Execution {
             !matches!(
                 self.callback,
                 Callback::Query
+                    | Callback::Timer
                     | Callback::Hook(
                         PluginEvent::DocumentClose
                             | PluginEvent::ConfigChange

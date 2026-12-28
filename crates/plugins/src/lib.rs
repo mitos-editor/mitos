@@ -121,12 +121,17 @@ impl Command {
 /// The subscriptions for a hook named in [`Hooks`].
 #[derive(Clone)]
 pub struct Hook {
+    timer: Option<(std::time::Duration, u32)>,
     pub files: Option<globset::GlobMatcher>,
     pub events: Vec<PluginEvent>,
     pub language: Option<String>,
 }
 
 impl Hook {
+    pub fn interval(&self) -> Option<std::time::Duration> {
+        self.timer.map(|(interval, _)| interval)
+    }
+
     pub fn matches_language(&self, language: Option<&str>) -> bool {
         self.language.is_none() || self.language.as_deref() == language
     }
@@ -215,9 +220,14 @@ pub enum DiagnosticUpdate {
     },
 }
 
+enum Response {
+    Command(u32, String),
+    Timer(u32),
+}
+
 /// A callback bound to a package instance with its worker slots reserved.
 pub struct Invocation {
-    response: Option<(u32, String)>,
+    response: Option<Response>,
     package: Arc<Package>,
     name: String,
     args: Vec<String>,
@@ -429,7 +439,18 @@ impl Plugins {
         ensure!(self.commands.contains_key(name), "unknown plugin command");
         ensure!(value.len() <= MAX_TEXT_BYTES, "prompt answer too long");
         let mut call = self.prepare_invocation(name, Vec::new(), CommandOptions::EMPTY, None)?;
-        call.response = Some((handler, value));
+        call.response = Some(Response::Command(handler, value));
+        Ok(call)
+    }
+
+    pub fn prepare_timer(&self, name: &str) -> Result<Invocation> {
+        let (_, handler) = self
+            .hooks
+            .get(name)
+            .and_then(|hook| hook.timer)
+            .context("unknown plugin timer")?;
+        let mut call = self.prepare_invocation(name, Vec::new(), CommandOptions::EMPTY, None)?;
+        call.response = Some(Response::Timer(handler));
         Ok(call)
     }
 
@@ -521,11 +542,14 @@ impl Plugins {
 impl Invocation {
     /// Run the callback on a blocking worker.
     pub fn run(self, context: ExecutionContext) -> Completion {
-        let output = self.package.call(|runtime| {
-            if let Some((handler, value)) = &self.response {
-                return runtime.respond(*handler, value, context);
+        let output = self.package.call(|runtime| match &self.response {
+            Some(Response::Command(handler, value)) => {
+                runtime.respond(*handler, value, context, context::Callback::Command)
             }
-            runtime.execute(&self.name, &self.args, &self.options, self.event, context)
+            Some(Response::Timer(handler)) => {
+                runtime.respond(*handler, "", context, context::Callback::Timer)
+            }
+            None => runtime.execute(&self.name, &self.args, &self.options, self.event, context),
         });
         self.complete(output)
     }

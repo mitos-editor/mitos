@@ -1722,6 +1722,43 @@ labels = "asdfghjkl"
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn wasm_timer_runs_in_the_workspace_and_stops_on_reload() -> anyhow::Result<()> {
+    let packages = tempfile::tempdir()?;
+    install_plugin(
+        packages.path(),
+        "clock",
+        include_bytes!("../../../plugins/tests/fixtures/timers.wasm"),
+    )?;
+    let mut app = AppBuilder::new().build()?;
+    load_plugins(&mut app, packages.path()).await?;
+    let status = |app: &term::application::TestApplication| {
+        app.editor
+            .plugin_statusline(app.editor.workspace().root())
+            .any(|s| s == "tick")
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(8), async {
+        while !status(&app) {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            run_event_loop_until_idle(&mut app).await;
+        }
+    })
+    .await?;
+    let replacement = tempfile::tempdir()?;
+    install_text_tools(replacement.path(), "clock")?;
+    let package = app
+        .editor
+        .plugin_package_loader()?
+        .installed(replacement.path(), "clock")?;
+    app.editor.set_plugin_package(package);
+    assert!(app.editor.plugin_commands().contains_key("clock.wrap"));
+    assert!(!status(&app));
+    tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+    run_event_loop_until_idle(&mut app).await;
+    assert!(!status(&app));
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn wasm_workspace_hook_starts_a_process_after_trust() -> anyhow::Result<()> {
     use view::features::workspace_trust::{apply_decision, TrustDecision};
 

@@ -255,21 +255,27 @@ impl Editor {
         &mut self,
         name: String,
         document: Option<DocumentId>,
-        event: PluginEvent,
+        event: Option<PluginEvent>,
     ) -> Result<PluginTask> {
-        let invocation = self.plugins.registry.prepare_hook(&name, event)?;
+        let invocation = match event {
+            Some(event) => self.plugins.registry.prepare_hook(&name, event)?,
+            None => self.plugins.registry.prepare_timer(&name)?,
+        };
         if let Some(document) = document {
             let focus = self
                 .tree
                 .try_get(self.tree.focus())
                 .filter(|v| {
                     v.document_id() == document
-                        && !matches!(event, PluginEvent::DocumentOpen | PluginEvent::PostSave)
+                        && !matches!(
+                            event,
+                            Some(PluginEvent::DocumentOpen | PluginEvent::PostSave)
+                        )
                 })
                 .map(|v| v.id);
             let mut task = self.prepare_plugin_task(name, invocation, document, focus)?;
             // Document-wide results remain valid when the cursor moves.
-            if event == PluginEvent::DocumentChange {
+            if event == Some(PluginEvent::DocumentChange) {
                 task.command = None;
             }
             Ok(task)
@@ -277,7 +283,7 @@ impl Editor {
             Ok(PluginTask {
                 target: {
                     let mut target = self.prepare_plugin_tool_target(name, None);
-                    if event == PluginEvent::WorkspaceOpen {
+                    if event == Some(PluginEvent::WorkspaceOpen) {
                         target.directory = Some(target.workspace.clone());
                     }
                     target

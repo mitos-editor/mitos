@@ -310,6 +310,23 @@ editor.on_files_changed("manifest", "**/Cargo.toml", |ctx| {
 });
 ```
 
+### Refresh on a timer
+
+Prefer an editor event when one fits. For periodic work, give the timer
+a unique name and an interval. This example asks Mitos to refresh the
+plugin's providers once a minute.
+
+```rust,ignore
+editor.every("refresh", std::time::Duration::from_secs(60), |ctx| {
+    ctx.refresh_providers()
+});
+```
+
+Timers run in the current workspace and restart on workspace changes
+or plugin reload. They have no active document and cannot run programs.
+Mitos combines pending ticks when a plugin is busy. A plugin can register
+up to eight timers with intervals from one second to one day.
+
 ## Show progress and status
 
 While a job runs, call `ctx.process().progress_count("Tests", done, Some(total))?`.

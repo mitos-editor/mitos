@@ -91,6 +91,7 @@ const MAX_PENDING_EVENTS: usize = 32;
 /// Keep the newest pending event per hook, event kind, and target.
 #[derive(Default)]
 pub(super) struct PendingEvents {
+    timers: std::collections::BTreeMap<String, event::TaskController>,
     focused: Option<DocumentId>,
     active: bool,
     queue: VecDeque<Pending>,
@@ -131,7 +132,7 @@ struct Pending {
     origin: Origin,
     name: String,
     hook: Arc<Hook>,
-    event: PluginEvent,
+    event: Option<PluginEvent>,
 }
 
 impl PendingEvents {
@@ -140,6 +141,7 @@ impl PendingEvents {
     }
 
     pub(super) fn clear(&mut self, package: Option<&str>) {
+        super::clear_registrations(&mut self.timers, package);
         self.queue.retain(|pending| {
             package.is_some_and(|id| !plugins::belongs_to_package(&pending.name, id))
         });
@@ -147,6 +149,7 @@ impl PendingEvents {
 
     /// Invalidate queued and in-flight workspace hooks by replacing their shared identity.
     pub(super) fn reset_workspace(&mut self) {
+        self.timers.clear();
         self.workspace = Arc::default();
         self.queue
             .retain(|pending| pending.origin.document().is_some());
@@ -234,7 +237,7 @@ impl Editor {
                 ),
                 name: name.clone(),
                 hook: hook.clone(),
-                event: PluginEvent::DocumentClose,
+                event: Some(PluginEvent::DocumentClose),
             });
         }
     }
@@ -301,7 +304,7 @@ impl Editor {
                 },
                 name: name.clone(),
                 hook: hook.clone(),
-                event,
+                event: Some(event),
             });
         }
     }
@@ -309,6 +312,43 @@ impl Editor {
     /// Queue workspace-open hooks for the selected package or all live packages.
     pub(super) fn queue_workspace_plugin_hooks(&mut self, package: Option<&str>) {
         self.queue_workspace_event(PluginEvent::WorkspaceOpen, package, None);
+        let hooks = self.plugin_hooks().clone();
+        for (name, hook) in hooks.iter() {
+            if let Some(interval) = hook.interval()
+                && package.is_none_or(|id| plugins::belongs_to_package(name, id))
+            {
+                self.start_plugin_timer(name.clone(), hook.clone(), interval);
+            }
+        }
+    }
+
+    fn start_plugin_timer(&mut self, name: String, hook: Arc<Hook>, interval: std::time::Duration) {
+        let events = &mut self.plugins.events;
+        let cancel = events.timers.entry(name.clone()).or_default().restart();
+        let workspace = events.workspace.clone();
+        let callbacks = self.callback_sender().clone();
+        tokio::spawn(async move {
+            let ticks = async {
+                loop {
+                    tokio::time::sleep(interval).await;
+                    let pending = Pending {
+                        origin: Origin::Workspace(workspace.clone(), None),
+                        name: name.clone(),
+                        hook: hook.clone(),
+                        event: None,
+                    };
+                    callbacks
+                        .send(move |editor| {
+                            if pending.is_current(editor) {
+                                editor.plugins.events.push(pending);
+                            }
+                            CallbackOutcome::None
+                        })
+                        .await;
+                }
+            };
+            event::cancelable_future(ticks, cancel).await;
+        });
     }
 
     /// Reuse native watch filters and coalesce each batch by subscription.
@@ -338,7 +378,7 @@ impl Editor {
                     origin: Origin::Workspace(self.plugins.events.workspace.clone(), None),
                     name: name.clone(),
                     hook: hook.clone(),
-                    event: PluginEvent::FilesChanged,
+                    event: Some(PluginEvent::FilesChanged),
                 });
             }
         }
@@ -359,7 +399,7 @@ impl Editor {
                 origin: Origin::Workspace(self.plugins.events.workspace.clone(), previous.clone()),
                 name: name.clone(),
                 hook: hook.clone(),
-                event,
+                event: Some(event),
             });
         }
     }

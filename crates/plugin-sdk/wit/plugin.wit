@@ -63,6 +63,9 @@ interface registry {
     }
 
     register-hook: func(spec: hook);
+    /// Run a private response handler periodically in the active workspace.
+    /// The interval is one second to one day. Up to eight timers per plugin.
+    register-timer: func(name: string, interval-ms: u32, handler: u32);
 }
 
 /// Read the current document, edit text, or report problems. Mitos applies edits only

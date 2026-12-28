@@ -67,6 +67,24 @@ See [`registry.hook`](#registryhook).
 <details class="plugin-api-entry">
 <summary>
 
+### `registry.register-timer` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Run a private response handler periodically in the active workspace.
+The interval is one second to one day. Up to eight timers per plugin.
+
+```wit
+register-timer: func(name: string, interval-ms: u32, handler: u32);
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `registry.completion` {.plugin-api-symbol}
 
 </summary>
