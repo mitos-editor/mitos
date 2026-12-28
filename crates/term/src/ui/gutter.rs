@@ -185,7 +185,7 @@ fn diff<'doc>(
             Some(styles[side as usize])
         });
     }
-    if let Some(diff_handle) = doc.source().diff_handle() {
+    if let Some(diff_handle) = doc.live_source().and_then(view::Document::diff_handle) {
         let hunks = diff_handle.load();
         let mut hunk_i = 0;
         let mut hunk = hunks.nth_hunk(hunk_i);
@@ -349,8 +349,9 @@ fn breakpoints<'doc>(
     let info = theme.get("info");
     let breakpoint_style = theme.get("ui.debug.breakpoint");
 
-    let breakpoints = editor
-        .debugger_source(doc.source().id())
+    let breakpoints = doc
+        .live_source()
+        .and_then(|live| editor.debugger_source(live.id()))
         .map(|source| editor.debugger_breakpoint_locations(&source))
         .unwrap_or_default();
 
@@ -392,8 +393,8 @@ fn execution_pause_indicator<'doc>(
     is_focused: bool,
 ) -> GutterFn<'doc> {
     let style = theme.get("ui.debug.active");
-    let frame_line = editor
-        .debugger_frame_in_document(doc.source())
+    let frame_line = doc
+        .debugger_frame(editor)
         .and_then(|frame| view::debugger::source::line_index(frame.line));
 
     Box::new(
@@ -420,7 +421,7 @@ fn diagnostics_or_breakpoints<'doc>(
     let mut breakpoints = breakpoints(editor, doc, view, theme, is_focused);
     let mut execution_pause_indicator = execution_pause_indicator(editor, doc, theme, is_focused);
     let mut lenses = code_lens(editor, doc, theme);
-    let markers = doc.is_live().then(|| doc.source());
+    let markers = doc.live_source();
 
     Box::new(move |line, selected, first_visual_line: bool, out| {
         execution_pause_indicator(line, selected, first_visual_line, out)
