@@ -8,11 +8,14 @@ use crate::{read_bounded, valid_identifier};
 
 const MAX_LANGUAGE_CONFIG_BYTES: u64 = 256 * 1024;
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Default, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Contributions {
+    /// Load themes from the package's themes directory.
     #[serde(default)]
     pub themes: bool,
+    /// Load language definitions from the package's languages.toml.
     #[serde(default)]
     pub languages: bool,
 }

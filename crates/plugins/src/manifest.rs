@@ -13,14 +13,41 @@ use crate::{assets::Contributions, read_bounded, valid_identifier, Assets};
 const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
 const MANIFEST_VERSION: u32 = 1;
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
 struct Manifest {
-    // Early packages used api-version for the manifest format.
+    /// Version of the package manifest format.
+    #[cfg_attr(feature = "json-schema", schemars(extend("const" = MANIFEST_VERSION)))]
     #[serde(alias = "api-version")]
     manifest_version: u32,
     #[serde(default)]
     contributes: Contributions,
+}
+
+/// JSON Schema for plugin.toml, including the legacy spelling of manifest-version.
+#[cfg(feature = "json-schema")]
+pub fn manifest_schema() -> schemars::Schema {
+    let mut schema = schemars::schema_for!(Manifest);
+    let properties = schema.get_mut("properties").expect("manifest properties");
+    let mut legacy = properties["manifest-version"].clone();
+    legacy["deprecated"] = true.into();
+    properties["api-version"] = legacy;
+    // Serde accepts either spelling, but rejects duplicate fields.
+    if let Some(required) = schema
+        .get_mut("required")
+        .and_then(serde_json::Value::as_array_mut)
+    {
+        required.retain(|field| field != "manifest-version");
+    }
+    schema.insert(
+        "oneOf".into(),
+        serde_json::json!([
+            { "required": ["manifest-version"] },
+            { "required": ["api-version"] }
+        ]),
+    );
+    schema
 }
 
 pub(super) struct PackageManifest {

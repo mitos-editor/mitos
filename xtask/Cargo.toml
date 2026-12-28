@@ -39,7 +39,7 @@ toml_edit.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
-plugins = { workspace = true, optional = true }
+plugins = { workspace = true, optional = true, features = ["json-schema"] }
 wit-component = { version = "0.264", optional = true }
 wit-parser = { version = "0.264", optional = true }
 # Source installation must not require system OpenSSL development packages.
