@@ -3,10 +3,13 @@ use std::{
     time::Duration,
 };
 
-use event::AsyncHook;
-use tokio::time::Instant;
+use event::Latest;
 
-use crate::{job, ui::overlay::Overlay};
+use crate::{
+    compositor::{Compositor, Context},
+    job,
+    ui::overlay::Overlay,
+};
 
 use super::{DynQueryCallback, Picker};
 
@@ -24,21 +27,18 @@ pub(super) enum QueryKind {
 
 /// One dynamic source owns its debounce channel, pending intent, and running request.
 pub(super) struct DynamicQuery {
-    handler: tokio::sync::mpsc::Sender<DynamicQueryChange>,
+    handler: Arc<Latest<Option<DynamicQueryChange>>>,
     request: event::TaskController,
     pending: Option<QueryKind>,
 }
 
 impl DynamicQuery {
-    pub fn new(handler: tokio::sync::mpsc::Sender<DynamicQueryChange>, query: Arc<str>) -> Self {
+    pub fn new(handler: Arc<Latest<Option<DynamicQueryChange>>>, query: Arc<str>) -> Self {
         // Treat the initial query as a paste, without invalidating existing injectors.
-        event::send_blocking(
-            &handler,
-            DynamicQueryChange {
-                query,
-                is_paste: true,
-            },
-        );
+        handler.send(Some(DynamicQueryChange {
+            query,
+            is_paste: true,
+        }));
         Self {
             handler,
             request: event::TaskController::new(),
@@ -52,6 +52,7 @@ impl DynamicQuery {
 
     pub fn suspend(&mut self) {
         self.pending = None;
+        self.handler.send(None);
         self.request.cancel();
     }
 
@@ -65,8 +66,11 @@ impl DynamicQuery {
             self.pending = Some(kind);
             self.request.cancel();
             version.fetch_add(1, atomic::Ordering::Relaxed);
+        } else if self.pending.is_none() {
+            // Secondary filters alone never restart a running provider.
+            return;
         }
-        event::send_blocking(&self.handler, change);
+        self.handler.send(Some(change));
     }
 }
 
@@ -78,8 +82,6 @@ pub(super) struct DynamicQueryHandler<T: 'static + Send + Sync, D: 'static + Sen
     // Defaults to 100ms if not provided via `Picker::with_dynamic_query`. Callers may want to set
     // this higher if the dynamic query is expensive - for example global search.
     debounce: Duration,
-    last_query: Option<(Arc<str>, usize)>,
-    query: Option<Arc<str>>,
 }
 
 impl<T: 'static + Send + Sync, D: 'static + Send + Sync> DynamicQueryHandler<T, D> {
@@ -94,51 +96,31 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> DynamicQueryHandler<T, 
             jobs,
             picker_version,
             debounce: Duration::from_millis(duration_ms.unwrap_or(100)),
-            last_query: None,
-            query: None,
         }
     }
-}
 
-impl<T: 'static + Send + Sync, D: 'static + Send + Sync> AsyncHook for DynamicQueryHandler<T, D> {
-    type Event = DynamicQueryChange;
-
-    fn handle_event(&mut self, change: Self::Event, _timeout: Option<Instant>) -> Option<Instant> {
-        let DynamicQueryChange { query, is_paste } = change;
-        if self
-            .last_query
-            .as_ref()
-            .is_some_and(|(last_query, version)| {
-                query == *last_query
-                    && self.picker_version.load(atomic::Ordering::Relaxed) == *version
-            })
-        {
-            // If the search query reverts to the last one we requested, no need to
-            // make a new request.
-            self.query = None;
-            None
-        } else {
-            self.query = Some(query);
-            if is_paste {
-                self.finish_debounce();
-                None
-            } else {
-                Some(Instant::now() + self.debounce)
+    pub(super) fn spawn(self) -> Arc<Latest<Option<DynamicQueryChange>>> {
+        let handler = Arc::new(self);
+        Latest::spawn(move |change| {
+            let handler = handler.clone();
+            async move {
+                if let Some(change) = change {
+                    handler.queue(change).await;
+                }
             }
-        }
+        })
     }
 
-    fn finish_debounce(&mut self) {
-        let Some(query) = self.query.take() else {
-            return;
-        };
+    async fn queue(&self, change: DynamicQueryChange) {
+        let DynamicQueryChange { query, is_paste } = change;
+        if !is_paste {
+            tokio::time::sleep(self.debounce).await;
+        }
         let callback = self.callback.clone();
         let picker_version = self.picker_version.clone();
-        // Supersede older queued queries and their injectors before publication.
-        let version = picker_version.fetch_add(1, atomic::Ordering::Relaxed) + 1;
-        self.last_query = Some((query.clone(), version));
+        let version = picker_version.load(atomic::Ordering::Relaxed);
 
-        self.jobs.send_blocking(move |compositor, cx| {
+        let publish = move |compositor: &mut Compositor, cx: &mut Context| {
             let editor = &mut *cx.editor;
             let Some(Overlay {
                 content: picker, ..
@@ -152,20 +134,17 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> AsyncHook for DynamicQu
                 return;
             }
             if picker.primary_query() != query {
-                // A query skipped during debounce must remain eligible when the
-                // user returns to it. Preserve any newer queued generation.
-                let _ = picker_version.compare_exchange(
-                    version,
-                    version + 1,
-                    atomic::Ordering::Relaxed,
-                    atomic::Ordering::Relaxed,
-                );
                 return;
             }
             let Some(dynamic_query) = &mut picker.dynamic_query else {
                 return;
             };
-            let refresh = matches!(dynamic_query.pending.take(), Some(QueryKind::Refresh));
+            let Some(kind) = dynamic_query.pending.take() else {
+                return;
+            };
+            // Only invalidate injectors when a live query starts its provider.
+            picker_version.fetch_add(1, atomic::Ordering::Relaxed);
+            let refresh = matches!(kind, QueryKind::Refresh);
             let cancel = dynamic_query.request.restart();
             let injector = if refresh {
                 picker.refresh_injector()
@@ -194,7 +173,8 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> AsyncHook for DynamicQu
                 // NOTE: the Drop implementation of Injector will request a redraw when the
                 // injector falls out of scope here so the count can show the final total.
             });
-        })
+        };
+        self.jobs.send(publish).await;
     }
 }
 
