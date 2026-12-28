@@ -1482,6 +1482,81 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
         })
     }
 
+    fn populate_quicklist(&mut self, ctx: &mut Context) {
+        // Pickers can provide explicit quicklist entries when they have
+        // more precise jump data. Everything else falls back to preview
+        // locations, which are still usually just path + line span.
+        if let Some(callback) = &self.quicklist_batch_fn {
+            let snapshot = self.results.matcher.snapshot();
+            callback(
+                ctx,
+                snapshot
+                    .matched_items(0..snapshot.matched_item_count())
+                    .map(|item| item.data)
+                    .collect(),
+                self.quicklist_task.restart(),
+            );
+            return;
+        }
+        let entries = self.quicklist_entries(ctx.editor);
+        let count = entries.len();
+        ctx.editor.replace_quicklist(entries);
+        if count == 0 {
+            ctx.editor
+                .set_status("No quicklist entries available for this picker");
+        } else {
+            ctx.editor
+                .set_status(format!("Quicklist populated with {count} entries"));
+        }
+    }
+
+    /// A custom preview can also take over regular accept actions for some rows.
+    fn handle_preview_action(
+        &mut self,
+        action: PickerAction,
+        ctx: &mut Context,
+    ) -> Option<EventResult> {
+        let preview = self.custom_preview.as_mut()?;
+        let item = self
+            .results
+            .matcher
+            .snapshot()
+            .get_matched_item(self.results.cursor)
+            .map(|item| item.data);
+        let preview_action = match action {
+            PickerAction::PreviewScrollUp if self.preview_area.is_some() => PreviewAction::ScrollUp,
+            PickerAction::PreviewScrollDown if self.preview_area.is_some() => {
+                PreviewAction::ScrollDown
+            }
+            PickerAction::PreviewPrevious => PreviewAction::Previous,
+            PickerAction::PreviewNext => PreviewAction::Next,
+            PickerAction::OpenPreview => PreviewAction::Open(self.default_action),
+            PickerAction::Accept
+            | PickerAction::AcceptKeepOpen
+            | PickerAction::AcceptHorizontalSplit
+            | PickerAction::AcceptVerticalSplit
+                if preview.open_on_accept(item?) =>
+            {
+                let open = match action {
+                    PickerAction::AcceptHorizontalSplit => Action::HorizontalSplit,
+                    PickerAction::AcceptVerticalSplit => Action::VerticalSplit,
+                    _ => self.default_action,
+                };
+                PreviewAction::Open(open)
+            }
+            _ => return None,
+        };
+        let result = preview.action(item, preview_action, ctx);
+        if matches!(preview_action, PreviewAction::Open(_))
+            && action != PickerAction::AcceptKeepOpen
+            && preview.close_on_open()
+            && let EventResult::Consumed(callback) = result
+        {
+            return Some(EventResult::Consumed(Some(self.close_callback(callback))));
+        }
+        Some(result)
+    }
+
     fn execute_actions(&mut self, actions: &[PickerAction], ctx: &mut Context) -> EventResult {
         self.execute_actions_with_steps(actions, 1, ctx)
     }
@@ -1546,43 +1621,8 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
             {
                 return EventResult::Consumed(None);
             }
-            if matches!(
-                action,
-                PickerAction::Accept
-                    | PickerAction::AcceptKeepOpen
-                    | PickerAction::AcceptHorizontalSplit
-                    | PickerAction::AcceptVerticalSplit
-            ) {
-                let opens_preview = self
-                    .custom_preview
-                    .as_ref()
-                    .zip(self.selection())
-                    .is_some_and(|(preview, item)| preview.open_on_accept(item));
-                if opens_preview {
-                    let item = self
-                        .results
-                        .matcher
-                        .snapshot()
-                        .get_matched_item(self.results.cursor)
-                        .map(|item| item.data);
-                    let open = match action {
-                        PickerAction::AcceptHorizontalSplit => Action::HorizontalSplit,
-                        PickerAction::AcceptVerticalSplit => Action::VerticalSplit,
-                        _ => self.default_action,
-                    };
-                    let result = self.custom_preview.as_mut().unwrap().action(
-                        item,
-                        PreviewAction::Open(open),
-                        ctx,
-                    );
-                    if self.custom_preview.as_ref().unwrap().close_on_open()
-                        && action != PickerAction::AcceptKeepOpen
-                        && let EventResult::Consumed(callback) = result
-                    {
-                        return close_fn(self, callback);
-                    }
-                    return result;
-                }
+            if let Some(result) = self.handle_preview_action(action, ctx) {
+                return result;
             }
             match action {
                 PickerAction::MoveUp => {
@@ -1617,33 +1657,7 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
                     }
                     return close_fn(self, None);
                 }
-                PickerAction::PopulateQuicklist => {
-                    // Pickers can provide explicit quicklist entries when they have
-                    // more precise jump data. Everything else falls back to preview
-                    // locations, which are still usually just path + line span.
-                    if let Some(callback) = &self.quicklist_batch_fn {
-                        let snapshot = self.results.matcher.snapshot();
-                        callback(
-                            ctx,
-                            snapshot
-                                .matched_items(0..snapshot.matched_item_count())
-                                .map(|item| item.data)
-                                .collect(),
-                            self.quicklist_task.restart(),
-                        );
-                        continue;
-                    }
-                    let entries = self.quicklist_entries(ctx.editor);
-                    let count = entries.len();
-                    ctx.editor.replace_quicklist(entries);
-                    if count == 0 {
-                        ctx.editor
-                            .set_status("No quicklist entries available for this picker");
-                    } else {
-                        ctx.editor
-                            .set_status(format!("Quicklist populated with {count} entries"));
-                    }
-                }
+                PickerAction::PopulateQuicklist => self.populate_quicklist(ctx),
                 PickerAction::OpenAll if self.supports_open_all() => return self.open_all(ctx),
                 PickerAction::OpenAll => {}
                 PickerAction::AcceptKeepOpen => {
@@ -1741,47 +1755,17 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
                         PickerClose::KeepOpen(None) => {}
                     }
                 }
-                PickerAction::PreviewScrollUp
-                | PickerAction::PreviewScrollDown
-                | PickerAction::PreviewPrevious
-                | PickerAction::PreviewNext
-                | PickerAction::OpenPreview => {
-                    if self.preview_area.is_none()
-                        && matches!(
-                            action,
-                            PickerAction::PreviewScrollUp | PickerAction::PreviewScrollDown
-                        )
-                    {
-                        continue;
-                    }
-                    if let Some(preview) = &mut self.custom_preview {
-                        let action = match action {
-                            PickerAction::PreviewScrollUp => PreviewAction::ScrollUp,
-                            PickerAction::PreviewScrollDown => PreviewAction::ScrollDown,
-                            PickerAction::PreviewPrevious => PreviewAction::Previous,
-                            PickerAction::PreviewNext => PreviewAction::Next,
-                            _ => PreviewAction::Open(self.default_action),
-                        };
-                        let item = self
-                            .results
-                            .matcher
-                            .snapshot()
-                            .get_matched_item(self.results.cursor)
-                            .map(|item| item.data);
-                        let result = preview.action(item, action, ctx);
-                        let close =
-                            preview.close_on_open() && matches!(action, PreviewAction::Open(_));
-                        if close && let EventResult::Consumed(callback) = result {
-                            return close_fn(self, callback);
-                        }
-                        return result;
-                    }
-                    match action {
-                        PickerAction::PreviewScrollUp => self.preview_scroll.scroll.scroll(false),
-                        PickerAction::PreviewScrollDown => self.preview_scroll.scroll.scroll(true),
-                        _ => {}
+                // Custom previews have already handled their actions above.
+                PickerAction::PreviewScrollUp | PickerAction::PreviewScrollDown => {
+                    if self.preview_area.is_some() {
+                        self.preview_scroll
+                            .scroll
+                            .scroll(action == PickerAction::PreviewScrollDown);
                     }
                 }
+                PickerAction::PreviewPrevious
+                | PickerAction::PreviewNext
+                | PickerAction::OpenPreview => {}
                 PickerAction::TogglePreview => {
                     self.toggle_preview();
                 }
