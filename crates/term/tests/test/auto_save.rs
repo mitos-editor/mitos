@@ -120,3 +120,23 @@ async fn closed_documents_reject_old_work_and_drop_releases_callbacks() -> anyho
     );
     Ok(())
 }
+
+#[tokio::test(start_paused = true)]
+async fn leaving_insert_after_a_new_edit_preserves_the_full_delay() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut f = Fixture::new(dir.path())?;
+    f.app.editor.set_mode(Mode::Insert);
+    f.edit("deferred\n");
+    f.next().await?(&mut f.app.editor);
+    assert_eq!(f.disk(), "before\n");
+
+    f.edit("newer\n");
+    let edited = tokio::time::Instant::now();
+    f.app.editor.set_mode(Mode::Normal);
+    let save = f.next().await?;
+    assert!(edited.elapsed() >= Duration::from_millis(10));
+    save(&mut f.app.editor);
+    f.app.editor.flush_writes().await?;
+    assert_eq!(f.disk(), "newer\n");
+    Ok(())
+}
