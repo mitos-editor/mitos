@@ -1338,19 +1338,6 @@ fn pretty_print_tree_impl<W: fmt::Write>(
     Ok(())
 }
 
-/// Finds the child of `node` which contains the given byte range.
-pub fn child_for_byte_range<'a>(node: &Node<'a>, range: ops::Range<u32>) -> Option<Node<'a>> {
-    for child in node.children() {
-        let child_range = child.byte_range();
-
-        if range.start >= child_range.start && range.end <= child_range.end {
-            return Some(child);
-        }
-    }
-
-    None
-}
-
 #[derive(Debug)]
 pub struct RainbowQuery {
     query: Query,
