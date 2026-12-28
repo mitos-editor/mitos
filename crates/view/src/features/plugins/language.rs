@@ -32,6 +32,21 @@ impl Languages {
 }
 
 impl Document {
+    pub(crate) fn plugin_code_actions(&self, cursor: usize) -> impl Iterator<Item = (&str, &str)> {
+        self.plugin_features
+            .providers
+            .values()
+            .filter_map(|items| match items {
+                DocumentFeatures::CodeActions(actions) => Some(actions),
+                _ => None,
+            })
+            .flatten()
+            .filter(move |action| {
+                (action.span.start as usize..action.span.end as usize).contains(&cursor)
+            })
+            .map(|action| (action.command.as_str(), action.title.as_str()))
+    }
+
     pub fn plugin_symbol_revision(&self) -> u64 {
         self.plugin_features.symbol_revision
     }
@@ -204,6 +219,7 @@ impl Editor {
                         | Kind::TextObjects
                         | Kind::CodeLenses
                         | Kind::Symbols(_)
+                        | Kind::CodeActions(_)
                         | Kind::Highlights(_)
                 )
             },

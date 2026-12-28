@@ -19,6 +19,7 @@ pub enum ProviderKind {
     TextObjects,
     CodeLenses,
     Symbols(u32),
+    CodeActions(u32),
     Highlights(u32),
 }
 
@@ -38,7 +39,7 @@ impl From<RegisteredKind> for ProviderKind {
 impl ProviderKind {
     pub(super) fn query_handler(self) -> Option<u32> {
         match self {
-            Self::Highlights(id) | Self::Symbols(id) => Some(id),
+            Self::Highlights(id) | Self::CodeActions(id) | Self::Symbols(id) => Some(id),
             _ => None,
         }
     }
@@ -47,6 +48,7 @@ impl ProviderKind {
         matches!(
             (self, features),
             (Self::Symbols(_), DocumentFeatures::Symbols(_))
+                | (Self::CodeActions(_), DocumentFeatures::CodeActions(_))
                 | (Self::Highlights(_), DocumentFeatures::Highlights(_))
         )
     }
@@ -68,6 +70,7 @@ impl std::fmt::Display for Provider {
             ProviderKind::TextObjects => "Text objects",
             ProviderKind::CodeLenses => "Code lenses",
             ProviderKind::Symbols(_) => "Document symbols",
+            ProviderKind::CodeActions(_) => "Code actions",
             ProviderKind::Highlights(_) => "Highlights",
         };
         write!(f, "{feature} ({})", self.language)
@@ -76,6 +79,7 @@ impl std::fmt::Display for Provider {
 
 /// Only document-wide features go into the editor's revision cache.
 pub enum DocumentFeatures {
+    CodeActions(Vec<api::CodeAction>),
     Highlights(Vec<crate::Decoration>),
     Symbols(Vec<crate::SyntaxTag>),
     Lenses(Vec<crate::CodeLens>),
@@ -138,17 +142,28 @@ impl ProviderRequest {
             let mut output = self
                 .package
                 .call(|rt| rt.provide(&provider, self.offset, self.context))?;
-            if let ProviderOutput::Document(DocumentFeatures::Lenses(lenses)) = &mut output {
-                for lens in lenses {
-                    lens.command = format!("{}.{}", self.package.id, lens.command);
-                    ensure!(
-                        self.commands
-                            .get(&lens.command)
-                            .is_some_and(|command| command.required.is_empty()),
-                        "code lens requires a registered command without required arguments: {}",
-                        lens.command
-                    );
+            let qualify = |name: &mut String| -> Result<()> {
+                *name = format!("{}.{}", self.package.id, name);
+                ensure!(
+                    self.commands
+                        .get(name)
+                        .is_some_and(|command| command.required.is_empty()),
+                    "expected a registered command without required arguments: {name}"
+                );
+                Ok(())
+            };
+            match &mut output {
+                ProviderOutput::Document(DocumentFeatures::Lenses(lenses)) => {
+                    for lens in lenses {
+                        qualify(&mut lens.command)?;
+                    }
                 }
+                ProviderOutput::Document(DocumentFeatures::CodeActions(actions)) => {
+                    for action in actions {
+                        qualify(&mut action.command)?;
+                    }
+                }
+                _ => {}
             }
             Ok::<_, anyhow::Error>(output)
         })
@@ -159,6 +174,18 @@ impl ProviderRequest {
 }
 
 impl Execution {
+    pub(super) fn code_actions(&mut self, items: Vec<api::CodeAction>) -> Result<()> {
+        ensure!(items.len() <= 512, "too many plugin code actions");
+        let text = self.document_text()?;
+        for action in &items {
+            ensure!(
+                valid_range(text, &action.span) && valid_command(&action.title, &action.command),
+                "invalid plugin code action"
+            );
+        }
+        self.publish_query(DocumentFeatures::CodeActions(items))
+    }
+
     pub(super) fn symbols(&mut self, items: Vec<crate::SyntaxTag>) -> Result<()> {
         ensure!(items.len() <= 1024, "too many plugin symbols");
         let text = self.document_text()?;
@@ -234,11 +261,7 @@ impl Execution {
                 for lens in &items {
                     ensure!(
                         lens.offset as usize <= text.len_chars()
-                            && !lens.title.trim().is_empty()
-                            && lens.title.len() <= 128
-                            && !lens.title.contains(char::is_control)
-                            && lens.command.len() <= 128
-                            && crate::valid_identifier(&lens.command),
+                            && valid_command(&lens.title, &lens.command),
                         "invalid plugin code lens"
                     );
                 }
@@ -283,6 +306,14 @@ impl Execution {
             _ => anyhow::bail!("unexpected provider result"),
         }
     }
+}
+
+fn valid_command(title: &str, command: &str) -> bool {
+    !title.trim().is_empty()
+        && title.len() <= 128
+        && !title.contains(char::is_control)
+        && command.len() <= 128
+        && crate::valid_identifier(command)
 }
 
 fn valid_range(doc: editor_core::RopeSlice<'_>, span: &api::Range) -> bool {

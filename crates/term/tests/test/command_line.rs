@@ -1916,6 +1916,28 @@ async fn wasm_completions_use_the_native_menu_preview_and_acceptance() -> anyhow
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn wasm_code_actions_only_appear_in_matching_ranges() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("guide.md");
+    std::fs::write(&path, "# Hi\n")?;
+    let packages = root.path().join("plugins");
+    install_plugin(
+        &packages,
+        "demo",
+        include_bytes!("../../../plugins/tests/fixtures/providers.wasm"),
+    )?;
+    let mut app = AppBuilder::new().with_file(&path, None).build()?;
+    load_plugins(&mut app, &packages).await?;
+    keys(&mut app, "<space>a").await?;
+    wait_for_plugin_text(&mut app, "Explain this heading").await?;
+    keys(&mut app, "<ret>").await?;
+    wait_for_plugin_text(&mut app, "Explained").await?;
+    keys(&mut app, "l<space>a").await?;
+    assert!(!screen(&app).contains("Explain this heading"));
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn wasm_highlights_follow_the_document_revision() -> anyhow::Result<()> {
     let root = tempfile::tempdir()?;
     let path = root.path().join("guide.md");

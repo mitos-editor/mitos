@@ -84,6 +84,23 @@ register-highlights: func(slot: u32, language: string, handler: u32);
 <details class="plugin-api-entry">
 <summary>
 
+### `registry.register-code-actions` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Register a private response handler for code actions.
+
+```wit
+register-code-actions: func(slot: u32, language: string, handler: u32);
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `registry.register-hook` {.plugin-api-symbol}
 
 </summary>
@@ -377,6 +394,23 @@ publish-highlights: func(items: list<decoration>) -> result<_, string>;
 ```
 
 See [`editor.decoration`](#editordecoration).
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `editor.publish-code-actions` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+```wit
+publish-code-actions: func(items: list<code-action>) -> result<_, string>;
+```
+
+See [`editor.code-action`](#editorcode-action).
 
 </div>
 </details>
@@ -907,6 +941,29 @@ record decoration {
 ```
 
 See [`editor.decoration-kind`](#editordecoration-kind), [`editor.range`](#editorrange).
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `editor.code-action` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Offer a registered command when the primary cursor is inside the range.
+
+```wit
+record code-action {
+  span: range,
+  title: string,
+  command: string,
+}
+```
+
+See [`editor.range`](#editorrange).
 
 </div>
 </details>
