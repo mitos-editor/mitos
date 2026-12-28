@@ -236,7 +236,7 @@ impl editor_bindings::Host for PluginState {
         findings: Vec<editor_bindings::Diagnostic>,
     ) -> Result<(), String> {
         self.executing()?
-            .set_group_diagnostics(group, findings)
+            .set_diagnostics(Some(group), findings)
             .map_err(host_error)
     }
 
@@ -245,7 +245,7 @@ impl editor_bindings::Host for PluginState {
         findings: Vec<editor_bindings::Diagnostic>,
     ) -> Result<(), String> {
         self.executing()?
-            .set_diagnostics(findings)
+            .set_diagnostics(None, findings)
             .map_err(host_error)
     }
 }

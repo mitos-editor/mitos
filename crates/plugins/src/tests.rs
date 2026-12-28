@@ -164,24 +164,28 @@ fn file_diagnostics_keep_the_reporting_tools_directory() -> anyhow::Result<()> {
         stderr: crate::OutputMode::Discard,
     };
     execution.run_process("check".into(), vec![], options(WorkingDirectory::Workspace))?;
-    execution.set_diagnostics(vec![api::Diagnostic {
-        location: api::Location::File(api::FilePosition {
-            file: "main.rs".into(),
-            line: 1,
-            column: None,
-        }),
-        severity: api::Severity::Warning,
-        message: "problem".into(),
-    }])?;
+    execution.set_diagnostics(
+        Some(15),
+        vec![api::Diagnostic {
+            location: api::Location::File(api::FilePosition {
+                file: "main.rs".into(),
+                line: 1,
+                column: None,
+            }),
+            severity: api::Severity::Warning,
+            message: "problem".into(),
+        }],
+    )?;
     execution.run_process("summary".into(), vec![], options(WorkingDirectory::Current))?;
     assert!(matches!(
         execution.finish().document,
-        Some(crate::DocumentEffect::Diagnostics(
-            crate::DiagnosticUpdate::Files {
+        Some(crate::DocumentEffect::Diagnostics {
+            group: Some(15),
+            update: crate::DiagnosticUpdate::Files {
                 directory: WorkingDirectory::Workspace,
                 ..
             }
-        ))
+        })
     ));
     Ok(())
 }
@@ -200,13 +204,19 @@ fn invalid_diagnostic_batch_stages_nothing() -> anyhow::Result<()> {
         severity: Severity::Warning,
         message: message.to_owned(),
     };
+    assert!(execution.set_diagnostics(Some(16), vec![]).is_err());
     assert!(execution
-        .set_diagnostics(vec![finding(1, "valid range"), finding(2, "out of bounds")])
+        .set_diagnostics(
+            Some(1),
+            vec![finding(1, "valid range"), finding(2, "out of bounds")]
+        )
         .is_err());
 
-    execution.set_diagnostics(vec![finding(1, "good batch")])?;
-    let Some(crate::DocumentEffect::Diagnostics(DiagnosticUpdate::Buffer(findings))) =
-        execution.finish().document
+    execution.set_diagnostics(None, vec![finding(1, "good batch")])?;
+    let Some(crate::DocumentEffect::Diagnostics {
+        group: None,
+        update: DiagnosticUpdate::Buffer(findings),
+    }) = execution.finish().document
     else {
         anyhow::bail!("expected a buffer diagnostic batch");
     };
@@ -673,7 +683,7 @@ fn document_effects_exclude_each_other_in_either_order() -> anyhow::Result<()> {
 
     let mut command = Execution::new(context("abc"), Callback::Command);
     command.replace_selections(vec!["ABC".into()])?;
-    assert!(command.set_diagnostics(vec![]).is_err());
+    assert!(command.set_diagnostics(None, vec![]).is_err());
     assert!(command.set_selection(command.selection()?).is_err());
     assert!(command.replace_selections(vec!["[abc]".into()]).is_err());
     command.message("first".into())?;
@@ -683,8 +693,8 @@ fn document_effects_exclude_each_other_in_either_order() -> anyhow::Result<()> {
     assert_eq!(replacements(output), ["ABC"]);
 
     let mut command = Execution::new(context("abc"), Callback::Command);
-    command.set_diagnostics(vec![])?;
-    assert!(command.set_diagnostics(vec![]).is_err());
+    command.set_diagnostics(None, vec![])?;
+    assert!(command.set_diagnostics(None, vec![]).is_err());
     assert!(command.replace_selections(vec!["ABC".into()]).is_err());
     assert!(command
         .edit(vec![api::TextEdit {
@@ -704,7 +714,7 @@ fn document_effects_exclude_each_other_in_either_order() -> anyhow::Result<()> {
         })
     });
     let mut picker = Execution::new(picker, Callback::Picker);
-    assert!(picker.set_diagnostics(vec![]).is_err());
+    assert!(picker.set_diagnostics(None, vec![]).is_err());
     picker.run_process(
         "check".into(),
         vec![],
@@ -716,15 +726,18 @@ fn document_effects_exclude_each_other_in_either_order() -> anyhow::Result<()> {
         },
     )?;
     assert!(picker
-        .set_diagnostics(vec![api::Diagnostic {
-            location: api::Location::File(api::FilePosition {
-                file: "a".into(),
-                line: 1,
-                column: None
-            }),
-            severity: api::Severity::Warning,
-            message: "problem".into(),
-        }])
+        .set_diagnostics(
+            None,
+            vec![api::Diagnostic {
+                location: api::Location::File(api::FilePosition {
+                    file: "a".into(),
+                    line: 1,
+                    column: None
+                }),
+                severity: api::Severity::Warning,
+                message: "problem".into(),
+            }]
+        )
         .is_err());
     Ok(())
 }
@@ -991,7 +1004,7 @@ fn queries_stay_read_only_even_with_a_selection() {
     let mut query = super::context::Execution::new(context("abc"), Callback::Query);
     assert!(query.check_write().is_err());
     assert!(query.set_decorations(0, vec![]).is_err());
-    assert!(query.set_diagnostics(vec![]).is_err());
+    assert!(query.set_diagnostics(None, vec![]).is_err());
     assert!(query.message("status".into()).is_err());
     assert!(query.replace_selections(vec!["def".into()]).is_err());
     assert!(query

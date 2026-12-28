@@ -497,14 +497,11 @@ impl Execution {
         Ok(())
     }
 
-    pub fn set_group_diagnostics(&mut self, group: u8, findings: Vec<Diagnostic>) -> Result<()> {
-        ensure!(group < 16, "diagnostic group must be between 0 and 15");
-        self.set_diagnostics(findings)?;
-        self.output.diagnostic_group = Some(group);
-        Ok(())
-    }
-
-    pub fn set_diagnostics(&mut self, findings: Vec<Diagnostic>) -> Result<()> {
+    pub fn set_diagnostics(&mut self, group: Option<u8>, findings: Vec<Diagnostic>) -> Result<()> {
+        ensure!(
+            group.is_none_or(|id| id < 16),
+            "diagnostic group must be between 0 and 15"
+        );
         let doc = self
             .context
             .document
@@ -560,21 +557,20 @@ impl Execution {
                 "plugin diagnostics exceed their byte limit"
             );
         }
-        self.output.document = Some(DocumentEffect::Diagnostics(
-            match (buffer_findings.is_empty(), file_findings.is_empty()) {
-                (true, true) => DiagnosticUpdate::Clear,
-                (false, true) => DiagnosticUpdate::Buffer(buffer_findings),
-                (true, false) => DiagnosticUpdate::Files {
-                    directory: self
-                        .tool_directory
-                        .context("run a process before reporting file diagnostics")?,
-                    findings: file_findings,
-                },
-                (false, false) => {
-                    anyhow::bail!("use document ranges or file positions in one list")
-                }
+        let update = match (buffer_findings.is_empty(), file_findings.is_empty()) {
+            (true, true) => DiagnosticUpdate::Clear,
+            (false, true) => DiagnosticUpdate::Buffer(buffer_findings),
+            (true, false) => DiagnosticUpdate::Files {
+                directory: self
+                    .tool_directory
+                    .context("run a process before reporting file diagnostics")?,
+                findings: file_findings,
             },
-        ));
+            (false, false) => {
+                anyhow::bail!("use document ranges or file positions in one list")
+            }
+        };
+        self.output.document = Some(DocumentEffect::Diagnostics { group, update });
         Ok(())
     }
 
