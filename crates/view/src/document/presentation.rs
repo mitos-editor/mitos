@@ -376,12 +376,13 @@ impl Document {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::events::DocumentDidChange;
+    use crate::{document::DocumentColorSwatches, events::DocumentDidChange};
     use editor_core::{Rope, Selection};
     use std::sync::{
         atomic::{AtomicUsize, Ordering},
         Arc,
     };
+    use text_layout::text_annotations::InlineAnnotation;
 
     #[tokio::test]
     async fn presentation_maps_annotations_without_publishing_or_canceling_live_work() {
@@ -410,16 +411,27 @@ mod tests {
             });
         inlay_hints
             .type_inlay_hints
-            .push(text_layout::text_annotations::InlineAnnotation::new(
-                1, "hint",
-            ));
+            .push(InlineAnnotation::new(1, "hint"));
         doc.set_inlay_hints(view, inlay_hints);
+        doc.document_colors.set(DocumentColorSwatches {
+            color_swatches: vec![InlineAnnotation::new(1, "■")],
+            color_swatches_padding: vec![InlineAnnotation::new(1, " ")],
+            colors: vec![theme::Theme::rgb_highlight(0, 0, 0)],
+        });
+        let anchors = |shown: PresentedDocument<'_>| {
+            let colors = shown.color_swatches().unwrap();
+            [
+                shown.inlay_hints(view).unwrap().type_inlay_hints[0].char_idx,
+                colors.color_swatches[0].char_idx,
+                colors.color_swatches_padding[0].char_idx,
+            ]
+        };
         let highlights = doc.document_highlight_controller(view).restart();
         let hints = doc.code_action_controller(view).restart();
         let request = doc.rename.restart();
         let state = doc.view_state_mut(view);
+        let hover = state.hover.get_or_insert_default().restart();
         let view_requests = [
-            state.hover.get_or_insert_default().restart(),
             state.navigation.get_or_insert_default().restart(),
             state.code_actions.get_or_insert_default().restart(),
             state.shell_filters.get_or_insert_default().restart(),
@@ -427,31 +439,33 @@ mod tests {
         let before = doc.snapshot();
         let selection = doc.selection(view).clone();
         let transaction =
-            Transaction::change(doc.text(), [(0, 1, Some("é\n\t".into()))].into_iter())
+            Transaction::change(doc.text(), [(1, 1, Some("\n\t".into()))].into_iter())
                 .with_selection(Selection::point(3));
         let state = doc.presentation(&transaction, view);
         let presentation = PresentedDocument::proposed(&doc, &state);
-        assert_eq!(presentation.text(), "é\n\tabc\n");
+        assert_eq!(presentation.text(), "界\n\tabc\n");
         assert_eq!(
             presentation.document_highlights(view),
             Some(std::slice::from_ref(&(3..6)))
         );
         assert_eq!(presentation.selection(view), &Selection::single(3, 4));
         assert!(presentation.code_action_hints(view));
-        assert_eq!(
-            presentation.inlay_hints(view).unwrap().type_inlay_hints[0].char_idx,
-            3
-        );
+        let preview_anchors = anchors(presentation);
+        assert_eq!(preview_anchors, [3, 3, 3]);
+        assert_eq!(anchors(PresentedDocument::from(&doc)), [1, 1, 1]);
         assert_eq!(doc.text(), before.text());
         assert_eq!(doc.snapshot().version(), before.version());
         assert_eq!(doc.selection(view), &selection);
         assert_eq!(events.load(Ordering::Relaxed), 0);
         drop(state);
+        assert!(!hover.is_canceled());
         assert!(!request.is_canceled());
         assert!(!highlights.is_canceled());
         assert!(!hints.is_canceled());
         assert!(view_requests.iter().all(|request| !request.is_canceled()));
         crate::editing::apply(&mut doc, &transaction, view).unwrap();
         assert_eq!(events.load(Ordering::Relaxed), 1);
+        assert_eq!(anchors(PresentedDocument::from(&doc)), preview_anchors);
+        assert!(hover.is_canceled());
     }
 }

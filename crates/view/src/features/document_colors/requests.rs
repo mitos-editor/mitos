@@ -127,7 +127,7 @@ fn attach_document_colors(
         ));
     }
 
-    doc.document_colors.cache = Some(DocumentColorSwatches {
+    doc.document_colors.set(DocumentColorSwatches {
         color_swatches,
         colors,
         color_swatches_padding,
