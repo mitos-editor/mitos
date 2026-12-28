@@ -330,13 +330,8 @@ impl WorkspaceReplacement {
 
 fn documents_by_file(editor: &Editor) -> HashMap<PathBuf, Vec<&Document>> {
     let mut documents: HashMap<_, Vec<_>> = HashMap::new();
-    for doc in editor.documents() {
-        if let Some(path) = doc.path() {
-            documents
-                .entry(stdx::path::canonicalize_existing(path))
-                .or_default()
-                .push(doc);
-        }
+    for (path, doc) in crate::features::workspace_search::open_files(editor) {
+        documents.entry(path).or_default().push(doc);
     }
     documents
 }
