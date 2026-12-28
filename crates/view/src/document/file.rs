@@ -2,6 +2,8 @@
 //!
 //! File fields stay private here so path changes invalidate every derived cache.
 
+mod write;
+
 use super::{
     file_io::{read_file, DecodedFile},
     Document, EditorConfig, SCRATCH_BUFFER_NAME,
@@ -22,7 +24,7 @@ use std::{
     sync::{Arc, OnceLock},
     time::SystemTime,
 };
-use stdx::faccess::{copy_metadata, readonly};
+use stdx::faccess::readonly;
 use text_io::to_writer;
 use vcs::DiffProviderRegistry;
 
@@ -385,128 +387,36 @@ impl Document {
             {
                 bail!("file modified by an external process, use :w! to overwrite");
             }
-            let write_path = tokio::fs::read_link(&path)
-                .await
-                .ok()
-                .and_then(|p| {
-                    if p.is_relative() {
-                        path.parent().map(|parent| parent.join(p))
-                    } else {
-                        Some(p)
-                    }
-                })
-                .unwrap_or_else(|| path.clone());
-
-            if readonly(&write_path) {
-                bail!(std::io::Error::new(
-                    std::io::ErrorKind::PermissionDenied,
-                    "Path is read only"
-                ));
-            }
-
-            // Assume it is a hardlink to prevent data loss if the metadata cant be read (e.g. on certain Windows configurations)
-            let is_hardlink = stdx::faccess::hardlink_count(&write_path).unwrap_or(2) > 1;
-            let is_symlink = match tokio::fs::symlink_metadata(&write_path).await {
-                Ok(meta) => meta.is_symlink(),
-                Err(err) if err.kind() == std::io::ErrorKind::NotFound => false,
-                Err(err) => return Err(err.into()),
-            };
-            let must_copy = is_hardlink || is_symlink;
-            let backup = if path.exists() && atomic_save {
-                let path_ = write_path.clone();
-                // hacks: we use tempfile to handle the complex task of creating
-                // non clobbered temporary path for us we don't want
-                // the whole automatically delete path on drop thing
-                // since the path doesn't exist yet, we just want
-                // the path
-                tokio::task::spawn_blocking(move || -> Option<PathBuf> {
-                    let mut builder = tempfile::Builder::new();
-                    builder.prefix(path_.file_name()?).suffix(".bck");
-
-                    let backup_path = if must_copy {
-                        builder
-                            .make_in(path_.parent()?, |backup| std::fs::copy(&path_, backup))
-                            .ok()?
-                            .into_temp_path()
-                    } else {
-                        builder
-                            .make_in(path_.parent()?, |backup| std::fs::rename(&path_, backup))
-                            .ok()?
-                            .into_temp_path()
-                    };
-
-                    backup_path.keep().ok()
-                })
-                .await
-                .ok()
-                .flatten()
-            } else {
-                None
-            };
-
-            let write_result: anyhow::Result<_> = async {
-                let mut dst = tokio::fs::File::create(&write_path).await?;
-                to_writer(&mut dst, encoding_with_bom_info, text).await?;
-                // Ignore ENOTSUP/EOPNOTSUPP (Operation not supported) errors from sync_all()
-                // This is known to occur on SMB filesystems on macOS where fsync is not supported
-                match dst.sync_all().await {
-                    Ok(_) => (),
-                    Err(err) if err.kind() == io::ErrorKind::Unsupported => (),
-                    // Some extra OS errors are thrown on macOS for example if fsync is not
-                    // available for this filesystem. NOTE: on macOS, ENOTSUP and EOPNOTSUPP are
-                    // not the same code, so we need to suppress the unreachable_patterns lint on
-                    // Unix generally.
-                    #[allow(unreachable_patterns)]
-                    #[cfg(unix)]
-                    Err(err)
-                        if matches!(err.raw_os_error(), Some(libc::ENOTSUP | libc::EOPNOTSUPP)) => {
-                    }
+            let destination = path.clone();
+            let (mut file, write, write_path) = tokio::task::spawn_blocking(move || {
+                // Resolve existing chains, including relative symlinks. A dangling
+                // link is opened directly so creation follows its target.
+                let path = match destination.canonicalize() {
+                    Ok(path) => path,
+                    Err(err) if err.kind() == io::ErrorKind::NotFound => destination,
                     Err(err) => return Err(err.into()),
+                };
+                if readonly(&path) {
+                    bail!(io::Error::new(
+                        io::ErrorKind::PermissionDenied,
+                        "Path is read only"
+                    ));
                 }
-                Ok(())
-            }
-            .await;
-
-            let save_time = match fs::metadata(&write_path).await {
-                Ok(metadata) => metadata.modified().map_or(SystemTime::now(), |mtime| mtime),
-                Err(_) => SystemTime::now(),
-            };
-
-            if let Some(backup) = backup {
-                if must_copy {
-                    let mut delete = true;
-                    if write_result.is_err() {
-                        // Restore backup
-                        let _ = tokio::fs::copy(&backup, &write_path).await.map_err(|e| {
-                            delete = false;
-                            log::error!("Failed to restore backup on write failure: {e}")
-                        });
-                    }
-
-                    if delete {
-                        // Delete backup
-                        let _ = tokio::fs::remove_file(backup)
-                            .await
-                            .map_err(|e| log::error!("Failed to remove backup file on write: {e}"));
-                    }
-                } else if write_result.is_err() {
-                    // restore backup
-                    let _ = tokio::fs::rename(&backup, &write_path)
-                        .await
-                        .map_err(|e| log::error!("Failed to restore backup on write failure: {e}"));
-                } else {
-                    // copy metadata and delete backup
-                    let _ = tokio::task::spawn_blocking(move || {
-                        let _ = copy_metadata(&backup, &write_path)
-                            .map_err(|e| log::error!("Failed to copy metadata on write: {e}"));
-                        let _ = std::fs::remove_file(backup)
-                            .map_err(|e| log::error!("Failed to remove backup file on write: {e}"));
-                    })
-                    .await;
-                }
-            }
-
-            write_result?;
+                let (file, write) = write::Write::prepare(&path, atomic_save)?;
+                Ok::<_, Error>((file, write, path))
+            })
+            .await??;
+            let encoded = to_writer(&mut file, encoding_with_bom_info, text).await;
+            let file = file.into_std().await;
+            let save_time = tokio::task::spawn_blocking(move || {
+                write.finish(&write_path, file, encoded)?;
+                Ok::<_, Error>(
+                    std::fs::metadata(write_path)
+                        .and_then(|metadata| metadata.modified())
+                        .unwrap_or_else(|_| SystemTime::now()),
+                )
+            })
+            .await??;
 
             let event = DocumentSavedEvent {
                 revision: snapshot.revision(),

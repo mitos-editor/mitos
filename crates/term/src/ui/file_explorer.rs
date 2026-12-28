@@ -545,6 +545,31 @@ mod tests {
     use super::*;
 
     #[test]
+    fn directory_content_preserves_each_directory_level() {
+        let root = tempfile::tempdir().unwrap();
+        let config = editor_config::FileExplorerConfig::default();
+        for service in ["alpha", "beta"] {
+            std::fs::create_dir_all(root.path().join(service).join("src").join("data")).unwrap();
+        }
+        std::fs::write(root.path().join("config.yaml"), "").unwrap();
+
+        assert_eq!(
+            directory_content(root.path(), &config).unwrap(),
+            vec![
+                (root.path().join(".."), true),
+                (root.path().join("alpha"), true),
+                (root.path().join("beta"), true),
+                (root.path().join("config.yaml"), false),
+            ]
+        );
+        let service = root.path().join("alpha");
+        assert_eq!(
+            directory_content(&service, &config).unwrap(),
+            vec![(service.join(".."), true), (service.join("src"), true)]
+        );
+    }
+
+    #[test]
     fn new_entries_are_prefixed_with_the_shown_directory() {
         let cwd = stdx::env::current_working_dir();
         assert_eq!(directory_prefix(&cwd), "");

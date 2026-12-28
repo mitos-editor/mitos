@@ -1,7 +1,7 @@
 //! State belonging to one document/view relationship.
 
 use crate::{features::buffer_search, view::ViewPosition};
-use editor_core::Selection;
+use editor_core::{ChangeSet, Rope, Selection};
 use text_layout::text_annotations::Overlay;
 
 #[derive(Debug)]
@@ -58,6 +58,21 @@ impl DocumentViewState {
             search: Default::default(),
             search_highlight: None,
         }
+    }
+
+    pub(super) fn apply_changes(&mut self, changes: &ChangeSet, text: &Rope) {
+        self.edit_location = None;
+        self.expansion_history.clear();
+        self.inlay_hints.apply_changes(changes);
+        self.document_highlights
+            .apply_changes(changes, text.len_chars());
+        super::presentation::map_view(
+            &mut self.selection,
+            &mut self.folds,
+            &mut self.position,
+            changes,
+            text,
+        );
     }
 
     /// State created before the view has a selection of its own.

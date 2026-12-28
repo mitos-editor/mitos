@@ -567,6 +567,23 @@ async fn queued_highlights_follow_the_selection_and_view_document() -> anyhow::R
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn disabling_document_highlights_discards_a_queued_response() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut fixture = Fixture::new(&dir.path().join("disabled.feature-test"), "😀 original\n")?;
+    let queued = fixture.initialize().await?;
+    let mut config = fixture.app.editor.config().clone();
+    config.lsp.document_highlight.auto_trigger = false;
+    fixture
+        .app
+        .apply_config_update(term::config::ConfigEvent::UpdateEditor(Box::new(config)));
+    fixture.apply(queued);
+    let (view, doc) = current_ref!(fixture.app.editor);
+    assert!(doc.document_highlights(view.id).is_none());
+    assert!(fixture.app.close().await.is_empty());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn queued_results_from_detached_servers_are_discarded() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
     let mut fixture = Fixture::new(&dir.path().join("server.feature-test"), "😀 original\n")?;
