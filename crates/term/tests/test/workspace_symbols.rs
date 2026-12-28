@@ -578,19 +578,16 @@ async fn lazy_symbol_resolutions_keep_their_originating_provider_after_focus_mov
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn alt_a_opens_workspace_symbol_files_without_resolving_locations() -> anyhow::Result<()> {
-    let dir = tempfile::tempdir()?;
-    let gate = Gate::new(dir.path().join("symbol-query-ready"));
-    let mut app = fixture(
-        dir.path(),
-        &[
-            "--lazy-symbols",
-            "--symbol-query-gate",
-            gate.path().to_str().unwrap(),
-        ],
-    )
-    .await?;
+async fn hidden_symbol_picker(dir: &Path, extra: &[&str]) -> anyhow::Result<TestApplication> {
+    let gate = Gate::new(dir.join("symbol-query-ready"));
+    let mut args = vec![
+        "--lazy-symbols",
+        "--symbol-query-gate",
+        gate.path().to_str().unwrap(),
+    ];
+    args.extend_from_slice(extra);
+    let mut app = fixture(dir, &args).await?;
+    // Only accepting an item should resolve it. Hide the preview before any rows arrive.
     super::helpers::keys(&mut app, "<space>S<C-t>").await?;
     gate.release()?;
     tokio::time::timeout(Duration::from_secs(5), async {
@@ -600,6 +597,13 @@ async fn alt_a_opens_workspace_symbol_files_without_resolving_locations() -> any
         anyhow::Ok(())
     })
     .await??;
+    Ok(app)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn alt_a_opens_workspace_symbol_files_without_resolving_locations() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut app = hidden_symbol_picker(dir.path(), &[]).await?;
     super::helpers::keys(&mut app, "<A-a>").await?;
     assert!(!screen(&app).contains("Workspace Symbols"));
     let messages = lsp::read_log(&lsp::log_path(dir.path(), "symbols"))?;
@@ -614,20 +618,7 @@ async fn alt_a_opens_workspace_symbol_files_without_resolving_locations() -> any
 async fn hidden_symbol_previews_resolve_only_on_accept_and_keep_split_navigation(
 ) -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
-    let gate = Gate::new(dir.path().join("symbol-query-ready"));
-    let mut app = fixture(
-        dir.path(),
-        &[
-            "--lazy-symbols",
-            "--symbol-query-gate",
-            gate.path().to_str().unwrap(),
-        ],
-    )
-    .await?;
-    // Hold results until preview is hidden, independently of event-loop timing.
-    super::helpers::keys(&mut app, "<space>S<C-t>").await?;
-    gate.release()?;
-    super::helpers::keys(&mut app, "").await?;
+    let mut app = hidden_symbol_picker(dir.path(), &[]).await?;
     let messages = lsp::read_log(&lsp::log_path(dir.path(), "symbols"))?;
     assert!(!messages
         .iter()
@@ -643,6 +634,36 @@ async fn hidden_symbol_previews_resolve_only_on_accept_and_keep_split_navigation
             .cursor(doc.text().slice(..)),
         2
     );
+    assert!(app.close().await.is_empty());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn submitted_symbol_jump_expires_after_view_rebind() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let gate = Gate::new(dir.path().join("resolve-ready"));
+    let mut app = hidden_symbol_picker(
+        dir.path(),
+        &["--symbol-resolve-gate", gate.path().to_str().unwrap()],
+    )
+    .await?;
+    let (view, doc) = current_ref!(app.editor);
+    let id = doc.id();
+    let revision = view.binding_revision();
+    let selection = doc.selection(view.id).clone();
+
+    super::helpers::keys(&mut app, "<ret>").await?;
+    wait_message(dir.path(), "workspaceSymbol/resolve").await?;
+    app.editor.new_file(Action::Replace);
+    app.editor.switch(id, Action::Replace);
+    let (view, doc) = current_ref!(app.editor);
+    assert_ne!(view.binding_revision(), revision);
+    assert_eq!(doc.selection(view.id), &selection);
+
+    gate.release()?;
+    super::helpers::keys(&mut app, "").await?;
+    let (view, doc) = current_ref!(app.editor);
+    assert_eq!(doc.selection(view.id), &selection);
     assert!(app.close().await.is_empty());
     Ok(())
 }
