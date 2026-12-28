@@ -50,7 +50,6 @@ fn workspace_app(
             &directory.join("state"),
             &directory.join("workspace"),
         )?),
-        None,
     )
 }
 
