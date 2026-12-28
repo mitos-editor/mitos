@@ -155,7 +155,7 @@ where
             Some("command expansion")
         } else if self.editor.plugin_work_pending() {
             Some("plugin work")
-        } else if self.jobs.smooth_scroll.task.is_running() {
+        } else if self.interaction.smooth_scroll.task.is_running() {
             Some("smooth scrolling")
         } else if self.editor.documents().any(|doc| doc.is_syntax_pending()) {
             Some("syntax parsing")

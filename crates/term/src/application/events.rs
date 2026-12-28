@@ -110,12 +110,9 @@ where
                 );
             }
             EditorEvent::Navigation(update) => {
-                crate::handlers::navigation::show(
-                    &mut self.editor,
-                    &mut self.compositor,
-                    &mut self.jobs,
-                    update,
-                );
+                let config = self.config.load();
+                let (compositor, mut cx) = self.compositor_with_context(&config);
+                crate::handlers::navigation::show(&mut cx, compositor, update);
             }
             EditorEvent::Hover(update) => {
                 crate::handlers::hover::show(&mut self.editor, &mut self.compositor, update);
@@ -161,7 +158,7 @@ where
     }
 
     pub async fn handle_terminal_events(&mut self, event: TerminalEvent) {
-        self.jobs.smooth_scroll.finish(&mut self.editor);
+        self.interaction.smooth_scroll.finish(&mut self.editor);
         #[cfg(not(windows))]
         use termina::escape::csi;
 
@@ -226,6 +223,6 @@ where
             self.request_frame();
         }
 
-        self.jobs.smooth_scroll.shown = None;
+        self.interaction.smooth_scroll.shown = None;
     }
 }

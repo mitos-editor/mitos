@@ -35,6 +35,7 @@ pub struct InteractionState {
     pub macro_recording: Option<(char, Vec<ui_core::input::KeyEvent>)>,
     pub macro_replaying: Vec<char>,
     pub mouse_down_range: Option<editor_core::Range>,
+    pub(crate) smooth_scroll: crate::smooth_scroll::SmoothScroll,
 }
 
 /// Input held until a component's asynchronous action establishes its target.

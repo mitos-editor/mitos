@@ -150,6 +150,34 @@ async fn smooth_page_commands_match_instant_commands() -> anyhow::Result<()> {
     Ok(())
 }
 
+#[tokio::test(start_paused = true)]
+async fn input_finishes_only_its_own_applications_scroll() -> anyhow::Result<()> {
+    use std::time::Duration;
+
+    let commands = ["page_cursor_half_down"];
+    let mut instant = page_app(None, &commands)?;
+    press(&mut instant, "<F1>").await?;
+    let expected = state(&instant);
+    let mut first = page_app(Some(5_000), &commands)?;
+    let mut second = page_app(Some(5_000), &commands)?;
+    press(&mut first, "<F1>").await?;
+    press(&mut second, "<F1>").await?;
+    press(&mut first, "<esc>").await?;
+    assert_eq!(state(&first), expected);
+
+    let error = second
+        .wait_until_idle(&mut second.event_stream(), Duration::from_millis(32))
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("smooth scrolling"), "{error}");
+    assert_ne!(state(&second), expected);
+    second
+        .wait_until_idle(&mut second.event_stream(), Duration::from_secs(6))
+        .await?;
+    assert_eq!(state(&second), expected);
+    Ok(())
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn smooth_scroll_carries_unfinished_distance() -> anyhow::Result<()> {
     let commands = [
