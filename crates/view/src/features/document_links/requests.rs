@@ -6,13 +6,10 @@ use language_config::LanguageServerFeature;
 
 use crate::{
     callbacks::EditorCallbackSender,
-    events::{
-        DocumentDidChange, DocumentDidOpen, DocumentFocusLost, DocumentLanguageDidChange,
-        LanguageServerExited, LanguageServerInitialized, SelectionDidChange,
-    },
+    events::{DocumentDidChange, DocumentFocusLost, SelectionDidChange},
     features::{
         debounce::debounce_documents,
-        request::{collect_responses, DocumentRequest},
+        request::{register_document_refresh, DocumentRequest},
     },
     DocumentId, Editor,
 };
@@ -48,7 +45,6 @@ fn request_document_links(
 
     let cancel = doc.document_links.request.restart();
 
-    // Exit hooks run before the server is removed from the registry.
     let mut servers = Vec::new();
     let futures: FuturesUnordered<_> = doc
         .language_servers_with_feature(LanguageServerFeature::DocumentLinks)
@@ -95,26 +91,16 @@ fn request_document_links(
         return;
     }
 
-    let request = DocumentRequest::new(doc, cancel, servers);
-
-    tokio::spawn(async move {
-        let Some(all_links) = collect_responses(futures, &request.cancel, "document link").await
-        else {
-            return;
-        };
-
-        callbacks
-            .send(move |editor| {
-                if request.is_current(editor) {
-                    attach_document_links(editor, doc_id, all_links);
-                }
-            })
-            .await;
-    });
+    DocumentRequest::new(doc, cancel, servers).collect_and_publish(
+        callbacks,
+        futures,
+        "document link",
+        attach_document_links,
+    );
 }
 
 fn attach_document_links(editor: &mut Editor, doc_id: DocumentId, mut links: Vec<DocumentLink>) {
-    let Some(doc) = editor.documents.get_mut(&doc_id) else {
+    let Some(doc) = editor.document_mut(doc_id) else {
         return;
     };
 
@@ -128,9 +114,8 @@ fn attach_document_links(editor: &mut Editor, doc_id: DocumentId, mut links: Vec
 }
 
 pub(crate) fn register_hooks(events: &event::EventHub, hooks: crate::handlers::DocumentHooks) {
-    register_hook!(events => move |event: &mut DocumentLanguageDidChange<'_>| {
-        request_document_links(event.editor, event.doc, None);
-        Ok(())
+    register_document_refresh(events, request_document_links, |doc| {
+        doc.document_links.clear_cache();
     });
     register_hook!(events => move |event: &mut SelectionDidChange<'_>| {
         event.doc.document_links.cancel_navigation_for(event.view);
@@ -142,41 +127,12 @@ pub(crate) fn register_hooks(events: &event::EventHub, hooks: crate::handlers::D
         }
         Ok(())
     });
-    register_hook!(events => move |event: &mut DocumentDidOpen<'_>| {
-        request_document_links(event.editor, event.doc, None);
-        Ok(())
-    });
-
     register_hook!(events => move |event: &mut DocumentDidChange<'_>| {
         event.doc.document_links.request.cancel();
         if !event.doc.is_content_readonly() {
             hooks.with_services(|services| {
                 event::send_blocking(&services.document_links.events, event.doc.id());
             });
-        }
-
-        Ok(())
-    });
-
-    register_hook!(events => move |event: &mut LanguageServerInitialized<'_>| {
-        let doc_ids: Vec<_> = event.editor.documents().map(|doc| doc.id()).collect();
-
-        for doc_id in doc_ids {
-            request_document_links(event.editor, doc_id, None);
-        }
-
-        Ok(())
-    });
-
-    register_hook!(events => move |event: &mut LanguageServerExited<'_>| {
-        for doc in event.editor.lsp_documents_mut(event.server_id) {
-            doc.document_links.clear_cache();
-        }
-
-        let doc_ids: Vec<_> = event.editor.documents().map(|doc| doc.id()).collect();
-
-        for doc_id in doc_ids {
-            request_document_links(event.editor, doc_id, Some(event.server_id));
         }
 
         Ok(())

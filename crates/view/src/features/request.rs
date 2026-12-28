@@ -1,9 +1,51 @@
-//! Snapshot validation shared by document features.
+//! Refresh and snapshot validation shared by document features.
 
 use editor_core::{Selection, Uri};
 use lsp_client::LanguageServerId;
 
-use crate::{Document, DocumentId, Editor, View, ViewId};
+use crate::{
+    callbacks::EditorCallbackSender,
+    events::{
+        DocumentDidOpen, DocumentLanguageDidChange, LanguageServerExited, LanguageServerInitialized,
+    },
+    Document, DocumentId, Editor, View, ViewId,
+};
+
+/// Refresh document caches when the set of language servers can change.
+/// Edit debouncing and any navigation work belong to the individual feature.
+pub(crate) fn register_document_refresh(
+    events: &event::EventHub,
+    request: fn(&mut Editor, DocumentId, Option<LanguageServerId>),
+    clear: fn(&mut Document),
+) {
+    let refresh_all = move |editor: &mut Editor, exited_server| {
+        let ids: Vec<_> = editor.documents().map(Document::id).collect();
+        for id in ids {
+            request(editor, id, exited_server);
+        }
+    };
+
+    event::register_hook!(events => move |event: &mut DocumentLanguageDidChange<'_>| {
+        request(event.editor, event.doc, None);
+        Ok(())
+    });
+    event::register_hook!(events => move |event: &mut DocumentDidOpen<'_>| {
+        request(event.editor, event.doc, None);
+        Ok(())
+    });
+    event::register_hook!(events => move |event: &mut LanguageServerInitialized<'_>| {
+        refresh_all(event.editor, None);
+        Ok(())
+    });
+    event::register_hook!(events => move |event: &mut LanguageServerExited<'_>| {
+        for doc in event.editor.lsp_documents_mut(event.server_id) {
+            clear(doc);
+        }
+        // The exiting server is still in the registry while its hooks run.
+        refresh_all(event.editor, Some(event.server_id));
+        Ok(())
+    });
+}
 
 /// Snapshot identity retained until a queued document-feature response is applied.
 /// Cancellation while waiting on the server alone does not protect queued callbacks.
@@ -28,6 +70,29 @@ impl DocumentRequest {
             uri: doc.uri(),
             servers,
         }
+    }
+
+    /// Publish one combined response, validating the snapshot when the editor
+    /// runs the callback since more changes may arrive while it is queued.
+    pub(crate) fn collect_and_publish<T: Send + 'static>(
+        self,
+        callbacks: EditorCallbackSender,
+        responses: impl futures_util::Stream<Item = anyhow::Result<Vec<T>>> + Unpin + Send + 'static,
+        feature: &'static str,
+        publish: fn(&mut Editor, DocumentId, Vec<T>),
+    ) {
+        tokio::spawn(async move {
+            let Some(items) = collect_responses(responses, &self.cancel, feature).await else {
+                return;
+            };
+            callbacks
+                .send(move |editor| {
+                    if self.is_current(editor) {
+                        publish(editor, self.doc, items);
+                    }
+                })
+                .await;
+        });
     }
 
     pub(crate) fn is_current(&self, editor: &Editor) -> bool {
