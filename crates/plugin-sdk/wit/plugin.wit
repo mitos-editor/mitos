@@ -393,6 +393,10 @@ interface ui {
         line: option<u32>,
     }
 
+    /// Replace the quicklist with up to 256 workspace locations, in order.
+    /// Pass an empty list to clear it. A command in a trusted workspace can do this once.
+    set-quicklist: func(files: list<file-target>) -> result<_, string>;
+
     /// An effect to apply when the user confirms a row.
     variant picker-action {
         /// Show a status message in the editor.

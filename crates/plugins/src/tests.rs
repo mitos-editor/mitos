@@ -603,6 +603,37 @@ fn tool_command_requests_a_process_at_runtime() -> anyhow::Result<()> {
 }
 
 #[test]
+fn quicklist_checks_the_whole_batch_before_replacing_it() -> anyhow::Result<()> {
+    use crate::{context::Execution, runtime::ui::FileTarget};
+    let root = tempfile::tempdir()?;
+    fs::write(root.path().join("a.rs"), "a\nb")?;
+    let item = |path: &str, line| FileTarget {
+        path: path.into(),
+        line: Some(line),
+    };
+    let mut ctx = context("");
+    ctx.workspace = Some(root.path().to_str().unwrap().into());
+    assert!(Execution::new(ctx, Callback::Command)
+        .set_quicklist(vec![])
+        .is_err());
+    let mut ctx = context("");
+    ctx.workspace = Some(root.path().to_str().unwrap().into());
+    ctx.workspace_trusted = true;
+    let mut command = Execution::new(ctx, Callback::Command);
+    assert!(command
+        .set_quicklist(vec![item("a.rs", 1), item("../a.rs", 1)])
+        .is_err());
+    assert!(command.set_quicklist(vec![item("a.rs", 0)]).is_err());
+    command.set_quicklist(vec![item("a.rs", 2)])?;
+    assert!(command.set_quicklist(vec![]).is_err());
+    assert_eq!(
+        command.finish().quicklist.unwrap(),
+        [(root.path().join("a.rs").canonicalize()?, 1)]
+    );
+    Ok(())
+}
+
+#[test]
 fn background_processes_require_workspace_open_and_trust() -> anyhow::Result<()> {
     use crate::{context::Execution, PluginEvent};
 

@@ -331,6 +331,10 @@ impl syntax::Host for PluginState {
 }
 
 impl ui::Host for PluginState {
+    fn set_quicklist(&mut self, files: Vec<ui::FileTarget>) -> Result<(), String> {
+        self.executing()?.set_quicklist(files).map_err(host_error)
+    }
+
     fn request_form(&mut self, labels: Vec<String>, handler: u32) -> Result<(), String> {
         self.executing()?
             .request_prompt(crate::PromptRequest::Form {

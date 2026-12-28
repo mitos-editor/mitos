@@ -231,24 +231,50 @@ pub(super) fn validate_spec(spec: &PickerSpec) -> Result<()> {
     }
 }
 
+/// Resolve the whole batch on the worker so one invalid row leaves the old list intact.
+pub(super) fn quicklist(
+    workspace: &str,
+    files: Vec<crate::runtime::ui::FileTarget>,
+) -> Result<Vec<(std::path::PathBuf, usize)>> {
+    ensure!(files.len() <= MAX_ITEMS, "too many quicklist entries");
+    let root = std::fs::canonicalize(workspace)?;
+    let mut bytes = 0;
+    let mut entries = Vec::with_capacity(files.len());
+    for file in files {
+        bytes += file_path(&file)?.len();
+        ensure!(bytes <= MAX_TEXT_BYTES, "quicklist exceeds its byte limit");
+
+        let path = root.join(file.path).canonicalize()?;
+        ensure!(
+            path.starts_with(&root) && path.is_file(),
+            "expected a file in the current workspace"
+        );
+        entries.push((path, file.line.unwrap_or(1) as usize - 1));
+    }
+    Ok(entries)
+}
+
+fn file_path(target: &crate::runtime::ui::FileTarget) -> Result<&str> {
+    ensure!(
+        valid_field(&target.path)
+            && target.line != Some(0)
+            && std::path::Path::new(&target.path)
+                .components()
+                .all(|part| matches!(
+                    part,
+                    std::path::Component::Normal(_) | std::path::Component::CurDir
+                )),
+        "expected a workspace-relative file and one-based line"
+    );
+    Ok(&target.path)
+}
+
 fn validate_action(action: &PickerAction) -> Result<usize> {
     let field = match action {
         PickerAction::Message(text) | PickerAction::OpenUrl(text) | PickerAction::Copy(text) => {
             text
         }
-        PickerAction::OpenFile(target) => {
-            ensure!(
-                target.line != Some(0)
-                    && std::path::Path::new(&target.path)
-                        .components()
-                        .all(|part| matches!(
-                            part,
-                            std::path::Component::Normal(_) | std::path::Component::CurDir
-                        )),
-                "expected a workspace-relative file and one-based line"
-            );
-            &target.path
-        }
+        PickerAction::OpenFile(target) => file_path(target)?,
     };
     ensure!(valid_field(field), "invalid plugin picker action");
     Ok(field.len())

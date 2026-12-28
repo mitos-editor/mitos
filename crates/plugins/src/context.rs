@@ -764,6 +764,16 @@ impl Execution {
         Ok(())
     }
 
+    pub fn set_quicklist(&mut self, files: Vec<crate::runtime::ui::FileTarget>) -> Result<()> {
+        ensure!(
+            self.is_command() && self.context.workspace_trusted,
+            "setting the quicklist requires a command in a trusted workspace"
+        );
+        ensure!(self.output.quicklist.is_none(), "quicklist already set");
+        self.output.quicklist = Some(crate::picker::quicklist(&self.workspace_root()?, files)?);
+        Ok(())
+    }
+
     pub fn request_prompt(&mut self, request: crate::PromptRequest) -> Result<()> {
         ensure!(self.is_command(), "only commands can open prompts");
         ensure!(

@@ -44,6 +44,11 @@ impl<'a> Ui<'a> {
     pub fn message(&self, text: &str) -> Result {
         crate::__private::bindings::mitos::plugin::editor::message(text)
     }
+    /// Replace the editor quicklist after this command succeeds.
+    pub fn quicklist(&self, files: &[crate::FileTarget]) -> Result {
+        ui::set_quicklist(files)
+    }
+
     /// Open a form. Escape discards all answers without calling the handler.
     pub fn form(&self, form: &Form) -> Result {
         ui::request_form(&form.labels, form.handler.0)

@@ -178,6 +178,7 @@ pub struct CommandOutput {
     pub statusline: Option<String>,
     pub diagnostic_group: Option<u8>,
     pub refresh_providers: bool,
+    pub quicklist: Option<Vec<(std::path::PathBuf, usize)>>,
     pub prompt: Option<PromptRequest>,
     pub decorations: BTreeMap<u8, Vec<Decoration>>,
     pub status: Option<String>,
