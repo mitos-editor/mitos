@@ -8,6 +8,8 @@ the configuration directory.
 Start with a few preferences:
 
 ```toml
+#:schema https://github.com/mitos-editor/mitos/releases/download/v0.4.0/config.toml.json
+
 theme = "onedark"
 
 [editor]
@@ -19,6 +21,12 @@ insert = "bar"
 [keys.normal]
 C-s = ":write"
 ```
+
+The optional `#:schema` comment lets TOML language servers such as Taplo
+offer completions and flag invalid settings. Keep it on the first line and use
+the release tag that matches your Mitos version (`ms --version`). Stable
+release builds add it when you create a file with `:config-open` or
+`:snippet-open`.
 
 Save the file and run `:config-reload`. Unknown editor settings and invalid
 values are reported when the configuration loads. To try another file, start
