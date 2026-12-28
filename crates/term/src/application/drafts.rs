@@ -165,11 +165,15 @@ impl Drafts {
         }
     }
 
-    pub(super) async fn quit(mut self) {
-        self.access.writer.invalidate();
+    pub(super) async fn wait_for_writes(&mut self) {
         if let Some(task) = self.task.take() {
             let _ = task.await;
         }
+    }
+
+    pub(super) async fn quit(mut self) {
+        self.access.writer.invalidate();
+        self.wait_for_writes().await;
         for entry in draft_files(self.access.writer.directory()) {
             if let Err(error) = remove_checkpoint(&entry.path()) {
                 log::warn!("Could not remove buffer draft: {error}");

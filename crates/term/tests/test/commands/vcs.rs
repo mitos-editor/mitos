@@ -200,7 +200,7 @@ async fn press_keys(app: &mut TestApplication, keys: &str) -> anyhow::Result<()>
         sender.send(Ok(Event::Key(tui::backend::native::adapt(key))))?;
     }
     let mut input = UnboundedReceiverStream::new(receiver);
-    assert!(app.event_loop_until_idle(&mut input).await);
+    assert!(app.event_loop_until_idle(&mut input).await?);
     Ok(())
 }
 

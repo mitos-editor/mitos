@@ -191,7 +191,7 @@ async fn test_buffer_close_concurrent() -> anyhow::Result<()> {
         let event = crossterm::event::Event::Key(tui::backend::native::adapt(key));
         #[cfg(not(windows))]
         let event = termina::Event::Key(tui::backend::native::adapt(key));
-        app.handle_terminal_events(Ok(event)).await;
+        app.handle_terminal_events(event).await;
     }
     assert!(app.editor.has_pending_writes());
     assert!(app.editor.document(document).is_some());
@@ -1150,7 +1150,7 @@ async fn test_save_close_services_formatter_requests_and_uses_indent_size() -> a
             #[cfg(not(windows))]
             use termina::event::Event;
             for key in ui_core::input::parse_macro(&keys)? {
-                app.handle_terminal_events(Ok(Event::Key(tui::backend::native::adapt(key))))
+                app.handle_terminal_events(Event::Key(tui::backend::native::adapt(key)))
                     .await;
             }
             let errors = tokio::time::timeout(Duration::from_secs(5), app.close()).await?;

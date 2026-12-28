@@ -465,12 +465,12 @@ async fn clicking_the_sidebar_cancels_pending_editor_input() -> anyhow::Result<(
 
     let (mut app, _dir, _root) = sidebar().await?;
     keys(&mut app, "<C-e>r").await?;
-    app.handle_terminal_events(Ok(Event::Mouse(MouseEvent {
+    app.handle_terminal_events(Event::Mouse(MouseEvent {
         kind: MouseEventKind::Down(MouseButton::Left),
         row: 1,
         column: 1,
         modifiers: Modifiers::empty(),
-    })))
+    }))
     .await;
     keys(&mut app, "<C-e>iX<esc>").await?;
     assert_eq!(current_ref!(app.editor).1.text().to_string(), "Xalpha\n");
@@ -691,7 +691,7 @@ async fn queued_keys(app: &mut TestApplication, input: &str) -> anyhow::Result<(
     #[cfg(not(windows))]
     use termina::event::Event;
     for key in ui_core::input::parse_macro(input)? {
-        app.handle_terminal_events(Ok(Event::Key(tui::backend::native::adapt(key))))
+        app.handle_terminal_events(Event::Key(tui::backend::native::adapt(key)))
             .await;
     }
     Ok(())

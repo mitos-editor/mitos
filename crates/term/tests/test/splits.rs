@@ -390,12 +390,12 @@ async fn mouse_wheel_scrolls_the_hovered_split_without_changing_focus() -> anyho
     let modifiers = termina::event::Modifiers::empty();
     #[cfg(windows)]
     let modifiers = crossterm::event::KeyModifiers::empty();
-    app.handle_terminal_events(Ok(Event::Mouse(MouseEvent {
+    app.handle_terminal_events(Event::Mouse(MouseEvent {
         kind: MouseEventKind::ScrollDown,
         column: area.x + 1,
         row: area.y + 1,
         modifiers,
-    })))
+    }))
     .await;
     assert_eq!(app.editor.tree.focus(), focused);
     assert_eq!(app.editor.mode(), view::document::Mode::Insert);
@@ -668,8 +668,7 @@ async fn paste_dismisses_resize_mode_and_restores_the_layout() -> anyhow::Result
     let original = split_areas(&app);
     keys(&mut app, "<C-w>r3h").await?;
     assert_ne!(split_areas(&app), original);
-    app.handle_terminal_events(Ok(Event::Paste("X".into())))
-        .await;
+    app.handle_terminal_events(Event::Paste("X".into())).await;
     assert_eq!(split_areas(&app), original);
     assert!(app.editor.autoinfo.is_none());
     keys(&mut app, "iY<esc>").await?;

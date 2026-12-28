@@ -85,7 +85,7 @@ async fn background_frame(app: &mut TestApplication, frames: &FrameProbe) -> any
 async fn key_help_waits_for_the_pending_prefix() -> anyhow::Result<()> {
     async fn press(app: &mut TestApplication, key: ui_core::input::KeyEvent) {
         use super::super::TerminalEvent;
-        app.handle_terminal_events(Ok(TerminalEvent::Key(tui::backend::native::adapt(key))))
+        app.handle_terminal_events(TerminalEvent::Key(tui::backend::native::adapt(key)))
             .await;
         draw_now(app);
     }
@@ -372,9 +372,9 @@ async fn control_c_discards_an_activity_result_already_queued() -> anyhow::Resul
     .future
     .await;
 
-    app.handle_terminal_events(Ok(super::super::TerminalEvent::Key(
+    app.handle_terminal_events(super::super::TerminalEvent::Key(
         tui::backend::native::adapt(crate::ctrl!('c')),
-    )))
+    ))
     .await;
     assert_eq!(app.editor.activities().count(), 0);
     app.apply_callback(callback);
@@ -494,7 +494,7 @@ async fn opening_a_file_publishes_ready_syntax_before_input_frame() -> anyhow::R
     let event = termina::event::Event::Key(tui::backend::native::adapt(key));
     #[cfg(windows)]
     let event = crossterm::event::Event::Key(tui::backend::native::adapt(key));
-    app.handle_terminal_events(Ok(event)).await;
+    app.handle_terminal_events(event).await;
     next_frame(&mut app, &frames).await;
     assert_eq!(frames.frames().first(), Some(&true));
     assert!(app.close().await.is_empty());
@@ -815,7 +815,7 @@ async fn compositor_resolves_native_blocks_and_prompt_cursors() -> anyhow::Resul
         crossterm::event::Event::FocusGained,
     ];
     for event in focus_events {
-        app.handle_terminal_events(Ok(event)).await;
+        app.handle_terminal_events(event).await;
         assert_eq!(render_cursor(&mut app), block);
     }
 
@@ -871,7 +871,7 @@ async fn disabled_breadcrumb_edit_does_not_require_a_callback_frame() -> anyhow:
         let event = termina::event::Event::Key(tui::backend::native::adapt(key));
         #[cfg(windows)]
         let event = crossterm::event::Event::Key(tui::backend::native::adapt(key));
-        app.handle_terminal_events(Ok(event)).await;
+        app.handle_terminal_events(event).await;
     }
     draw_now(&mut app);
     assert!(

@@ -209,7 +209,7 @@ async fn terminal_focus_transfers_the_primary_cursor_but_keeps_secondary_markers
         let (lost, gained) = (Event::FocusOut, Event::FocusIn);
         #[cfg(windows)]
         let (lost, gained) = (Event::FocusLost, Event::FocusGained);
-        app.handle_terminal_events(Ok(lost)).await;
+        app.handle_terminal_events(lost).await;
         super::helpers::run_event_loop_until_idle(&mut app).await;
         assert_editor_cursor(&app, true);
         let (view, doc) = current_ref!(app.editor);
@@ -218,7 +218,7 @@ async fn terminal_focus_transfers_the_primary_cursor_but_keeps_secondary_markers
             app.terminal_backend().buffer()[(inner.x + 3, inner.y)].bg,
             Color::Yellow
         );
-        app.handle_terminal_events(Ok(gained)).await;
+        app.handle_terminal_events(gained).await;
         super::helpers::run_event_loop_until_idle(&mut app).await;
         assert_editor_cursor(&app, block_rendering == Native);
         assert!(app.close().await.is_empty());
@@ -269,7 +269,7 @@ async fn inlay_hints_do_not_capture_the_document_cursor() {
         let focus = Event::FocusIn;
         #[cfg(windows)]
         let focus = Event::FocusGained;
-        app.handle_terminal_events(Ok(focus)).await;
+        app.handle_terminal_events(focus).await;
         super::helpers::run_event_loop_until_idle(&mut app).await;
         assert_editor_cursor(&app, shape != "block" || block_rendering == Native);
         let pos = app

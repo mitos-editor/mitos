@@ -216,7 +216,7 @@ impl Fixture {
         let event = crossterm::event::Event::Key(tui::backend::native::adapt(
             ui_core::input::parse_macro(key)?[0],
         ));
-        self.app.handle_terminal_events(Ok(event)).await;
+        self.app.handle_terminal_events(event).await;
         Ok(())
     }
 

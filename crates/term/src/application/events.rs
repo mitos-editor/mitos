@@ -160,13 +160,13 @@ where
         false
     }
 
-    pub async fn handle_terminal_events(&mut self, event: std::io::Result<TerminalEvent>) {
+    pub async fn handle_terminal_events(&mut self, event: TerminalEvent) {
         self.jobs.smooth_scroll.finish(&mut self.editor);
         #[cfg(not(windows))]
         use termina::escape::csi;
 
         let mut should_redraw = self.apply_pending_config_updates();
-        should_redraw |= match event.unwrap() {
+        should_redraw |= match event {
             #[cfg(not(windows))]
             // Ignore keyboard release events.
             termina::Event::Key(termina::event::KeyEvent {
