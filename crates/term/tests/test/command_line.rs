@@ -178,11 +178,11 @@ async fn wasm_debug_targets_share_the_launch_picker_and_expire_on_reload() -> an
         loop {
             run_event_loop_until_idle(&mut app).await;
             let debugger = app.editor.debugger();
-            if let Some(session) = debugger.get_active_session() {
-                if !debugger.is_starting(session.id()) {
-                    assert_eq!(session.name(), "fixture: Debug current example");
-                    break;
-                }
+            if let Some(session) = debugger.get_active_session()
+                && !debugger.is_starting(session.id())
+            {
+                assert_eq!(session.name(), "fixture: Debug current example");
+                break;
             }
             tokio::task::yield_now().await;
         }
