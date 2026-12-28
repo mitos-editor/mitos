@@ -4,7 +4,7 @@ use crate::__private::bindings::{
 };
 use crate::{Plugin, Position, Range, Result};
 use callbacks::Contribution;
-pub use callbacks::{CodeAction, CodeLens, CompletionItem, DocumentLink, TextObject};
+pub use callbacks::{CodeAction, CodeLens, CompletionItem, DebugTarget, DocumentLink, TextObject};
 
 /// A read-only snapshot of the document being queried.
 #[non_exhaustive]
@@ -87,10 +87,26 @@ impl crate::SyntaxTag {
     }
 }
 
+/// A read-only document snapshot with access to trusted workspace tools.
+#[non_exhaustive]
+pub struct DebugContext;
+
+impl DebugTarget {
+    /// Use a stable ID that can be resolved without retaining plugin state.
+    pub fn new(id: impl Into<String>, label: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            label: label.into(),
+        }
+    }
+}
+
+type Callback = dyn FnMut(Option<Position>, Option<&str>) -> Result<Contribution>;
+
 pub(crate) struct Provider {
     pub language: String,
     pub kind: ProviderKind,
-    callback: Box<dyn FnMut(Option<Position>) -> Result<Contribution>>,
+    callback: Box<Callback>,
 }
 
 /// Language features registered during setup with [Plugin::language].
@@ -121,25 +137,51 @@ impl Plugin {
         }
     }
 
-    pub(crate) fn provide(&mut self, slot: u32, at: Option<Position>) -> Result<Contribution> {
+    pub(crate) fn provide(
+        &mut self,
+        slot: u32,
+        at: Option<Position>,
+        target: Option<&str>,
+    ) -> Result<Contribution> {
         let provider = self
             .providers
             .get_mut(slot as usize)
             .ok_or("unknown provider")?;
-        (provider.callback)(at)
+        (provider.callback)(at, target)
     }
 }
 
 impl Language<'_> {
+    /// List launch targets on demand and resolve only the selected ID into a
+    /// JSON object of launch arguments. Mitos owns the adapter and session.
+    pub fn debug_targets(
+        &mut self,
+        mut discover: impl FnMut(&DebugContext, Position) -> Result<Vec<DebugTarget>> + 'static,
+        mut resolve: impl FnMut(&DebugContext, Position, &str) -> Result<serde_json::Value> + 'static,
+    ) {
+        self.providers.push(Provider {
+            language: self.name.into(),
+            kind: ProviderKind::DebugTargets,
+            callback: Box::new(move |at, target| {
+                let at = at.ok_or("missing debug position")?;
+                match target {
+                    None => discover(&DebugContext, at).map(Contribution::Targets),
+                    Some(id) => resolve(&DebugContext, at, id)
+                        .map(|args| Contribution::Launch(args.to_string())),
+                }
+            }),
+        });
+    }
+
     fn provider(
         &mut self,
         kind: ProviderKind,
-        callback: impl FnMut(Option<Position>) -> Result<Contribution> + 'static,
+        mut callback: impl FnMut(Option<Position>) -> Result<Contribution> + 'static,
     ) {
         self.providers.push(Provider {
             language: self.name.into(),
             kind,
-            callback: Box::new(callback),
+            callback: Box::new(move |at, _| callback(at)),
         });
     }
 

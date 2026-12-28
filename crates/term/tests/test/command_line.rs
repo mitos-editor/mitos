@@ -114,6 +114,85 @@ async fn test_applications_ignore_installed_plugins_by_default() -> anyhow::Resu
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn wasm_debug_targets_share_the_launch_picker_and_expire_on_reload() -> anyhow::Result<()> {
+    let Some(root) = isolation::workspace(
+        "test::command_line::wasm_debug_targets_share_the_launch_picker_and_expire_on_reload",
+    )?
+    else {
+        return Ok(());
+    };
+    let directory = loader::config_dir().join("plugins");
+    install_plugin(
+        &directory,
+        "demo",
+        include_bytes!("../../../plugins/tests/fixtures/interactions.wasm"),
+    )?;
+    let path = root.join("workspace/example.md");
+    std::fs::write(&path, "example\n")?;
+    let languages = format!(
+        r#"
+        [[language]]
+        name = "markdown"
+        [language.debugger]
+        name = "fixture"
+        transport = "stdio"
+        command = '{}'
+        [[language.debugger.templates]]
+        name = "Manual launch"
+        request = "launch"
+        args = {{}}
+    "#,
+        env!("CARGO_BIN_EXE_mitos-test-dap")
+    );
+    let mut app = AppBuilder::new()
+        .with_startup_plugins(StartupPlugins::discover())
+        .with_file(path, None)
+        .with_lang_loader(test_syntax_loader(Some(languages)))
+        .build()?;
+    run_event_loop_until_idle(&mut app).await;
+    let trust = app.editor.workspace_trust.clone();
+    app.editor.workspace_trust =
+        workspace::trust::WorkspaceTrust::new(Default::default(), root.join("trust"));
+    assert!(app.editor.plugin_debug_providers().is_empty());
+    app.editor.workspace_trust = trust;
+    let provider = app.editor.plugin_debug_providers().pop().unwrap();
+    let targets = provider.discover(&app.editor).await?;
+    assert_eq!(targets[0].id, "0");
+    keys(&mut app, "l").await?;
+    let args = provider.resolve(&app.editor, targets[0].id.clone()).await?;
+    assert_eq!(args, serde_json::json!({"program":"example", "args":["0"]}));
+    let replacement = app.editor.plugin_package_loader()?.all(&directory)?;
+    app.editor.set_plugins(replacement);
+    assert!(app
+        .editor
+        .start_plugin_debugger(&provider, "expired", args)
+        .is_err());
+    assert_eq!(app.editor.debugger().sessions().len(), 0);
+
+    keys(&mut app, "<space>xl").await?;
+    wait_for_plugin_text(&mut app, "Debug current example").await?;
+    assert!(screen(&app).contains("Manual launch"));
+    keys(&mut app, "example").await?;
+    keys(&mut app, "<ret>").await?;
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            run_event_loop_until_idle(&mut app).await;
+            let debugger = app.editor.debugger();
+            if let Some(session) = debugger.get_active_session() {
+                if !debugger.is_starting(session.id()) {
+                    assert_eq!(session.name(), "fixture: Debug current example");
+                    break;
+                }
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await?;
+    assert!(app.close().await.is_empty());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn installed_plugin_picker_handles_empty_and_asset_only_installs() -> anyhow::Result<()> {
     let Some(_) = isolation::workspace(
         "test::command_line::installed_plugin_picker_handles_empty_and_asset_only_installs",

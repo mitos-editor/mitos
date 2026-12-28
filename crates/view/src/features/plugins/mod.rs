@@ -12,6 +12,8 @@ use crate::Editor;
 use plugins::{Commands, Hooks, Plugins};
 
 mod background;
+mod debug;
+pub use debug::DebugProvider;
 mod decorations;
 pub(crate) use decorations::Decorations;
 mod development;

@@ -147,10 +147,7 @@ impl Editor {
                     run_process: Box::new(|_, _, _| {
                         anyhow::bail!("language providers cannot run tools")
                     }),
-                    document: Some(plugins::DocumentContext {
-                        syntax: doc.plugin_syntax(),
-                        ..doc.plugin_document(text, None)
-                    }),
+                    document: Some(document_context(doc, text)),
                 };
                 self.plugins.registry.request_provider(name, context, at)
             })
@@ -284,5 +281,15 @@ impl Editor {
                     .await;
             });
         }
+    }
+}
+
+pub(super) fn document_context(
+    doc: &Document,
+    text: &editor_core::Rope,
+) -> plugins::DocumentContext {
+    plugins::DocumentContext {
+        syntax: doc.plugin_syntax(),
+        ..doc.plugin_document(text, None)
     }
 }

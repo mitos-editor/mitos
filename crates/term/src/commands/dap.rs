@@ -136,6 +136,11 @@ fn start_for_document(
     Ok(())
 }
 
+enum LaunchItem {
+    Template(DebugTemplate),
+    Plugin(view::features::plugins::DebugProvider, plugins::DebugTarget),
+}
+
 pub fn dap_launch(cx: &mut Context) {
     let doc = doc!(cx.editor);
 
@@ -154,18 +159,43 @@ pub fn dap_launch(cx: &mut Context) {
     let templates = config.templates.clone();
     let document = doc.id();
 
-    let columns = [ui::PickerColumn::new(
-        "template",
-        |item: &DebugTemplate, _| item.name.as_str().into(),
-    )];
+    let columns = [
+        ui::PickerColumn::new("target", |item: &LaunchItem, _| match item {
+            LaunchItem::Template(template) => template.name.as_str().into(),
+            LaunchItem::Plugin(_, target) => target.label.as_str().into(),
+        }),
+        ui::PickerColumn::new("source", |item: &LaunchItem, _| match item {
+            LaunchItem::Template(_) => "template".into(),
+            LaunchItem::Plugin(provider, _) => provider.package().into(),
+        }),
+    ];
 
-    cx.push_layer(Box::new(overlaid(Picker::new(
+    let mut picker = Picker::new(
         cx.editor.redraw().clone(),
         columns,
         0,
-        templates,
+        templates.into_iter().map(LaunchItem::Template),
         (),
-        move |cx, template, _action| {
+        move |cx, item, _action| {
+            let template = match item {
+                LaunchItem::Template(template) => template,
+                LaunchItem::Plugin(provider, target) => {
+                    let resolve = provider.resolve(cx.editor, target.id.clone());
+                    let provider = provider.clone();
+                    let label = target.label.clone();
+                    cx.jobs.callback(async move {
+                        let args = resolve.await?;
+                        Ok(Callback::editor(move |editor| {
+                            if let Err(error) =
+                                editor.start_plugin_debugger(&provider, &label, args)
+                            {
+                                editor.set_error(|| error.to_string());
+                            }
+                        }))
+                    });
+                    return;
+                }
+            };
             if template.completion.is_empty() {
                 if let Err(err) = start_for_document(cx, document, Some(&template.name), None, None)
                 {
@@ -183,7 +213,32 @@ pub fn dap_launch(cx: &mut Context) {
                     }));
             }
         },
-    ))));
+    );
+    let providers = cx.editor.plugin_debug_providers();
+    if !providers.is_empty() {
+        let cancel = picker.start_source_task();
+        for provider in providers {
+            let discover = provider.discover(cx.editor);
+            let cancel = cancel.clone();
+            let injector = picker.injector();
+            cx.jobs.spawn(async move {
+                if let Some(result) = event::cancelable_future(discover, &cancel).await {
+                    let targets = result.inspect_err(|_| injector.fail())?;
+                    for target in targets {
+                        if injector
+                            .push(LaunchItem::Plugin(provider.clone(), target))
+                            .is_err()
+                        {
+                            break;
+                        }
+                    }
+                    injector.complete();
+                }
+                Ok(())
+            });
+        }
+    }
+    cx.push_layer(Box::new(overlaid(picker)));
 }
 
 pub fn dap_restart(cx: &mut Context) {

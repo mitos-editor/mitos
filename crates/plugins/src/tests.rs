@@ -1125,6 +1125,37 @@ fn document_providers_must_return_the_registered_kind() {
 }
 
 #[test]
+fn debug_providers_validate_picker_rows_and_launch_arguments() {
+    use crate::{context::Execution, runtime::Contribution, DebugTarget, ProviderKind};
+    let execution = Execution::new(context("abc"), Callback::Debug);
+    assert!(execution.check_write().is_err());
+    let valid = |output| {
+        execution
+            .validate_provider(ProviderKind::DebugTargets, output)
+            .is_ok()
+    };
+    let target = DebugTarget {
+        id: "server".into(),
+        label: "Server".into(),
+    };
+    assert!(valid(Contribution::Targets(vec![target.clone()])));
+    assert!(!valid(Contribution::Targets(vec![
+        target.clone(),
+        target.clone()
+    ])));
+    assert!(!valid(Contribution::Targets(vec![DebugTarget {
+        label: "bad\nlabel".into(),
+        ..target
+    }])));
+    assert!(valid(Contribution::Launch(
+        r#"{"program":"server"}"#.into()
+    )));
+    for invalid in ["null", "[]", "bad json"] {
+        assert!(!valid(Contribution::Launch(invalid.into())));
+    }
+}
+
+#[test]
 fn completions_reject_unsafe_text_and_oversized_responses() {
     use crate::{context::Execution, runtime::Contribution, CompletionItem, ProviderKind};
     let execution = Execution::new(context("abc"), Callback::Query);

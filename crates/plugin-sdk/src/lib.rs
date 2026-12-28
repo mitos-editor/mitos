@@ -86,7 +86,8 @@ pub use diagnostics::{Diagnostic, DiagnosticGroup, Diagnostics, FilePosition, Lo
 pub use document::{Document, DocumentInfo, Position, Range, TextEdit};
 pub use event::{Event, Events, Hook};
 pub use language::{
-    CodeAction, CodeLens, CompletionItem, DocumentLink, Language, ProviderContext, TextObject,
+    CodeAction, CodeLens, CompletionItem, DebugContext, DebugTarget, DocumentLink, Language,
+    ProviderContext, TextObject,
 };
 pub use picker::{
     FileTarget, Page, Picker, PickerAction, PickerDetail, PickerItem, PickerOptions, PickerQuery,

@@ -74,6 +74,20 @@ fn setup(editor: &mut Plugin) {
             .insert_text("planet Earth")
             .documentation(format!("Character {offset}"))])
     });
+    markdown.debug_targets(
+        |ctx, pos| {
+            Ok(vec![mitos_plugin::DebugTarget::new(
+                ctx.document().offset(pos)?.to_string(),
+                "Debug current example",
+            )])
+        },
+        |ctx, pos, id| {
+            if ctx.document().offset(pos)?.to_string() != id {
+                return Err("cursor changed".into());
+            }
+            Ok(serde_json::json!({"program": "example", "args": [id]}))
+        },
+    );
     markdown.hover(|ctx, pos| {
         Ok(Some(format!("example {}", ctx.document().offset(pos)?)))
     });

@@ -17,6 +17,7 @@ pub struct Provider {
 impl std::fmt::Display for Provider {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let feature = match self.kind {
+            ProviderKind::DebugTargets => "Debug targets",
             ProviderKind::Formatter => "Formatter",
             ProviderKind::Hover => "Hover",
             ProviderKind::Completions => "Completions",
@@ -42,6 +43,8 @@ pub enum DocumentFeatures {
 }
 
 pub enum ProviderOutput {
+    DebugTargets(Vec<crate::DebugTarget>),
+    Launch(serde_json::Value),
     Formatted(String),
     Hover(Option<String>),
     Completions(Vec<crate::CompletionItem>),
@@ -85,6 +88,10 @@ impl Plugins {
 
 impl ProviderRequest {
     pub async fn run(self) -> Result<ProviderOutput> {
+        self.run_with_target(None).await
+    }
+
+    pub async fn run_with_target(self, target: Option<String>) -> Result<ProviderOutput> {
         let permit = self.package.available.clone().acquire_owned().await?;
         let worker = self.runner.available.clone().acquire_owned().await?;
         let owner = self.provider.clone();
@@ -95,7 +102,7 @@ impl ProviderRequest {
             let _slots = (permit, worker);
             let mut output = self
                 .package
-                .call(|rt| rt.provide(&provider, self.offset, self.context))?;
+                .call(|rt| rt.provide(&provider, self.offset, target.as_deref(), self.context))?;
             let qualify = |name: &mut String| -> Result<()> {
                 *name = format!("{}.{}", self.package.id, name);
                 ensure!(
@@ -177,6 +184,29 @@ impl Execution {
                 Ok(ProviderOutput::Document(DocumentFeatures::Highlights(
                     items,
                 )))
+            }
+            (K::DebugTargets, Contribution::Targets(items)) => {
+                ensure!(items.len() <= 256, "too many debug targets");
+                let mut ids = std::collections::HashSet::new();
+                for item in &items {
+                    ensure!(
+                        !item.id.is_empty()
+                            && item.id.len() <= 4096
+                            && ids.insert(&item.id)
+                            && !item.label.trim().is_empty()
+                            && item.label.len() <= 512
+                            && !item.label.contains(char::is_control)
+                            && !item.label.contains(['\u{2028}', '\u{2029}']),
+                        "invalid or duplicate debug target"
+                    );
+                }
+                Ok(ProviderOutput::DebugTargets(items))
+            }
+            (K::DebugTargets, Contribution::Launch(json)) => {
+                ensure!(json.len() <= MAX_TEXT_BYTES, "launch arguments too large");
+                let args: serde_json::Value = serde_json::from_str(&json)?;
+                ensure!(args.is_object(), "expected a launch arguments object");
+                Ok(ProviderOutput::Launch(args))
             }
             (K::Formatter, Contribution::Formatted(text)) => {
                 ensure!(text.len() <= MAX_TEXT_BYTES, "formatted text too large");

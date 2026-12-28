@@ -42,8 +42,8 @@ pub use package::{PackageLoader, PreparedPackage, PreparedPlugins};
 pub use runtime::ui::Preview as PreviewMode;
 pub use runtime::ui::PromptRequest;
 pub use runtime::{
-    CodeAction, CodeLens, CommandOptions, CompletionItem, JobEvent, OutputMode, ProcessOptions,
-    ProcessOutput, Severity, SyntaxNode, SyntaxTag, TextRange, WorkingDirectory,
+    CodeAction, CodeLens, CommandOptions, CompletionItem, DebugTarget, JobEvent, OutputMode,
+    ProcessOptions, ProcessOutput, Severity, SyntaxNode, SyntaxTag, TextRange, WorkingDirectory,
 };
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 pub use tool::{BackgroundProcess, JobHost, JobReader, RunProcess};
