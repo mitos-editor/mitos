@@ -40,7 +40,7 @@ impl TagKind {
         }
     }
 
-    fn from_name(name: &str) -> Option<Self> {
+    pub fn from_name(name: &str) -> Option<Self> {
         match name {
             "class" => Some(TagKind::Class),
             "constant" => Some(TagKind::Constant),

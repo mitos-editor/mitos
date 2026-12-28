@@ -72,6 +72,7 @@ pub(super) enum Callback {
 
 /// The snapshot, cached selections, and effects collected during a single callback.
 pub(super) struct Execution {
+    pub(super) query_result: Option<crate::DocumentFeatures>,
     pub(super) reader: Option<crate::JobReader>,
     updates: usize,
     last_update: Option<std::time::Instant>,
@@ -86,6 +87,7 @@ pub(super) struct Execution {
 impl Execution {
     pub(super) fn new(context: ExecutionContext, callback: Callback) -> Self {
         Self {
+            query_result: None,
             context,
             callback,
             selections: None,
@@ -96,6 +98,15 @@ impl Execution {
             temporary_files: Vec::new(),
             output: CommandOutput::default(),
         }
+    }
+
+    pub(super) fn publish_query(&mut self, features: crate::DocumentFeatures) -> Result<()> {
+        ensure!(
+            self.callback == Callback::Query && self.query_result.is_none(),
+            "expected one result from a document provider"
+        );
+        self.query_result = Some(features);
+        Ok(())
     }
 
     fn is_command(&self) -> bool {

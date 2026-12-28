@@ -41,6 +41,8 @@ interface registry {
         formatter, hover, links, text-objects, code-lenses, completions,
     }
     register-provider: func(slot: u32, language: string, kind: provider-kind);
+    /// Register a private response handler for document symbols.
+    register-symbols: func(slot: u32, language: string, handler: u32);
 
     /// The exact event delivered to the hook.
     enum event {
@@ -329,6 +331,9 @@ interface syntax {
         kind: string,
         range: range,
     }
+
+    /// Return up to 1024 document symbols during a symbols request.
+    publish-symbols: func(items: list<syntax-tag>) -> result<_, string>;
 
     /// A named node from the active syntax tree.
     record syntax-node {

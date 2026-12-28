@@ -28,13 +28,13 @@ pub fn syntax_symbol_picker(cx: &mut Context) {
     let doc_id = doc!(cx.editor).id();
     cx.editor.ensure_syntax(doc_id);
     let doc = doc!(cx.editor);
-    if doc.syntax().is_none() {
+    let tags = document_symbols(cx.editor, doc_id);
+    if doc.syntax().is_none() && tags.is_empty() {
         cx.editor
             .set_error(|| "Syntax tree is not available on this buffer");
         return;
     }
-    let tags = document_symbols(cx.editor, doc_id);
-    let mut version = doc.version();
+    let mut version = (doc.version(), doc.plugin_symbol_revision());
 
     let columns = vec![
         PickerColumn::new("kind", |tag: &Symbol, _| tag.tag.kind.as_str().into()),
@@ -63,10 +63,11 @@ pub fn syntax_symbol_picker(cx: &mut Context) {
         let Some(doc) = cx.editor.document(doc_id) else {
             return Some(Vec::new());
         };
-        if doc.version() == version || doc.is_syntax_pending() {
+        let current = (doc.version(), doc.plugin_symbol_revision());
+        if current == version || doc.is_syntax_pending() {
             return None;
         }
-        version = doc.version();
+        version = current;
         Some(document_symbols(cx.editor, doc_id))
     })
     .with_preview(|_editor, tag| {

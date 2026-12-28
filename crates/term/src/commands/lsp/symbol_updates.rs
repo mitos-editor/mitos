@@ -12,6 +12,7 @@ use crate::ui::picker::UpdateContext;
 
 #[derive(PartialEq)]
 pub(super) struct SourceState {
+    plugin_symbols: u64,
     documents: Vec<(DocumentId, i32, Option<Uri>)>,
     providers: Vec<(LanguageServerId, usize)>,
 }
@@ -44,6 +45,11 @@ pub(super) fn source_state(
         .collect();
     documents.sort_by_key(|(id, _, _)| *id);
     Some(SourceState {
+        plugin_symbols: if workspace {
+            0
+        } else {
+            doc.plugin_symbol_revision()
+        },
         documents,
         providers,
     })

@@ -50,6 +50,23 @@ See [`registry.provider-kind`](#registryprovider-kind).
 <details class="plugin-api-entry">
 <summary>
 
+### `registry.register-symbols` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Register a private response handler for document symbols.
+
+```wit
+register-symbols: func(slot: u32, language: string, handler: u32);
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `registry.register-hook` {.plugin-api-symbol}
 
 </summary>
@@ -1355,6 +1372,25 @@ See [`process.working-directory`](#processworking-directory), [`process.output-m
 ## `syntax`
 
 Look up syntax information in the current document.
+
+<details class="plugin-api-entry">
+<summary>
+
+### `syntax.publish-symbols` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Return up to 1024 document symbols during a symbols request.
+
+```wit
+publish-symbols: func(items: list<syntax-tag>) -> result<_, string>;
+```
+
+See [`syntax.syntax-tag`](#syntaxsyntax-tag).
+
+</div>
+</details>
 
 <details class="plugin-api-entry">
 <summary>
