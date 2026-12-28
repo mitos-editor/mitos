@@ -480,7 +480,11 @@ impl Editor {
         self.apply_motion(move |editor| {
             let mode = editor.mode();
             let (view, doc) = crate::current!(editor);
-            let state = doc.review().unwrap();
+            // The last motion can be repeated after switching buffers.
+            let Some(state) = doc.review() else {
+                editor.set_status("The current buffer is not a diff review");
+                return;
+            };
             let rows: Vec<_> = state
                 .review
                 .lines
