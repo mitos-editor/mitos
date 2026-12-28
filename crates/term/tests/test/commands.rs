@@ -153,21 +153,17 @@ async fn select_all_diagnostics_inside_selection() -> anyhow::Result<()> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn select_all_tree_sitter_textobjects_inside_selection() -> anyhow::Result<()> {
-    test_with_config(
-        AppBuilder::new().with_file("foo.rs", None),
-        (
-            indoc! {"\
-                #[|]#fn foo(first: i32, second: bool) {}
-            "},
-            "%mIa",
-            indoc! {"\
-                fn foo(#[first: i32|]#, #(second: bool|)#) {}
-            "},
-        ),
-    )
-    .await?;
-
+async fn select_one_or_all_tree_sitter_parameters() -> anyhow::Result<()> {
+    for (keys, expected) in [
+        ("mia", "fn foo(#[first: i32|]#, second: bool) {}\n"),
+        ("%mIa", "fn foo(#[first: i32|]#, #(second: bool|)#) {}\n"),
+    ] {
+        test_with_config(
+            AppBuilder::new().with_file("foo.rs", None),
+            ("fn foo(f#[|]#irst: i32, second: bool) {}\n", keys, expected),
+        )
+        .await?;
+    }
     Ok(())
 }
 

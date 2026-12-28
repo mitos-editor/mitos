@@ -13,6 +13,19 @@ pub(super) fn select_textobject_inner(cx: &mut Context) {
     select_textobject(cx, textobject::TextObject::Inside);
 }
 
+fn syntax_capture(key: char) -> Option<&'static str> {
+    match key {
+        't' => Some("class"),
+        'f' => Some("function"),
+        'a' => Some("parameter"),
+        'c' => Some("comment"),
+        'T' => Some("test"),
+        'e' => Some("entry"),
+        'x' => Some("xml-element"),
+        _ => None,
+    }
+}
+
 fn select_all_textobjects_ranges(
     editor: &mut Editor,
     objtype: textobject::TextObject,
@@ -24,67 +37,23 @@ fn select_all_textobjects_ranges(
     let selection = doc.selection(view.id).clone();
     let mut ranges = SmallVec::new();
 
+    let capture = syntax_capture(ch);
     for range in selection {
+        if let Some(name) = capture {
+            ranges.extend(language::textobject::textobject_treesitter_ranges(
+                text,
+                range,
+                objtype,
+                name,
+                doc.syntax(),
+                loader,
+            ));
+            continue;
+        }
         match ch {
             'w' => ranges.extend(textobject::word_ranges(text, range, objtype, false)),
             'W' => ranges.extend(textobject::word_ranges(text, range, objtype, true)),
             'p' => ranges.extend(textobject::paragraph_ranges(text, range, objtype)),
-            't' => ranges.extend(language::textobject::textobject_treesitter_ranges(
-                text,
-                range,
-                objtype,
-                "class",
-                doc.syntax(),
-                loader,
-            )),
-            'f' => ranges.extend(language::textobject::textobject_treesitter_ranges(
-                text,
-                range,
-                objtype,
-                "function",
-                doc.syntax(),
-                loader,
-            )),
-            'a' => ranges.extend(language::textobject::textobject_treesitter_ranges(
-                text,
-                range,
-                objtype,
-                "parameter",
-                doc.syntax(),
-                loader,
-            )),
-            'c' => ranges.extend(language::textobject::textobject_treesitter_ranges(
-                text,
-                range,
-                objtype,
-                "comment",
-                doc.syntax(),
-                loader,
-            )),
-            'T' => ranges.extend(language::textobject::textobject_treesitter_ranges(
-                text,
-                range,
-                objtype,
-                "test",
-                doc.syntax(),
-                loader,
-            )),
-            'e' => ranges.extend(language::textobject::textobject_treesitter_ranges(
-                text,
-                range,
-                objtype,
-                "entry",
-                doc.syntax(),
-                loader,
-            )),
-            'x' => ranges.extend(language::textobject::textobject_treesitter_ranges(
-                text,
-                range,
-                objtype,
-                "xml-element",
-                doc.syntax(),
-                loader,
-            )),
             'g' => {
                 let Some(diff_handle) = doc.diff_handle() else {
                     editor.set_status("Diff is not available in current buffer");
@@ -196,15 +165,6 @@ fn select_textobject(cx: &mut Context, objtype: textobject::TextObject) {
                 let loader = doc.syntax_loader();
                 let text = doc.text().slice(..);
 
-                let textobject_treesitter = |obj_name: &str, range: Range| -> Range {
-                    let Some(syntax) = doc.syntax() else {
-                        return range;
-                    };
-                    language::textobject::textobject_treesitter(
-                        text, range, objtype, obj_name, syntax, loader, count,
-                    )
-                };
-
                 if ch == 'g' && doc.diff_handle().is_none() {
                     editor.set_status("Diff is not available in current buffer");
                     return;
@@ -226,17 +186,19 @@ fn select_textobject(cx: &mut Context, objtype: textobject::TextObject) {
                     Range::new(start, end).with_direction(range.direction())
                 };
 
+                let capture = syntax_capture(ch);
                 let selection = doc.selection(view.id).clone().transform(|range| {
+                    if let Some(name) = capture {
+                        let Some(syntax) = doc.syntax() else {
+                            return range;
+                        };
+                        return language::textobject::textobject_treesitter(
+                            text, range, objtype, name, syntax, loader, count,
+                        );
+                    }
                     match ch {
                         'w' => textobject::textobject_word(text, range, objtype, count, false),
                         'W' => textobject::textobject_word(text, range, objtype, count, true),
-                        't' => textobject_treesitter("class", range),
-                        'f' => textobject_treesitter("function", range),
-                        'a' => textobject_treesitter("parameter", range),
-                        'c' => textobject_treesitter("comment", range),
-                        'T' => textobject_treesitter("test", range),
-                        'e' => textobject_treesitter("entry", range),
-                        'x' => textobject_treesitter("xml-element", range),
                         'p' => textobject::textobject_paragraph(text, range, objtype, count),
                         'm' => language::textobject::textobject_pair_surround_closest(
                             doc.syntax(),
