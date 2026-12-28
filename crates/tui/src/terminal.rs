@@ -14,6 +14,30 @@ pub struct Config {
     pub kitty_keyboard_protocol: KittyKeyboardProtocolConfig,
 }
 
+#[cfg(feature = "native")]
+impl Config {
+    pub(crate) fn extended_underlines(&self, detected: bool) -> bool {
+        detected || self.force_enable_extended_underlines
+    }
+
+    /// Keep the last accepted settings if a mode change fails. A partial write
+    /// may have reached the terminal, so try to restore the previous mode.
+    pub(crate) fn reconfigure(
+        &mut self,
+        next: Self,
+        mut set_mouse_capture: impl FnMut(bool) -> std::io::Result<()>,
+    ) -> std::io::Result<()> {
+        if self.enable_mouse_capture != next.enable_mouse_capture
+            && let Err(error) = set_mouse_capture(next.enable_mouse_capture)
+        {
+            let _ = set_mouse_capture(self.enable_mouse_capture);
+            return Err(error);
+        }
+        *self = next;
+        Ok(())
+    }
+}
+
 /// The active cursor's presentation, independent of its terminal position.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum Cursor {
@@ -98,6 +122,42 @@ mod tests {
     use crate::backend::{Backend, TestBackend};
     use ratatui::{layout::Position, Terminal};
     use ui_core::graphics::CursorKind;
+
+    #[cfg(feature = "native")]
+    #[test]
+    fn reconfiguration_keeps_detection_and_rolls_back_failed_mouse_changes() {
+        let settings = |enabled| Config {
+            enable_mouse_capture: enabled,
+            force_enable_extended_underlines: enabled,
+            kitty_keyboard_protocol: Default::default(),
+        };
+        let mut config = settings(false);
+        let mut changes = Vec::new();
+        for enabled in [false, true, false] {
+            config
+                .reconfigure(settings(enabled), |value| {
+                    changes.push(value);
+                    Ok(())
+                })
+                .unwrap();
+            assert_eq!(config.extended_underlines(false), enabled);
+            assert!(config.extended_underlines(true));
+        }
+        assert_eq!(changes, [true, false]);
+
+        let mut captured = false;
+        let result = config.reconfigure(settings(true), |value| {
+            captured = value;
+            if value {
+                return Err(std::io::Error::other("partial write"));
+            }
+            Ok(())
+        });
+        assert!(result.is_err());
+        assert!(!captured);
+        assert!(!config.enable_mouse_capture);
+        assert!(!config.extended_underlines(false));
+    }
 
     #[test]
     fn cursor_visibility_and_position_follow_each_frame() {
