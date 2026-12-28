@@ -35,6 +35,31 @@ AI-assisted code is welcome. Understand, review, and test your changes, and comm
 
 If you are new to Rust or this project, consider first opening an issue or discussion so we can discuss the desired changes before you commit your time.
 
+# Changing a plugin provider
+
+Follow the [Markdown code lens fixture](crates/plugins/tests/fixtures/interactions.rs).
+It adds “Ask about project” at character offset zero. Selecting the lens
+runs the plugin's `ask` command.
+
+1. The [WIT interface](crates/plugin-sdk/wit/plugin.wit) defines the provider
+   kind and result. The [Rust SDK](crates/plugin-sdk/src/language.rs) assigns
+   the callback a slot and wraps its result in `Contribution::Lenses`.
+2. During setup the [runtime](crates/plugins/src/runtime.rs) passes the slot,
+   language and kind to [Registrations::provider](crates/plugins/src/registrations.rs).
+   Slots are unique within one plugin.
+3. [The editor](crates/view/src/features/plugins/language.rs) requests lenses
+   for matching documents. [The host](crates/plugins/src/language.rs) validates
+   offsets, titles and command names before returning a sorted list.
+   The editor checks the provider, document version and language again before
+   publishing a result. An edit or plugin reload can invalidate it in flight.
+4. [Pane decorations](crates/term/src/ui/editor/render/decorations.rs) display the
+   lenses. [The code lens menu](crates/term/src/commands/lsp.rs) combines plugin
+   actions with actions from language servers.
+
+Run `cargo test -p plugins --lib language_providers_run_independently` for the
+provider and reload test. After changing WIT, run `cargo xtask docgen` to refresh
+the [generated API reference](book/src/generated/plugin-api.md).
+
 # Releasing the plugin SDK
 
 Run the **Plugin SDK** workflow manually to build a preview of the crate
