@@ -108,36 +108,8 @@ pub fn token<'a>(literal: &'static str) -> impl Parser<'a, Output = &'a str> {
     literal
 }
 
-/// A parser which matches all values until the specified pattern is found.
-///
-/// If the pattern is not found, this parser does not match. The input up to the
-/// character which returns `true` is returned but not that character itself.
-///
-/// If the pattern function returns true on the first input character, this
-/// parser fails.
-///
-/// # Examples
-///
-/// ```
-/// use parsec::{take_until, Parser};
-/// let parser = take_until(|c| c == '.');
-/// assert_eq!(Ok((".bar", "foo")), parser.parse("foo.bar"));
-/// assert_eq!(Err(".foo"), parser.parse(".foo"));
-/// assert_eq!(Err("foo"), parser.parse("foo"));
-/// ```
-pub fn take_until<'a, F>(pattern: F) -> impl Parser<'a, Output = &'a str>
-where
-    F: Fn(char) -> bool,
-{
-    move |input: &'a str| match input.find(&pattern) {
-        Some(index) if index != 0 => Ok((&input[index..], &input[0..index])),
-        _ => Err(input),
-    }
-}
-
-/// A parser which matches all values until the specified pattern no longer match.
-///
-/// This parser only ever fails if the input has a length of zero.
+/// Match a nonempty prefix of characters satisfying the predicate.
+/// Empty input and a nonmatching first character both fail.
 ///
 /// # Examples
 ///
@@ -146,6 +118,18 @@ where
 /// let parser = take_while(|c| c == '1');
 /// assert_eq!(Ok(("2", "11")), parser.parse("112"));
 /// assert_eq!(Err("22"), parser.parse("22"));
+/// assert_eq!(Err(""), parser.parse(""));
+/// ```
+///
+/// To read up to a delimiter, match every character except the delimiter.
+/// Without a delimiter the entire nonempty input matches.
+///
+/// ```
+/// use parsec::{take_while, Parser};
+/// let parser = take_while(|c| c != '.');
+/// assert_eq!(Ok((".bar", "foo")), parser.parse("foo.bar"));
+/// assert_eq!(Err(".foo"), parser.parse(".foo"));
+/// assert_eq!(Ok(("", "foo")), parser.parse("foo"));
 /// ```
 pub fn take_while<'a, F>(pattern: F) -> impl Parser<'a, Output = &'a str>
 where
@@ -288,10 +272,25 @@ where
 /// # Examples
 ///
 /// ```
-/// use parsec::{filter_map, take_until, Parser};
-/// let parser = filter_map(take_until(|c| c == '.'), |s| s.parse::<i32>().ok());
+/// use parsec::{filter_map, take_while, Parser};
+/// let parser = filter_map(take_while(|c| c != '.'), |s| s.parse::<i32>().ok());
 /// assert_eq!(Ok((".456", 123)), parser.parse("123.456"));
 /// assert_eq!(Err("abc.def"), parser.parse("abc.def"));
+/// ```
+///
+/// A second parser can check the matched prefix. Here it must consume every
+/// character before the slash.
+///
+/// ```
+/// use parsec::{filter_map, one_or_more, take_while, Parser};
+/// let parser = filter_map(take_while(|c| c != '/'), |prefix| {
+///     match one_or_more("a").parse(prefix) {
+///         Ok(("", letters)) => Some(letters),
+///         _ => None,
+///     }
+/// });
+/// assert_eq!(Ok(("/bb", vec!["a", "a"])), parser.parse("aa/bb"));
+/// assert_eq!(Err("ab/bb"), parser.parse("ab/bb"));
 /// ```
 pub fn filter_map<'a, P, F, T>(parser: P, filter_map_fn: F) -> impl Parser<'a, Output = T>
 where
@@ -307,34 +306,14 @@ where
     }
 }
 
-/// A parser combinator which succeeds if the first given parser matches the input and
-/// the second given parse also matches.
-///
-/// # Examples
-///
-/// ```
-/// use parsec::{reparse_as, take_until, one_or_more, Parser};
-/// let parser = reparse_as(take_until(|c| c == '/'), one_or_more("a"));
-/// assert_eq!(Ok(("/bb", vec!["a", "a"])), parser.parse("aa/bb"));
-/// ```
-pub fn reparse_as<'a, P1, P2, T>(parser1: P1, parser2: P2) -> impl Parser<'a, Output = T>
-where
-    P1: Parser<'a, Output = &'a str>,
-    P2: Parser<'a, Output = T>,
-{
-    filter_map(parser1, move |str| {
-        parser2.parse(str).map(|(_, value)| value).ok()
-    })
-}
-
 /// A parser combinator which only matches the input when the predicate function
 /// returns true.
 ///
 /// # Examples
 ///
 /// ```
-/// use parsec::{filter, take_until, Parser};
-/// let parser = filter(take_until(|c| c == '.'), |s| s == &"123");
+/// use parsec::{filter, take_while, Parser};
+/// let parser = filter(take_while(|c| c != '.'), |s| s == &"123");
 /// assert_eq!(Ok((".456", "123")), parser.parse("123.456"));
 /// assert_eq!(Err("456.123"), parser.parse("456.123"));
 /// ```

@@ -17,8 +17,6 @@ pub const HORIZONTAL_INSET: u16 = PADDING * 2;
 pub const VERTICAL_INSET: u16 = PADDING * 2;
 /// Total horizontal space consumed by a bordered, padded panel.
 pub const PADDED_HORIZONTAL_INSET: u16 = BORDER_INSET + HORIZONTAL_INSET;
-/// Total vertical space consumed by a bordered, padded panel.
-pub const PADDED_VERTICAL_INSET: u16 = BORDER_INSET + VERTICAL_INSET;
 
 /// Creates a block with borders on every side.
 /// Use [`border::EMPTY`] to keep the border space without visible glyphs.

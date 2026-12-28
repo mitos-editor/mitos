@@ -1089,12 +1089,6 @@ impl Dap {
 
     #[inline]
     #[must_use]
-    pub fn unverified(&self) -> Icon {
-        icon!("○")
-    }
-
-    #[inline]
-    #[must_use]
     pub fn play(&self) -> Icon {
         icon!("▶")
     }
