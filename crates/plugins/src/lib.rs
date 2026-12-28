@@ -165,7 +165,10 @@ impl Runner {
 
 /// One change relative to the original document and selection.
 pub enum DocumentEffect {
-    Diagnostics(DiagnosticUpdate),
+    Diagnostics {
+        group: Option<u8>,
+        update: DiagnosticUpdate,
+    },
     ReplaceSelections(Vec<String>),
     SetSelection(editor_core::Selection),
     Edit(editor_core::Transaction),
@@ -175,7 +178,6 @@ pub enum DocumentEffect {
 #[derive(Default)]
 pub struct CommandOutput {
     pub statusline: Option<String>,
-    pub diagnostic_group: Option<u8>,
     pub refresh_providers: bool,
     pub quicklist: Option<Vec<(std::path::PathBuf, usize)>>,
     pub prompt: Option<PromptRequest>,
@@ -237,10 +239,14 @@ impl Completion {
             .ok()
             .and_then(|output| output.document.as_ref())
         {
-            Some(DocumentEffect::Diagnostics(DiagnosticUpdate::Files {
-                directory,
-                findings,
-            })) => Some((*directory, findings)),
+            Some(DocumentEffect::Diagnostics {
+                update:
+                    DiagnosticUpdate::Files {
+                        directory,
+                        findings,
+                    },
+                ..
+            }) => Some((*directory, findings)),
             _ => None,
         }
     }
