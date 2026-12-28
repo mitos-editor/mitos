@@ -824,102 +824,55 @@ pub fn select_on_matches(
 }
 
 pub fn split_on_newline(text: RopeSlice, selection: &Selection) -> Selection {
-    let mut new_prim = selection.primary_index();
-    let mut result = SmallVec::with_capacity(selection.len());
-
-    for sel in selection {
-        let is_prim = *sel == selection.primary();
-
-        // Special case: zero-width selection.
-        if sel.from() == sel.to() {
-            if is_prim {
-                new_prim = result.len()
-            }
-            result.push(*sel);
-            continue;
-        }
-
-        let saved_len = result.len();
-        let sel_start = sel.from();
-        let sel_end = sel.to();
-        let mut start = sel_start;
-
-        for line in sel.slice(text).lines(stdx::rope::LINE_TYPE) {
-            let Some(line_ending) = get_line_ending(&line) else {
-                break;
-            };
-            let line_end = start + line.len_chars();
-            let range = Range::new(start, line_end - line_ending.len_chars());
-            result.push(if sel.direction() == Direction::Backward {
-                range.flip()
-            } else {
-                range
-            });
-            start = line_end;
-        }
-
-        if start < sel_end {
-            result.push(Range::new(start, sel_end).with_direction(sel.direction()));
-        }
-
-        if is_prim {
-            new_prim = if sel.head > sel.anchor {
-                result.len() - 1
-            } else {
-                saved_len
-            };
-        }
-    }
-
-    Selection::new(result, new_prim)
+    split_at_separators(selection, |range| {
+        let mut end = range.from();
+        range
+            .slice(text)
+            .lines(stdx::rope::LINE_TYPE)
+            .map_while(move |line| {
+                let ending = get_line_ending(&line)?;
+                end += line.len_chars();
+                Some(end - ending.len_chars()..end)
+            })
+    })
 }
 
 pub fn split_on_matches(text: RopeSlice, selection: &Selection, regex: &rope::Regex) -> Selection {
-    let mut new_prim = selection.primary_index();
+    split_at_separators(selection, |range| {
+        regex
+            .find_iter(text.regex_input_at(range.from()..range.to()))
+            .map(|m| text.byte_to_char_idx(m.start())..text.byte_to_char_idx(m.end()))
+    })
+}
+
+fn split_at_separators<I: Iterator<Item = std::ops::Range<usize>>>(
+    selection: &Selection,
+    separators: impl Fn(Range) -> I,
+) -> Selection {
+    let mut primary = selection.primary_index();
     let mut result = SmallVec::with_capacity(selection.len());
-
-    for sel in selection {
-        let is_prim = *sel == selection.primary();
-
-        // Special case: zero-width selection.
-        if sel.from() == sel.to() {
-            if is_prim {
-                new_prim = result.len()
+    for (index, &sel) in selection.iter().enumerate() {
+        let first = result.len();
+        let mut start = sel.from();
+        if sel.is_empty() {
+            result.push(sel);
+        } else {
+            for separator in separators(sel) {
+                result.push(Range::new(start, separator.start).with_direction(sel.direction()));
+                start = separator.end;
             }
-            result.push(*sel);
-            continue;
+            if start < sel.to() {
+                result.push(Range::new(start, sel.to()).with_direction(sel.direction()));
+            }
         }
-
-        let saved_len = result.len();
-        let sel_start = sel.from();
-        let sel_end = sel.to();
-        let mut start = sel_start;
-
-        for mat in regex.find_iter(text.regex_input_at(sel_start..sel_end)) {
-            let end = text.byte_to_char_idx(mat.start());
-            let range = Range::new(start, end);
-            result.push(if sel.direction() == Direction::Backward {
-                range.flip()
-            } else {
-                range
-            });
-            start = text.byte_to_char_idx(mat.end());
-        }
-
-        if start < sel_end {
-            result.push(Range::new(start, sel_end).with_direction(sel.direction()));
-        }
-
-        if is_prim && result.len() > saved_len {
-            new_prim = if sel.head > sel.anchor {
-                result.len() - 1
-            } else {
-                saved_len
+        if index == selection.primary_index() {
+            primary = match sel.direction() {
+                Direction::Forward => result.len() - 1,
+                Direction::Backward => first,
             };
         }
     }
-
-    Selection::new(result, new_prim)
+    Selection::new(result, primary)
 }
 
 #[cfg(test)]
@@ -1410,6 +1363,22 @@ mod test {
         assert_eq!(
             split_on_newline(text.slice(..), &Selection::single(11, 0)).primary(),
             Range::new(5, 0)
+        );
+    }
+
+    #[test]
+    fn splitting_preserves_cursors_and_the_backward_primary_across_crlf() {
+        let text = Rope::from("a😀\r\nβc\r\n");
+        let selection = Selection::new(smallvec![Range::point(0), Range::new(8, 1)], 1);
+        let expected = Selection::new(
+            smallvec![Range::point(0), Range::new(2, 1), Range::new(6, 4)],
+            1,
+        );
+        let regex = rope::Regex::new(r"\r?\n").unwrap();
+        assert_eq!(split_on_newline(text.slice(..), &selection), expected);
+        assert_eq!(
+            split_on_matches(text.slice(..), &selection, &regex),
+            expected
         );
     }
 
