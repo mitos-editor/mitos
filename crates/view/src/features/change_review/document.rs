@@ -49,18 +49,12 @@ impl Request {
             Self::Historical(_) => super::ReviewComparison::Historical,
         }
     }
-    fn is_current(&self, editor: &Editor) -> bool {
-        match self {
-            Self::Live(r) => r.is_current(editor),
-            Self::Historical(r) => r.is_current(editor),
-        }
-    }
-    fn work(self, previous: Option<Arc<ReviewSnapshot>>) -> Work {
+    fn work(self, previous: Option<Arc<ReviewSnapshot>>, observed: Option<Arc<Observed>>) -> Work {
         match self {
             Self::Live(r) => Work::Read {
                 request: Arc::new(r),
                 previous,
-                observed: None,
+                observed,
             },
             Self::Historical(r) => Work::Historical(Arc::new(r)),
         }
@@ -68,7 +62,7 @@ impl Request {
 }
 
 struct Observed {
-    request: ReviewRequest,
+    request: Arc<ReviewRequest>,
     stamp: super::RepositoryStamp,
 }
 
@@ -153,6 +147,60 @@ struct Computed {
     changes: RowChanges,
 }
 
+impl Work {
+    /// Build the new review and its text changes off the editor thread.
+    /// A metadata poll that finds the same inputs leaves the review alone.
+    fn compute(
+        self,
+        before: &Rope,
+        cancel: &TaskHandle,
+        on_change: impl FnOnce(),
+    ) -> Result<Option<Computed>> {
+        let mut observed = None;
+        let result = match self {
+            Work::Historical(request) => request.compute(&|| cancel.is_canceled()),
+            Work::Read {
+                request,
+                previous,
+                observed: previous_inputs,
+            } => {
+                let stamp = request.stamp();
+                if previous_inputs.as_ref().is_some_and(|previous| {
+                    previous.stamp == stamp && previous.request.same_target(&request)
+                }) {
+                    return Ok(None);
+                }
+                on_change();
+                observed = Some(Arc::new(Observed {
+                    request: request.clone(),
+                    stamp,
+                }));
+                request
+                    .compute_cached_cancellable(previous, &|| cancel.is_canceled())
+                    .and_then(|snapshot| Ok((snapshot.source.clone(), snapshot.diff()?)))
+            }
+            Work::Snapshot(source) => {
+                let review = source.compute(&|| cancel.is_canceled());
+                Ok((source, review))
+            }
+        };
+        let (source, review) = match result {
+            Ok((source, review)) => (Some(source), review),
+            Err(error) => (None, Arc::new(Review::notice(&error.to_string()))),
+        };
+        ensure!(!cancel.is_canceled(), "Review canceled");
+        let after = projection(&review);
+        let transaction = text_diff::compare_ropes(before, &after.text);
+        Ok(Some(Computed {
+            source,
+            observed,
+            review,
+            transaction,
+            changes: after.changes,
+        }))
+    }
+}
+
 impl Editor {
     /// Open an independent review in a regular editor view. No filesystem identity
     /// is assigned to the projection; the source remains a separate document.
@@ -163,7 +211,7 @@ impl Editor {
         previous: Option<Arc<ReviewSnapshot>>,
     ) -> DocumentId {
         let request = Request::Live(request);
-        let work = request.clone().work(previous);
+        let work = request.clone().work(previous, None);
         self.open_review_request(request, action, work)
     }
 
@@ -173,7 +221,7 @@ impl Editor {
         action: Action,
     ) -> DocumentId {
         let request = Request::Historical(request);
-        let work = request.clone().work(None);
+        let work = request.clone().work(None, None);
         self.open_review_request(request, action, work)
     }
 
@@ -284,14 +332,7 @@ impl Editor {
             }
         };
         self.document_mut(id).unwrap().review_mut().unwrap().request = request.clone();
-        let mut work = request.work(None);
-        if let Work::Read {
-            observed: previous, ..
-        } = &mut work
-        {
-            *previous = observed;
-        }
-        self.start_review(id, work);
+        self.start_review(id, request.work(None, observed));
     }
 
     fn start_review(&mut self, id: DocumentId, work: Work) {
@@ -302,76 +343,32 @@ impl Editor {
         // Metadata-only checks should not flash the loading status on every poll.
         state.loading = !matches!(&work, Work::Read { request, observed: Some(previous), .. }
             if previous.request.same_target(request));
-        let request = match &work {
-            Work::Read { request, .. } => Some(Request::Live((**request).clone())),
-            Work::Historical(request) => Some(Request::Historical((**request).clone())),
-            Work::Snapshot(_) => match &state.request {
-                Request::Historical(request) => Some(Request::Historical(request.clone())),
-                Request::Live(_) => None,
-            },
-        };
+        let request = state.request.clone();
         let loading = state.loading;
         let worker = self.handlers.change_review.worker.clone();
         let callbacks = self.callback_sender().clone();
         let check = cancel.clone();
-        let started_callbacks = callbacks.clone();
-        let started_cancel = cancel.clone();
+        let on_change = {
+            let callbacks = callbacks.clone();
+            let cancel = cancel.clone();
+            move || {
+                if !loading {
+                    callbacks.send_blocking(move |editor| {
+                        if !cancel.is_canceled()
+                            && let Some(state) =
+                                editor.document_mut(id).and_then(|doc| doc.review_mut())
+                        {
+                            state.loading = true;
+                            editor.redraw().request();
+                        }
+                    });
+                }
+            }
+        };
         let before = old.text().clone();
         tokio::spawn(async move {
             let result = run_review(worker, cancel.clone(), move || {
-                let mut observed = None;
-                let result = match work {
-                    Work::Historical(request) => request.compute(&|| check.is_canceled()),
-                    Work::Read {
-                        request,
-                        previous,
-                        observed: previous_inputs,
-                    } => {
-                        let stamp = request.stamp();
-                        if previous_inputs.as_ref().is_some_and(|previous| {
-                            previous.stamp == stamp && previous.request.same_target(&request)
-                        }) {
-                            return Ok(None);
-                        }
-                        if !loading {
-                            started_callbacks.send_blocking(move |editor| {
-                                if !started_cancel.is_canceled()
-                                    && let Some(state) =
-                                        editor.document_mut(id).and_then(|doc| doc.review_mut())
-                                {
-                                    state.loading = true;
-                                    editor.redraw().request();
-                                }
-                            });
-                        }
-                        observed = Some(Arc::new(Observed {
-                            request: (*request).clone(),
-                            stamp,
-                        }));
-                        request
-                            .compute_cached_cancellable(previous, &|| check.is_canceled())
-                            .and_then(|snapshot| Ok((snapshot.source.clone(), snapshot.diff()?)))
-                    }
-                    Work::Snapshot(source) => {
-                        let review = source.compute(&|| check.is_canceled());
-                        Ok((source, review))
-                    }
-                };
-                let (source, review) = match result {
-                    Ok((source, review)) => (Some(source), review),
-                    Err(error) => (None, Arc::new(Review::notice(&error.to_string()))),
-                };
-                ensure!(!check.is_canceled(), "Review canceled");
-                ensure!(!check.is_canceled(), "Review canceled");
-                let after = projection(&review);
-                let transaction = text_diff::compare_ropes(&before, &after.text);
-                Ok(Some(Computed {
-                    source,
-                    observed,
-                    review,
-                    transaction,
-                    changes: after.changes,
-                }))
+                work.compute(&before, &check, on_change)
             })
             .await;
             if cancel.is_canceled() {
@@ -386,31 +383,11 @@ impl Editor {
                     {
                         return;
                     }
-                    let result = if request
-                        .as_ref()
-                        .is_some_and(|request| !request.is_current(editor))
-                    {
-                        if matches!(request, Some(Request::Live(_))) {
-                            editor
-                                .document_mut(id)
-                                .unwrap()
-                                .review_mut()
-                                .unwrap()
-                                .loading = false;
-                            super::live::queue(editor, id);
-                            return;
-                        }
-                        Err(anyhow::anyhow!(
-                            "Source changed while loading the diff; use :diff-refresh"
-                        ))
-                    } else {
-                        result
-                    };
-                    editor.complete_review(id, cancel, result);
+                    editor.complete_review(id, request, result);
                 })
                 .await;
         });
-        if self.document(id).unwrap().review().unwrap().loading {
+        if loading {
             self.redraw().request();
         }
     }
@@ -418,25 +395,28 @@ impl Editor {
     fn complete_review(
         &mut self,
         id: DocumentId,
-        cancel: TaskHandle,
+        request: Request,
         result: Result<Option<Computed>>,
     ) {
-        if cancel.is_canceled() {
-            return;
-        }
+        // Live reviews follow edits. Historical reviews must keep their original source.
+        let result = match request {
+            Request::Live(request) if !request.is_current(self) => {
+                self.document_mut(id).unwrap().review_mut().unwrap().loading = false;
+                super::live::queue(self, id);
+                return;
+            }
+            Request::Historical(request) if !request.is_current(self) => Err(anyhow::anyhow!(
+                "Source changed while loading the diff; use :diff-refresh"
+            )),
+            _ => result,
+        };
         let doc = self.documents.get_mut(&id).unwrap();
-        let (source, review, transaction, changes, observed) = match result {
+        let computed = match result {
             Ok(None) => {
                 doc.review_mut().unwrap().loading = false;
                 return;
             }
-            Ok(Some(Computed {
-                source,
-                review,
-                transaction,
-                changes,
-                observed,
-            })) => (source, review, transaction, changes, observed),
+            Ok(Some(computed)) => computed,
             Err(error) => {
                 let review = Arc::new(Review::notice(&error.to_string()));
                 let projection = projection(&review);
@@ -445,26 +425,32 @@ impl Editor {
                     doc.text(),
                     std::iter::once((0, doc.text().len_chars(), Some(text.into()))),
                 );
-                (None, review, transaction, projection.changes, None)
+                Computed {
+                    source: None,
+                    review,
+                    transaction,
+                    changes: projection.changes,
+                    observed: None,
+                }
             }
         };
         let state = doc.review_mut().unwrap();
         let initialize = !state.initialized;
-        state.initialized = source.is_some();
-        state.review = review;
-        state.source = source;
-        state.changes = changes;
-        state.observed = observed;
+        state.initialized = computed.source.is_some();
+        state.review = computed.review;
+        state.source = computed.source;
+        state.changes = computed.changes;
+        state.observed = computed.observed;
         state.loading = false;
         // Only this coordinator replaces derived content. It uses the normal
         // state-mapping/publication path without enabling editing or recording undo.
-        doc.replace_readonly_content(transaction.changes(), initialize)
+        doc.replace_readonly_content(computed.transaction.changes(), initialize)
             .expect("review update uses the captured buffer snapshot");
         // Derived buffers have no undo revisions to replay later. Map native
         // jump histories now, including views currently displaying another file.
         if !initialize {
             for (view, _) in self.tree.views_mut() {
-                view.jumps.apply(transaction.changes(), doc);
+                view.jumps.apply(computed.transaction.changes(), doc);
             }
         }
         self.redraw().request();
