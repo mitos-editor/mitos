@@ -59,6 +59,7 @@ mod test {
     mod movement;
     mod navigation;
     mod paste_all;
+    mod pending_jumps;
     mod picker_layout;
     mod prompt_completion;
     mod pull_diagnostics;

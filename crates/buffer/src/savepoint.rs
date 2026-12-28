@@ -51,11 +51,14 @@ impl SavePoint {
 }
 
 impl Buffer {
-    pub fn savepoint(&mut self) -> Arc<SavePoint> {
-        self.savepoints.retain(|saved| saved.strong_count() != 0);
+    /// Recording a position only needs a shared buffer. Edits have exclusive
+    /// access and can update the list without acquiring its lock.
+    pub fn savepoint(&self) -> Arc<SavePoint> {
+        let mut points = self.savepoints.lock().expect("savepoint list poisoned");
+        points.retain(|saved| saved.strong_count() != 0);
         // Reuse the latest unchanged checkpoint. This keeps completion providers
         // sharing one inverse when they start from the same text.
-        if let Some(saved) = self.savepoints.iter().rev().find_map(Weak::upgrade)
+        if let Some(saved) = points.iter().rev().find_map(Weak::upgrade)
             && saved
                 .inverse
                 .lock()
@@ -68,7 +71,7 @@ impl Buffer {
             owner: Arc::downgrade(&self.identity),
             inverse: Mutex::new(ChangeSet::new(self.text().slice(..))),
         });
-        self.savepoints.push(Arc::downgrade(&saved));
+        points.push(Arc::downgrade(&saved));
         saved
     }
 
@@ -79,11 +82,12 @@ impl Buffer {
     }
 
     pub(super) fn map_savepoints(&mut self, changes: &ChangeSet, before: &Rope) {
-        if self.savepoints.is_empty() {
+        let points = self.savepoints.get_mut().expect("savepoint list poisoned");
+        if points.is_empty() {
             return;
         }
         let revert = changes.invert(before);
-        self.savepoints.retain(|saved| {
+        points.retain(|saved| {
             let Some(saved) = saved.upgrade() else {
                 return false;
             };
@@ -174,7 +178,7 @@ mod tests {
 
     #[test]
     fn unchanged_checkpoints_share_tracking_and_expired_checkpoints_are_released() {
-        let mut buffer = Buffer::new(Rope::from("abc"));
+        let buffer = Buffer::new(Rope::from("abc"));
         let first = buffer.savepoint();
         let second = buffer.savepoint();
         assert!(Arc::ptr_eq(&first, &second));
@@ -183,6 +187,6 @@ mod tests {
         drop(second);
         let _next = buffer.savepoint();
         assert!(expired.upgrade().is_none());
-        assert_eq!(buffer.savepoints.len(), 1);
+        assert_eq!(buffer.savepoints.lock().unwrap().len(), 1);
     }
 }
