@@ -11,49 +11,6 @@ use ui_core::keymap::Keymap;
 use view::document::Mode;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct BufferPickerAction(PickerAction);
-
-impl<'de> Deserialize<'de> for BufferPickerAction {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        use serde::de::IntoDeserializer;
-        let action = String::deserialize(deserializer)?;
-        let action = match action.as_str() {
-            "close_buffer" => PickerAction::Item(PickerItemAction::CloseBuffer),
-            action => PickerAction::deserialize(action.into_deserializer())?,
-        };
-        Ok(Self(action))
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct QuicklistPickerAction(PickerAction);
-
-impl<'de> Deserialize<'de> for QuicklistPickerAction {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        use serde::de::IntoDeserializer;
-        let action = String::deserialize(deserializer)?;
-        let action = match action.as_str() {
-            "remove_entry" => PickerAction::Item(PickerItemAction::RemoveQuicklistEntry),
-            action => PickerAction::deserialize(action.into_deserializer())?,
-        };
-        Ok(Self(action))
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct GitPickerAction(PickerAction);
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct StashPickerAction(PickerAction);
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct BranchPickerAction(PickerAction);
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct WorktreePickerAction(PickerAction);
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct HistoryPickerAction(PickerAction);
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct FileExplorerAction(PickerAction);
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct SidebarBinding(SidebarAction);
 
 impl<'de> Deserialize<'de> for SidebarBinding {
@@ -82,6 +39,9 @@ impl<'de> Deserialize<'de> for SidebarBinding {
 
 macro_rules! picker_actions {
     ($schema:ident, {$($name:literal => $action:ident),* $(,)?}) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        struct $schema(PickerAction);
+
         impl<'de> Deserialize<'de> for $schema {
             fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
                 use serde::de::IntoDeserializer;
@@ -94,6 +54,8 @@ macro_rules! picker_actions {
         }
     };
 }
+picker_actions!(BufferPickerAction, { "close_buffer" => CloseBuffer });
+picker_actions!(QuicklistPickerAction, { "remove_entry" => RemoveQuicklistEntry });
 picker_actions!(GitPickerAction, { "stage" => Stage, "unstage" => Unstage, "stash" => Stash, "actions" => Actions, "stashes" => Stashes });
 picker_actions!(BranchPickerAction, {"create_branch" => CreateBranch, "delete_branch" => DeleteBranch});
 picker_actions!(WorktreePickerAction, {"create_worktree" => CreateWorktree, "remove_worktree" => RemoveWorktree, "lock_worktree" => LockWorktree, "unlock_worktree" => UnlockWorktree});
