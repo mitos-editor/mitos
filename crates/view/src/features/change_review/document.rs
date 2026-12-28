@@ -10,7 +10,9 @@ use editor_core::{movement::Direction, Range as SelectionRange, Rope, Selection,
 use event::{TaskController, TaskHandle};
 use text_diff::ReviewLine;
 
-use super::{run_review, Review, ReviewLineKind, ReviewRequest, ReviewSnapshot, ReviewSource};
+use super::{
+    run_review, Review, ReviewInputs, ReviewLineKind, ReviewRequest, ReviewSnapshot, ReviewSource,
+};
 use crate::{editor::Action, Document, DocumentId, Editor};
 
 pub struct ReviewDocument {
@@ -22,7 +24,7 @@ pub struct ReviewDocument {
     initialized: bool,
     instance: usize,
     changes: RowChanges,
-    observed: Option<Arc<Observed>>,
+    observed: Option<Arc<ReviewInputs>>,
 }
 
 #[derive(Clone)]
@@ -49,7 +51,11 @@ impl Request {
             Self::Historical(_) => super::ReviewComparison::Historical,
         }
     }
-    fn work(self, previous: Option<Arc<ReviewSnapshot>>, observed: Option<Arc<Observed>>) -> Work {
+    fn work(
+        self,
+        previous: Option<Arc<ReviewSnapshot>>,
+        observed: Option<Arc<ReviewInputs>>,
+    ) -> Work {
         match self {
             Self::Live(r) => Work::Read {
                 request: Arc::new(r),
@@ -59,11 +65,6 @@ impl Request {
             Self::Historical(r) => Work::Historical(Arc::new(r)),
         }
     }
-}
-
-struct Observed {
-    request: Arc<ReviewRequest>,
-    stamp: super::RepositoryStamp,
 }
 
 impl ReviewDocument {
@@ -76,12 +77,9 @@ impl ReviewDocument {
     }
 
     pub(super) fn affected_by(&self, path: &Path) -> bool {
-        self.observed.as_ref().is_none_or(|observed| {
-            observed
-                .stamp
-                .iter()
-                .any(|(watched, _)| watched == path || watched.starts_with(path))
-        })
+        self.observed
+            .as_ref()
+            .is_none_or(|inputs| inputs.affected_by(path))
     }
 
     pub fn revision_label(&self) -> Option<&str> {
@@ -127,7 +125,7 @@ enum Work {
     Read {
         request: Arc<ReviewRequest>,
         previous: Option<Arc<ReviewSnapshot>>,
-        observed: Option<Arc<Observed>>,
+        observed: Option<Arc<ReviewInputs>>,
     },
     Snapshot(Arc<ReviewSource>),
 }
@@ -141,7 +139,7 @@ struct Projection {
 
 struct Computed {
     source: Option<Arc<ReviewSource>>,
-    observed: Option<Arc<Observed>>,
+    observed: Option<Arc<ReviewInputs>>,
     review: Arc<Review>,
     transaction: Transaction,
     changes: RowChanges,
@@ -164,19 +162,14 @@ impl Work {
                 previous,
                 observed: previous_inputs,
             } => {
-                let stamp = request.stamp();
-                if previous_inputs.as_ref().is_some_and(|previous| {
-                    previous.stamp == stamp && previous.request.same_target(&request)
-                }) {
+                let inputs = request.observe();
+                if previous_inputs.is_some_and(|previous| previous.matches(&inputs)) {
                     return Ok(None);
                 }
                 on_change();
-                observed = Some(Arc::new(Observed {
-                    request: request.clone(),
-                    stamp,
-                }));
-                request
-                    .compute_cached_cancellable(previous, &|| cancel.is_canceled())
+                observed = Some(inputs.clone());
+                inputs
+                    .compute(previous, &|| cancel.is_canceled())
                     .and_then(|snapshot| Ok((snapshot.source.clone(), snapshot.diff()?)))
             }
             Work::Snapshot(source) => {
