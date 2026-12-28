@@ -61,6 +61,7 @@ pub struct PickerSession {
     package: Arc<Package>,
     runner: Arc<Runner>,
     spec: Arc<PickerSpec>,
+    preview_mode: Option<crate::PreviewMode>,
 }
 
 impl crate::Plugins {
@@ -99,11 +100,17 @@ impl crate::Plugins {
 }
 
 impl PickerSession {
-    pub(super) fn new(package: Arc<Package>, runner: Arc<Runner>, spec: PickerSpec) -> Self {
+    pub(super) fn new(
+        package: Arc<Package>,
+        runner: Arc<Runner>,
+        spec: PickerSpec,
+        preview_mode: Option<crate::PreviewMode>,
+    ) -> Self {
         Self {
             package,
             runner,
             spec: Arc::new(spec),
+            preview_mode,
         }
     }
 
@@ -119,6 +126,10 @@ impl PickerSession {
     pub fn columns(&self) -> &[String] {
         &self.spec.columns
     }
+    pub fn preview_mode(&self) -> Option<&crate::PreviewMode> {
+        self.preview_mode.as_ref()
+    }
+
     pub fn preview(&self) -> bool {
         self.spec.preview
     }

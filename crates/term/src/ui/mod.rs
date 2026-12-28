@@ -36,6 +36,7 @@ use crate::ui::completers::CompletionResult;
 pub use completion::Completion;
 pub use editor::EditorView;
 pub(crate) use icons::icon_span;
+pub(crate) use markdown::highlighted_code_block;
 pub use markdown::Markdown;
 pub use menu::Menu;
 pub use panel::PopupBorder;

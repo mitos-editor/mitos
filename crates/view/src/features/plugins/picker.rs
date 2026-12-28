@@ -78,6 +78,10 @@ impl PluginPicker {
     pub fn columns(&self) -> &[String] {
         self.session.columns()
     }
+    pub fn preview_mode(&self) -> Option<&plugins::PreviewMode> {
+        self.session.preview_mode()
+    }
+
     pub fn preview(&self) -> bool {
         self.session.preview()
     }

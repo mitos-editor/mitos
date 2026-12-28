@@ -678,6 +678,29 @@ fn background_processes_require_workspace_open_and_trust() -> anyhow::Result<()>
 }
 
 #[test]
+fn preview_mode_checks_the_language_and_enables_the_pane() -> anyhow::Result<()> {
+    use crate::{
+        context::Execution,
+        runtime::ui::{PickerSource, PickerSpec, Preview},
+    };
+    let mut command = Execution::new(context(""), Callback::Command);
+    let picker = || PickerSpec {
+        title: "Issues".into(),
+        columns: vec![],
+        preview: false,
+        source: PickerSource::Items(vec![]),
+    };
+    assert!(command
+        .open_preview_picker(picker(), Preview::Syntax("bad\nname".into()))
+        .is_err());
+    command.open_preview_picker(picker(), Preview::Syntax("markdown".into()))?;
+    let output = command.finish();
+    assert!(output.picker.unwrap().preview);
+    assert!(matches!(output.preview_mode, Some(Preview::Syntax(_))));
+    Ok(())
+}
+
+#[test]
 fn document_effects_exclude_each_other_in_either_order() -> anyhow::Result<()> {
     use crate::{context::Execution, runtime::editor_bindings as api};
 

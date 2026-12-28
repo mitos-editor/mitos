@@ -5,7 +5,7 @@ use crate::{
     keymap::component::PickerItemAction,
     ui::picker::{scroll::PreviewScroll, PickerCallbackResult, PickerPreview, PreviewAction},
 };
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::{collections::HashSet, sync::Mutex};
 use view::{
     graphics::Rect,
@@ -17,8 +17,8 @@ use plugins::{PickerAction, PickerRow, PickerTone};
 use theme::{Color, Style};
 use tui::{
     layout::Constraint,
-    text::{Line, Span},
-    widgets::Cell,
+    text::{Line, Span, Text},
+    widgets::{Cell, Paragraph, Widget},
 };
 use view::{editor::Action, features::plugins::PluginPicker, Editor};
 
@@ -82,13 +82,51 @@ fn column<const N: usize>(row: &PickerRow, _: &Source) -> Cell<'static> {
 
 #[derive(Default)]
 struct Preview {
+    language: Option<String>,
+    source: String,
+    highlighted: Arc<OnceLock<Text<'static>>>,
+    task: event::TaskController,
     id: Option<String>,
     scroll: PreviewScroll,
 }
 
+impl Preview {
+    fn highlight(&mut self, cx: &DrawContext) {
+        let Some(language) = self.language.clone() else {
+            return;
+        };
+        let request = self.task.restart();
+        let target = self.highlighted.clone();
+        let redraw = cx.editor.redraw().clone();
+        let theme = cx.editor.theme.clone();
+        let loader = cx.editor.syn_loader.load_full();
+        let source = self.source.clone();
+        tokio::spawn(async move {
+            // Moving down the list should not start a parser for every passing row.
+            tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+            if request.is_canceled() {
+                return;
+            }
+            let parsed = tokio::task::spawn_blocking(move || {
+                crate::ui::highlighted_code_block(&source, &language, Some(&theme), &loader, None)
+            })
+            .await;
+            if let Ok(text) = parsed
+                && !request.is_canceled()
+            {
+                let _ = target.set(text);
+                redraw.request();
+            }
+        });
+    }
+}
+
 impl PickerPreview<PickerRow> for Preview {
     fn cancel(&mut self) {
-        *self = Self::default();
+        self.task.cancel();
+        self.id = None;
+        self.highlighted = Arc::default();
+        self.source.clear();
     }
     fn render(
         &mut self,
@@ -98,13 +136,28 @@ impl PickerPreview<PickerRow> for Preview {
         cx: &mut DrawContext,
     ) {
         let Some(row) = row else {
+            self.cancel();
             return;
         };
-        if self.id.as_ref() != Some(&row.id) {
+        let text = row.preview.as_deref().unwrap_or_default();
+        if self.id.as_ref() != Some(&row.id) || self.source != text {
+            self.cancel();
             self.scroll.offset = 0;
             self.id = Some(row.id.clone());
+            text.clone_into(&mut self.source);
+            self.highlight(cx);
         }
-        let text = row.preview.as_deref().unwrap_or_default();
+        if let Some(styled) = self.highlighted.get() {
+            self.scroll.update(area.height, styled.lines.len());
+            for (y, line) in
+                (area.y..area.bottom()).zip(styled.lines.iter().skip(self.scroll.offset))
+            {
+                let row_area = Rect::new(area.x, y, area.width.saturating_sub(1), 1);
+                Paragraph::new(line.clone()).render(row_area, surface);
+            }
+            self.scroll.render(area, surface, &cx.editor.theme);
+            return;
+        }
         self.scroll.update(area.height, text.lines().count());
         for (y, line) in (area.y..area.bottom()).zip(text.lines().skip(self.scroll.offset)) {
             surface.set_stringn(
@@ -210,6 +263,9 @@ pub(in crate::commands) fn open(
     }
     columns.push(PickerColumn::new("detail", details_cell).without_filtering());
     let preview = picker.preview();
+    let language = picker
+        .preview_mode()
+        .map(|plugins::PreviewMode::Syntax(name)| name.clone());
     let marks = Arc::new(Mutex::new(HashSet::new()));
     let export = picker.clone();
     let title = picker.title().to_owned();
@@ -277,7 +333,10 @@ pub(in crate::commands) fn open(
     .preserve_selection_colors()
     .with_item_key(|row| row.id.clone());
     let picker = if preview {
-        picker.with_custom_preview(Preview::default())
+        picker.with_custom_preview(Preview {
+            language,
+            ..Default::default()
+        })
     } else {
         picker
     };

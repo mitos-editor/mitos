@@ -112,7 +112,9 @@ fn setup(editor: &mut Plugin) {
         .columns(["author"])
         .preview();
     editor.command("issues", "Browse issues", move |ctx, _| {
-        ctx.ui().open_picker(&issues, "Issues", &[])
+        ctx.ui()
+            .with_preview(mitos_plugin::Preview::code("markdown"))
+            .open_picker(&issues, "Issues", &[])
     });
 
     use mitos_plugin::Event;

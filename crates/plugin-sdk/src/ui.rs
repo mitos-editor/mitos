@@ -1,6 +1,15 @@
 //! Prompts and pickers belong to the invoking command.
 use crate::{__private::bindings::mitos::plugin::ui, CommandContext, Picker, PickerItem, Result};
 
+pub use ui::Preview;
+
+impl Preview {
+    /// Highlight row previews with a language such as "markdown" or "json".
+    pub fn code(language: impl Into<String>) -> Self {
+        Self::Syntax(language.into())
+    }
+}
+
 /// A private callback. The editor keeps the response until the user accepts.
 #[derive(Clone, Copy)]
 pub struct Response(pub(crate) u32);
@@ -9,10 +18,14 @@ pub(crate) type Respond = Box<dyn FnMut(&CommandContext, &str) -> Result>;
 /// Operations which may open a user interface after a successful command.
 pub struct Ui<'a> {
     _command: &'a CommandContext,
+    preview: Option<Preview>,
 }
 impl<'a> Ui<'a> {
     pub(crate) fn new(command: &'a CommandContext) -> Self {
-        Self { _command: command }
+        Self {
+            _command: command,
+            preview: None,
+        }
     }
     pub fn message(&self, text: &str) -> Result {
         crate::__private::bindings::mitos::plugin::editor::message(text)
@@ -38,6 +51,20 @@ impl<'a> Ui<'a> {
             value: Some(value.into()),
         })
     }
+
+    /// Choose how a fixed or searchable picker previews a result.
+    pub fn with_preview(mut self, preview: Preview) -> Self {
+        self.preview = Some(preview);
+        self
+    }
+
+    fn show_picker(&self, spec: &ui::PickerSpec) -> Result {
+        match &self.preview {
+            Some(mode) => ui::open_preview_picker(spec, mode),
+            None => ui::open_picker(spec),
+        }
+    }
+
     /// Open a locally filtered list of choices. Each row has a unique ID and an action.
     pub fn pick(
         &self,
@@ -48,7 +75,7 @@ impl<'a> Ui<'a> {
             .into_iter()
             .map(|(item, action)| ui::Choice { item, action })
             .collect();
-        ui::open_picker(&ui::PickerSpec {
+        self.show_picker(&ui::PickerSpec {
             title: title.into(),
             columns: Vec::new(),
             preview: items
@@ -60,7 +87,7 @@ impl<'a> Ui<'a> {
 
     /// Queue one dynamic picker to open after the command succeeds.
     pub fn open_picker(&self, picker: &Picker, title: &str, args: &[String]) -> Result {
-        ui::open_picker(&ui::PickerSpec {
+        self.show_picker(&ui::PickerSpec {
             title: title.into(),
             columns: picker.columns.clone(),
             preview: picker.preview,

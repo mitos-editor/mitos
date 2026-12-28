@@ -823,6 +823,25 @@ impl Execution {
         Ok(())
     }
 
+    pub fn open_preview_picker(
+        &mut self,
+        mut spec: PickerSpec,
+        mode: crate::PreviewMode,
+    ) -> Result<()> {
+        match &mode {
+            crate::PreviewMode::Syntax(language) => ensure!(
+                !language.trim().is_empty()
+                    && language.len() <= 128
+                    && !language.contains(char::is_control),
+                "invalid preview language"
+            ),
+        }
+        spec.preview = true;
+        self.open_picker(spec)?;
+        self.output.preview_mode = Some(mode);
+        Ok(())
+    }
+
     pub fn open_picker(&mut self, spec: PickerSpec) -> Result<()> {
         ensure!(
             self.is_command(),

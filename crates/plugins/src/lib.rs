@@ -39,6 +39,7 @@ pub use language::{DocumentFeatures, Provider, ProviderKind, ProviderOutput, Pro
 pub use manifest::{discover, installed_names, Discovery, InstalledComponent};
 use package::Package;
 pub use package::{PackageLoader, PreparedPackage, PreparedPlugins};
+pub use runtime::ui::Preview as PreviewMode;
 pub use runtime::ui::PromptRequest;
 pub use runtime::{
     CodeAction, CodeLens, CommandOptions, CompletionItem, JobEvent, OutputMode, ProcessOptions,
@@ -186,6 +187,7 @@ pub struct CommandOutput {
     pub document: Option<DocumentEffect>,
     pub background_processes: Vec<BackgroundProcess>,
     picker: Option<picker::PickerSpec>,
+    preview_mode: Option<PreviewMode>,
 }
 
 /// Allow plugins to open HTTP or HTTPS links with a host and without credentials.
@@ -493,6 +495,7 @@ impl Plugins {
             self.packages.get(package)?.clone(),
             self.runner.clone(),
             spec,
+            output.preview_mode.take(),
         ))
     }
 
