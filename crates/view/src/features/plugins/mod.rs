@@ -86,6 +86,29 @@ fn clear_registrations<T>(entries: &mut BTreeMap<String, T>, package: Option<&st
 }
 
 impl crate::Document {
+    /// Callers choose the text and selection. Formatters may receive a different
+    /// snapshot, and only interactive commands have an active view.
+    fn plugin_document(
+        &self,
+        text: &editor_core::Rope,
+        selection: Option<editor_core::Selection>,
+    ) -> plugins::DocumentContext {
+        let path = self.path();
+        plugins::DocumentContext {
+            text: text.clone(),
+            selection,
+            mode: None,
+            syntax: None,
+            language: self.language_name().map(str::to_owned),
+            file_name: path
+                .and_then(|path| path.file_name()?.to_str())
+                .map(str::to_owned),
+            path: path.and_then(Path::to_str).map(str::to_owned),
+            modified: self.is_modified(),
+            binary: self.is_binary(),
+        }
+    }
+
     fn clear_plugin_content(&mut self, package: Option<&str>) {
         clear_registrations(&mut self.plugin_decorations, package);
         self.plugin_features.clear(package);
@@ -289,6 +312,63 @@ impl Editor {
 
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn command_and_formatter_share_metadata_but_use_distinct_inputs() -> anyhow::Result<()> {
+        let (mut editor, root) = crate::editor::tests::editor("#[|a]#");
+        editor.syn_loader.store(std::sync::Arc::new(
+            ::language::loader::default_lang_loader(loader::syntax::Resources::default()),
+        ));
+        let path = root.path().join("note.md");
+        std::fs::write(&path, "original\n")?;
+        editor.open(&path, crate::editor::Action::Replace)?;
+        editor.insert_char('x')?;
+
+        let package = root.path().join("demo");
+        std::fs::create_dir(&package)?;
+        std::fs::write(package.join("plugin.toml"), "manifest-version = 1")?;
+        std::fs::write(
+            package.join("plugin.wasm"),
+            include_bytes!("../../../../plugins/tests/fixtures/interactions.wasm"),
+        )?;
+        editor.set_plugin_package(
+            editor
+                .plugin_package_loader()?
+                .installed(root.path(), "demo")?,
+        );
+
+        let command = editor.prepare_plugin_command("demo.test".into(), vec![])?;
+        let (view, doc) = crate::current_ref!(editor);
+        let input = command.document.as_ref().unwrap();
+        assert_eq!(&input.text, doc.text());
+        assert_eq!(input.selection.as_ref(), Some(doc.selection(view.id)));
+        assert!(input.mode.is_some());
+
+        let text = editor_core::Rope::from("formatter input\n");
+        let provider = doc.plugin_document(&text, None);
+        assert!(provider.selection.is_none());
+        assert!(provider.mode.is_none());
+        for context in [input, &provider] {
+            assert_eq!(context.path.as_deref(), doc.path().unwrap().to_str());
+            assert_eq!(context.file_name.as_deref(), Some("note.md"));
+            assert_eq!(context.language.as_deref(), Some("markdown"));
+            assert!(context.modified);
+        }
+        let formatter = editor.plugin_formatter(doc, text).unwrap();
+
+        // The modified file must still prevent the command from starting a tool.
+        let error = editor
+            .finish_plugin_command(command.run().await)
+            .err()
+            .expect("unsaved file");
+        assert!(error.to_string().contains("save changes"), "{error:#}");
+
+        let formatted = formatter.run().await?;
+        assert!(
+            matches!(formatted, plugins::ProviderOutput::Formatted(text) if text == "FORMATTER INPUT\n")
+        );
+        Ok(())
+    }
+
     #[tokio::test]
     async fn explicit_trust_changes_clear_workspace_labels() {
         let (mut editor, _root) = crate::editor::tests::editor("#[|a]#");

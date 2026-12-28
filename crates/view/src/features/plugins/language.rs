@@ -105,18 +105,8 @@ impl Editor {
                         anyhow::bail!("language providers cannot run tools")
                     }),
                     document: Some(plugins::DocumentContext {
-                        text: text.clone(),
-                        selection: None,
-                        mode: None,
                         syntax: doc.plugin_syntax(),
-                        language: Some(language.into()),
-                        modified: doc.is_modified(),
-                        binary: false,
-                        file_name: doc
-                            .path()
-                            .and_then(|path| path.file_name()?.to_str())
-                            .map(str::to_owned),
-                        path: doc.path().and_then(|p| p.to_str()).map(str::to_owned),
+                        ..doc.plugin_document(text, None)
                     }),
                 };
                 self.plugins.registry.request_provider(name, context, at)
