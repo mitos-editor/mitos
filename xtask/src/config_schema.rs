@@ -1,4 +1,6 @@
 //! Generate the schemas distributed alongside each release.
+mod theme;
+
 use std::{fs, path::Path};
 
 use language_config::{LanguageConfiguration, LanguageServerConfiguration};
@@ -22,6 +24,7 @@ struct Languages {
 pub fn generate(output: &Path) -> Result<(), DynError> {
     fs::create_dir_all(output)?;
     for (name, mut schema) in [
+        ("theme.toml", theme::schema()),
         ("config.toml", schema_for!(term::config::ConfigRaw)),
         ("languages.toml", schema_for!(Languages)),
         ("snippets.toml", loader::snippets::schema()),
@@ -49,6 +52,16 @@ mod tests {
                 output.path().join(file),
             )?)?)
         };
+
+        let theme = read("theme.toml.json")?;
+        for scope in ["keyword", "ui.background"] {
+            assert_eq!(theme["properties"][scope]["$ref"], "#/$defs/style");
+        }
+        assert_eq!(theme["additionalProperties"]["$ref"], "#/$defs/style");
+        assert_eq!(
+            theme["properties"]["rainbow"]["items"]["$ref"],
+            "#/$defs/style"
+        );
 
         let config = read("config.toml.json")?;
         let binding = config["$defs"]["ComponentKeymap"]["additionalProperties"]["$ref"]
