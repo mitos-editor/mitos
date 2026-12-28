@@ -41,6 +41,88 @@ fn execute_inner(
         config.commit()?;
     }
     repo.committer_or_set_generic_fallback()?;
+    let Plan {
+        upstream,
+        update_head,
+        merge_sources,
+    } = match prepare(&repo, &repository.root, name, branch)? {
+        NativeOutcome::Unsupported(reason) => return Ok(NativeOutcome::Unsupported(reason)),
+        NativeOutcome::Applied(plan) => plan,
+    };
+
+    // Keep FETCH_HEAD atomic, including in linked worktrees. gix updates tracking refs
+    // under their own transactions but does not yet write FETCH_HEAD itself.
+    let mut fetch_head = gix::lock::File::acquire_to_update_resource(
+        repo.git_dir().join("FETCH_HEAD"),
+        gix::lock::acquire::Fail::Immediately,
+        None,
+        Default::default(),
+    )?;
+    #[cfg(windows)]
+    let connection = if upstream
+        .url(gix::remote::Direction::Fetch)
+        .is_some_and(|url| url.scheme == gix::url::Scheme::File)
+    {
+        // gix canonicalizes local repositories to extended Windows paths, which
+        // its file transport cannot parse. Simplify after URL validation.
+        let (mut url, version) =
+            upstream.sanitized_url_and_version(gix::remote::Direction::Fetch)?;
+        url.path =
+            gix::path::into_bstr(dunce::simplified(&gix::path::from_bstr(&url.path)?).to_owned())?
+                .into_owned();
+        let transport = gix::protocol::transport::client::blocking_io::connect::connect(
+            url,
+            gix::protocol::transport::client::blocking_io::connect::Options {
+                version,
+                ..Default::default()
+            },
+        )?;
+        upstream.to_connection_with_transport(transport)
+    } else {
+        upstream.connect(gix::remote::Direction::Fetch)?
+    };
+    #[cfg(not(windows))]
+    let connection = upstream.connect(gix::remote::Direction::Fetch)?;
+    let outcome = connection
+        .prepare_fetch(
+            gix::progress::Discard,
+            gix::remote::ref_map::Options {
+                // HEAD is outside the branch-derived prefix. Read its advertised
+                // symref without adding a fetch mapping or a FETCH_HEAD entry for it.
+                prefix_from_spec_as_filter_on_remote: !update_head,
+                ..Default::default()
+            },
+        )?
+        .receive(gix::progress::Discard, &AtomicBool::new(false))?;
+    let target = write_fetch_head(
+        &mut fetch_head,
+        &repo,
+        name,
+        branch,
+        &merge_sources,
+        &outcome,
+    )?;
+    fetch_head.commit()?;
+    if update_head {
+        record_default_head(&repo, name, &outcome.ref_map)?;
+    }
+    Ok(NativeOutcome::Applied(Outcome { target }))
+}
+
+struct Plan<'repo> {
+    upstream: gix::Remote<'repo>,
+    update_head: bool,
+    merge_sources: Vec<BString>,
+}
+
+/// This is the last point where falling back to Git is safe. Once the remote
+/// has been contacted, a failure must never trigger a second fetch.
+fn prepare<'repo>(
+    repo: &'repo gix::Repository,
+    root: &Path,
+    name: &str,
+    branch: Option<&str>,
+) -> Result<NativeOutcome<Plan<'repo>>> {
     let config = repo.config_snapshot();
     // gix currently has no pruning or partial-clone fetch implementation.
     for key in [
@@ -100,7 +182,7 @@ fn execute_inner(
     if url.scheme == gix::url::Scheme::File {
         let path = gix::path::from_bstr(&url.path)?;
         if !path.is_absolute() {
-            url.path = gix::path::into_bstr(repository.root.join(path))?.into_owned();
+            url.path = gix::path::into_bstr(root.join(path))?.into_owned();
             upstream = upstream.with_url_without_url_rewrite(url)?;
         }
     }
@@ -122,103 +204,73 @@ fn execute_inner(
     if !has_mapping {
         return Ok(NativeOutcome::Unsupported("fetch refspecs"));
     }
-    let merge: Vec<BString> = if let Some(branch) = branch {
-        vec![format!("refs/heads/{branch}").into()]
-    } else if let Some(head) = repo.head_name()? {
-        let key = format!("branch.{}", head.shorten());
-        if config
-            .string(format!("{key}.remote").as_str())
-            .as_ref()
-            .map(|value| value.as_bstr())
-            .is_some_and(|remote| remote == name)
-        {
-            config
-                .plumbing()
-                .strings(format!("{key}.merge").as_str())
-                .unwrap_or_default()
-                .into_iter()
-                .collect()
-        } else {
-            Vec::new()
-        }
-    } else {
-        Vec::new()
-    };
-    if merge.iter().any(|name| !name.starts_with(b"refs/heads/")) {
-        return Ok(NativeOutcome::Unsupported("upstream refspec"));
-    }
-    let upstream = if let Some(branch) = branch {
-        let source = format!("refs/heads/{branch}");
-        let Some(selected) = pull_refspecs(specs, source.as_bytes().as_bstr())? else {
+    let (merge_sources, selected) = if let Some(branch) = branch {
+        let source = BString::from(format!("refs/heads/{branch}"));
+        let Some(selected) = pull_refspecs(specs, source.as_bstr())? else {
             return Ok(NativeOutcome::Unsupported("fetch refspecs"));
         };
+        (vec![source], selected)
+    } else {
+        let merge = configured_merge_sources(repo, name)?;
+        if merge.iter().any(|name| !name.starts_with(b"refs/heads/")) {
+            return Ok(NativeOutcome::Unsupported("upstream refspec"));
+        }
+        // Request unmapped upstreams without creating a tracking ref. Keep
+        // them in the same group so configured exclusions still apply.
+        let selected = if merge.is_empty() {
+            Vec::new()
+        } else {
+            specs
+                .iter()
+                .map(|spec| spec.to_ref().to_bstring())
+                .chain(merge.iter().cloned())
+                .collect()
+        };
+        (merge, selected)
+    };
+    if !selected.is_empty() {
         upstream.replace_refspecs(
             selected.iter().map(|spec| spec.as_bstr()),
             gix::remote::Direction::Fetch,
         )?;
-        upstream
-    } else if !merge.is_empty() {
-        // Git also fetches the configured upstream into FETCH_HEAD when no mapping
-        // covers it. Keep these source-only requests in the same group so negative
-        // refspecs still apply, without inventing a tracking-reference destination.
-        let specs: Vec<_> = upstream
-            .refspecs(gix::remote::Direction::Fetch)
-            .iter()
-            .map(|spec| spec.to_ref().to_bstring())
-            .chain(merge.iter().cloned())
-            .collect();
-        upstream.replace_refspecs(
-            specs.iter().map(|spec| spec.as_bstr()),
-            gix::remote::Direction::Fetch,
-        )?;
-        upstream
-    } else {
-        upstream
+    }
+    Ok(NativeOutcome::Applied(Plan {
+        upstream,
+        update_head,
+        merge_sources,
+    }))
+}
+
+fn configured_merge_sources(repo: &gix::Repository, name: &str) -> Result<Vec<BString>> {
+    let Some(head) = repo.head_name()? else {
+        return Ok(Vec::new());
     };
-    // Keep FETCH_HEAD atomic, including in linked worktrees. gix updates tracking refs
-    // under their own transactions but does not yet write FETCH_HEAD itself.
-    let mut fetch_head = gix::lock::File::acquire_to_update_resource(
-        repo.git_dir().join("FETCH_HEAD"),
-        gix::lock::acquire::Fail::Immediately,
-        None,
-        Default::default(),
-    )?;
-    #[cfg(windows)]
-    let connection = if upstream
-        .url(gix::remote::Direction::Fetch)
-        .is_some_and(|url| url.scheme == gix::url::Scheme::File)
+    let config = repo.config_snapshot();
+    let key = format!("branch.{}", head.shorten());
+    if !config
+        .string(format!("{key}.remote").as_str())
+        .is_some_and(|remote| remote.as_bstr() == name)
     {
-        // gix canonicalizes local repositories to extended Windows paths, which
-        // its file transport cannot parse. Simplify after URL validation.
-        let (mut url, version) =
-            upstream.sanitized_url_and_version(gix::remote::Direction::Fetch)?;
-        url.path =
-            gix::path::into_bstr(dunce::simplified(&gix::path::from_bstr(&url.path)?).to_owned())?
-                .into_owned();
-        let transport = gix::protocol::transport::client::blocking_io::connect::connect(
-            url,
-            gix::protocol::transport::client::blocking_io::connect::Options {
-                version,
-                ..Default::default()
-            },
-        )?;
-        upstream.to_connection_with_transport(transport)
-    } else {
-        upstream.connect(gix::remote::Direction::Fetch)?
-    };
-    #[cfg(not(windows))]
-    let connection = upstream.connect(gix::remote::Direction::Fetch)?;
-    let outcome = connection
-        .prepare_fetch(
-            gix::progress::Discard,
-            gix::remote::ref_map::Options {
-                // HEAD is outside the branch-derived prefix. Read its advertised
-                // symref without adding a fetch mapping or a FETCH_HEAD entry for it.
-                prefix_from_spec_as_filter_on_remote: !update_head,
-                ..Default::default()
-            },
-        )?
-        .receive(gix::progress::Discard, &AtomicBool::new(false))?;
+        return Ok(Vec::new());
+    }
+    Ok(config
+        .plumbing()
+        .strings(format!("{key}.merge").as_str())
+        .unwrap_or_default()
+        .into_iter()
+        .collect())
+}
+
+/// Validate the received ref updates and write the locked file. The caller
+/// commits it only after every entry and the requested pull target are valid.
+fn write_fetch_head(
+    file: &mut impl Write,
+    repo: &gix::Repository,
+    name: &str,
+    branch: Option<&str>,
+    merge_sources: &[BString],
+    outcome: &gix::remote::fetch::Outcome,
+) -> Result<Option<history::RevisionId>> {
     use gix::remote::fetch::{refs::update::Mode, Status};
     let updates = match &outcome.status {
         Status::Change { update_refs, .. } | Status::NoPackReceived { update_refs, .. } => {
@@ -236,7 +288,8 @@ fn execute_inner(
         )),
         "Remote rejected a reference update"
     );
-    let mut entries = Vec::new();
+    // One entry per source, with merge candidates first in ref name order.
+    let mut entries = std::collections::BTreeMap::new();
     let mut target = None;
     for (mapping, update) in outcome.ref_map.mappings.iter().zip(&updates.updates) {
         if update.mode == Mode::ImplicitTagNotSentByRemote {
@@ -246,14 +299,23 @@ fn execute_inner(
             continue;
         };
         // Auto-followed tags outside the received history have no local object.
-        if repo.try_find_object(id)?.is_none() {
+        let Some(object) = repo.try_find_object(id)? else {
             continue;
-        }
-        let for_merge = merge.iter().any(|reference| reference.as_bstr() == source);
+        };
+        let for_merge = merge_sources
+            .iter()
+            .any(|reference| reference.as_bstr() == source);
         if for_merge && branch.is_some() {
-            let commit = repo.find_object(id)?.peel_to_commit()?;
+            let commit = object.peel_to_commit()?;
             target = Some(history::RevisionId::parse(&commit.id.to_string())?);
         }
+        entries.entry((!for_merge, source)).or_insert(id);
+    }
+    ensure!(
+        branch.is_none() || target.is_some(),
+        "Remote did not provide the requested branch"
+    );
+    for ((not_for_merge, source), id) in entries {
         let (kind, short) = if let Some(short) = source.strip_prefix(b"refs/heads/") {
             ("branch", short)
         } else if let Some(short) = source.strip_prefix(b"refs/tags/") {
@@ -261,31 +323,15 @@ fn execute_inner(
         } else {
             ("ref", source.as_bytes())
         };
-        // Use the selected remote's name rather than persisting credential-bearing URLs.
-        entries.push((
-            !for_merge,
-            source.to_owned(),
-            format!(
-                "{id}\t{}\t{kind} '{}' of {name}\n",
-                if for_merge { "" } else { "not-for-merge" },
-                short.as_bstr()
-            ),
-        ));
+        // A remote URL can include credentials. Only persist its name.
+        let marker = if not_for_merge { "not-for-merge" } else { "" };
+        writeln!(
+            file,
+            "{id}\t{marker}\t{kind} '{}' of {name}",
+            short.as_bstr()
+        )?;
     }
-    ensure!(
-        branch.is_none() || target.is_some(),
-        "Remote did not provide the requested branch"
-    );
-    entries.sort_by(|left, right| (&left.0, &left.1).cmp(&(&right.0, &right.1)));
-    entries.dedup_by(|left, right| left.1 == right.1);
-    for (_, _, entry) in entries {
-        fetch_head.write_all(entry.as_bytes())?;
-    }
-    fetch_head.commit()?;
-    if update_head {
-        record_default_head(&repo, name, &outcome.ref_map)?;
-    }
-    Ok(NativeOutcome::Applied(Outcome { target }))
+    Ok(target)
 }
 
 /// Follow Git's default `create` policy. A remote HEAD is metadata, and must not

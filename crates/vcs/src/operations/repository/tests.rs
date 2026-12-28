@@ -1186,7 +1186,7 @@ fn native_fetch_defers_refspecs_outside_the_selected_remotes_branches() -> Resul
 #[tokio::test]
 async fn native_fetch_updates_tracking_refs_and_fetch_head_without_checkout() -> Result<()> {
     let source = initial()?;
-    exec_git_cmd(&["branch", "other"], source.path());
+    exec_git_cmd(&["branch", "feature"], source.path());
     exec_git_cmd(&["tag", "fixture-v1"], source.path());
     let directory = tempfile::tempdir()?;
     let root = directory.path().join("checkout");
@@ -1225,10 +1225,27 @@ async fn native_fetch_updates_tracking_refs_and_fetch_head_without_checkout() ->
             .detach(),
         expected
     );
-    let contents = std::fs::read_to_string(git.git_dir().join("FETCH_HEAD"))?;
-    assert!(contents.starts_with(&format!("{expected}\t\tbranch 'main' of origin\n")));
-    assert!(contents.contains("\tnot-for-merge\tbranch 'other' of origin\n"));
+    let fetch_head = git.git_dir().join("FETCH_HEAD");
+    let contents = std::fs::read_to_string(&fetch_head)?;
+    // The upstream also matches the wildcard. List it once, ahead of "feature".
+    let branches: Vec<_> = contents
+        .lines()
+        .filter(|line| line.contains("\tbranch '"))
+        .map(|line| line.split_once('\t').unwrap().1)
+        .collect();
+    assert_eq!(
+        branches,
+        [
+            "\tbranch 'main' of origin",
+            "not-for-merge\tbranch 'feature' of origin"
+        ]
+    );
     assert_eq!(fetched_commit(&git)?.as_str(), expected.to_string());
+
+    // A failed request must leave the previous result intact and release its lock.
+    assert!(fetch::execute(&repository, "origin", Some("missing")).is_err());
+    assert_eq!(std::fs::read_to_string(&fetch_head)?, contents);
+    assert!(!git.git_dir().join("FETCH_HEAD.lock").exists());
     let relative = Path::new("..")
         .join("..")
         .join(source.path().file_name().unwrap());
