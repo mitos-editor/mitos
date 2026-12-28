@@ -153,11 +153,7 @@ impl DocumentInlayHints {
             &mut self.other_inlay_hints,
             &mut self.padding_after_inlay_hints,
         ] {
-            changes.update_positions(
-                annotations
-                    .iter_mut()
-                    .map(|annotation| (&mut annotation.char_idx, editor_core::Assoc::After)),
-            );
+            crate::annotations::map_inline(annotations, changes);
         }
     }
 }
