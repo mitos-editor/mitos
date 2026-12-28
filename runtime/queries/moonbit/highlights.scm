@@ -117,7 +117,12 @@
 (package_assignment_statement
   name: (package_statement_identifier) @variable)
 
+(quantifier_expression
+  name: (lowercase_identifier) @variable)
+
 ; Constructors
+(bitstring_constructor) @constructor
+
 (enum_constructor) @constructor
 
 (constructor_expression
@@ -127,6 +132,9 @@
   (dot_uppercase_identifier) @constructor)
 
 ; Constants
+(using_target
+  (uppercase_identifier) @constant)
+
 (const_definition
   (uppercase_identifier) @constant)
 
@@ -136,7 +144,7 @@
 
 ((constructor_expression
   (dot_uppercase_identifier) @constant)
-  (#match? @constant "^\.[A-Z][A-Z_]+$"))
+  (#match? @constant "^\\.[A-Z][A-Z_]+$"))
 
 ; Types
 (type_identifier) @type
@@ -144,6 +152,9 @@
 (qualified_type_identifier) @type
 
 (enum_definition
+  (identifier) @type)
+
+(enumview_definition
   (identifier) @type)
 
 (struct_definition
@@ -259,6 +270,9 @@
   (dot_dot_identifier) @function.method)
 
 ; Function definitions
+(enumview_definition
+  name: (lowercase_identifier) @function.definition)
+
 (function_definition
   (function_identifier
     (lowercase_identifier) @function.definition))
@@ -337,6 +351,9 @@
   "||"
   "=~"
   "|>"
+  "∀"
+  "∃"
+  "→"
   "=>"
   "->"
   "!"
@@ -353,6 +370,7 @@
 [
   "struct"
   "enum"
+  "enumview"
   "type"
   "trait"
   "typealias"
@@ -373,6 +391,7 @@
   "guard"
   "guard!"
   "let"
+  "var"
   "letrec"
   "and"
   "const"
@@ -432,6 +451,8 @@
 
 [
   "try"
+  "try!"
+  "try?"
   "raise"
   "catch"
   "noraise"

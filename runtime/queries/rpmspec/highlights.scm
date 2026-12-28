@@ -36,7 +36,17 @@
   (#match? @attribute "^(x86-64|x86-32|aarch64|arm|ppc-64|ppc-32|s390x)$"))
 
 (dependency
-  (word) @namespace)
+  name: (word) @namespace)
+
+(version_dependency
+  name: (word) @namespace)
+
+(macro_shell_expansion
+  "%(" @punctuation.special
+  ")" @punctuation.special)
+
+(shell_command
+  (script_code) @string)
 
 (preamble_tag
   value: (file) @string.special.path)

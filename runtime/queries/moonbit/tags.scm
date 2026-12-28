@@ -18,6 +18,9 @@
 (enum_definition
   (identifier) @name) @definition.enum
 
+(enumview_definition
+  (identifier) @name) @definition.enum
+
 (type_definition
   (identifier) @name) @definition.type
 

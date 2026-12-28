@@ -6,22 +6,23 @@
 (null) @constant.builtin
 
 ; Types
-(using_declaration
-  ("using"
-    "namespace"
-    (identifier) @namespace))
-
-(using_declaration
-  ("using"
-    "namespace"
-    (qualified_identifier
-      name: (identifier) @namespace)))
-
 ; Only a Capitalised qualified leaf (`Color::Red`) is an enum variant; a
 ; lowercase one (`std::cout`) is a value/member and falls through to @variable.
 ((qualified_identifier
   name: (identifier) @type.enum.variant)
   (#match? @type.enum.variant "^[A-Z]"))
+
+(using_declaration
+  [
+    "enum"
+    "typename"
+  ]
+  .
+  [
+    (identifier) @type
+    (qualified_identifier
+      name: (identifier) @type)
+  ])
 
 ; C colours enumerator definitions @constant (see c/highlights.scm); C++ resolves
 ; enum values through the qualified path above as @type.enum.variant, so keep the

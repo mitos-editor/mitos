@@ -313,6 +313,20 @@
   ])
   (#match? @type "(^|\\.)[A-Zℕℤℚℝℂ][^.»]*$"))
 
+; #synth takes a type class application, unlike the name lists in other assertions.
+((assert_cmd
+  "#synth"
+  target: [
+    (identifier) @type
+    (app
+      (identifier) @type)
+    (app
+      (paren
+        (app
+          (identifier) @type)))
+  ])
+  (#match? @type "(^|\\.)[A-Zℕℤℚℝℂ][^.»]*$"))
+
 ; ---------- keywords ------------------------------------------------------
 ; Module-system keywords. `module`/`prelude`/`public`/`meta`/`all` each
 ; have a same-named rule wrapping the literal, so we query the rules
@@ -352,6 +366,10 @@
 ] @keyword
 
 [
+  "assert_exists"
+  "assert_not_exists"
+  "assert_not_imported"
+  "check_assertions"
   "variable"
   "universe"
   "universes"
@@ -379,6 +397,9 @@
   "#eval"
   "#print"
   "#reduce"
+  "#synth"
+  "#exit"
+  "#version"
 ] @keyword.directive
 
 [

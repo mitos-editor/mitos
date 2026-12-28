@@ -26,6 +26,8 @@
 
 (enum_definition) @class.around
 
+(enumview_definition) @class.around
+
 (trait_definition) @class.around
 
 (type_definition) @class.around

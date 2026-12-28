@@ -1,5 +1,5 @@
 ; SPDX-License-Identifier: Apache-2.0
-; Adapted from aardappel/goose through 34cdaa04f3c2577c987ac957cdbb84ceae07b7e5.
+; Adapted from aardappel/goose through 55c1b442f617f9d57e5a05b0d0d897b94e636b23.
 ; Goose highlighting. Later patterns win where two cover the same bytes,
 ; so the broad rules come first.
 (identifier) @variable
@@ -160,7 +160,13 @@
 
 (self) @variable.builtin
 
-(function_modifier) @keyword.storage.modifier
+[
+  (function_modifier)
+  "pure"
+  "distinct"
+  "requires"
+  "simd"
+] @keyword.storage.modifier
 
 "root" @keyword.storage.modifier
 
@@ -182,6 +188,7 @@
   "type"
   "let"
   "var"
+  "reduce"
   "const"
   "linear"
   "pad"
@@ -223,6 +230,7 @@
 
 [
   "while"
+  "par"
   "for"
   "loop"
   "break"
