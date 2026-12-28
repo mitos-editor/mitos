@@ -17,7 +17,14 @@ pub type RunProcess = dyn Fn(String, Vec<String>, ProcessOptions) -> Result<Proc
 /// One streaming process owned by a command. Dropping the reader stops it.
 pub type JobReader = Box<dyn FnMut() -> Result<crate::JobEvent> + Send>;
 
+pub type SearchWorkspace = dyn FnOnce(
+        &str,
+        &std::collections::BTreeMap<String, crate::OpenFileSnapshot>,
+    ) -> Result<crate::SearchResults>
+    + Send;
+
 pub struct JobHost {
+    pub search: Option<Box<SearchWorkspace>>,
     pub start: Box<dyn Fn(String, Vec<String>) -> Result<JobReader> + Send>,
     pub progress: Box<dyn Fn(String) + Send>,
 }

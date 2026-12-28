@@ -19,6 +19,8 @@ const PROCESS_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// The workspace, saved-file directory, and document versions for one invocation.
 pub(super) struct ToolTarget {
+    file_picker: editor_config::FilePickerConfig,
+    smart_case: bool,
     callbacks: crate::callbacks::EditorCallbackSender,
     pub name: String,
     pub settings: Option<std::sync::Arc<str>>,
@@ -67,6 +69,8 @@ impl Editor {
             .or_default()
             .restart(&workspace, &self.workspace_trust);
         ToolTarget {
+            file_picker: self.config().file_picker.clone(),
+            smart_case: self.config().search.smart_case,
             callbacks: self.callback_sender().clone(),
             modified,
             settings: name
@@ -98,6 +102,16 @@ impl ToolTarget {
         let deadline = Instant::now() + PROCESS_TIMEOUT;
         let name = self.name.clone();
         plugins::JobHost {
+            search: Some(Box::new({
+                let file_picker = self.file_picker.clone();
+                let smart_case = self.smart_case;
+                let cancel = cancel.clone();
+                let workspace = workspace.clone();
+                move |query, files| {
+                    let options = crate::features::workspace_search::picker_options(&file_picker);
+                    super::search::search(&workspace, query, files, options, smart_case, cancel)
+                }
+            })),
             progress: Box::new(move |message| {
                 let token = lifetime.clone();
                 let text = format!("{name}: {message}");

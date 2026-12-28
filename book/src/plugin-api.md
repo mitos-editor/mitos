@@ -233,6 +233,24 @@ This excludes scratch buffers, files outside the workspace and files
 without a path on disk. Mitos returns an error above 256 open files or
 256 KiB of text per read.
 
+## Search the workspace
+
+Use `ctx.search("deprecated")?` to find literal text. The search uses
+Mitos's ignore and smart case settings, skips symlinks and includes
+unsaved edits in open files.
+
+```rust,ignore
+let results = ctx.search("deprecated")?;
+if let Some(hit) = results.matches.first() {
+    ctx.ui().message(&format!("{} on line {}", hit.path, hit.line))?;
+}
+```
+
+A command can search once in a trusted workspace. The result gives
+the first match on each matching line. Paths are workspace-relative.
+Lines and columns start at one. Check `results.truncated` before treating
+the list as complete. Mitos stops after 256 results or five seconds.
+
 ## Inspect syntax
 
 `ctx.syntax().tag_at_cursor("function", "^Test")?` finds the innermost matching

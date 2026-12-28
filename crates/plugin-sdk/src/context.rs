@@ -4,7 +4,7 @@ use crate::{
     Decorations, Diagnostic, Document, Event, Layer, Process, Result, Selections, Storage, Syntax,
 };
 
-pub use editor::OpenFile;
+pub use editor::{OpenFile, SearchMatch, SearchResults};
 
 /// An interactive command with the focused document and selection.
 pub struct CommandContext(pub(crate) CommandOptions);
@@ -48,6 +48,11 @@ impl CommandContext {
     /// Read one open file by its workspace-relative path.
     pub fn open_file_text(&self, path: &str) -> Result<String> {
         editor::open_file_text(path)
+    }
+
+    /// Search once for literal text using the workspace's smart case and ignore rules.
+    pub fn search(&self, query: &str) -> Result<SearchResults> {
+        editor::search_workspace(query)
     }
 
     /// Count supplied with a keybinding.

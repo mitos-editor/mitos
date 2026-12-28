@@ -1673,6 +1673,38 @@ async fn wasm_fixed_picker_filters_locally_and_opens_a_workspace_location() -> a
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn wasm_workspace_search_requires_trust_and_reports_locations() -> anyhow::Result<()> {
+    use view::features::workspace_trust::{apply_decision, TrustDecision};
+    let Some(root) = isolation::workspace(
+        "test::command_line::wasm_workspace_search_requires_trust_and_reports_locations",
+    )?
+    else {
+        return Ok(());
+    };
+    let packages = root.join("plugins");
+    install_plugin(
+        &packages,
+        "demo",
+        include_bytes!("../../../plugins/tests/fixtures/search.wasm"),
+    )?;
+    let workspace = root.join("workspace");
+    std::fs::write(workspace.join("notice"), "one\ndeprecated\n")?;
+    let mut app = AppBuilder::new().build()?;
+    app.editor
+        .workspace_trust
+        .set_config(workspace::trust::Config::default());
+    load_plugins(&mut app, &packages).await?;
+    let task = app
+        .editor
+        .prepare_plugin_command("demo.find".into(), vec![])?;
+    assert!(app.editor.finish_plugin_command(task.run().await).is_err());
+    apply_decision(&mut app.editor, &workspace, TrustDecision::Trust)?;
+    keys(&mut app, ":demo.find<ret>").await?;
+    wait_for_plugin_text(&mut app, "notice on line 2").await?;
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn wasm_callbacks_receive_only_their_own_settings() -> anyhow::Result<()> {
     let Some(root) =
         isolation::workspace("test::command_line::wasm_callbacks_receive_only_their_own_settings")?
