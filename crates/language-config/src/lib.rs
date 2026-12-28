@@ -14,10 +14,10 @@ pub use debugger::{
 };
 use serde::{ser::SerializeSeq as _, Deserialize, Serialize};
 use stdx::rope;
+use strum::{Display, VariantArray};
 
 use std::{
     collections::{HashMap, HashSet},
-    fmt::{self, Display},
     num::NonZeroU8,
     path::PathBuf,
     str::FromStr,
@@ -272,7 +272,10 @@ where
 }
 
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[derive(
+    Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Hash, Display, VariantArray,
+)]
+#[strum(serialize_all = "kebab-case")]
 #[serde(rename_all = "kebab-case")]
 pub enum LanguageServerFeature {
     Format,
@@ -281,7 +284,6 @@ pub enum LanguageServerFeature {
     GotoTypeDefinition,
     GotoReference,
     GotoImplementation,
-    // Goto, use bitflags, combining previous Goto members?
     SignatureHelp,
     Hover,
     DocumentHighlight,
@@ -291,7 +293,6 @@ pub enum LanguageServerFeature {
     WorkspaceCommand,
     DocumentSymbols,
     WorkspaceSymbols,
-    // Symbols, use bitflags, see above?
     Diagnostics,
     PullDiagnostics,
     RenameSymbol,
@@ -310,72 +311,7 @@ pub enum LanguageServerFeature {
 impl LanguageServerFeature {
     /// Configurable features in health-report order.
     pub fn all() -> &'static [Self] {
-        &[
-            Self::Format,
-            Self::GotoDeclaration,
-            Self::GotoDefinition,
-            Self::GotoTypeDefinition,
-            Self::GotoReference,
-            Self::GotoImplementation,
-            Self::SignatureHelp,
-            Self::Hover,
-            Self::DocumentHighlight,
-            Self::Completion,
-            Self::CodeAction,
-            Self::DocumentLinks,
-            Self::WorkspaceCommand,
-            Self::DocumentSymbols,
-            Self::WorkspaceSymbols,
-            Self::Diagnostics,
-            Self::PullDiagnostics,
-            Self::RenameSymbol,
-            Self::InlayHints,
-            Self::InlineValues,
-            Self::DocumentColors,
-            Self::InlineCompletion,
-            Self::CallHierarchy,
-            Self::CodeLens,
-            Self::SemanticTokens,
-            Self::FoldingRanges,
-            Self::SelectionRanges,
-        ]
-    }
-}
-
-impl Display for LanguageServerFeature {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        use LanguageServerFeature::*;
-        let feature = match self {
-            Format => "format",
-            GotoDeclaration => "goto-declaration",
-            GotoDefinition => "goto-definition",
-            GotoTypeDefinition => "goto-type-definition",
-            GotoReference => "goto-reference",
-            GotoImplementation => "goto-implementation",
-            SignatureHelp => "signature-help",
-            Hover => "hover",
-            DocumentHighlight => "document-highlight",
-            Completion => "completion",
-            CodeAction => "code-action",
-            DocumentLinks => "document-links",
-            WorkspaceCommand => "workspace-command",
-            DocumentSymbols => "document-symbols",
-            WorkspaceSymbols => "workspace-symbols",
-            Diagnostics => "diagnostics",
-            PullDiagnostics => "pull-diagnostics",
-            RenameSymbol => "rename-symbol",
-            InlayHints => "inlay-hints",
-            InlineValues => "inline-values",
-            DocumentColors => "document-colors",
-            InlineCompletion => "inline-completion",
-            CallHierarchy => "call-hierarchy",
-            CodeLens => "code-lens",
-            SemanticTokens => "semantic-tokens",
-            FoldingRanges => "folding-ranges",
-            SelectionRanges => "selection-ranges",
-            LinkedEditing => "linked-editing",
-        };
-        write!(f, "{feature}",)
+        Self::VARIANTS
     }
 }
 
@@ -759,6 +695,17 @@ fn allow_partial_table(schema: &mut schemars::Schema) {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn health_includes_linked_editing_and_uses_configuration_names() {
+        use LanguageServerFeature as Feature;
+        assert!(Feature::all().contains(&Feature::LinkedEditing));
+        for feature in Feature::all() {
+            let key = serde_json::to_value(feature).unwrap();
+            assert_eq!(key.as_str().unwrap(), feature.to_string());
+            assert_eq!(serde_json::from_value::<Feature>(key).unwrap(), *feature);
+        }
+    }
 
     #[test]
     fn file_types_preserve_extensions_and_normalize_only_relative_globs() {

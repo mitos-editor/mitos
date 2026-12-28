@@ -3116,6 +3116,7 @@ dependencies = [
  "serde_json",
  "smartstring",
  "stdx",
+ "strum",
  "toml",
 ]
 
