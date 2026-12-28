@@ -86,12 +86,7 @@ fn request_document_highlights(editor: &mut Editor, doc_id: DocumentId, view_id:
             .unwrap_or_default();
 
         callbacks
-            .send(move |editor| {
-                if request.get(editor).is_none() {
-                    return;
-                }
-                apply_document_highlights(editor, doc_id, view_id, ranges);
-            })
+            .send(move |editor| apply_document_highlights(editor, request, ranges))
             .await;
     });
 }
@@ -133,37 +128,23 @@ fn document_highlight_ranges(
 
 fn apply_document_highlights(
     editor: &mut Editor,
-    doc_id: DocumentId,
-    view_id: ViewId,
+    request: SelectionRequest,
     ranges: Vec<std::ops::Range<usize>>,
 ) {
-    if !editor.config().lsp.document_highlight.auto_trigger {
+    if !editor.config().lsp.document_highlight.auto_trigger || request.get(editor).is_none() {
         return;
     }
-
-    if !editor
-        .tree
-        .try_get(view_id)
-        .is_some_and(|view| view.doc == doc_id)
-    {
-        return;
-    }
-
-    let Some(doc) = editor.document_mut(doc_id) else {
+    let Some(doc) = editor.document_mut(request.document_id()) else {
         return;
     };
 
-    if !doc.has_language_server_with_feature(LanguageServerFeature::DocumentHighlight) {
-        doc.clear_document_highlights(view_id);
-        return;
+    if ranges.is_empty()
+        || !doc.has_language_server_with_feature(LanguageServerFeature::DocumentHighlight)
+    {
+        doc.clear_document_highlights(request.view_id());
+    } else {
+        doc.set_document_highlights(request.view_id(), ranges);
     }
-
-    if ranges.is_empty() {
-        doc.clear_document_highlights(view_id);
-        return;
-    }
-
-    doc.set_document_highlights(view_id, ranges);
 }
 
 fn schedule(doc: &mut crate::Document, view: ViewId, hooks: &crate::handlers::DocumentHooks) {
