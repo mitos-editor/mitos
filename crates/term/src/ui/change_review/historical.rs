@@ -23,6 +23,16 @@ use view::{
 type Capture<T> = Box<dyn Fn(&Editor, &T) -> anyhow::Result<HistoricalReviewRequest>>;
 type Key<T, K> = Box<dyn Fn(&T) -> Option<K>>;
 
+enum PreviewState {
+    Idle,
+    Loading(oneshot::Receiver<anyhow::Result<Arc<HistoricalReviewSnapshot>>>),
+    Ready {
+        snapshot: Arc<HistoricalReviewSnapshot>,
+        view: ReviewView,
+    },
+    Failed(String),
+}
+
 /// One selected comparison, canceled when hidden or replaced; pagination rows have no key.
 pub struct HistoricalReviewPreview<T, K> {
     key: Key<T, K>,
@@ -30,10 +40,7 @@ pub struct HistoricalReviewPreview<T, K> {
     capture: Capture<T>,
     selected: Option<(K, HistoricalReviewRequest)>,
     task: TaskController,
-    pending: Option<oneshot::Receiver<anyhow::Result<Arc<HistoricalReviewSnapshot>>>>,
-    snapshot: Option<Arc<HistoricalReviewSnapshot>>,
-    ready: Option<ReviewView>,
-    error: Option<String>,
+    state: PreviewState,
     scroll: PreviewScroll,
     opened_document: bool,
 }
@@ -49,10 +56,7 @@ impl<T, K: Eq> HistoricalReviewPreview<T, K> {
             capture: Box::new(capture),
             selected: None,
             task: TaskController::new(),
-            pending: None,
-            snapshot: None,
-            ready: None,
-            error: None,
+            state: PreviewState::Idle,
             scroll: PreviewScroll::default(),
             opened_document: false,
         }
@@ -65,11 +69,8 @@ impl<T, K: Eq> HistoricalReviewPreview<T, K> {
 
     fn stop(&mut self) {
         self.task.cancel();
-        self.pending = None;
         self.selected = None;
-        self.snapshot = None;
-        self.ready = None;
-        self.error = None;
+        self.state = PreviewState::Idle;
         self.scroll = PreviewScroll::default();
     }
 
@@ -83,7 +84,7 @@ impl<T, K: Eq> HistoricalReviewPreview<T, K> {
             Ok(request) => request,
             Err(error) => {
                 self.stop();
-                self.error = Some(error.to_string());
+                self.state = PreviewState::Failed(error.to_string());
                 return;
             }
         };
@@ -109,42 +110,31 @@ impl<T, K: Eq> PickerPreview<T> for HistoricalReviewPreview<T, K> {
     fn update(&mut self, item: Option<&T>, _area: Rect, cx: &mut Context) {
         self.select(item, cx.editor);
         if let Some((_, request)) = &self.selected
-            && self.pending.is_none()
-            && self.snapshot.is_none()
-            && self.error.is_none()
+            && matches!(self.state, PreviewState::Idle)
         {
-            let request = request.clone();
             let cancel = self.task.restart();
-            self.pending = Some(super::delayed_preview(
+            self.state = PreviewState::Loading(super::delayed_preview(
                 cancel.clone(),
                 cx.editor.redraw().clone(),
-                request.run(cancel),
+                request.clone().run(cancel),
             ));
         }
-        if let Some(pending) = &mut self.pending {
-            match pending.try_recv() {
-                Ok(result) => {
-                    self.pending = None;
-                    match result {
-                        Ok(snapshot) => {
-                            let view = ReviewView::from_shared(
-                                "Historical change".into(),
-                                snapshot.review.clone(),
-                            )
-                            .with_source(snapshot.source.clone());
-                            self.ready = Some(view);
-                            self.snapshot = Some(snapshot);
-                        }
-                        Err(error) => self.error = Some(error.to_string()),
-                    }
-                }
-                Err(oneshot::error::TryRecvError::Closed) => {
-                    self.pending = None;
-                    self.error = Some("Historical preview unavailable".into());
-                }
-                Err(oneshot::error::TryRecvError::Empty) => {}
+        let PreviewState::Loading(pending) = &mut self.state else {
+            return;
+        };
+        self.state = match pending.try_recv() {
+            Ok(Ok(snapshot)) => {
+                let view =
+                    ReviewView::from_shared("Historical change".into(), snapshot.review.clone())
+                        .with_source(snapshot.source.clone());
+                PreviewState::Ready { snapshot, view }
             }
-        }
+            Ok(Err(error)) => PreviewState::Failed(error.to_string()),
+            Err(oneshot::error::TryRecvError::Closed) => {
+                PreviewState::Failed("Historical preview unavailable".into())
+            }
+            Err(oneshot::error::TryRecvError::Empty) => return,
+        };
     }
 
     fn render(
@@ -155,27 +145,31 @@ impl<T, K: Eq> PickerPreview<T> for HistoricalReviewPreview<T, K> {
         cx: &mut DrawContext,
     ) {
         let content = Rect::new(area.x, area.y, area.width, area.height.saturating_sub(1));
-        if let Some(view) = &mut self.ready {
-            let heading = 1;
-            let rows = content.height.saturating_sub(heading);
-            self.scroll.update(rows, view.review.lines.len());
-            view.draw(scroll::text_area(content), surface, cx, self.scroll.offset);
-            self.scroll.render(
-                Rect::new(
-                    content.x,
-                    content.y + heading.min(content.height),
-                    content.width,
-                    rows,
-                ),
-                surface,
-                &cx.editor.theme,
-            );
-        } else if !content.is_empty() {
-            let message = self.error.as_deref().unwrap_or(if self.selected.is_some() {
-                "Loading diff…"
-            } else {
-                "Select a commit or file to preview its diff"
-            });
+        let message = match &self.state {
+            PreviewState::Ready { view, .. } => {
+                let heading = 1;
+                let rows = content.height.saturating_sub(heading);
+                self.scroll.update(rows, view.review.lines.len());
+                view.draw(scroll::text_area(content), surface, cx, self.scroll.offset);
+                self.scroll.render(
+                    Rect::new(
+                        content.x,
+                        content.y + heading.min(content.height),
+                        content.width,
+                        rows,
+                    ),
+                    surface,
+                    &cx.editor.theme,
+                );
+                None
+            }
+            PreviewState::Failed(error) => Some(error.as_str()),
+            PreviewState::Idle => Some("Select a commit or file to preview its diff"),
+            PreviewState::Loading(_) => Some("Loading diff…"),
+        };
+        if let Some(message) = message
+            && !content.is_empty()
+        {
             surface.set_stringn(
                 content.x,
                 content.y,
@@ -207,7 +201,7 @@ impl<T, K: Eq> PickerPreview<T> for HistoricalReviewPreview<T, K> {
         match action {
             PreviewAction::Open(action) => {
                 if let Some((_, request)) = &self.selected {
-                    if let Some(snapshot) = &self.snapshot {
+                    if let PreviewState::Ready { snapshot, .. } = &self.state {
                         match cx.editor.open_historical_snapshot(snapshot.clone(), action) {
                             Ok(_) => self.opened_document = true,
                             Err(error) => cx.editor.set_error(|| error.to_string()),
@@ -260,6 +254,21 @@ mod tests {
         surface
     }
 
+    #[tokio::test]
+    async fn capture_errors_are_visible_until_cancelled() -> anyhow::Result<()> {
+        let mut app = application(false)?;
+        let mut preview = HistoricalReviewPreview::new(
+            |item: &u8| Some(*item),
+            |_, _| anyhow::bail!("missing revision"),
+        );
+        let surface = render(&mut preview, 1, &mut app);
+        let text: String = surface.content.iter().map(|cell| cell.symbol()).collect();
+        assert!(text.contains("missing revision"));
+        preview.cancel();
+        assert!(matches!(preview.state, PreviewState::Idle));
+        Ok(())
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn selection_changes_and_hidden_previews_discard_pending_historical_sources(
     ) -> anyhow::Result<()> {
@@ -283,10 +292,10 @@ mod tests {
             },
         );
         render(&mut preview, 1, &mut app);
-        assert!(preview.pending.is_some());
+        assert!(matches!(preview.state, PreviewState::Loading(_)));
         render(&mut preview, 2, &mut app);
         tokio::time::timeout(Duration::from_secs(5), async {
-            while preview.snapshot.is_none() {
+            while matches!(preview.state, PreviewState::Idle | PreviewState::Loading(_)) {
                 render(&mut preview, 2, &mut app);
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
@@ -296,22 +305,16 @@ mod tests {
         let text: String = surface.content.iter().map(|cell| cell.symbol()).collect();
         assert!(text.contains("removed 2") && text.contains("added 2"));
         assert!(!text.contains("removed 1"));
-        assert_eq!(
-            preview
-                .snapshot
-                .as_ref()
-                .unwrap()
-                .source
-                .after()
-                .to_string(),
-            "added 2\n"
-        );
+        let PreviewState::Ready { snapshot, .. } = &preview.state else {
+            panic!("expected a completed historical preview");
+        };
+        assert_eq!(snapshot.source.after().to_string(), "added 2\n");
         preview.cancel();
-        assert!(preview.snapshot.is_none() && preview.pending.is_none());
+        assert!(matches!(preview.state, PreviewState::Idle));
         render(&mut preview, 1, &mut app);
-        assert!(preview.pending.is_some());
+        assert!(matches!(preview.state, PreviewState::Loading(_)));
         let surface = render(&mut preview, 0, &mut app);
-        assert!(preview.pending.is_none() && preview.snapshot.is_none());
+        assert!(matches!(preview.state, PreviewState::Idle));
         let text: String = surface.content.iter().map(|cell| cell.symbol()).collect();
         assert!(!text.contains("removed"));
         Ok(())
@@ -366,7 +369,7 @@ mod tests {
         let mut preview: HistoricalReviewPreview<u8, u8> =
             HistoricalReviewPreview::new(|item| Some(*item), move |_, _| Ok(request.clone()));
         tokio::time::timeout(Duration::from_secs(5), async {
-            while preview.snapshot.is_none() {
+            while matches!(preview.state, PreviewState::Idle | PreviewState::Loading(_)) {
                 render(&mut preview, 1, &mut app);
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
