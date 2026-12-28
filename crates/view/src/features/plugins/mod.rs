@@ -12,6 +12,8 @@ use crate::Editor;
 use plugins::{Commands, Hooks, Plugins};
 
 mod background;
+mod buffers;
+pub(crate) use buffers::PluginDocument;
 mod decorations;
 pub(crate) use decorations::Decorations;
 mod development;

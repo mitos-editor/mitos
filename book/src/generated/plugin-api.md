@@ -1380,7 +1380,24 @@ record syntax-node {
 
 ## `ui`
 
-Open a picker after a command succeeds.
+Open a document, picker or prompt after a command succeeds.
+
+<details class="plugin-api-entry">
+<summary>
+
+### `ui.open-document` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Open an editable, unsaved copy after the command succeeds.
+
+```wit
+open-document: func(content: document-spec) -> result<_, string>;
+```
+
+</div>
+</details>
 
 <details class="plugin-api-entry">
 <summary>
@@ -1427,6 +1444,27 @@ Open a searchable picker. Call this at most once from a command callback.
 
 ```wit
 open-picker: func(spec: picker-spec) -> result<_, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `ui.document-spec` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+UTF-8 text with a display title and an optional editor language name.
+
+```wit
+record document-spec {
+  title: string,
+  text: string,
+  language: option<string>,
+}
 ```
 
 </div>

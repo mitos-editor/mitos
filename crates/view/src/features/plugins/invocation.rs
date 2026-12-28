@@ -470,6 +470,9 @@ impl Editor {
         {
             self.refresh_open_plugin_providers(Some(package));
         }
+        if interactive && let Some(spec) = output.open_document {
+            self.open_plugin_document(target.workspace, spec)?;
+        }
         if interactive && let Some(status) = status {
             self.set_status(status);
         }

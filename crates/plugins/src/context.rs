@@ -774,11 +774,42 @@ impl Execution {
         Ok(())
     }
 
+    fn surface_available(&self) -> bool {
+        self.output.open_document.is_none()
+            && self.output.prompt.is_none()
+            && self.output.picker.is_none()
+    }
+
+    pub fn open_document(&mut self, content: crate::DocumentSpec) -> Result<()> {
+        ensure!(
+            self.is_command() && self.surface_available(),
+            "a command can open one document, picker or prompt"
+        );
+        ensure!(
+            !content.title.trim().is_empty()
+                && content.title.len() <= 256
+                && !content.title.contains(char::is_control),
+            "invalid document title"
+        );
+        ensure!(
+            content.language.as_ref().is_none_or(|name| !name.is_empty()
+                && name.len() <= 128
+                && !name.contains(char::is_control)),
+            "invalid document language"
+        );
+        ensure!(
+            content.text.len() <= MAX_TEXT_BYTES && !content.text.contains('\0'),
+            "expected up to 256 KiB of text"
+        );
+        self.output.open_document = Some(content);
+        Ok(())
+    }
+
     pub fn request_prompt(&mut self, request: crate::PromptRequest) -> Result<()> {
         ensure!(self.is_command(), "only commands can open prompts");
         ensure!(
-            self.output.prompt.is_none() && self.output.picker.is_none(),
-            "a command can open one picker or prompt"
+            self.surface_available(),
+            "a command can open one document, picker or prompt"
         );
         ensure!(
             !request.label.trim().is_empty()
@@ -803,8 +834,8 @@ impl Execution {
             "a picker can only be opened by a command"
         );
         ensure!(
-            self.output.picker.is_none() && self.output.prompt.is_none(),
-            "a command can open one picker or prompt"
+            self.surface_available(),
+            "a command can open one document, picker or prompt"
         );
         validate_spec(&spec)?;
         self.output.picker = Some(spec);

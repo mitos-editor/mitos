@@ -214,6 +214,24 @@ splitting characters. A block cursor covers the next grapheme if there is one.
 Supply up to 1,024 non-overlapping ranges or edits in document order. The
 limit for selected text or replacement text is 256 KiB in total.
 
+## Open a document
+
+Open a draft when the user needs to edit several lines. For example, start
+with a template for an issue description.
+
+```rust,ignore
+ctx.ui().open_document(
+    DocumentSpec::new()
+        .title("New issue")
+        .language("markdown")
+        .text("## What happened?\n\n## Steps to reproduce\n"),
+)?;
+```
+
+The user can undo the initial text or save it with `:write notes.md`. The title
+is a label, never a file path. Each draft opens in the workspace that created
+it. A command can open one document, picker or prompt. Text can be up to 256 KiB.
+
 ## Inspect syntax
 
 `ctx.syntax().tag_at_cursor("function", "^Test")?` finds the innermost matching
