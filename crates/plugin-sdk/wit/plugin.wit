@@ -215,6 +215,8 @@ interface editor {
     /// Read up to 256 KiB of document text as it was when the command or hook started.
     /// Returns an error when there is no document or it is binary or exceeds the size limit.
     document-text: func() -> result<string, string>;
+    /// Read the JSON attached by this plugin to the active document.
+    document-data: func() -> result<string, string>;
 
     /// Show a status message when the command succeeds. Available during a command.
     /// If called more than once, Mitos shows the last message.
@@ -347,12 +349,20 @@ interface syntax {
 interface ui {
     /// UTF-8 text with a display title and an optional editor language name.
     record document-spec {
+        /// Command scope, such as "pr-description".
+        kind: option<string>,
+        /// Identifies one document within a plugin, workspace and kind.
+        key: option<string>,
+        /// JSON attached to the document, visible to its owner's commands.
+        data: option<string>,
+        read-only: bool,
         title: string,
         text: string,
         language: option<string>,
     }
 
-    /// Open an editable, unsaved copy after the command succeeds.
+    /// Reopen a matching draft without changing it, or refresh matching read-only output.
+    /// Without a key each call opens a new document.
     open-document: func(content: document-spec) -> result<_, string>;
 
     /// Resume a private callback after input. With a value, ask for

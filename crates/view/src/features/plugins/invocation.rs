@@ -301,6 +301,10 @@ impl Editor {
             .context("plugin document is closed")?;
         let selection = view.map(|view| doc.selection(view).clone());
         let context = DocumentContext {
+            data: doc
+                .plugin_document()
+                .filter(|doc| view.is_some() && plugins::belongs_to_package(&name, &doc.package))
+                .and_then(|doc| doc.data.clone()),
             mode: view.map(|_| self.mode().to_string()),
             syntax: selection.as_ref().and_then(|_| doc.plugin_syntax()),
             text: doc.text().clone(),
@@ -471,7 +475,8 @@ impl Editor {
             self.refresh_open_plugin_providers(Some(package));
         }
         if interactive && let Some(spec) = output.open_document {
-            self.open_plugin_document(target.workspace, spec)?;
+            let (package, _) = target.name.split_once('.').context("missing plugin name")?;
+            self.open_plugin_document(package, target.workspace, spec)?;
         }
         if interactive && let Some(status) = status {
             self.set_status(status);

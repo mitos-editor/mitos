@@ -34,14 +34,14 @@ impl Document {
         }
     }
 
-    /// Repository-derived content has no edit history, modified state, or insert
+    /// Derived content has no edit history, modified state, or insert
     /// mode. Named virtual sources retain their existing mode and service policy;
     /// [`Self::is_readonly`] still prevents editing and saving their content.
     pub fn is_content_readonly(&self) -> bool {
         matches!(
             self.source,
             DocumentSource::Revision(_) | DocumentSource::Review(_)
-        )
+        ) || self.plugin_document().is_some_and(|doc| doc.read_only)
     }
 
     /// Intrinsic immutability is independent of filesystem permissions.

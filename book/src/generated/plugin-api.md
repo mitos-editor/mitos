@@ -557,6 +557,23 @@ document-text: func() -> result<string, string>;
 <details class="plugin-api-entry">
 <summary>
 
+### `editor.document-data` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Read the JSON attached by this plugin to the active document.
+
+```wit
+document-data: func() -> result<string, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `editor.message` {.plugin-api-symbol}
 
 </summary>
@@ -1390,7 +1407,8 @@ Open a document, picker or prompt after a command succeeds.
 </summary>
 <div class="plugin-api-description">
 
-Open an editable, unsaved copy after the command succeeds.
+Reopen a matching draft without changing it, or refresh matching read-only output.
+Without a key each call opens a new document.
 
 ```wit
 open-document: func(content: document-spec) -> result<_, string>;
@@ -1461,11 +1479,21 @@ UTF-8 text with a display title and an optional editor language name.
 
 ```wit
 record document-spec {
+  kind: option<string>,
+  key: option<string>,
+  data: option<string>,
+  read-only: bool,
   title: string,
   text: string,
   language: option<string>,
 }
 ```
+
+| Field | Description |
+| --- | --- |
+| `kind` | Command scope, such as "pr-description". |
+| `key` | Identifies one document within a plugin, workspace and kind. |
+| `data` | JSON attached to the document, visible to its owner's commands. |
 
 </div>
 </details>

@@ -105,6 +105,7 @@ impl Editor {
                         anyhow::bail!("language providers cannot run tools")
                     }),
                     document: Some(plugins::DocumentContext {
+                        data: None,
                         text: text.clone(),
                         selection: None,
                         mode: None,

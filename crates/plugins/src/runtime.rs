@@ -196,6 +196,10 @@ impl editor_bindings::Host for PluginState {
         self.executing()?.word_at_cursor().map_err(host_error)
     }
 
+    fn document_data(&mut self) -> Result<String, String> {
+        self.executing()?.document_data().map_err(host_error)
+    }
+
     fn document_text(&mut self) -> Result<String, String> {
         self.executing()?.buffer_text().map_err(host_error)
     }

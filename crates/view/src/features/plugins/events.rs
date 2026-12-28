@@ -226,6 +226,7 @@ impl Editor {
                 && hook.matches_language(doc.language_name())
         }) {
             let context = plugins::DocumentContext {
+                data: None,
                 mode: None,
                 text: doc.text().clone(),
                 selection: None,
