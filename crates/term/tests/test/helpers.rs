@@ -15,7 +15,7 @@ use editor_config::ImplicitTrustLevelConfig;
 use editor_core::{test, Selection, Transaction};
 use tempfile::NamedTempFile;
 use term::{
-    application::TestApplication,
+    application::{StartupPlugins, TestApplication},
     args::{Args, FileSelection},
     config::Config,
     keymap::merge_keys,
@@ -382,6 +382,7 @@ pub struct AppBuilder {
     syn_loader: language::syntax::Loader,
     input: Option<(String, Selection)>,
     handler_setup: HandlerSetup,
+    startup_plugins: StartupPlugins,
 }
 
 impl Default for AppBuilder {
@@ -393,6 +394,7 @@ impl Default for AppBuilder {
             syn_loader: test_syntax_loader(None),
             input: None,
             handler_setup: Box::new(|_, _| {}),
+            startup_plugins: StartupPlugins::default(),
         }
     }
 }
@@ -439,6 +441,11 @@ impl AppBuilder {
         self
     }
 
+    pub fn with_startup_plugins(mut self, plugins: StartupPlugins) -> Self {
+        self.startup_plugins = plugins;
+        self
+    }
+
     pub fn with_events(mut self, events: event::EventHub) -> Self {
         self.events = events;
         self
@@ -461,11 +468,12 @@ impl AppBuilder {
             bail!("Having the directory {path:?} in args.files[0] is not yet supported for integration tests");
         }
 
-        let mut app = TestApplication::new_with_handler_setup(
+        let mut app = TestApplication::with_startup_plugins(
             self.args,
             self.config,
             self.syn_loader,
             WorkspaceTrust::fully_trusted(loader::workspace_trust_dir()),
+            self.startup_plugins,
             self.events,
             self.handler_setup,
         )?;
