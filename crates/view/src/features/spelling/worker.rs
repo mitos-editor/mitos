@@ -19,7 +19,7 @@ use crate::{
 use ::diagnostics::{Diagnostic, DiagnosticProvider};
 use anyhow::Context as _;
 use editor_core::{ChangeSet, Operation, RopeSlice};
-use event::{cancelable_future, send_blocking, AsyncHook, TaskHandle};
+use event::{cancelable_future, AsyncHook, TaskHandle};
 use language::{syntax::Loader, Syntax};
 use language_config::{SpellingConfig, SpellingLanguage};
 use tokio::time::Instant;
@@ -68,19 +68,6 @@ impl AsyncHook for SpellingHook {
 
     fn handle_event(&mut self, event: Self::Event, timeout: Option<Instant>) -> Option<Instant> {
         match event {
-            SpellingEvent::DictionaryLoaded { language } => {
-                self.callbacks.send_blocking(move |editor| {
-                    let docs: Vec<_> = editor
-                        .documents()
-                        .filter(|doc| doc.spelling_languages.contains(&language))
-                        .map(|doc| doc.id())
-                        .collect();
-                    for doc in docs {
-                        check_document(editor, doc);
-                    }
-                });
-                timeout
-            }
             SpellingEvent::CheckRequested { doc } => {
                 self.changes.remove(&doc);
                 self.callbacks
@@ -199,7 +186,7 @@ fn recheck_document(editor: &mut Editor, doc_id: DocumentId, changes: ChangeSet,
 }
 
 /// Checks an entire document off the main loop and replaces its spelling diagnostics wholesale.
-fn check_document(editor: &mut Editor, doc_id: DocumentId) {
+pub(super) fn check_document(editor: &mut Editor, doc_id: DocumentId) {
     let Some(doc) = editor.document(doc_id) else {
         return;
     };
@@ -228,11 +215,10 @@ fn check_document(editor: &mut Editor, doc_id: DocumentId) {
         cancel.clone(),
     );
 
-    tokio::spawn(async move {
-        let Some(result) = cancelable_future(future, &cancel).await else {
-            return;
-        };
-        callbacks.send_blocking(move |editor| {
+    let request = cancel.clone();
+    let check = async move {
+        let result = future.await;
+        let apply = move |editor: &mut Editor| {
             // Cancellation can happen after the worker finishes but before this callback.
             if cancel.is_canceled() {
                 return;
@@ -265,13 +251,16 @@ fn check_document(editor: &mut Editor, doc_id: DocumentId) {
                     doc: doc_id,
                 })
                 .report_to(editor.status_sender());
-        });
-    });
+        };
+        callbacks.send(apply).await;
+    };
+    // Superseded checks can release their snapshots even while waiting for queue capacity.
+    tokio::spawn(cancelable_future(check, request));
 }
 
 /// Returns the dictionaries for `languages`, or `None` if any are not loaded yet (after kicking off
 /// the missing loads). Checking waits until all are present so a not-yet-loaded dictionary can't
-/// cause false positives; the load completion re-checks via [`SpellingEvent::DictionaryLoaded`].
+/// cause false positives. A successful load re-checks each document using the dictionary.
 fn lookup_dictionaries(
     editor: &mut Editor,
     languages: &[SpellingLanguage],
@@ -295,56 +284,53 @@ impl SpellingHandler {
             return Some(dictionary.clone());
         }
         if self.loading_dictionaries.insert(language.clone()) {
-            load_dictionary(language, self.callbacks.clone());
+            tokio::spawn(load_dictionary(language, self.callbacks.clone()));
         }
         None
     }
 }
 
-fn load_dictionary(language: SpellingLanguage, callbacks: EditorCallbackSender) {
-    tokio::task::spawn_blocking(move || {
-        let load = || -> anyhow::Result<(Dictionary, IgnoredWordsFile)> {
-            let dictionary = ::spelling::load_dictionary(
-                &loader::runtime_file(format!("dictionaries/{language}/{language}.aff")),
-                &loader::runtime_file(format!("dictionaries/{language}/{language}.dic")),
-                &loader::personal_dictionary_file(language.as_str()),
-            )?;
+fn read_dictionary(language: &SpellingLanguage) -> anyhow::Result<(Dictionary, IgnoredWordsFile)> {
+    let dictionary = ::spelling::load_dictionary(
+        &loader::runtime_file(format!("dictionaries/{language}/{language}.aff")),
+        &loader::runtime_file(format!("dictionaries/{language}/{language}.dic")),
+        &loader::personal_dictionary_file(language.as_str()),
+    )?;
 
-            let path = loader::spelling_ignore_file(language.as_str());
-            let ignored_words = IgnoredWordsFile::load(path.clone()).with_context(|| {
-                format!("could not read spelling ignore file '{}'", path.display())
-            })?;
+    let path = loader::spelling_ignore_file(language.as_str());
+    let ignored_words = IgnoredWordsFile::load(path.clone())
+        .with_context(|| format!("could not read spelling ignore file '{}'", path.display()))?;
 
-            Ok((dictionary, ignored_words))
-        };
+    Ok((dictionary, ignored_words))
+}
 
-        match load() {
-            Ok((dictionary, ignored_words)) => callbacks.send_blocking(move |editor| {
-                let spelling = &mut editor.handlers.spelling;
-                spelling.loading_dictionaries.remove(&language);
-                spelling.set_dictionary(language.clone(), Arc::new(dictionary));
-                spelling.set_ignored_words_file(language.clone(), ignored_words);
-                send_blocking(
-                    &spelling.event_tx,
-                    SpellingEvent::DictionaryLoaded { language },
-                );
-            }),
-            Err(err) => {
-                log::error!("could not load spelling dictionary '{language}': {err:#}");
-                // Allow a later check to retry the load.
-                callbacks.send_blocking(move |editor| {
-                    editor
-                        .handlers
-                        .spelling
-                        .loading_dictionaries
-                        .remove(&language);
+async fn load_dictionary(language: SpellingLanguage, callbacks: EditorCallbackSender) {
+    let source = language.clone();
+    let result = tokio::task::spawn_blocking(move || read_dictionary(&source))
+        .await
+        .context("spelling dictionary worker failed")
+        .and_then(|result| result);
+
+    // Every outcome must release the pending entry so a failed load can be retried.
+    callbacks
+        .send(move |editor| {
+            let spelling = &mut editor.handlers.spelling;
+            spelling.loading_dictionaries.remove(&language);
+            match result {
+                Ok((dictionary, ignored_words)) => {
+                    spelling.set_dictionary(language.clone(), Arc::new(dictionary));
+                    spelling.set_ignored_words_file(language.clone(), ignored_words);
+                    editor.recheck_spelling_language(&language);
+                }
+                Err(err) => {
+                    log::error!("could not load spelling dictionary '{language}': {err:#}");
                     editor.set_error(|| {
                         format!("Could not load spelling dictionary '{language}': {err:#}")
                     });
-                });
+                }
             }
-        }
-    });
+        })
+        .await;
 }
 
 fn check_text(
@@ -404,6 +390,71 @@ fn spelling_regions(
 mod tests {
     use super::*;
     use editor_core::Rope;
+
+    #[tokio::test]
+    async fn full_queue_preserves_dictionary_and_check_results() {
+        use crate::callbacks::EditorCallback;
+        use tokio::sync::mpsc;
+
+        let (mut editor, _store) = crate::editor::tests::editor("#[|zzqvzxjkp]# bug\n");
+        let doc = doc!(editor).id();
+        let (tx, mut rx) = mpsc::channel::<EditorCallback>(1);
+        let (started, mut attempts) = mpsc::unbounded_channel();
+        let sender = tx.clone();
+        let try_send = tx.clone();
+        editor.handlers.spelling.callbacks = EditorCallbackSender::new(
+            Default::default(),
+            move |callback| {
+                let sender = sender.clone();
+                started.send(()).unwrap();
+                async move { sender.send(callback).await.unwrap() }
+            },
+            move |callback| {
+                let _ = try_send.try_send(callback);
+            },
+        );
+
+        // Keep the only slot occupied until the worker has tried to publish its result.
+        let fill = || tx.try_send(Box::new(|_| ().into())).unwrap();
+        fill();
+        let mut next = async || {
+            tokio::time::timeout(Duration::from_secs(10), async {
+                attempts.recv().await.unwrap();
+                let _ = rx.try_recv().unwrap();
+                let callback = rx.recv().await.unwrap();
+                fill();
+                callback
+            })
+            .await
+            .expect("spelling result was dropped")
+        };
+
+        // A failed load must let the next check try the same language again.
+        let missing: SpellingLanguage = "mitos_nonexistent_dictionary".parse().unwrap();
+        for _ in 0..2 {
+            editor.handlers.spelling.lookup_dictionary(missing.clone());
+            next().await(&mut editor);
+            assert!(editor.handlers.spelling.loading_dictionaries.is_empty());
+            assert!(editor.handlers.spelling.dictionary(&missing).is_none());
+        }
+
+        let language: SpellingLanguage = "en_US".parse().unwrap();
+        editor.document_mut(doc).unwrap().spelling_languages = vec![language.clone()];
+        check_document(&mut editor, doc);
+        next().await(&mut editor);
+        assert!(editor.handlers.spelling.loading_dictionaries.is_empty());
+        assert!(editor.handlers.spelling.dictionary(&language).is_some());
+
+        // A superseded result already in the queue must not clear the newer request.
+        let stale = next().await;
+        check_document(&mut editor, doc);
+        stale(&mut editor);
+        assert!(editor.handlers.spelling.requests.contains_key(&doc));
+        assert!(doc!(editor).diagnostics().is_empty());
+        next().await(&mut editor);
+        assert!(!editor.handlers.spelling.requests.contains_key(&doc));
+        assert_eq!(doc!(editor).diagnostics().len(), 1);
+    }
 
     #[test]
     fn syntax_scoping_checks_comments_not_code() {
