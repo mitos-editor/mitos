@@ -40,6 +40,72 @@ mod tests {
     use serde_json::Value;
 
     #[test]
+    fn whitespace_reference_matches_the_editor_schema() {
+        let config = serde_json::to_value(schema_for!(term::config::ConfigRaw)).unwrap();
+        let docs = include_str!("../../book/src/configuration.md");
+        let (_, section) = docs.split_once("### `[editor.whitespace]`").unwrap();
+        let mut rows = BTreeMap::new();
+        for row in section
+            .trim_start()
+            .lines()
+            .take_while(|line| line.starts_with('|'))
+            .skip(2)
+        {
+            let mut cells = row.split('|').skip(1).map(str::trim);
+            let key = cells.next().unwrap().trim_matches('`');
+            let default = cells.nth(1).unwrap();
+            assert!(
+                rows.insert(key, default).is_none(),
+                "duplicate whitespace.{key}"
+            );
+        }
+
+        // A setting can take a literal or a nested table, as with whitespace.render.
+        let mut check = |key: &str, field: &Value| {
+            let documented = rows
+                .remove(key)
+                .unwrap_or_else(|| panic!("missing editor.whitespace.{key}"));
+            let default = &field["default"];
+            if default.is_string() || default.is_number() || default.is_boolean() {
+                assert_eq!(
+                    documented,
+                    format!("`{default}`"),
+                    "editor.whitespace.{key}"
+                );
+            }
+        };
+        let editor = table(&config, &config["properties"]["editor"]).unwrap();
+        let whitespace = table(&config, &editor["whitespace"]).unwrap();
+        for (name, field) in whitespace {
+            if let Some(fields) = table(&config, field) {
+                for (child, option) in fields {
+                    check(&format!("{name}.{child}"), option);
+                }
+            }
+            if !field["default"].is_object() {
+                check(name, field);
+            }
+        }
+        assert!(rows.is_empty(), "unknown whitespace options: {rows:?}");
+    }
+
+    fn table<'a>(
+        schema: &'a Value,
+        field: &'a Value,
+    ) -> Option<&'a serde_json::Map<String, Value>> {
+        if let Some(reference) = field["$ref"].as_str() {
+            return table(
+                schema,
+                schema.pointer(reference.strip_prefix('#')?).unwrap(),
+            );
+        }
+        if let Some(variants) = field["anyOf"].as_array() {
+            return variants.iter().find_map(|variant| table(schema, variant));
+        }
+        field["properties"].as_object()
+    }
+
+    #[test]
     fn generates_schemas_with_recursive_keymaps_and_partial_language_overrides(
     ) -> Result<(), DynError> {
         let output = tempfile::tempdir()?;

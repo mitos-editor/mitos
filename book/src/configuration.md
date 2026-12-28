@@ -828,6 +828,7 @@ or `:set rulers.style background` to restore background rulers.
 | `characters.nnbsp` | character | `"␣"` | Glyph for a narrow non-breaking space. |
 | `characters.tab` | character | `"→"` | Glyph at the start of a tab. |
 | `characters.tabpad` | character | `" "` | Glyph used to fill the rest of a tab. |
+| `characters.tabend` | character | Inherits `tabpad` | Glyph in the last column of a tab wider than one column. |
 | `characters.newline` | character | `"⏎"` | Glyph for a line ending. |
 
 The default `"trailing"` mode shows whitespace only at the end of a document
