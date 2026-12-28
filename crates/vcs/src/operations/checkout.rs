@@ -250,13 +250,7 @@ impl PreparedOperation {
             }
         }
         self.ensure_current()?;
-        let lock = gix::lock::File::acquire_to_update_resource(
-            repo.index_path(),
-            gix::lock::acquire::Fail::Immediately,
-            None,
-            repo.refs.shared_repository_permissions,
-        )?;
-        self.ensure_current()?;
+        let lock = self.lock_index(&repo)?;
         let fail = gix::lock::acquire::Fail::Immediately;
         let transaction = repo.refs.transaction().prepare(edits, fail, fail)?;
         if fast_forward.is_some() {
