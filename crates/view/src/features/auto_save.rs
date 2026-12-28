@@ -9,8 +9,8 @@ use std::{
 };
 
 use arc_swap::access::Access;
-use event::{register_hook, send_blocking, AsyncHook};
-use tokio::{sync::mpsc::Sender, time::Instant};
+use event::{register_hook, Latest};
+use tokio::time::{sleep_until, Instant};
 
 use crate::{
     callbacks::EditorCallbackSender,
@@ -20,134 +20,92 @@ use crate::{
 };
 
 struct State {
-    callbacks: EditorCallbackSender,
-    pending: AtomicBool,
+    requests: Arc<Latest<Option<Request>>>,
+    deferred: AtomicBool,
     generation: AtomicU64,
 }
 
 pub struct AutoSaveHandler {
     state: Arc<State>,
-    events: Sender<AutoSaveEvent>,
 }
 
 /// Documents can schedule work without keeping a closed editor's callback queue alive.
-pub(crate) struct AutoSaveTrigger {
-    state: Weak<State>,
-    events: Sender<AutoSaveEvent>,
-}
+pub(crate) struct AutoSaveTrigger(Weak<State>);
 
-enum AutoSaveEvent {
-    DocumentChanged { save_after: u64, generation: u64 },
-    LeftInsertMode,
-    Cancel,
+struct Request {
+    owner: Weak<State>,
+    generation: u64,
+    deadline: Instant,
 }
 
 impl AutoSaveHandler {
     pub fn new(callbacks: EditorCallbackSender) -> Self {
-        let state = Arc::new(State {
-            callbacks,
-            pending: AtomicBool::new(false),
-            generation: AtomicU64::new(0),
-        });
-        let events = Debounce {
-            state: Arc::downgrade(&state),
-            generation: 0,
+        Self {
+            state: Arc::new(State {
+                requests: Latest::spawn(move |request| deliver(callbacks.clone(), request)),
+                deferred: AtomicBool::new(false),
+                generation: AtomicU64::new(0),
+            }),
         }
-        .spawn();
-        Self { state, events }
     }
 
     pub(crate) fn trigger(&self) -> AutoSaveTrigger {
-        AutoSaveTrigger {
-            state: Arc::downgrade(&self.state),
-            events: self.events.clone(),
-        }
+        AutoSaveTrigger(Arc::downgrade(&self.state))
     }
 
-    /// Forward a transition out of insert mode after updating the editor's mode.
+    /// Only resume a save whose delay expired in insert mode. A newer edit
+    /// clears the deferral and must still wait for its own deadline.
     pub fn left_insert_mode(&self) {
-        send_blocking(&self.events, AutoSaveEvent::LeftInsertMode);
+        if self.state.deferred.load(Ordering::Relaxed) {
+            self.state.schedule(0);
+        }
     }
 
     fn cancel(&self) {
         self.state.generation.fetch_add(1, Ordering::Relaxed);
-        self.state.pending.store(false, Ordering::Relaxed);
-        send_blocking(&self.events, AutoSaveEvent::Cancel);
+        self.state.deferred.store(false, Ordering::Relaxed);
+        self.state.requests.send(None);
     }
 }
 
 impl AutoSaveTrigger {
     fn changed(&self, save_after: u64) {
-        let Some(state) = self.state.upgrade() else {
-            return;
-        };
-        let generation = state.generation.fetch_add(1, Ordering::Relaxed) + 1;
-        send_blocking(
-            &self.events,
-            AutoSaveEvent::DocumentChanged {
-                save_after,
-                generation,
-            },
-        );
-    }
-}
-
-struct Debounce {
-    state: Weak<State>,
-    generation: u64,
-}
-
-impl AsyncHook for Debounce {
-    type Event = AutoSaveEvent;
-
-    fn handle_event(&mut self, event: Self::Event, timeout: Option<Instant>) -> Option<Instant> {
-        match event {
-            AutoSaveEvent::DocumentChanged {
-                save_after,
-                generation,
-            } => {
-                self.generation = generation;
-                Some(Instant::now() + Duration::from_millis(save_after))
-            }
-            AutoSaveEvent::LeftInsertMode => {
-                if timeout.is_none()
-                    && self
-                        .state
-                        .upgrade()
-                        .is_some_and(|state| state.pending.load(Ordering::Relaxed))
-                {
-                    self.finish_debounce();
-                }
-                // Leaving insert mode never shortens an active debounce.
-                timeout
-            }
-            AutoSaveEvent::Cancel => None,
+        if let Some(state) = self.0.upgrade() {
+            state.schedule(save_after);
         }
     }
+}
 
-    fn finish_debounce(&mut self) {
-        let Some(state) = self.state.upgrade() else {
-            return;
-        };
-        let owner = self.state.clone();
-        let generation = self.generation;
-        state.callbacks.send_blocking(move |editor| {
+impl State {
+    fn schedule(self: &Arc<Self>, save_after: u64) {
+        self.deferred.store(false, Ordering::Relaxed);
+        self.requests.send(Some(Request {
+            owner: Arc::downgrade(self),
+            generation: self.generation.fetch_add(1, Ordering::Relaxed) + 1,
+            deadline: Instant::now() + Duration::from_millis(save_after),
+        }));
+    }
+}
+
+async fn deliver(callbacks: EditorCallbackSender, request: Option<Request>) {
+    let Some(request) = request else { return };
+    sleep_until(request.deadline).await;
+    callbacks
+        .send(move |editor| {
             let state = &editor.handlers.auto_save.state;
-            if !owner.ptr_eq(&Arc::downgrade(state))
+            if !request.owner.ptr_eq(&Arc::downgrade(state))
+                || state.generation.load(Ordering::Relaxed) != request.generation
                 || !editor.config().files.auto_save.after_delay.enable
-                || state.generation.load(Ordering::Relaxed) != generation
             {
                 return;
             }
             if editor.mode() == Mode::Insert {
-                state.pending.store(true, Ordering::Relaxed);
+                state.deferred.store(true, Ordering::Relaxed);
             } else {
-                // Clear before save preparation, which can itself emit document changes.
-                state.pending.store(false, Ordering::Relaxed);
                 request_auto_save(editor);
             }
-        });
-    }
+        })
+        .await;
 }
 
 fn request_auto_save(editor: &mut Editor) {
@@ -189,40 +147,52 @@ pub(crate) fn register_hooks(events: &event::EventHub, hooks: crate::handlers::D
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::callbacks::EditorCallback;
+    use tokio::{sync::mpsc, time::timeout};
 
-    #[test]
-    fn edits_restart_the_delay_and_leaving_insert_mode_preserves_it() {
-        let mut debounce = Debounce {
-            state: Weak::new(),
-            generation: 0,
-        };
-        let first = debounce.handle_event(
-            AutoSaveEvent::DocumentChanged {
-                save_after: 100,
-                generation: 1,
-            },
-            None,
-        );
-        assert_eq!(
-            debounce.handle_event(AutoSaveEvent::LeftInsertMode, first),
-            first
-        );
-        let second = debounce.handle_event(
-            AutoSaveEvent::DocumentChanged {
-                save_after: 200,
-                generation: 2,
-            },
-            first,
-        );
-        assert!(second > first);
-        assert_eq!(
-            debounce.handle_event(AutoSaveEvent::LeftInsertMode, second),
-            second
-        );
-        assert_eq!(debounce.handle_event(AutoSaveEvent::Cancel, second), None);
-        assert_eq!(
-            debounce.handle_event(AutoSaveEvent::LeftInsertMode, None),
-            None
-        );
+    #[tokio::test]
+    async fn a_burst_replaces_the_save_waiting_for_callback_capacity() {
+        timeout(Duration::from_secs(5), async {
+            let (tx, mut callbacks) = mpsc::channel::<EditorCallback>(1);
+            tx.try_send(Box::new(|_| ().into())).unwrap();
+            let (attempts, mut started) = mpsc::unbounded_channel();
+            let sender = EditorCallbackSender::new(
+                Default::default(),
+                move |callback| {
+                    let tx = tx.clone();
+                    attempts.send(()).unwrap();
+                    async move {
+                        let _ = tx.send(callback).await;
+                    }
+                },
+                |_| panic!("autosave must wait for callback capacity"),
+            );
+            let handler = AutoSaveHandler::new(sender);
+            let trigger = handler.trigger();
+            trigger.changed(0);
+            assert_eq!(started.recv().await, Some(()));
+            // Only the last edit can expire before the test deadline.
+            for _ in 0..256 {
+                trigger.changed(60_000);
+            }
+            trigger.changed(0);
+            assert_eq!(started.recv().await, Some(()));
+            drop(callbacks.recv().await.unwrap());
+            assert!(callbacks.recv().await.is_some());
+            assert!(started.try_recv().is_err());
+
+            // A retained document trigger cannot keep a blocked worker alive.
+            trigger.changed(0);
+            assert_eq!(started.recv().await, Some(()));
+            trigger.changed(0);
+            assert_eq!(started.recv().await, Some(()));
+            drop(handler);
+            assert_eq!(started.recv().await, None);
+            assert!(callbacks.recv().await.is_some());
+            assert!(callbacks.recv().await.is_none());
+            trigger.changed(0);
+        })
+        .await
+        .unwrap();
     }
 }
