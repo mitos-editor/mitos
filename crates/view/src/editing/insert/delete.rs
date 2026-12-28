@@ -6,7 +6,7 @@ use editor_core::{
     auto_pairs::AutoPairs,
     graphemes,
     line_ending::line_end_char_index,
-    movement::{self as core_movement, Direction},
+    movement::{move_word, Direction, WordMotionTarget},
     Deletion, Range, RopeSlice, Selection, SmallVec, Transaction,
 };
 use std::borrow::Cow;
@@ -132,17 +132,7 @@ pub fn delete_word_backward(
     view_id: ViewId,
     count: usize,
 ) -> Result<(), EditError> {
-    delete_by_selection_insert_mode(
-        doc,
-        view_id,
-        |text, range| {
-            let anchor = core_movement::move_prev_word_start(text, *range, count).from();
-            let next = Range::new(anchor, range.cursor(text));
-            let range = exclude_cursor(text, next, *range);
-            (range.from(), range.to())
-        },
-        Direction::Backward,
-    )
+    delete_word(doc, view_id, count, WordMotionTarget::PrevWordStart)
 }
 
 /// Delete backward to subword starts.
@@ -151,17 +141,7 @@ pub fn delete_sub_word_backward(
     view_id: ViewId,
     count: usize,
 ) -> Result<(), EditError> {
-    delete_by_selection_insert_mode(
-        doc,
-        view_id,
-        |text, range| {
-            let anchor = core_movement::move_prev_sub_word_start(text, *range, count).from();
-            let next = Range::new(anchor, range.cursor(text));
-            let range = exclude_cursor(text, next, *range);
-            (range.from(), range.to())
-        },
-        Direction::Backward,
-    )
+    delete_word(doc, view_id, count, WordMotionTarget::PrevSubWordStart)
 }
 
 /// Delete forward to word ends while retaining append-mode selections.
@@ -170,15 +150,7 @@ pub fn delete_word_forward(
     view_id: ViewId,
     count: usize,
 ) -> Result<(), EditError> {
-    delete_by_selection_insert_mode(
-        doc,
-        view_id,
-        |text, range| {
-            let head = core_movement::move_next_word_end(text, *range, count).to();
-            (range.cursor(text), head)
-        },
-        Direction::Forward,
-    )
+    delete_word(doc, view_id, count, WordMotionTarget::NextWordEnd)
 }
 
 /// Delete forward to subword ends while retaining append-mode selections.
@@ -187,14 +159,31 @@ pub fn delete_sub_word_forward(
     view_id: ViewId,
     count: usize,
 ) -> Result<(), EditError> {
+    delete_word(doc, view_id, count, WordMotionTarget::NextSubWordEnd)
+}
+
+fn delete_word(
+    doc: &mut Document,
+    view_id: ViewId,
+    count: usize,
+    target: WordMotionTarget,
+) -> Result<(), EditError> {
+    let direction = target.direction();
     delete_by_selection_insert_mode(
         doc,
         view_id,
         |text, range| {
-            let head = core_movement::move_next_sub_word_end(text, *range, count).to();
-            (range.cursor(text), head)
+            let word = move_word(text, *range, count, target);
+            let cursor = range.cursor(text);
+            match direction {
+                Direction::Backward => {
+                    let deletion = exclude_cursor(text, Range::new(word.from(), cursor), *range);
+                    (deletion.from(), deletion.to())
+                }
+                Direction::Forward => (cursor, word.to()),
+            }
         },
-        Direction::Forward,
+        direction,
     )
 }
 
