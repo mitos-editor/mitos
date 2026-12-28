@@ -81,6 +81,12 @@ impl Document<'_, CommandContext> {
         serde_json::from_str(&editor::document_data()?).map_err(|error| error.to_string())
     }
 
+    /// After a successful submission, allow closing this draft without a save prompt.
+    /// The editor keeps the text and undo history. Later edits need saving again.
+    pub fn mark_submitted(&self) -> Result {
+        editor::mark_submitted()
+    }
+
     /// Read the line containing the primary cursor, without the line ending.
     pub fn line_at_cursor(&self) -> Result<String> {
         self.line(self.position(editor::cursor()?)?.line)

@@ -71,6 +71,8 @@ impl CommandOptions {
 /// Conditions for showing or invoking a command.
 #[derive(Clone, PartialEq, Eq, Default)]
 pub struct CommandRules {
+    /// Owning package and document kind, both checked before execution.
+    pub document_kind: Option<(String, String)>,
     pub action: Option<String>,
     pub prompt: Option<String>,
     pub confirm: bool,
@@ -166,6 +168,7 @@ impl Runner {
 
 /// One change relative to the original document and selection.
 pub enum DocumentEffect {
+    MarkSubmitted,
     Diagnostics {
         group: Option<u8>,
         update: DiagnosticUpdate,

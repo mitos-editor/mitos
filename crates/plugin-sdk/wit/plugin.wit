@@ -35,6 +35,8 @@ interface registry {
         confirm: bool,
     }
     register-command: func(spec: command);
+    /// Only offer the command on documents this plugin opened with the given kind.
+    register-document-command: func(spec: command, kind: string);
 
     /// Each provider has a private slot within this plugin.
     enum provider-kind {
@@ -226,6 +228,8 @@ interface editor {
     document-text: func() -> result<string, string>;
     /// Read the JSON attached by this plugin to the active document.
     document-data: func() -> result<string, string>;
+    /// Mark this plugin's editable draft clean if the command succeeds and the draft is unchanged.
+    mark-submitted: func() -> result<_, string>;
 
     /// Show a status message when the command succeeds. Available during a command.
     /// If called more than once, Mitos shows the last message.

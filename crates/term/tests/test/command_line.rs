@@ -1762,6 +1762,64 @@ async fn wasm_workspace_hook_starts_a_process_after_trust() -> anyhow::Result<()
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn wasm_draft_submission_uses_the_open_drafts_own_data() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    let component = include_bytes!("../../../plugins/tests/fixtures/documents.wasm");
+    install_plugin(root.path(), "demo", component)?;
+    install_plugin(root.path(), "other", component)?;
+    let mut app = AppBuilder::new().build()?;
+    load_plugins(&mut app, root.path()).await?;
+    assert!(app
+        .editor
+        .prepare_plugin_command("demo.submit".into(), vec![])
+        .is_err());
+
+    keys(&mut app, ":demo.draft 42<ret>").await?;
+    let first = view::current_ref!(app.editor).1.id();
+    keys(&mut app, "iMy <esc>").await?;
+    keys(&mut app, ":demo.draft 43<ret>").await?;
+    let second = view::current_ref!(app.editor).1.id();
+    assert_ne!(first, second);
+    keys(&mut app, ":demo.draft 42<ret>").await?;
+    assert_eq!(view::current_ref!(app.editor).1.id(), first);
+    assert!(app
+        .editor
+        .prepare_plugin_command("other.submit".into(), vec![])
+        .is_err());
+    for name in ["other.inspect", "other.finish", "demo.fail"] {
+        let task = app.editor.prepare_plugin_command(name.into(), vec![])?;
+        assert!(
+            app.editor.finish_plugin_command(task.run().await).is_err(),
+            "{name}"
+        );
+        assert!(app.editor.document(first).unwrap().is_modified());
+    }
+
+    keys(&mut app, ":demo.submit<ret>n<ret>").await?;
+    assert!(app.editor.document(first).unwrap().is_modified());
+    let task = app
+        .editor
+        .prepare_plugin_command("demo.submit".into(), vec![])?;
+    let finished = task.run().await;
+    // Change the draft before delivering the completed command to the editor.
+    let doc = app.editor.document(first).unwrap();
+    let edit =
+        editor_core::Transaction::change(doc.text(), [(0, 0, Some("Updated ".into()))].into_iter());
+    app.editor
+        .apply_document_changes(first, doc.version(), edit.changes())?;
+    assert!(app.editor.finish_plugin_command(finished)?.is_none());
+    assert!(app.editor.document(first).unwrap().is_modified());
+
+    keys(&mut app, ":demo.submit<ret>yes<ret>").await?;
+    wait_for_plugin_text(&mut app, "Submitted owner/repo#42: Updated My Draft").await?;
+    assert!(!app.editor.document(first).unwrap().is_modified());
+    assert!(app.editor.document(second).unwrap().is_modified());
+    keys(&mut app, "ix<esc>").await?;
+    assert!(app.editor.document(first).unwrap().is_modified());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn wasm_code_action_uses_native_prompts_and_resumes_once() -> anyhow::Result<()> {
     let root = tempfile::tempdir()?;
     install_plugin(

@@ -17,6 +17,7 @@ wasmtime::component::bindgen!({
     world: "plugin",
     imports: {
         "mitos:plugin/registry.register-command": trappable,
+        "mitos:plugin/registry.register-document-command": trappable,
         "mitos:plugin/registry.register-provider": trappable,
         "mitos:plugin/registry.register-hook": trappable,
     },
@@ -51,6 +52,7 @@ pub(crate) struct Runtime {
 }
 
 struct PluginState {
+    package: String,
     storage: crate::storage::Storage,
     limits: StoreLimits,
     phase: Phase,
@@ -93,6 +95,17 @@ impl catalog_bindings::Host for PluginState {
     ) -> wasmtime::Result<()> {
         self.registering()?
             .provider(slot, language, kind)
+            .map_err(|error| wasmtime::format_err!("{error:#}"))
+    }
+
+    fn register_document_command(
+        &mut self,
+        spec: catalog_bindings::Command,
+        kind: String,
+    ) -> wasmtime::Result<()> {
+        let owner = self.package.clone();
+        self.registering()?
+            .register_scoped(spec, Some((owner, kind)))
             .map_err(|error| wasmtime::format_err!("{error:#}"))
     }
 
@@ -207,6 +220,10 @@ impl editor_bindings::Host for PluginState {
 
     fn word_at_cursor(&mut self) -> Result<String, String> {
         self.executing()?.word_at_cursor().map_err(host_error)
+    }
+
+    fn mark_submitted(&mut self) -> Result<(), String> {
+        self.executing()?.mark_submitted().map_err(host_error)
     }
 
     fn document_data(&mut self) -> Result<String, String> {
@@ -421,6 +438,7 @@ impl Runtime {
         let mut store = Store::new(
             engine,
             PluginState {
+                package: id.into(),
                 storage: crate::storage::Storage::new(loader::state_dir().join("plugins"), id),
                 limits: StoreLimitsBuilder::new()
                     .memory_size(MEMORY_LIMIT)

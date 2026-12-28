@@ -62,8 +62,17 @@ impl Registrations {
     }
 
     pub fn register(&mut self, spec: bindings::Command) -> Result<()> {
+        self.register_scoped(spec, None)
+    }
+
+    pub fn register_scoped(
+        &mut self,
+        spec: bindings::Command,
+        document_kind: Option<(String, String)>,
+    ) -> Result<()> {
         let command = Command {
             rules: crate::CommandRules {
+                document_kind,
                 action: spec.action,
                 prompt: spec.prompt,
                 confirm: spec.confirm,
@@ -181,6 +190,10 @@ fn validate_command(name: &str, command: &Command) -> Result<usize> {
     );
     let mut bytes = command.description.len();
     let rules = &command.rules;
+    if let Some((_, kind)) = &rules.document_kind {
+        crate::validate_document_kind(kind)?;
+        bytes += kind.len();
+    }
     ensure!(rules.aliases.len() <= 16, "too many aliases");
     ensure!(
         rules.action.is_none() || command.required.is_empty(),

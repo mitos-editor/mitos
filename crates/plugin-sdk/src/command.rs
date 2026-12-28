@@ -130,9 +130,16 @@ impl<'a> Args<'a> {
 /// A command takes no arguments unless its signature declares them.
 pub struct Command {
     pub(crate) spec: api::Command,
+    pub(crate) document_kind: Option<String>,
 }
 
 impl Command {
+    /// Limit this command to a kind of document opened by this plugin.
+    pub fn for_document(&mut self, kind: &str) -> &mut Self {
+        self.document_kind = Some(kind.into());
+        self
+    }
+
     /// Offer this command in the native code action menu when it is available.
     pub fn code_action(&mut self, title: &str) -> &mut Self {
         self.spec.action = Some(title.to_owned());
