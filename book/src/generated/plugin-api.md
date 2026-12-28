@@ -1582,6 +1582,24 @@ See [`ui.picker-spec`](#uipicker-spec).
 <details class="plugin-api-entry">
 <summary>
 
+### `ui.picker-callback` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Attach a private handler to the last picker. Omit the title for Enter.
+The handler receives the selected row ID. Split keys keep their normal action.
+
+```wit
+picker-callback: func(title: option<string>, handler: u32) -> result<_, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `ui.preview-text` {.plugin-api-symbol}
 
 </summary>

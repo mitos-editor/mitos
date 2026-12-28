@@ -459,7 +459,9 @@ impl Editor {
         }
         Ok(Some(PluginOutcome {
             prompt,
-            picker: picker.map(|(picker, workspace)| self.start_plugin_picker(picker, workspace)),
+            picker: picker.map(|(picker, workspace)| {
+                self.start_plugin_picker(target.name, picker, workspace)
+            }),
         }))
     }
 }

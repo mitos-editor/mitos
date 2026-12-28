@@ -453,6 +453,10 @@ interface ui {
     /// Open a searchable picker. Call this at most once from a command callback.
     open-picker: func(spec: picker-spec) -> result<_, string>;
 
+    /// Attach a private handler to the last picker. Omit the title for Enter.
+    /// The handler receives the selected row ID. Split keys keep their normal action.
+    picker-callback: func(title: option<string>, handler: u32) -> result<_, string>;
+
     /// A private response handler receives the selected row ID.
     record preview-provider {
         handler: u32,

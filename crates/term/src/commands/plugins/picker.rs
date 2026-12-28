@@ -220,6 +220,28 @@ impl PickerPreview<PickerRow> for Preview {
     }
 }
 
+#[derive(Clone)]
+enum RowAction {
+    Builtin(PickerAction),
+    Callback(u32),
+}
+
+fn respond(cx: &mut Context, picker: &PluginPicker, handler: u32, id: String) {
+    let Some(name) = picker.response_command(cx.editor) else {
+        return;
+    };
+    if let Err(error) = super::run(
+        cx,
+        name.to_owned(),
+        Vec::new(),
+        plugins::CommandOptions::EMPTY,
+        Box::new(|_, _| {}),
+        Some((handler, id)),
+    ) {
+        cx.editor.set_error(|| error.to_string());
+    }
+}
+
 fn item_action(
     cx: &mut Context,
     row: Option<&PickerRow>,
@@ -241,26 +263,46 @@ fn item_action(
                 cx.editor.set_status(format!("{} marked", marks.len()));
             }
         }
-        PickerItemAction::Actions if !row.actions.is_empty() => {
-            let actions = row.actions.clone();
+        PickerItemAction::Actions => {
             let picker = source.picker.clone();
+            let id = row.id.clone();
+            let actions: Vec<_> = row
+                .actions
+                .iter()
+                .cloned()
+                .map(|(label, action)| (label, RowAction::Builtin(action)))
+                .chain(
+                    picker
+                        .callbacks()
+                        .actions
+                        .iter()
+                        .cloned()
+                        .map(|(label, handler)| (label, RowAction::Callback(handler))),
+                )
+                .collect();
+            if actions.is_empty() {
+                return PickerCallbackResult::KeepOpen;
+            }
             return PickerCallbackResult::KeepOpenWithCallback(Box::new(move |compositor, cx| {
                 let menu = Picker::new(
                     cx.editor.redraw().clone(),
                     [PickerColumn::new(
                         "action",
-                        |item: &(String, PickerAction), _: &()| item.0.as_str().into(),
+                        |item: &(String, RowAction), _: &()| item.0.as_str().into(),
                     )],
                     0,
                     actions,
                     (),
-                    move |cx, item, action| {
-                        let picker = picker.clone();
-                        let selected = item.1.clone();
-                        cx.jobs.callback(async move {
-                            let selection = picker.resolve(Some(selected)).await;
-                            Ok(apply(picker, selection, action))
-                        });
+                    move |cx, item, action| match &item.1 {
+                        RowAction::Callback(handler) => respond(cx, &picker, *handler, id.clone()),
+                        RowAction::Builtin(selected) => {
+                            let picker = picker.clone();
+                            let selected = selected.clone();
+                            cx.jobs.callback(async move {
+                                let selection = picker.resolve(Some(selected)).await;
+                                Ok(apply(picker, selection, action))
+                            });
+                        }
                     },
                 )
                 .with_title("Actions");
@@ -329,7 +371,10 @@ pub(in crate::commands) fn open(
             jobs: cx.jobs.sender(),
             colors,
         },
-        move |cx, row, action| accept(cx.jobs, selection.clone(), row.id.clone(), action),
+        move |cx, row, action| match (action, selection.callbacks().select) {
+            (Action::Replace, Some(handler)) => respond(cx, &selection, handler, row.id.clone()),
+            _ => accept(cx.jobs, selection.clone(), row.id.clone(), action),
+        },
     )
     .with_item_data_actions(|maps| &maps.plugin_picker, item_action)
     .with_quicklist_batch(move |cx, rows, cancel| {
