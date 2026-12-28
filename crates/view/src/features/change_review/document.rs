@@ -488,43 +488,21 @@ impl Editor {
                 .enumerate()
                 .filter_map(|(row, line)| (line.kind == ReviewLineKind::Header).then_some(row))
                 .collect();
-            let status = std::cell::Cell::new(None);
+            let mut motion = super::HunkMotion::new(direction, count, wrap);
             let text = doc.text().slice(..);
             let selection = doc.selection(view.id).clone().transform(|range| {
-                if rows.is_empty() {
-                    status.set(Some("No changes in document"));
-                    return range;
-                }
-                let line = range.cursor_line(text);
-                let offset = count.saturating_sub(1);
-                let index = if edge {
-                    Some(if direction == Direction::Forward {
-                        rows.len() - 1
-                    } else {
-                        0
+                let index = if edge && !rows.is_empty() {
+                    Some(match direction {
+                        Direction::Forward => rows.len() - 1,
+                        Direction::Backward => 0,
                     })
                 } else {
-                    let next = match direction {
-                        Direction::Forward => rows
-                            .iter()
-                            .position(|row| *row > line)
-                            .map(|i| i.saturating_add(offset).min(rows.len() - 1)),
-                        Direction::Backward => rows
-                            .iter()
-                            .rposition(|row| *row < line)
-                            .map(|i| i.saturating_sub(offset)),
+                    let line = range.cursor_line(text);
+                    let adjacent = match direction {
+                        Direction::Forward => rows.iter().position(|row| *row > line),
+                        Direction::Backward => rows.iter().rposition(|row| *row < line),
                     };
-                    next.or_else(|| {
-                        status.set(Some(if wrap {
-                            "Wrapped around document"
-                        } else {
-                            "No more changes in document"
-                        }));
-                        wrap.then(|| match direction {
-                            Direction::Forward => offset.min(rows.len() - 1),
-                            Direction::Backward => (rows.len() - 1).saturating_sub(offset),
-                        })
-                    })
+                    motion.target(rows.len(), adjacent)
                 };
                 let Some(index) = index else {
                     return range;
@@ -540,7 +518,7 @@ impl Editor {
             let jump = (doc.id(), doc.selection(view.id).clone());
             view.push_jump(doc, jump);
             doc.set_selection(view.id, selection);
-            if let Some(status) = status.get() {
+            if let Some(status) = motion.status() {
                 editor.set_status(status);
             }
         });

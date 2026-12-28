@@ -655,6 +655,8 @@ async fn change_navigation_respects_wrap_policy_and_counts() -> anyhow::Result<(
             ("[g", 0, if wrap { 4 } else { 0 }),
             ("2]g", 6, if wrap { 4 } else { 6 }),
             ("2[g", 0, if wrap { 1 } else { 0 }),
+            ("99]g", 6, if wrap { 4 } else { 6 }),
+            ("99[g", 0, if wrap { 1 } else { 0 }),
         ] {
             let (view, doc) = current!(app.editor);
             let position = doc.text().line_to_char_idx(start);

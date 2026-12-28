@@ -11,7 +11,7 @@ use stdx::rope::RopeExt as _;
 use theme::icons::ICONS;
 use theme::Style;
 use tui::{text::Span, widgets::Cell};
-use view::{document::Mode, Editor};
+use view::{document::Mode, features::change_review::HunkMotion, Editor};
 
 #[cfg(all(test, feature = "git"))]
 mod test_support;
@@ -485,23 +485,15 @@ fn changed_file_picker_for_scope(cx: &mut Context, scope: vcs::ChangedFileScope)
 }
 
 pub(super) fn goto_first_change(cx: &mut Context) {
-    goto_first_change_impl(cx, false);
+    goto_change_edge(cx, Direction::Backward);
 }
 
 pub(super) fn goto_last_change(cx: &mut Context) {
-    goto_first_change_impl(cx, true);
+    goto_change_edge(cx, Direction::Forward);
 }
 
-fn goto_first_change_impl(cx: &mut Context, reverse: bool) {
-    if cx.editor.navigate_review_hunk(
-        if reverse {
-            Direction::Forward
-        } else {
-            Direction::Backward
-        },
-        1,
-        true,
-    ) {
+fn goto_change_edge(cx: &mut Context, direction: Direction) {
+    if cx.editor.navigate_review_hunk(direction, 1, true) {
         return;
     }
     let editor = &mut cx.editor;
@@ -509,10 +501,9 @@ fn goto_first_change_impl(cx: &mut Context, reverse: bool) {
     if let Some(handle) = doc.diff_handle() {
         let hunk = {
             let diff = handle.load();
-            let idx = if reverse {
-                diff.len().saturating_sub(1)
-            } else {
-                0
+            let idx = match direction {
+                Direction::Forward => diff.len().saturating_sub(1),
+                Direction::Backward => 0,
             };
             diff.nth_hunk(idx)
         };
@@ -533,59 +524,33 @@ pub(super) fn goto_prev_change(cx: &mut Context) {
 }
 
 fn goto_next_change_impl(cx: &mut Context, direction: Direction) {
-    if cx.editor.navigate_review_hunk(direction, cx.count(), false) {
+    let count = cx.count();
+    if cx.editor.navigate_review_hunk(direction, count, false) {
         return;
     }
-    let count = cx.count() as u32 - 1;
-    let wrap_around = cx.editor.config().search.wrap_around;
-    let motion = move |editor: &mut Editor| {
+    let wrap = cx.editor.config().search.wrap_around;
+    cx.editor.apply_motion(move |editor| {
         let mode = editor.mode();
         let (view, doc) = current!(editor);
         let doc_text = doc.text().slice(..);
-        let diff_handle = if let Some(diff_handle) = doc.diff_handle() {
-            diff_handle
-        } else {
+        let Some(handle) = doc.diff_handle() else {
             editor.set_status("Diff is not available in current buffer");
             return;
         };
 
-        let status = std::cell::Cell::new(None);
+        let diff = handle.load();
+        let mut motion = HunkMotion::new(direction, count, wrap);
         let selection = doc.selection(view.id).clone().transform(|range| {
-            let cursor_line = range.cursor_line(doc_text) as u32;
-
-            let diff = diff_handle.load();
-            if diff.is_empty() {
-                status.set(Some("No changes in document"));
-                return range;
-            }
-            let hunk_idx = match direction {
-                Direction::Forward => diff
-                    .next_hunk(cursor_line)
-                    .map(|idx| idx.saturating_add(count).min(diff.len() - 1))
-                    .or_else(|| {
-                        status.set(Some(if wrap_around {
-                            "Wrapped around document"
-                        } else {
-                            "No more changes in document"
-                        }));
-                        wrap_around.then_some(count.min(diff.len() - 1))
-                    }),
-                Direction::Backward => diff
-                    .prev_hunk(cursor_line)
-                    .map(|idx| idx.saturating_sub(count))
-                    .or_else(|| {
-                        status.set(Some(if wrap_around {
-                            "Wrapped around document"
-                        } else {
-                            "No more changes in document"
-                        }));
-                        wrap_around.then_some((diff.len() - 1).saturating_sub(count))
-                    }),
+            let line = range.cursor_line(doc_text) as u32;
+            let adjacent = match direction {
+                Direction::Forward => diff.next_hunk(line),
+                Direction::Backward => diff.prev_hunk(line),
             };
-            let Some(hunk_idx) = hunk_idx else {
+            let Some(index) = motion.target(diff.len() as usize, adjacent.map(|i| i as usize))
+            else {
                 return range;
             };
-            let hunk = diff.nth_hunk(hunk_idx);
+            let hunk = diff.nth_hunk(index as u32);
             let new_range = hunk_range(hunk, doc_text);
             if mode == Mode::Select {
                 let head = if new_range.head < range.anchor {
@@ -600,13 +565,13 @@ fn goto_next_change_impl(cx: &mut Context, direction: Direction) {
             }
         });
 
+        drop(diff);
         push_jump(view, doc);
         doc.set_selection(view.id, selection);
-        if let Some(message) = status.get() {
+        if let Some(message) = motion.status() {
             editor.set_status(message);
         }
-    };
-    cx.editor.apply_motion(motion);
+    });
 }
 
 /// Returns the [Range] for a [Hunk] in the given text.
