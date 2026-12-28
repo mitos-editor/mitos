@@ -23,7 +23,7 @@ fn rotate(cx: &mut Context, reverse: bool) {
     if cx.interaction.sidebar_visible && boundary == Some(cx.editor.tree.focus()) {
         cx.callback.push(Box::new(|compositor, cx| {
             if let Some(view) = compositor.find::<crate::ui::EditorView>() {
-                view.focus_visible_sidebar(cx.editor);
+                view.focus_visible_sidebar(cx);
             }
         }));
     } else if reverse {
@@ -43,7 +43,7 @@ pub(super) fn jump_view_left(cx: &mut Context) {
     if cx.editor.tree.focus() == previous {
         cx.callback.push(Box::new(|compositor, cx| {
             if let Some(view) = compositor.find::<crate::ui::EditorView>() {
-                view.focus_visible_sidebar(cx.editor);
+                view.focus_visible_sidebar(cx);
             }
         }));
     }
@@ -52,7 +52,7 @@ pub(super) fn jump_view_left(cx: &mut Context) {
 pub(super) fn toggle_sidebar(cx: &mut Context) {
     cx.callback.push(Box::new(|compositor, cx| {
         if let Some(view) = compositor.find::<crate::ui::EditorView>() {
-            view.toggle_sidebar(cx.editor);
+            view.toggle_sidebar(cx);
         }
     }));
 }
@@ -60,7 +60,7 @@ pub(super) fn toggle_sidebar(cx: &mut Context) {
 pub(super) fn focus_sidebar(cx: &mut Context) {
     cx.callback.push(Box::new(|compositor, cx| {
         if let Some(view) = compositor.find::<crate::ui::EditorView>() {
-            view.focus_sidebar(cx.editor);
+            view.focus_sidebar(cx);
         }
     }));
 }
@@ -68,7 +68,7 @@ pub(super) fn focus_sidebar(cx: &mut Context) {
 pub(super) fn switch_sidebar_focus(cx: &mut Context) {
     cx.callback.push(Box::new(|compositor, cx| {
         if let Some(view) = compositor.find::<crate::ui::EditorView>() {
-            view.switch_sidebar_focus(cx.editor);
+            view.switch_sidebar_focus(cx);
         }
     }));
 }

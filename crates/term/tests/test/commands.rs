@@ -1340,6 +1340,48 @@ async fn pending_key_help_follows_nested_surround_commands() -> anyhow::Result<(
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn canceling_surround_replacement_restores_only_the_preview_selection() -> anyhow::Result<()>
+{
+    test(("(#[|a]#)", "mr(<C-c>", "(#[|a]#)")).await?;
+
+    let mut app = AppBuilder::new().with_input_text("(#[|a]#)\n").build()?;
+    let view = app.editor.tree.focus();
+    let doc = doc!(app.editor).id();
+    let original = doc!(app.editor).selection(view).clone();
+    helpers::keys(&mut app, "mr(").await?;
+    assert_ne!(doc!(app.editor).selection(view), &original);
+
+    // Cancel after focus moves to another document.
+    app.editor.new_file(view::editor::Action::VerticalSplit);
+    let other_view = app.editor.tree.focus();
+    let other = doc!(app.editor).selection(other_view).clone();
+    helpers::keys(&mut app, "<C-c>").await?;
+    assert_eq!(doc!(app.editor).selection(other_view), &other);
+    assert_eq!(app.editor.document(doc).unwrap().selection(view), &original);
+    assert!(!helpers::screen(&app).contains("Replace with a pair of"));
+    assert!(app.close().await.is_empty());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ctrl_c_clears_jump_labels_while_waiting_for_either_key() -> anyhow::Result<()> {
+    let mut config = test_config();
+    config.editor.jump_label_alphabet = vec!['a', 'b'];
+    let mut app = AppBuilder::new()
+        .with_config(config)
+        .with_input_text("#[|h]#i next word\n")
+        .build()?;
+    for keys in ["gw", "gwa"] {
+        helpers::keys(&mut app, keys).await?;
+        assert!(!helpers::screen(&app).contains("next word"));
+        helpers::keys(&mut app, "<C-c>").await?;
+        assert!(helpers::screen(&app).contains("hi next word"));
+    }
+    assert!(app.close().await.is_empty());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn surround_delete() -> anyhow::Result<()> {
     // Test `surround_delete` when head < anchor
     test(("(#[|  ]#)", "mdm", "#[|  ]#")).await?;

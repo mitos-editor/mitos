@@ -393,7 +393,6 @@ mod tests {
         let mut view = EditorView::new(Keymaps::new(Box::new(arc_swap::access::Constant(
             crate::keymap::default(),
         ))));
-        view.focus_sidebar(&mut app.editor);
         let mut jobs = Jobs::new();
         let updates = tokio::sync::mpsc::unbounded_channel().0;
         let mut cx = Context {
@@ -408,6 +407,7 @@ mod tests {
             image_picker: None,
             is_cursor_owner: true,
         };
+        view.focus_sidebar(&mut cx);
         view.update(Rect::new(0, 0, 80, 24), &mut cx);
         assert!(view.sidebar.as_ref().unwrap().focused());
         assert!(cx.editor.tree.area().x > 0);
