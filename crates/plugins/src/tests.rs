@@ -678,6 +678,41 @@ fn background_processes_require_workspace_open_and_trust() -> anyhow::Result<()>
 }
 
 #[test]
+fn diff_reviews_exclude_paths_edits_and_pickers() -> anyhow::Result<()> {
+    use crate::{
+        context::Execution,
+        runtime::ui::{Comparison, PickerSource, PickerSpec},
+    };
+    let picker = || PickerSpec {
+        title: "Changes".into(),
+        columns: vec![],
+        preview: false,
+        source: PickerSource::Items(vec![]),
+    };
+    let compare = |title: &str| Comparison {
+        title: title.into(),
+        language: None,
+        before: "a".into(),
+        after: "b".into(),
+    };
+    let mut command = Execution::new(context("a"), Callback::Command);
+    assert!(command.show_diff(compare("../file")).is_err());
+    command.show_diff(compare("Generated"))?;
+    assert!(command.open_picker(picker()).is_err());
+    assert!(command.replace_selections(vec!["b".into()]).is_err());
+    assert!(matches!(
+        command.finish().document,
+        Some(crate::DocumentEffect::Review(_))
+    ));
+
+    let mut command = Execution::new(context("a"), Callback::Command);
+    command.open_picker(picker())?;
+    assert!(command.show_diff(compare("Generated")).is_err());
+    assert!(command.finish().picker.is_some());
+    Ok(())
+}
+
+#[test]
 fn file_previews_check_workspace_and_keep_the_original_action() -> anyhow::Result<()> {
     use crate::{context::Execution, runtime::ui::*};
     let root = tempfile::tempdir()?;

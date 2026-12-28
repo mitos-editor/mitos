@@ -1526,6 +1526,23 @@ Open a picker after a command succeeds.
 <details class="plugin-api-entry">
 <summary>
 
+### `ui.show-diff` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+```wit
+show-diff: func(content: comparison) -> result<_, string>;
+```
+
+See [`ui.comparison`](#uicomparison).
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `ui.request-prompt` {.plugin-api-symbol}
 
 </summary>
@@ -1611,6 +1628,28 @@ open-picker-with-options: func(spec: picker-spec, options: picker-options) -> re
 ```
 
 See [`ui.picker-spec`](#uipicker-spec), [`ui.picker-options`](#uipicker-options).
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `ui.comparison` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Compare two text snapshots without opening or writing any files.
+
+```wit
+record comparison {
+  title: string,
+  before: string,
+  after: string,
+  language: option<string>,
+}
+```
 
 </div>
 </details>

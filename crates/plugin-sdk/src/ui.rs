@@ -13,6 +13,28 @@ impl Preview {
     }
 }
 
+pub use ui::Comparison as Diff;
+
+impl Diff {
+    pub fn new(
+        title: impl Into<String>,
+        before: impl Into<String>,
+        after: impl Into<String>,
+    ) -> Self {
+        Self {
+            title: title.into(),
+            before: before.into(),
+            after: after.into(),
+            language: None,
+        }
+    }
+
+    pub fn language(mut self, name: impl Into<String>) -> Self {
+        self.language = Some(name.into());
+        self
+    }
+}
+
 /// A private callback. The editor keeps the response until the user accepts.
 #[derive(Clone, Copy)]
 pub struct Response(pub(crate) u32);
@@ -32,6 +54,11 @@ impl<'a> Ui<'a> {
     /// Replace the editor quicklist after this command succeeds.
     pub fn quicklist(&self, files: &[crate::FileTarget]) -> Result {
         ui::set_quicklist(files)
+    }
+
+    /// Open a read-only change review for two snapshots.
+    pub fn diff(&self, content: Diff) -> Result {
+        ui::show_diff(&content)
     }
 
     /// Deliver the submitted text to the callback. Escape cancels the command.

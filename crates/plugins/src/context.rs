@@ -219,7 +219,7 @@ impl Execution {
         self.check_write()?;
         ensure!(
             self.output.document.is_none(),
-            "a callback can queue only one edit, selection change or diagnostic batch"
+            "a callback can queue only one edit, selection change, diagnostic batch or review"
         );
         Ok(())
     }
@@ -803,12 +803,47 @@ impl Execution {
         Ok(())
     }
 
+    fn ensure_no_interaction(&self) -> Result<()> {
+        ensure!(
+            self.output.prompt.is_none()
+                && self.output.picker.is_none()
+                && !matches!(self.output.document, Some(DocumentEffect::Review(_))),
+            "a command can open one review, picker or prompt"
+        );
+        Ok(())
+    }
+
+    pub fn show_diff(&mut self, content: crate::runtime::ui::Comparison) -> Result<()> {
+        ensure!(self.is_command(), "only commands can open reviews");
+        self.ensure_no_interaction()?;
+        self.check_document_effect()?;
+        ensure!(
+            !content.title.trim().is_empty()
+                && content.title.len() <= 256
+                && !content.title.contains(char::is_control)
+                && !content.title.contains(['/', '\\'])
+                && !matches!(content.title.as_str(), "." | ".."),
+            "expected a comparison title without a path"
+        );
+        ensure!(
+            content.language.as_ref().is_none_or(|name| !name.is_empty()
+                && name.len() <= 128
+                && !name.contains(char::is_control)),
+            "invalid comparison language"
+        );
+        ensure!(
+            [&content.before, &content.after]
+                .iter()
+                .all(|text| text.len() <= MAX_TEXT_BYTES && !text.contains('\0')),
+            "expected up to 256 KiB of text on each side"
+        );
+        self.output.document = Some(DocumentEffect::Review(content));
+        Ok(())
+    }
+
     pub fn request_prompt(&mut self, request: crate::PromptRequest) -> Result<()> {
         ensure!(self.is_command(), "only commands can open prompts");
-        ensure!(
-            self.output.prompt.is_none() && self.output.picker.is_none(),
-            "a command can open one picker or prompt"
-        );
+        self.ensure_no_interaction()?;
         ensure!(
             !request.label.trim().is_empty()
                 && request.label.len() <= MAX_STATUS_BYTES
@@ -916,10 +951,7 @@ impl Execution {
             self.is_command(),
             "a picker can only be opened by a command"
         );
-        ensure!(
-            self.output.picker.is_none() && self.output.prompt.is_none(),
-            "a command can open one picker or prompt"
-        );
+        self.ensure_no_interaction()?;
         validate_spec(spec)
     }
 

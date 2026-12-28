@@ -365,6 +365,10 @@ impl ui::Host for PluginState {
         self.executing()?.set_quicklist(files).map_err(host_error)
     }
 
+    fn show_diff(&mut self, content: ui::Comparison) -> Result<(), String> {
+        self.executing()?.show_diff(content).map_err(host_error)
+    }
+
     fn request_prompt(&mut self, request: ui::PromptRequest) -> Result<(), String> {
         self.executing()?
             .request_prompt(request)

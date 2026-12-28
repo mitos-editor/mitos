@@ -27,6 +27,11 @@ pub struct ReviewDocument {
 
 #[derive(Clone)]
 enum Request {
+    Snapshot {
+        title: String,
+        workspace: std::path::PathBuf,
+        source: Arc<ReviewSource>,
+    },
     Live(ReviewRequest),
     Historical(super::HistoricalReviewRequest),
 }
@@ -34,19 +39,21 @@ impl Request {
     fn path(&self) -> &Path {
         match self {
             Self::Live(r) => r.status.path(),
+            Self::Snapshot { title, .. } => Path::new(title),
             Self::Historical(r) => &r.path,
         }
     }
     fn workspace(&self) -> &Path {
         match self {
             Self::Live(r) => &r.workspace,
+            Self::Snapshot { workspace, .. } => workspace,
             Self::Historical(r) => &r.workspace,
         }
     }
     fn comparison(&self) -> super::ReviewComparison {
         match self {
             Self::Live(r) => r.comparison,
-            Self::Historical(_) => super::ReviewComparison::Historical,
+            Self::Historical(_) | Self::Snapshot { .. } => super::ReviewComparison::Historical,
         }
     }
     fn work(self, previous: Option<Arc<ReviewSnapshot>>, observed: Option<Arc<Observed>>) -> Work {
@@ -57,6 +64,7 @@ impl Request {
                 observed,
             },
             Self::Historical(r) => Work::Historical(Arc::new(r)),
+            Self::Snapshot { source, .. } => Work::Snapshot(source),
         }
     }
 }
@@ -87,6 +95,7 @@ impl ReviewDocument {
     pub fn revision_label(&self) -> Option<&str> {
         match &self.request {
             Request::Historical(r) => Some(&r.label),
+            Request::Snapshot { .. } => Some("preview"),
             Request::Live(_) => None,
         }
     }
@@ -202,6 +211,30 @@ impl Work {
 }
 
 impl Editor {
+    /// Compare supplied text on the review worker. The title is never a file target.
+    pub(crate) fn open_snapshot_review(
+        &mut self,
+        title: String,
+        before: &str,
+        after: &str,
+        language: Option<&str>,
+        workspace: std::path::PathBuf,
+    ) -> DocumentId {
+        let context = super::source::LanguageContext::named(self, language);
+        let source = Arc::new(ReviewSource::new(
+            Rope::from(before),
+            Rope::from(after),
+            None,
+            context,
+        ));
+        let request = Request::Snapshot {
+            title,
+            workspace,
+            source: source.clone(),
+        };
+        self.open_review_request(request, Action::Replace, Work::Snapshot(source))
+    }
+
     /// Open an independent review in a regular editor view. No filesystem identity
     /// is assigned to the projection; the source remains a separate document.
     pub fn open_review(
@@ -252,6 +285,7 @@ impl Editor {
                     && review.revision_label()
                         == match &request {
                             Request::Historical(r) => Some(r.label.as_str()),
+                            Request::Snapshot { .. } => Some("preview"),
                             Request::Live(_) => None,
                         }
             })
@@ -320,6 +354,7 @@ impl Editor {
         let state = self.document(id).and_then(Document::review).unwrap();
         let observed = (!force).then(|| state.observed.clone()).flatten();
         let request = match &state.request {
+            Request::Snapshot { .. } => state.request.clone(),
             Request::Live(request) => Request::Live(
                 ReviewRequest::new(self, &request.status, state.comparison(), state.workspace())
                     .with_fresh_status(),
@@ -529,6 +564,10 @@ impl Editor {
         let state = doc
             .review()
             .ok_or_else(|| anyhow::anyhow!("The current buffer is not a diff review"))?;
+        ensure!(
+            !matches!(state.request, Request::Snapshot { .. }),
+            "This comparison has no source file"
+        );
         let path = state.path().to_owned();
         if jump && let Request::Historical(request) = &state.request {
             ensure!(!state.loading, "Wait for the review to finish loading");
@@ -593,6 +632,26 @@ impl Editor {
         }
         Ok(())
     }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn snapshot_review_never_opens_its_label_as_a_file() {
+    let (mut editor, root) = crate::editor::tests::editor("#[a|]#");
+    let id = editor.open_snapshot_review(
+        "Cargo.toml".into(),
+        "before",
+        "after",
+        None,
+        root.path().into(),
+    );
+    let doc = editor.document(id).unwrap();
+    assert!(doc.is_readonly() && doc.path().is_none());
+    assert!(doc.review().is_some());
+    for jump in [false, true] {
+        assert!(editor.open_review_source(jump, Action::Replace).is_err());
+    }
+    assert_eq!(crate::current_ref!(editor).1.id(), id);
 }
 
 /// Preserve tabs for the ordinary text formatter; every other source control is

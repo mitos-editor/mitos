@@ -256,6 +256,16 @@ splitting characters. A block cursor covers the next grapheme if there is one.
 Supply up to 1,024 non-overlapping ranges or edits in document order. The
 limit for selected text or replacement text is 256 KiB in total.
 
+## Compare text
+
+Open a read-only diff with the usual change navigation. Give it a short title
+and up to 256 KiB on each side. The two sides are snapshots, so opening the
+review does not change any files.
+
+```rust,ignore
+ctx.ui().diff(Diff::new("Formatted code", original, formatted).language("rust"))?;
+```
+
 ## Inspect syntax
 
 `ctx.syntax()` returns `Some(syntax)` when the snapshot has a syntax tree.
