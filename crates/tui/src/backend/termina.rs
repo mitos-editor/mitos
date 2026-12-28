@@ -40,17 +40,6 @@ macro_rules! decreset {
     };
 }
 
-fn term_program() -> Option<String> {
-    // Some terminals don't set $TERM_PROGRAM
-    match std::env::var("TERM_PROGRAM") {
-        Err(_) => std::env::var("TERM").ok(),
-        Ok(term_program) => Some(term_program),
-    }
-}
-fn vte_version() -> Option<usize> {
-    std::env::var("VTE_VERSION").ok()?.parse().ok()
-}
-
 // Multiplexers can flatten transparent backgrounds. Ghostty and Rex retain OSC11 overrides
 // across automatic theme changes, even after an OSC111 reset.
 fn supports_dynamic_background(
@@ -214,21 +203,9 @@ impl TerminaBackend {
         }
 
         let mut reset_cursor_command = String::new();
-        if let Ok(t) = termini::TermInfo::from_env() {
-            capabilities.extended_underlines |= t.extended_cap("Smulx").is_some()
-                || t.extended_cap("Su").is_some()
-                || vte_version() >= Some(5102)
-                // HACK: once WezTerm can support DECRQSS/DECRPSS for SGR we can remove this line.
-                // <https://github.com/wezterm/wezterm/pull/6856>
-                || matches!(term_program().as_deref(), Some("WezTerm"));
-
-            if let Some(termini::Value::Utf8String(se_str)) = t.extended_cap("Se") {
-                reset_cursor_command.push_str(se_str);
-            };
-            reset_cursor_command.push_str(
-                t.utf8_string_cap(termini::StringCapability::CursorNormal)
-                    .unwrap_or(""),
-            );
+        if let Ok(info) = termini::TermInfo::from_env() {
+            capabilities.extended_underlines |= super::output::supports_extended_underlines(&info);
+            reset_cursor_command = super::output::cursor_reset(&info);
             log::debug!(
                 "Cursor reset escape sequence detected from terminfo: {reset_cursor_command:?}"
             );

@@ -3,6 +3,33 @@ use ratatui::buffer::{Buffer, Cell, CellDiffOption, CellWidth};
 use ratatui::style::Modifier;
 use ui_core::hyperlinks::HyperlinkBuffer;
 
+pub(super) fn supports_extended_underlines(info: &termini::TermInfo) -> bool {
+    // Smulx and VTE: https://unix.stackexchange.com/a/696253/246284
+    // Su (kitty): https://sw.kovidgoyal.net/kitty/underlines
+    if info.extended_cap("Smulx").is_some() || info.extended_cap("Su").is_some() {
+        return true;
+    }
+    let vte = std::env::var("VTE_VERSION")
+        .ok()
+        .and_then(|version| version.parse::<usize>().ok());
+    // Some distributions omit WezTerm's terminfo entry.
+    // https://github.com/wezterm/wezterm/pull/6856
+    let program = std::env::var("TERM_PROGRAM").or_else(|_| std::env::var("TERM"));
+    vte >= Some(5102) || program.as_deref() == Ok("WezTerm")
+}
+
+/// Each adapter appends its own default cursor command after the terminfo reset.
+pub(super) fn cursor_reset(info: &termini::TermInfo) -> String {
+    let mut reset = String::new();
+    if let Some(termini::Value::Utf8String(sequence)) = info.extended_cap("Se") {
+        reset.push_str(sequence);
+    }
+    if let Some(normal) = info.utf8_string_cap(termini::StringCapability::CursorNormal) {
+        reset.push_str(normal);
+    }
+    reset
+}
+
 /// OSC 9 overlaps with terminal notifications. Only send progress to known
 /// implementations, and avoid sending it through unverified multiplexer paths.
 pub(super) fn supports_progress() -> bool {
