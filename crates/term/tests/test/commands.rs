@@ -1317,6 +1317,29 @@ async fn test_read_file() -> anyhow::Result<()> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn pending_key_help_follows_nested_surround_commands() -> anyhow::Result<()> {
+    let mut app = AppBuilder::new().with_input_text("(#[|a]#)\n").build()?;
+    helpers::keys(&mut app, "mr").await?;
+    assert!(helpers::screen(&app).contains("Replace surrounding pair of"));
+    helpers::keys(&mut app, "(").await?;
+    let screen = helpers::screen(&app);
+    assert!(!screen.contains("Replace surrounding pair of"));
+    assert!(screen.contains("Replace with a pair of"));
+    helpers::keys(&mut app, "[").await?;
+    assert_eq!(doc!(app.editor).text(), "[a]\n");
+    assert!(!helpers::screen(&app).contains("Replace with a pair of"));
+
+    for (keys, title) in [("\"", "Select register"), ("mi", "Match inside")] {
+        helpers::keys(&mut app, keys).await?;
+        assert!(helpers::screen(&app).contains(title));
+        helpers::keys(&mut app, "<esc>").await?;
+        assert!(!helpers::screen(&app).contains(title));
+    }
+    assert!(app.close().await.is_empty());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn surround_delete() -> anyhow::Result<()> {
     // Test `surround_delete` when head < anchor
     test(("(#[|  ]#)", "mdm", "#[|  ]#")).await?;

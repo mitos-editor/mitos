@@ -119,22 +119,6 @@ fn select_all_textobjects_ranges(
 }
 
 fn select_all_textobjects(cx: &mut Context, objtype: textobject::TextObject) {
-    cx.on_next_key(move |cx, event| {
-        cx.editor.autoinfo = None;
-        let Some(ch) = event.char() else {
-            return;
-        };
-
-        match select_all_textobjects_ranges(cx.editor, objtype, ch) {
-            Ok(Some(selection)) => {
-                let (view, doc) = current!(cx.editor);
-                doc.set_selection(view.id, selection);
-            }
-            Ok(None) => cx.editor.set_error(|| "nothing selected"),
-            Err(()) => {}
-        }
-    });
-
     let title = match objtype {
         textobject::TextObject::Inside => "Select all inside",
         textobject::TextObject::Around => "Select all around",
@@ -155,7 +139,21 @@ fn select_all_textobjects(cx: &mut Context, objtype: textobject::TextObject) {
         ("s", "Spelling finding"),
         ("x", "(X)HTML element (tree-sitter)"),
     ];
-    cx.editor.autoinfo = Some(Info::new(title, &help_text));
+    let help = Info::new(title, &help_text);
+    cx.on_next_key_with_help(help, move |cx, event| {
+        let Some(ch) = event.char() else {
+            return;
+        };
+
+        match select_all_textobjects_ranges(cx.editor, objtype, ch) {
+            Ok(Some(selection)) => {
+                let (view, doc) = current!(cx.editor);
+                doc.set_selection(view.id, selection);
+            }
+            Ok(None) => cx.editor.set_error(|| "nothing selected"),
+            Err(()) => {}
+        }
+    });
 }
 
 pub(super) fn select_all_textobjects_around(cx: &mut Context) {
@@ -169,8 +167,29 @@ pub(super) fn select_all_textobjects_inner(cx: &mut Context) {
 fn select_textobject(cx: &mut Context, objtype: textobject::TextObject) {
     let count = cx.count();
 
-    cx.on_next_key(move |cx, event| {
-        cx.editor.autoinfo = None;
+    let title = match objtype {
+        textobject::TextObject::Inside => "Match inside",
+        textobject::TextObject::Around => "Match around",
+        _ => return,
+    };
+    let help_text = [
+        ("w", "Word"),
+        ("W", "WORD"),
+        ("p", "Paragraph"),
+        ("t", "Type definition (tree-sitter)"),
+        ("f", "Function (tree-sitter)"),
+        ("a", "Argument/parameter (tree-sitter)"),
+        ("c", "Comment (tree-sitter)"),
+        ("T", "Test (tree-sitter)"),
+        ("e", "Data structure entry (tree-sitter)"),
+        ("m", "Closest surrounding pair (tree-sitter)"),
+        ("g", "Change"),
+        ("s", "Spelling finding"),
+        ("x", "(X)HTML element (tree-sitter)"),
+        (" ", "... or any character acting as a pair"),
+    ];
+    let help = Info::new(title, &help_text);
+    cx.on_next_key_with_help(help, move |cx, event| {
         if let Some(ch) = event.char() {
             let textobject = move |editor: &mut Editor| {
                 let (view, doc) = current!(editor);
@@ -256,28 +275,4 @@ fn select_textobject(cx: &mut Context, objtype: textobject::TextObject) {
             cx.editor.apply_motion(textobject);
         }
     });
-
-    let title = match objtype {
-        textobject::TextObject::Inside => "Match inside",
-        textobject::TextObject::Around => "Match around",
-        _ => return,
-    };
-    let help_text = [
-        ("w", "Word"),
-        ("W", "WORD"),
-        ("p", "Paragraph"),
-        ("t", "Type definition (tree-sitter)"),
-        ("f", "Function (tree-sitter)"),
-        ("a", "Argument/parameter (tree-sitter)"),
-        ("c", "Comment (tree-sitter)"),
-        ("T", "Test (tree-sitter)"),
-        ("e", "Data structure entry (tree-sitter)"),
-        ("m", "Closest surrounding pair (tree-sitter)"),
-        ("g", "Change"),
-        ("s", "Spelling finding"),
-        ("x", "(X)HTML element (tree-sitter)"),
-        (" ", "... or any character acting as a pair"),
-    ];
-
-    cx.editor.autoinfo = Some(Info::new(title, &help_text));
 }

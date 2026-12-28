@@ -5,7 +5,7 @@ mod resize;
 use super::highlights::primary_native_cursor_kind;
 use crate::repeat::InsertEvent;
 use crate::{
-    commands::{self, OnKeyCallback},
+    commands::{self, PendingKey},
     compositor::{Component, Context, Cursor, Event, EventResult},
     events::OnModeSwitch,
     key,
@@ -63,8 +63,8 @@ impl RemainingKeys {
         context.count = self.count;
         context.register = self.register;
         editor.execute_keys(&mut context, first, self.commands);
-        if let Some(next) = context.on_next_key_callback.take() {
-            editor.set_next_key_callback(next);
+        if let Some(next) = context.pending_key.take() {
+            editor.set_pending_key(next);
         }
         let callback = context.take_callback();
         if !cx.editor.should_close() {
@@ -90,7 +90,7 @@ pub struct EditorView {
     resizing: Option<resize::Resize>,
     pub keymaps: Keymaps,
     pending_auto_info_since: Option<Instant>,
-    on_next_key: Option<OnKeyCallback>,
+    pending_key: Option<PendingKey>,
     pseudo_pending: Vec<KeyEvent>,
     pub(crate) repeat: crate::repeat::RepeatController,
     pub(crate) completion: Option<Completion>,
@@ -107,7 +107,7 @@ impl EditorView {
             resizing: None,
             keymaps,
             pending_auto_info_since: None,
-            on_next_key: None,
+            pending_key: None,
             pseudo_pending: Vec::new(),
             repeat: crate::repeat::RepeatController::default(),
             completion: None,
@@ -121,7 +121,7 @@ impl EditorView {
         self.clear_completion(editor);
         self.keymaps.reset();
         self.pending_auto_info_since = None;
-        self.on_next_key = None;
+        self.pending_key = None;
         self.pseudo_pending.clear();
         editor.autoinfo = None;
         self.open_sidebar(editor);
@@ -185,8 +185,8 @@ impl EditorView {
             .is_some_and(|sidebar| sidebar.focused())
     }
 
-    pub(crate) fn set_next_key_callback(&mut self, callback: commands::OnKeyCallback) {
-        self.on_next_key = Some(callback);
+    pub(crate) fn set_pending_key(&mut self, pending: PendingKey) {
+        self.pending_key = Some(pending);
     }
 
     pub(crate) fn record_insert_event(&mut self, event: InsertEvent) {
@@ -416,9 +416,7 @@ impl EditorView {
             modifiers: KeyModifiers::empty(),
         };
         // dismiss any pending keys
-        if let Some(on_next_key) = self.on_next_key.take() {
-            on_next_key(cxt, null_key_event);
-        }
+        self.run_pending_key(cxt, null_key_event);
         self.handle_keymap_event(cxt.editor.mode(), cxt, null_key_event);
         self.pseudo_pending.clear();
     }
@@ -660,8 +658,8 @@ impl EditorView {
             _ => EventResult::Ignored(None),
         }
     }
-    fn on_next_key(&mut self, ctx: &mut commands::Context, event: KeyEvent) -> bool {
-        if let Some(callback) = self.on_next_key.take() {
+    fn run_pending_key(&mut self, ctx: &mut commands::Context, event: KeyEvent) -> bool {
+        if let Some(PendingKey { callback, .. }) = self.pending_key.take() {
             callback(ctx, event);
             true
         } else {
@@ -760,7 +758,7 @@ impl Component for EditorView {
                 }
 
                 if key == crate::ctrl!('c') {
-                    if self.on_next_key.take().is_some()
+                    if self.pending_key.take().is_some()
                         || !self.keymaps.pending().is_empty()
                         || self.keymaps.sticky().is_some()
                         || cx.interaction.count.is_some()
@@ -788,7 +786,7 @@ impl Component for EditorView {
 
                 let mode = cx.editor.mode();
 
-                if !self.on_next_key(&mut cx, key) {
+                if !self.run_pending_key(&mut cx, key) {
                     match mode {
                         Mode::Insert => {
                             // let completion swallow the event if necessary
@@ -840,8 +838,8 @@ impl Component for EditorView {
                     }
                 }
 
-                self.on_next_key = cx.on_next_key_callback.take();
-                if self.on_next_key.is_some() {
+                self.pending_key = cx.pending_key.take();
+                if self.pending_key.is_some() {
                     self.pseudo_pending.push(key);
                 } else {
                     self.pseudo_pending.clear();
@@ -941,6 +939,12 @@ impl Component for EditorView {
             None
         } else if sidebar_focused && self.resizing.is_none() {
             sidebar_info.as_ref()
+        } else if let Some(help) = self
+            .pending_key
+            .as_ref()
+            .and_then(|pending| pending.help.as_ref())
+        {
+            Some(help)
         } else if let Some(since) = self.pending_auto_info_since
             && since.elapsed() < config.auto_info_delay
         {
@@ -1097,7 +1101,7 @@ impl Component for EditorView {
         if self.sidebar_focused() {
             self.sidebar.as_ref().unwrap().has_pending_keys()
         } else {
-            self.on_next_key.is_some() || !self.keymaps.pending().is_empty()
+            self.pending_key.is_some() || !self.keymaps.pending().is_empty()
         }
     }
 
