@@ -89,6 +89,7 @@ pub struct PickerSession {
     spec: Arc<PickerSpec>,
     preview_mode: Option<crate::PreviewMode>,
     callbacks: PickerCallbacks,
+    sidebar: bool,
 }
 
 impl crate::Plugins {
@@ -133,6 +134,7 @@ impl PickerSession {
         spec: PickerSpec,
         preview_mode: Option<crate::PreviewMode>,
         callbacks: PickerCallbacks,
+        sidebar: bool,
     ) -> Self {
         Self {
             package,
@@ -140,6 +142,7 @@ impl PickerSession {
             spec: Arc::new(spec),
             preview_mode,
             callbacks,
+            sidebar,
         }
     }
 
@@ -152,10 +155,7 @@ impl PickerSession {
     }
 
     pub fn is_sidebar(&self) -> bool {
-        matches!(
-            self.spec.placement,
-            crate::runtime::ui::PickerPlacement::Sidebar
-        )
+        self.sidebar
     }
 
     pub fn title(&self) -> &str {

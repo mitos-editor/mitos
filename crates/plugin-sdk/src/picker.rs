@@ -118,7 +118,7 @@ impl Picker {
 /// }
 /// ```
 pub struct PickerOptions {
-    placement: ui::PickerPlacement,
+    sidebar: bool,
     title: String,
     options: ui::PickerOptions,
 }
@@ -133,7 +133,7 @@ impl PickerOptions {
     pub fn new(title: impl Into<String>) -> Self {
         Self {
             title: title.into(),
-            placement: ui::PickerPlacement::Overlay,
+            sidebar: false,
             options: ui::PickerOptions {
                 preview: None,
                 select: None,
@@ -161,7 +161,7 @@ impl PickerOptions {
     }
 
     pub(crate) fn sidebar(mut self) -> Self {
-        self.placement = ui::PickerPlacement::Sidebar;
+        self.sidebar = true;
         self
     }
 
@@ -172,12 +172,15 @@ impl PickerOptions {
         source: ui::PickerSource,
     ) -> crate::Result {
         let spec = ui::PickerSpec {
-            placement: self.placement,
             title: self.title,
             columns,
             preview,
             source,
         };
-        ui::open_picker_with_options(&spec, &self.options)
+        if self.sidebar {
+            ui::open_sidebar(&spec)
+        } else {
+            ui::open_picker_with_options(&spec, &self.options)
+        }
     }
 }

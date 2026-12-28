@@ -15,7 +15,6 @@ use crate::Editor;
 pub struct PluginPicker {
     command: String,
     session: PickerSession,
-    command: String,
     settings: Option<std::sync::Arc<str>>,
     workspace: PathBuf,
     trust: WorkspaceTrust,
@@ -92,7 +91,6 @@ impl Editor {
         PluginPicker {
             command,
             session,
-            command,
             settings,
             workspace,
             trust: self.workspace_trust.clone(),
