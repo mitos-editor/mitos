@@ -158,9 +158,9 @@ pub(super) fn terminal_config(config: &Config) -> tui::terminal::Config {
 
 #[cfg(test)]
 mod tests {
+    use crate::application::test::with_polling as application;
     use crate::application::TestApplication;
     use crate::compositor::{Component, Context, Event, EventResult};
-    use crate::ui::picker::test::application;
 
     #[tokio::test]
     async fn idle_pump_applies_config_queued_by_idle_handlers() -> anyhow::Result<()> {

@@ -285,7 +285,7 @@ mod jump_visibility_tests {
 
     #[tokio::test]
     async fn lsp_jump_reveals_the_target_after_horizontal_scrolling() -> anyhow::Result<()> {
-        let mut app = crate::ui::picker::test::application(false)?;
+        let mut app = crate::application::test::with_polling(false)?;
         let directory = tempfile::tempdir()?;
         let file = directory.path().join("target.txt");
         std::fs::write(&file, "abcdef".repeat(80))?;
