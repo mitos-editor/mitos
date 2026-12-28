@@ -27,6 +27,43 @@ fn connect(app: &mut TestApplication, listener: &TcpListener, name: &str) -> Deb
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn breakpoint_prompts_edit_the_original_breakpoint() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let file = tmp.path().join("main.rs");
+    std::fs::write(&file, "fn main() {}\n")?;
+    let mut app = AppBuilder::new().with_file(&file, None).build()?;
+    let source = app
+        .editor
+        .debugger_source(view::doc!(app.editor).id())
+        .unwrap();
+    let bp = |app: &TestApplication| app.editor.debugger_breakpoint_at_line(&source, 0).unwrap();
+    keys(&mut app, "<space>xb").await?;
+    let original = bp(&app).identity();
+    keys(&mut app, "<space>xBcx == 2<ret>").await?;
+    assert_eq!(bp(&app).condition.as_deref(), Some("x == 2"));
+    keys(&mut app, "<space>xBlhello<ret>").await?;
+    assert_eq!(bp(&app).log_message.as_deref(), Some("hello"));
+    keys(&mut app, "<space>xBl!<ret>").await?;
+    assert_eq!(bp(&app).log_message.as_deref(), Some("hello!"));
+    keys(&mut app, "<space>xBcno<esc>").await?;
+    assert_eq!(bp(&app).condition.as_deref(), Some("x == 2"));
+    keys(&mut app, "<space>xBc<C-u><ret>").await?;
+    assert_eq!(bp(&app).condition, None);
+    assert_eq!(bp(&app).log_message.as_deref(), Some("hello!"));
+    assert_eq!(bp(&app).identity(), original);
+
+    // A replacement on the same line must not inherit the pending edit.
+    keys(&mut app, "<space>xBcnew").await?;
+    app.editor.toggle_source_breakpoints(&source, &[0])?;
+    app.editor.toggle_source_breakpoints(&source, &[0])?;
+    keys(&mut app, "<ret>").await?;
+    assert_ne!(bp(&app).identity(), original);
+    assert_eq!(bp(&app).condition, None);
+    assert!(app.close().await.is_empty());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn session_picker_selects_pending_sessions_and_termination_restores_the_previous_one(
 ) -> anyhow::Result<()> {
     let listener = TcpListener::bind("127.0.0.1:0").await?;
