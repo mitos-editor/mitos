@@ -79,22 +79,14 @@ impl Default for Capabilities {
 }
 
 impl Capabilities {
-    /// Detect capabilities from the terminfo database located based
-    /// on the $TERM environment variable. If detection fails, returns
-    /// a default value where no capability is supported, or just undercurl
-    /// if config.undercurl is set.
-    pub fn from_env_or_default(config: &Config) -> Self {
+    fn from_env_or_default() -> Self {
         match termini::TermInfo::from_env() {
-            Err(_) => Capabilities {
-                has_extended_underlines: config.force_enable_extended_underlines,
-                ..Capabilities::default()
-            },
+            Err(_) => Self::default(),
             Ok(t) => Capabilities {
                 // Smulx, VTE: https://unix.stackexchange.com/a/696253/246284
                 // Su (used by kitty): https://sw.kovidgoyal.net/kitty/underlines
                 // WezTerm supports underlines but a lot of distros don't properly install its terminfo
-                has_extended_underlines: config.force_enable_extended_underlines
-                    || t.extended_cap("Smulx").is_some()
+                has_extended_underlines: t.extended_cap("Smulx").is_some()
                     || t.extended_cap("Su").is_some()
                     || vte_version() >= Some(5102)
                     || matches!(term_program().as_deref(), Some("WezTerm")),
@@ -115,7 +107,6 @@ pub struct CrosstermBackend<W: Write> {
     config: Config,
     capabilities: Capabilities,
     supports_keyboard_enhancement_protocol: OnceLock<bool>,
-    mouse_capture_enabled: bool,
     supports_bracketed_paste: bool,
 }
 
@@ -135,10 +126,9 @@ where
             progress_running: false,
             cursor_color: DynamicColor::cursor(),
             buffer,
-            capabilities: Capabilities::from_env_or_default(&config),
+            capabilities: Capabilities::from_env_or_default(),
             config,
             supports_keyboard_enhancement_protocol: OnceLock::new(),
-            mouse_capture_enabled: false,
             supports_bracketed_paste: true,
         }
     }
@@ -187,6 +177,9 @@ where
         let mut fg = Color::Reset;
         let mut bg = Color::Reset;
         let mut underline_color = Color::Reset;
+        let extended_underlines = self
+            .config
+            .extended_underlines(self.capabilities.has_extended_underlines);
         let mut underline_style = UnderlineStyle::Reset;
         let mut modifier = Modifier::empty();
         let extra = std::mem::take(&mut self.hyperlinks.updates);
@@ -215,16 +208,14 @@ where
                 bg = cell.bg;
             }
 
-            if self.capabilities.has_extended_underlines {
-                if cell.underline_color != underline_color {
-                    let color = color_to_crossterm(cell.underline_color);
-                    queue!(self.buffer, SetUnderlineColor(color))?;
-                    underline_color = cell.underline_color;
-                }
+            if extended_underlines && cell.underline_color != underline_color {
+                let color = color_to_crossterm(cell.underline_color);
+                queue!(self.buffer, SetUnderlineColor(color))?;
+                underline_color = cell.underline_color;
             }
 
             let mut new_underline_style = UnderlineStyle::from_ratatui_modifier(cell.modifier);
-            if !self.capabilities.has_extended_underlines
+            if !extended_underlines
                 && !matches!(
                     new_underline_style,
                     UnderlineStyle::Reset | UnderlineStyle::Line
@@ -351,7 +342,6 @@ where
         execute!(self.buffer, terminal::Clear(terminal::ClearType::All))?;
         if self.config.enable_mouse_capture {
             execute!(self.buffer, EnableMouseCapture)?;
-            self.mouse_capture_enabled = true;
         }
         if self.supports_keyboard_enhancement_protocol() {
             execute!(
@@ -366,17 +356,13 @@ where
     }
 
     fn reconfigure(&mut self, config: Config) -> io::Result<()> {
-        if self.mouse_capture_enabled != config.enable_mouse_capture {
-            if config.enable_mouse_capture {
-                execute!(self.buffer, EnableMouseCapture)?;
+        self.config.reconfigure(config, |enabled| {
+            if enabled {
+                execute!(self.buffer, EnableMouseCapture)
             } else {
-                execute!(self.buffer, DisableMouseCapture)?;
+                execute!(self.buffer, DisableMouseCapture)
             }
-            self.mouse_capture_enabled = config.enable_mouse_capture;
-        }
-        self.config = config;
-
-        Ok(())
+        })
     }
 
     fn restore(&mut self) -> io::Result<()> {

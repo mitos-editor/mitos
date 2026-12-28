@@ -213,8 +213,6 @@ impl TerminaBackend {
             log::debug!("Failed to detect terminal capabilities within {poll_duration:?}. Using default capabilities only");
         }
 
-        capabilities.extended_underlines |= config.force_enable_extended_underlines;
-
         let mut reset_cursor_command = String::new();
         if let Ok(t) = termini::TermInfo::from_env() {
             capabilities.extended_underlines |= t.extended_cap("Smulx").is_some()
@@ -289,34 +287,28 @@ impl TerminaBackend {
         &self.terminal
     }
 
-    fn enable_mouse_capture(&mut self) -> io::Result<()> {
-        if self.config.enable_mouse_capture {
+    fn set_mouse_capture(terminal: &mut impl Write, enabled: bool) -> io::Result<()> {
+        if enabled {
             write!(
-                self.terminal,
+                terminal,
                 "{}{}{}{}{}",
                 decset!(MouseTracking),
                 decset!(ButtonEventMouse),
                 decset!(AnyEventMouse),
                 decset!(RXVTMouse),
                 decset!(SGRMouse),
-            )?;
-        }
-        Ok(())
-    }
-
-    fn disable_mouse_capture(&mut self) -> io::Result<()> {
-        if self.config.enable_mouse_capture {
+            )
+        } else {
             write!(
-                self.terminal,
+                terminal,
                 "{}{}{}{}{}",
                 decreset!(MouseTracking),
                 decreset!(ButtonEventMouse),
                 decreset!(AnyEventMouse),
                 decreset!(RXVTMouse),
                 decreset!(SGRMouse),
-            )?;
+            )
         }
-        Ok(())
     }
 
     fn enable_extensions(&mut self) -> io::Result<()> {
@@ -408,6 +400,9 @@ impl Backend for TerminaBackend {
         let mut fg = RatatuiColor::Reset;
         let mut bg = RatatuiColor::Reset;
         let mut underline_color = RatatuiColor::Reset;
+        let extended_underlines = self
+            .config
+            .extended_underlines(self.capabilities.extended_underlines);
         let mut underline_style = UnderlineStyle::Reset;
         let mut modifier = Modifier::empty();
         let extra = std::mem::take(&mut self.hyperlinks.updates);
@@ -442,7 +437,7 @@ impl Backend for TerminaBackend {
                 modifier = cell.modifier;
             }
 
-            if self.capabilities.extended_underlines && cell.underline_color != underline_color {
+            if extended_underlines && cell.underline_color != underline_color {
                 write!(
                     self.terminal,
                     "{}",
@@ -453,7 +448,7 @@ impl Backend for TerminaBackend {
                 underline_color = cell.underline_color;
             }
             let mut new_underline_style = UnderlineStyle::from_ratatui_modifier(cell.modifier);
-            if !self.capabilities.extended_underlines
+            if !extended_underlines
                 && !matches!(
                     new_underline_style,
                     UnderlineStyle::Reset | UnderlineStyle::Line
@@ -617,23 +612,18 @@ impl BackendExt for TerminaBackend {
         )?;
         self.background_color.reapply(&mut self.terminal)?;
         self.cursor_color.reapply(&mut self.terminal)?;
-        self.enable_mouse_capture()?;
+        if self.config.enable_mouse_capture {
+            Self::set_mouse_capture(&mut self.terminal, true)?;
+        }
         self.enable_extensions()?;
 
         Ok(())
     }
 
-    fn reconfigure(&mut self, mut config: Config) -> io::Result<()> {
-        std::mem::swap(&mut self.config, &mut config);
-        if self.config.enable_mouse_capture != config.enable_mouse_capture {
-            if self.config.enable_mouse_capture {
-                self.enable_mouse_capture()?;
-            } else {
-                self.disable_mouse_capture()?;
-            }
-        }
-        self.capabilities.extended_underlines |= self.config.force_enable_extended_underlines;
-        Ok(())
+    fn reconfigure(&mut self, config: Config) -> io::Result<()> {
+        self.config.reconfigure(config, |enabled| {
+            Self::set_mouse_capture(&mut self.terminal, enabled)
+        })
     }
 
     fn restore(&mut self) -> io::Result<()> {
@@ -645,7 +635,9 @@ impl BackendExt for TerminaBackend {
         }
         self.terminal.write_all(b"\x1b]8;;\x1b\\")?;
         self.disable_extensions()?;
-        self.disable_mouse_capture()?;
+        if self.config.enable_mouse_capture {
+            Self::set_mouse_capture(&mut self.terminal, false)?;
+        }
         write!(
             self.terminal,
             "{}{}{}{}",
@@ -725,7 +717,9 @@ impl Drop for TerminaBackend {
         // `Self::new`.
         if !std::thread::panicking() && self.claimed {
             let _ = self.disable_extensions();
-            let _ = self.disable_mouse_capture();
+            if self.config.enable_mouse_capture {
+                let _ = Self::set_mouse_capture(&mut self.terminal, false);
+            }
             let _ = write!(
                 self.terminal,
                 "{}{}{}{}",
