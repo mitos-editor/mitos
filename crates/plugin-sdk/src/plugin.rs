@@ -24,6 +24,20 @@ pub struct Plugin {
 }
 
 impl Plugin {
+    /// Load the selected row's preview by ID. The editor cancels stale work.
+    pub fn preview(
+        &mut self,
+        language: Option<&str>,
+        mut load: impl FnMut(&PickerContext, &str) -> Result<String> + 'static,
+    ) -> crate::Preview {
+        use crate::__private::bindings::mitos::plugin::ui;
+        let handler = self.response(move |_, id| ui::preview_text(&load(&PickerContext(0), id)?));
+        ui::Preview::Lazy(ui::PreviewProvider {
+            handler: handler.0,
+            language: language.map(str::to_owned),
+        })
+    }
+
     /// Register a private callback for input or confirmation during setup.
     pub fn response(
         &mut self,

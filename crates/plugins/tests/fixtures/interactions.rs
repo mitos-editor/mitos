@@ -111,6 +111,15 @@ fn setup(editor: &mut Plugin) {
         )
         .columns(["author"])
         .preview();
+    let detail = editor.preview(Some("markdown"), |_, id| {
+        Ok(format!("Full description for {id}"))
+    });
+    let summaries = issues.clone();
+    editor.command("details", "Load selected issue", move |ctx, _| {
+        ctx.ui()
+            .with_preview(detail.clone())
+            .open_picker(&summaries, "Details", &[])
+    });
     editor.command("issues", "Browse issues", move |ctx, _| {
         ctx.ui()
             .with_preview(mitos_plugin::Preview::code("markdown"))

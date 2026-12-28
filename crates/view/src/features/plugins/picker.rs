@@ -94,6 +94,17 @@ impl PluginPicker {
         !self.lifetime.is_canceled()
     }
 
+    /// Dropping the selected row's request also stops any tool it started.
+    pub async fn load_preview(&self, id: String) -> Result<String> {
+        let mut request = TaskController::new();
+        let lookup = self
+            .session
+            .load_preview(id, self.context(request.restart()));
+        cancelable_future(lookup, &self.lifetime)
+            .await
+            .context("plugin picker is closed")?
+    }
+
     /// Run a query. Dropping this request cancels any tool it started.
     pub async fn search(&self, query: String, page: u32) -> Result<(Vec<PickerRow>, bool)> {
         let mut request = TaskController::new();

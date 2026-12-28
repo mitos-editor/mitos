@@ -82,6 +82,7 @@ fn column<const N: usize>(row: &PickerRow, _: &Source) -> Cell<'static> {
 
 #[derive(Default)]
 struct Preview {
+    provider: Option<PluginPicker>,
     language: Option<String>,
     source: String,
     highlighted: Arc<OnceLock<Text<'static>>>,
@@ -92,9 +93,12 @@ struct Preview {
 
 impl Preview {
     fn highlight(&mut self, cx: &DrawContext) {
-        let Some(language) = self.language.clone() else {
+        let language = self.language.clone();
+        let provider = self.provider.clone();
+        let id = self.id.clone();
+        if language.is_none() && provider.is_none() {
             return;
-        };
+        }
         let request = self.task.restart();
         let target = self.highlighted.clone();
         let redraw = cx.editor.redraw().clone();
@@ -107,6 +111,37 @@ impl Preview {
             if request.is_canceled() {
                 return;
             }
+            let source = if let (Some(provider), Some(id)) = (provider, id) {
+                let Some(result) =
+                    event::cancelable_future(provider.load_preview(id), &request).await
+                else {
+                    return;
+                };
+                if !provider.is_active() {
+                    return;
+                }
+                match result {
+                    Ok(text) => text,
+                    Err(error) => {
+                        let message: String = error
+                            .to_string()
+                            .chars()
+                            .filter(|c| !c.is_control())
+                            .take(512)
+                            .collect();
+                        let _ = target.set(Text::from(message));
+                        redraw.request();
+                        return;
+                    }
+                }
+            } else {
+                source
+            };
+            let Some(language) = language else {
+                let _ = target.set(Text::from(source));
+                redraw.request();
+                return;
+            };
             let parsed = tokio::task::spawn_blocking(move || {
                 crate::ui::highlighted_code_block(&source, &language, Some(&theme), &loader, None)
             })
@@ -266,8 +301,11 @@ pub(in crate::commands) fn open(
     let files = matches!(picker.preview_mode(), Some(plugins::PreviewMode::Files));
     let language = match picker.preview_mode() {
         Some(plugins::PreviewMode::Syntax(name)) => Some(name.clone()),
+        Some(plugins::PreviewMode::Lazy(provider)) => provider.language.clone(),
         _ => None,
     };
+    let provider = matches!(picker.preview_mode(), Some(plugins::PreviewMode::Lazy(_)))
+        .then(|| picker.clone());
     let marks = Arc::new(Mutex::new(HashSet::new()));
     let export = picker.clone();
     let title = picker.title().to_owned();
@@ -345,6 +383,7 @@ pub(in crate::commands) fn open(
         })
     } else if preview {
         picker.with_custom_preview(Preview {
+            provider,
             language,
             ..Default::default()
         })
@@ -459,4 +498,20 @@ fn apply(
                 .set_error(|| format!("{}: {error:#}", picker.title())),
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn moving_to_another_row_discards_late_previews() {
+        let mut preview = Preview::default();
+        let previous = preview.highlighted.clone();
+        let request = preview.task.restart();
+        preview.cancel();
+        assert!(request.is_canceled());
+        previous.set(Text::from("stale")).unwrap();
+        assert!(preview.highlighted.get().is_none());
+    }
 }

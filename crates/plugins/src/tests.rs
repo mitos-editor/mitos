@@ -727,6 +727,33 @@ fn file_previews_check_workspace_and_keep_the_original_action() -> anyhow::Resul
 }
 
 #[test]
+fn lazy_previews_load_one_selected_row_through_wasm() -> anyhow::Result<()> {
+    tokio::runtime::Builder::new_current_thread()
+        .build()?
+        .block_on(async {
+            let dir = tempfile::tempdir()?;
+            stage(dir.path(), "demo")?;
+            fs::write(
+                dir.path().join("demo/plugin.wasm"),
+                include_bytes!("../tests/fixtures/interactions.wasm"),
+            )?;
+            let plugins = load(dir.path())?;
+            let completed = plugins.prepare("demo.details", vec![])?.run(context(""));
+            let mut output = plugins.finish(completed).unwrap()?;
+            let session = plugins.take_picker("demo.details", &mut output).unwrap();
+            let (rows, _) = session.search(String::new(), 0, context("")).await?;
+            assert_eq!(rows[0].preview.as_deref(), Some("Body 0"));
+            assert_eq!(
+                session
+                    .load_preview(rows[0].id.clone(), context(""))
+                    .await?,
+                "Full description for 0"
+            );
+            Ok(())
+        })
+}
+
+#[test]
 fn preview_mode_checks_the_language_and_enables_the_pane() -> anyhow::Result<()> {
     use crate::{
         context::Execution,

@@ -545,6 +545,20 @@ open-file action already have a location. Use one-based lines and paths
 relative to a trusted workspace. The preview includes unsaved changes in
 open documents.
 
+If a preview is expensive, register a callback during setup. It receives
+the selected row ID. Mitos waits for the selection to settle, cancels
+outdated requests and shows the row's own preview while it waits.
+
+```rust,ignore
+let details = editor.preview(Some("markdown"), |ctx, id| load_body(ctx, id));
+editor.command("browse", "Browse issues", move |ctx, _| {
+    ctx.ui().with_preview(details.clone()).open_picker(&issues, "Issues", &[])
+});
+```
+
+Use `None` for plain text and return up to 256 KiB. Use stable IDs that
+identify the result even when the query changes.
+
 Press Alt-a for row actions. Use `.location(path, line)` to attach a file location
 to a search result. Use Alt-m to mark file locations and Ctrl-q
 to send them to the quicklist. With no marks, Ctrl-q exports all matching
