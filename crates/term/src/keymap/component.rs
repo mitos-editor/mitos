@@ -270,7 +270,7 @@ fn bindings<A: Copy>(entries: &[(&str, A)]) -> Keymap<A> {
     keys
 }
 
-pub(crate) fn quicklist_picker_keymap(picker: &Keymap<PickerAction>) -> Keymap<PickerAction> {
+fn quicklist_picker_keymap(picker: &Keymap<PickerAction>) -> Keymap<PickerAction> {
     let mut keys = picker.clone();
     keys.merge(bindings(&[(
         "C-x",
@@ -401,6 +401,19 @@ impl ComponentKeymaps {
 
 impl Default for ComponentKeymaps {
     fn default() -> Self {
+        Self::with_overrides(|_| {})
+    }
+}
+
+impl ComponentKeymaps {
+    /// Accumulate child overrides separately so even user-specific bindings
+    /// take precedence over workspace changes to the parent map.
+    pub(crate) fn with_overrides(apply: impl FnOnce(&mut Self)) -> Self {
+        fn inherit<A>(overrides: &mut Keymap<A>, mut parent: Keymap<A>) {
+            parent.merge(std::mem::take(overrides));
+            *overrides = parent;
+        }
+
         use MenuAction as M;
         use PickerAction as K;
         use PopupAction as O;
@@ -439,7 +452,7 @@ impl Default for ComponentKeymaps {
             ("A-down", K::PreviewScrollDown),
             ("A-o", K::OpenPreview),
         ]);
-        Self {
+        let mut maps = Self {
             prompt: bindings(&[
                 ("esc", P::Cancel),
                 ("C-c", P::Cancel),
@@ -487,17 +500,17 @@ impl Default for ComponentKeymaps {
                 ("C-r", P::InsertRegister),
                 ("A-r", P::ToggleSearchSyntax),
             ]),
-            plugin_picker: Self::plugin_picker(picker.clone()),
-            buffer_picker: picker.clone(),
-            quicklist_picker: quicklist_picker_keymap(&picker),
-            git_picker: Self::git_picker(picker.clone()),
-            branch_picker: Self::branch_picker(picker.clone()),
-            worktree_picker: Self::worktree_picker(picker.clone()),
-            stash_picker: Self::stash_picker(picker.clone()),
-            history_picker: Self::history_picker(picker.clone()),
-            file_explorer: Self::file_explorer(picker.clone()),
-            sidebar: Self::sidebar(Self::file_explorer(picker.clone())),
-            sidebar_filter: Self::sidebar_filter(Self::file_explorer(picker.clone())),
+            plugin_picker: Keymap::default(),
+            buffer_picker: Keymap::default(),
+            quicklist_picker: Keymap::default(),
+            git_picker: Keymap::default(),
+            branch_picker: Keymap::default(),
+            worktree_picker: Keymap::default(),
+            stash_picker: Keymap::default(),
+            history_picker: Keymap::default(),
+            file_explorer: Keymap::default(),
+            sidebar: Keymap::default(),
+            sidebar_filter: Keymap::default(),
             picker,
             menu: bindings(&[
                 ("esc", M::Cancel),
@@ -533,7 +546,33 @@ impl Default for ComponentKeymaps {
                 ("y", BlameAction::CopyCommitId),
                 ("Y", BlameAction::CopyMessage),
             ]),
-        }
+        };
+        apply(&mut maps);
+
+        let picker = &maps.picker;
+        maps.plugin_picker = Self::plugin_picker(picker.clone());
+        inherit(&mut maps.buffer_picker, picker.clone());
+        inherit(&mut maps.quicklist_picker, quicklist_picker_keymap(picker));
+        inherit(&mut maps.git_picker, Self::git_picker(picker.clone()));
+        inherit(&mut maps.branch_picker, Self::branch_picker(picker.clone()));
+        inherit(
+            &mut maps.worktree_picker,
+            Self::worktree_picker(picker.clone()),
+        );
+        inherit(&mut maps.stash_picker, Self::stash_picker(picker.clone()));
+        inherit(
+            &mut maps.history_picker,
+            Self::history_picker(picker.clone()),
+        );
+        inherit(&mut maps.file_explorer, Self::file_explorer(picker.clone()));
+
+        let explorer = &maps.file_explorer;
+        inherit(&mut maps.sidebar, Self::sidebar(explorer.clone()));
+        inherit(
+            &mut maps.sidebar_filter,
+            Self::sidebar_filter(explorer.clone()),
+        );
+        maps
     }
 }
 
