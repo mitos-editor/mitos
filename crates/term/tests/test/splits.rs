@@ -407,6 +407,44 @@ async fn mouse_wheel_scrolls_the_hovered_split_without_changing_focus() -> anyho
     Ok(())
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn clicking_help_dismisses_it_without_moving_the_cursor_underneath() -> anyhow::Result<()> {
+    use ui_core::{
+        input::{Event, MouseButton, MouseEvent, MouseEventKind},
+        keyboard::KeyModifiers,
+    };
+
+    let mut app = helpers::AppBuilder::new()
+        .with_input_text("#[|a]#bc\n")
+        .build()?;
+    helpers::keys(&mut app, "mi").await?;
+    assert!(helpers::screen(&app).contains("Match inside"));
+    let (view, doc) = view::current_ref!(app.editor);
+    let initial = doc.selection(view.id).clone();
+    let area = view.inner_area(doc);
+    let click = MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: area.right() - 3,
+        row: area.bottom() - 3,
+        modifiers: KeyModifiers::empty(),
+    };
+
+    // The same cell belongs to the document again after the help disappears.
+    for covered in [true, false] {
+        app.job_sender()
+            .send(move |compositor, cx| {
+                compositor.handle_event(&Event::Mouse(click), cx);
+            })
+            .await;
+        helpers::run_event_loop_until_idle(&mut app).await;
+        let (view, doc) = view::current_ref!(app.editor);
+        assert_eq!(doc.selection(view.id) == &initial, covered);
+        assert!(!helpers::screen(&app).contains("Match inside"));
+    }
+    assert!(app.close().await.is_empty());
+    Ok(())
+}
+
 async fn assert_rotate_view_reverse_binding(
     keys: &str,
     expected_line: usize,
