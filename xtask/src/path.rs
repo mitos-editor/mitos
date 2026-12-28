@@ -7,6 +7,7 @@ pub fn project_root() -> PathBuf {
         .to_path_buf()
 }
 
+#[cfg(feature = "editor")]
 pub fn book_gen() -> PathBuf {
     project_root().join("book/src/generated/")
 }

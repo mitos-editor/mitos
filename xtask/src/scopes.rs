@@ -102,6 +102,7 @@ fn generated(captures: &BTreeSet<String>) -> String {
     result
 }
 
+#[cfg(feature = "editor")]
 pub fn generate() -> Result<String, DynError> {
     let inventory = inventory()?;
     fs::write(
