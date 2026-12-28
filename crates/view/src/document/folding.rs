@@ -125,6 +125,18 @@ pub enum FoldAction {
     ToggleAll,
 }
 
+impl FoldAction {
+    /// Only servers classify regions by kind. Ordinary closes can also use
+    /// syntax queries and manually defined regions.
+    pub(crate) fn allows_local_ranges(self) -> bool {
+        matches!(self, Self::Close | Self::Toggle | Self::CloseAll)
+    }
+
+    pub(crate) fn needs_ranges(self) -> bool {
+        self.allows_local_ranges() || matches!(self, Self::CloseKind(_))
+    }
+}
+
 /// Convert a syntax or selection range to a whole-line conceal. The final line
 /// ending is kept, so the next document line starts a new display row.
 fn conceal(text: RopeSlice, start_line: usize, end_line: usize) -> Option<Conceal> {
@@ -148,6 +160,113 @@ fn contains_cursor(fold: &Conceal, text: RopeSlice, cursor: usize, line: usize) 
             || cursor < fold.range.end)
 }
 
+impl Folds {
+    fn close_candidate<'a>(
+        &self,
+        candidates: &'a [Conceal],
+        text: RopeSlice,
+        cursor: usize,
+        line: usize,
+        closed: Option<&Conceal>,
+    ) -> Option<&'a Conceal> {
+        candidates
+            .iter()
+            .filter(|candidate| {
+                let encloses_closed = closed.is_none_or(|old| {
+                    candidate.range.start <= old.range.start && candidate.range.end >= old.range.end
+                });
+                contains_cursor(candidate, text, cursor, line)
+                    && encloses_closed
+                    && !self.closed.iter().any(|old| old.range == candidate.range)
+            })
+            .min_by_key(|candidate| {
+                // Prefer a header on this line. If it lies ahead, prefer the nearest.
+                let start = candidate.range.start;
+                let width = candidate.range.end - start;
+                (
+                    text.char_to_line_idx(start) != line,
+                    cursor < start,
+                    if cursor < start {
+                        start - cursor
+                    } else {
+                        width
+                    },
+                    width,
+                )
+            })
+    }
+
+    fn apply(
+        &mut self,
+        action: FoldAction,
+        mut candidates: Vec<Conceal>,
+        text: RopeSlice,
+        selection: &Selection,
+    ) {
+        if action.allows_local_ranges() {
+            candidates.extend(self.manual.iter().cloned());
+        }
+        match action {
+            FoldAction::OpenAll => {
+                self.closed.clear();
+                self.visible.clear();
+                return;
+            }
+            FoldAction::CloseAll | FoldAction::CloseKind(_) => {
+                self.closed.extend(candidates);
+                self.rebuild();
+                return;
+            }
+            _ => {}
+        }
+        // Resolve every cursor against the same snapshot so two cursors can toggle a fold only once.
+        let mut close = Vec::new();
+        let mut open = Vec::new();
+        for range in selection {
+            if matches!(action, FoldAction::Selection) {
+                let (start, end) = range.line_range(text);
+                if let Some(fold) = conceal(text, start, end) {
+                    close.push(fold);
+                }
+                continue;
+            }
+            let cursor = range.cursor(text);
+            let line = text.char_to_line_idx(cursor);
+            let closed = self
+                .visible
+                .iter()
+                .find(|c| c.range.start == cursor)
+                .or_else(|| {
+                    self.visible
+                        .iter()
+                        .find(|c| contains_cursor(c, text, cursor, line))
+                });
+            if matches!(action, FoldAction::Open | FoldAction::Toggle)
+                && let Some(closed) = closed
+            {
+                open.push(closed.clone());
+            } else if matches!(action, FoldAction::Close | FoldAction::Toggle)
+                && let Some(candidate) =
+                    self.close_candidate(&candidates, text, cursor, line, closed)
+            {
+                close.push(candidate.clone());
+            }
+        }
+        self.closed.retain(|fold| !open.contains(fold));
+        self.closed.extend(close.iter().cloned());
+        self.rebuild();
+        if matches!(action, FoldAction::Selection) {
+            for fold in close {
+                if self.closed.iter().any(|c| c.range == fold.range)
+                    && !self.manual.iter().any(|c| c.range == fold.range)
+                {
+                    self.manual.push(fold);
+                }
+            }
+        }
+    }
+}
+
 impl Document {
     pub(crate) fn resolve_fold_action(&self, view: ViewId, action: FoldAction) -> FoldAction {
         match action {
@@ -168,6 +287,57 @@ impl Document {
         self.fold_with_ranges(view, action, None);
     }
 
+    fn fold_candidates(
+        &self,
+        action: FoldAction,
+        ranges: Option<&[FoldRange]>,
+        text: RopeSlice,
+        selection: &Selection,
+    ) -> Vec<Conceal> {
+        if !action.needs_ranges() {
+            return Vec::new();
+        }
+        if let Some(ranges) = ranges {
+            return ranges
+                .iter()
+                .filter(|range| match action {
+                    FoldAction::CloseKind(kind) => range.kind == Some(kind),
+                    _ => true,
+                })
+                .map(|range| range.conceal.clone())
+                .collect();
+        }
+        if !action.allows_local_ranges() {
+            return Vec::new();
+        }
+        let Some(syntax) = &self.syntax else {
+            return Vec::new();
+        };
+        let folds = if matches!(action, FoldAction::CloseAll) {
+            syntax.fold_ranges(text, &self.syntax_loader, ..)
+        } else {
+            selection
+                .iter()
+                .flat_map(|range| {
+                    let line = text.char_to_line_idx(range.cursor(text));
+                    let start = text.line_to_byte_idx(line, stdx::rope::LINE_TYPE);
+                    let end = text.line_to_byte_idx(line + 1, stdx::rope::LINE_TYPE);
+                    syntax.fold_ranges(text, &self.syntax_loader, start as u32..end as u32)
+                })
+                .collect()
+        };
+        folds
+            .into_iter()
+            .filter_map(|fold| {
+                if fold.range.is_empty() {
+                    return None;
+                }
+                let start = text.char_to_line_idx(fold.range.start);
+                conceal(text, start, text.char_to_line_idx(fold.range.end - 1))
+            })
+            .collect()
+    }
+
     pub(crate) fn fold_with_ranges(
         &mut self,
         view: ViewId,
@@ -175,182 +345,18 @@ impl Document {
         ranges: Option<&[FoldRange]>,
     ) {
         let action = self.resolve_fold_action(view, action);
-        if ranges.is_none()
-            && matches!(
-                action,
-                FoldAction::Close | FoldAction::Toggle | FoldAction::CloseAll
-            )
-        {
+        if ranges.is_none() && action.allows_local_ranges() {
             self.finish_syntax_initialization();
         }
         let text = self.buffer.text().slice(..);
         let selection = self.selection(view).clone();
-        let mut candidates: Vec<_> = if matches!(
-            action,
-            FoldAction::Close
-                | FoldAction::Toggle
-                | FoldAction::CloseAll
-                | FoldAction::CloseKind(_)
-        ) {
-            if let Some(ranges) = ranges {
-                ranges
-                    .iter()
-                    .filter(|range| match action {
-                        FoldAction::CloseKind(kind) => range.kind == Some(kind),
-                        _ => true,
-                    })
-                    .map(|range| range.conceal.clone())
-                    .collect()
-            } else if matches!(action, FoldAction::CloseKind(_)) {
-                Vec::new()
-            } else {
-                self.syntax
-                    .as_ref()
-                    .map(|syntax| {
-                        if matches!(action, FoldAction::CloseAll) {
-                            syntax.fold_ranges(text, &self.syntax_loader, ..)
-                        } else {
-                            selection
-                                .iter()
-                                .flat_map(|range| {
-                                    let line = text.char_to_line_idx(range.cursor(text));
-                                    let bytes = text.line_to_byte_idx(line, stdx::rope::LINE_TYPE)
-                                        ..text.line_to_byte_idx(line + 1, stdx::rope::LINE_TYPE);
-                                    syntax.fold_ranges(
-                                        text,
-                                        &self.syntax_loader,
-                                        bytes.start as u32..bytes.end as u32,
-                                    )
-                                })
-                                .collect()
-                        }
-                    })
-                    .unwrap_or_default()
-                    .into_iter()
-                    .filter_map(|fold| {
-                        if fold.range.is_empty() {
-                            return None;
-                        }
-                        let start_line = text.char_to_line_idx(fold.range.start);
-                        conceal(text, start_line, text.char_to_line_idx(fold.range.end - 1))
-                    })
-                    .collect()
-            }
-        } else {
-            Vec::new()
-        };
+        let candidates = self.fold_candidates(action, ranges, text, &selection);
         let state = self
             .view_states
             .get_mut(&view)
             .expect("attached document view");
-        if matches!(
-            action,
-            FoldAction::Close | FoldAction::Toggle | FoldAction::CloseAll
-        ) {
-            candidates.extend(state.folds.manual.iter().cloned());
-        }
-        match action {
-            FoldAction::OpenAll => {
-                state.folds.closed.clear();
-                state.folds.visible.clear();
-            }
-            FoldAction::CloseAll | FoldAction::CloseKind(_) => {
-                state.folds.closed.extend(candidates);
-                state.folds.rebuild();
-            }
-            _ => {
-                // Resolve all cursors against one snapshot. Two cursors on the
-                // same fold must toggle it once, rather than undo each other.
-                let mut close = Vec::new();
-                let mut open = Vec::new();
-                for range in &selection {
-                    let cursor = range.cursor(text);
-                    let line = text.char_to_line_idx(cursor);
-                    let closed = state
-                        .folds
-                        .visible
-                        .iter()
-                        .find(|c| c.range.start == cursor)
-                        .or_else(|| {
-                            state
-                                .folds
-                                .visible
-                                .iter()
-                                .find(|c| contains_cursor(c, text, cursor, line))
-                        })
-                        .cloned();
-                    if matches!(action, FoldAction::Open | FoldAction::Toggle)
-                        && let Some(closed) = &closed
-                    {
-                        open.push(closed.clone());
-                        continue;
-                    }
-                    match action {
-                        FoldAction::Selection => {
-                            let (start, end) = range.line_range(text);
-                            if let Some(fold) = conceal(text, start, end) {
-                                close.push(fold);
-                            }
-                        }
-                        FoldAction::Close | FoldAction::Toggle => {
-                            let candidate = candidates
-                                .iter()
-                                .filter(|candidate| {
-                                    let encloses_closed = closed.as_ref().is_none_or(|closed| {
-                                        candidate.range.start <= closed.range.start
-                                            && candidate.range.end >= closed.range.end
-                                    });
-                                    contains_cursor(candidate, text, cursor, line)
-                                        && encloses_closed
-                                        && !state
-                                            .folds
-                                            .closed
-                                            .iter()
-                                            .any(|closed| closed.range == candidate.range)
-                                })
-                                .min_by_key(|candidate| {
-                                    // Fold the cursor's own header before an
-                                    // enclosing region from an earlier line.
-                                    (
-                                        text.char_to_line_idx(candidate.range.start) != line,
-                                        cursor < candidate.range.start,
-                                        if cursor < candidate.range.start {
-                                            candidate.range.start - cursor
-                                        } else {
-                                            candidate.range.end - candidate.range.start
-                                        },
-                                        candidate.range.end - candidate.range.start,
-                                    )
-                                });
-                            if let Some(candidate) = candidate {
-                                close.push(candidate.clone());
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-                state.folds.closed.retain(|fold| !open.contains(fold));
-                state.folds.closed.extend(close.iter().cloned());
-                state.folds.rebuild();
-                if matches!(action, FoldAction::Selection) {
-                    for fold in close {
-                        if state
-                            .folds
-                            .closed
-                            .iter()
-                            .any(|closed| closed.range == fold.range)
-                            && !state
-                                .folds
-                                .manual
-                                .iter()
-                                .any(|manual| manual.range == fold.range)
-                        {
-                            state.folds.manual.push(fold);
-                        }
-                    }
-                }
-            }
-        }
+        state.folds.apply(action, candidates, text, &selection);
+
         // Closing a region moves any hidden cursors to its visible header.
         // Retain other selections and the primary range in multi-cursor mode.
         let selection = selection.transform(|range| {

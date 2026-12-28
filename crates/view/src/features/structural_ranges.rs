@@ -89,10 +89,7 @@ fn syntax_fold(
         Some(doc) => doc.resolve_fold_action(view, action),
         None => return,
     };
-    if matches!(
-        action,
-        FoldAction::Close | FoldAction::Toggle | FoldAction::CloseAll
-    ) {
+    if action.allows_local_ranges() {
         editor.ensure_syntax(doc);
     }
     let Some(doc) = editor.document_mut(doc) else {
@@ -131,27 +128,20 @@ impl Editor {
             .pending
             .retain(|pending| pending.target.view_id() != view);
         let action = doc.resolve_fold_action(view, action);
-        let needs_ranges = matches!(
-            action,
-            FoldAction::Close
-                | FoldAction::Toggle
-                | FoldAction::CloseAll
-                | FoldAction::CloseKind(_)
-        );
-        let server = enabled
+        let Some(server) = (enabled && action.needs_ranges())
             .then(|| fold_provider(doc))
             .flatten()
-            .map(|server| server.id());
-        if !needs_ranges || server.is_none() {
+            .map(|server| server.id())
+        else {
             syntax_fold(self, id, view, action, count);
             return;
-        }
+        };
         let cache = doc
             .folding_ranges
             .cache
             .as_ref()
             .filter(|cache| {
-                Some(cache.server) == server
+                cache.server == server
                     && cache.uri == doc.uri()
                     && cache.snapshot.is_current(&doc.buffer)
             })
@@ -162,7 +152,7 @@ impl Editor {
             }
         } else {
             let handle = doc.view_state_mut(view).structural_request.restart();
-            let target = SelectionRequest::new(doc, view, handle, vec![server.unwrap()]);
+            let target = SelectionRequest::new(doc, view, handle, vec![server]);
             doc.folding_ranges.pending.push(PendingFold {
                 target,
                 operations: vec![(action, count)],
