@@ -8,13 +8,10 @@ use text_layout::text_annotations::InlineAnnotation;
 
 use crate::{
     callbacks::EditorCallbackSender,
-    events::{
-        DocumentDidChange, DocumentDidOpen, DocumentLanguageDidChange, LanguageServerExited,
-        LanguageServerInitialized,
-    },
+    events::DocumentDidChange,
     features::{
         debounce::debounce_documents,
-        request::{collect_responses, DocumentRequest},
+        request::{register_document_refresh, DocumentRequest},
     },
     DocumentId, Editor,
 };
@@ -54,7 +51,6 @@ fn request_document_colors(
 
     let cancel = doc.document_colors.request.restart();
 
-    // Exit hooks run before the server is removed from the registry.
     let mut servers = Vec::new();
     let futures: FuturesUnordered<_> = doc
         .language_servers_with_feature(LanguageServerFeature::DocumentColors)
@@ -89,21 +85,12 @@ fn request_document_colors(
         return;
     }
 
-    let request = DocumentRequest::new(doc, cancel, servers);
-
-    tokio::spawn(async move {
-        let Some(all_colors) = collect_responses(futures, &request.cancel, "document color").await
-        else {
-            return;
-        };
-        callbacks
-            .send(move |editor| {
-                if request.is_current(editor) {
-                    attach_document_colors(editor, doc_id, all_colors);
-                }
-            })
-            .await;
-    });
+    DocumentRequest::new(doc, cancel, servers).collect_and_publish(
+        callbacks,
+        futures,
+        "document color",
+        attach_document_colors,
+    );
 }
 
 fn attach_document_colors(
@@ -115,7 +102,7 @@ fn attach_document_colors(
         return;
     }
 
-    let Some(doc) = editor.documents.get_mut(&doc_id) else {
+    let Some(doc) = editor.document_mut(doc_id) else {
         return;
     };
 
@@ -148,17 +135,9 @@ fn attach_document_colors(
 }
 
 pub(crate) fn register_hooks(events: &event::EventHub, hooks: crate::handlers::DocumentHooks) {
-    register_hook!(events => move |event: &mut DocumentLanguageDidChange<'_>| {
-        request_document_colors(event.editor, event.doc, None);
-        Ok(())
+    register_document_refresh(events, request_document_colors, |doc| {
+        doc.document_colors.clear_cache();
     });
-    register_hook!(events => move |event: &mut DocumentDidOpen<'_>| {
-        // when a document is initially opened, request colors for it
-        request_document_colors(event.editor, event.doc, None);
-
-        Ok(())
-    });
-
     register_hook!(events => move |event: &mut DocumentDidChange<'_>| {
         // Cancel the ongoing request, if present.
         event.doc.document_colors.request.cancel();
@@ -166,31 +145,6 @@ pub(crate) fn register_hooks(events: &event::EventHub, hooks: crate::handlers::D
             hooks.with_services(|services| {
                 event::send_blocking(&services.document_colors.events, event.doc.id());
             });
-        }
-
-        Ok(())
-    });
-
-    register_hook!(events => move |event: &mut LanguageServerInitialized<'_>| {
-        let doc_ids: Vec<_> = event.editor.documents().map(|doc| doc.id()).collect();
-
-        for doc_id in doc_ids {
-            request_document_colors(event.editor, doc_id, None);
-        }
-
-        Ok(())
-    });
-
-    register_hook!(events => move |event: &mut LanguageServerExited<'_>| {
-        // Clear and re-request all color swatches when a server exits.
-        for doc in event.editor.lsp_documents_mut(event.server_id) {
-            doc.document_colors.clear_cache();
-        }
-
-        let doc_ids: Vec<_> = event.editor.documents().map(|doc| doc.id()).collect();
-
-        for doc_id in doc_ids {
-            request_document_colors(event.editor, doc_id, Some(event.server_id));
         }
 
         Ok(())
