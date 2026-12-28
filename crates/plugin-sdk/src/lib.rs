@@ -77,6 +77,7 @@ mod storage;
 mod syntax;
 mod ui;
 pub use command::{Arg, Args, Command, Completer, Completion, Flag};
+pub use context::OpenFile;
 pub use context::{
     CommandContext, CompletionContext, DocumentContext, PickerContext, PreviewContext,
     WorkspaceContext, WorkspaceOpenContext,

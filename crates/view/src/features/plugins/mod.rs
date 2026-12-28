@@ -95,6 +95,7 @@ impl crate::Document {
     ) -> plugins::DocumentContext {
         let path = self.path();
         plugins::DocumentContext {
+            open_files: Default::default(),
             text: text.clone(),
             selection,
             mode: None,
@@ -342,11 +343,13 @@ mod tests {
         assert_eq!(&input.text, doc.text());
         assert_eq!(input.selection.as_ref(), Some(doc.selection(view.id)));
         assert!(input.mode.is_some());
+        assert_eq!(&input.open_files["note.md"].text, doc.text());
 
         let text = editor_core::Rope::from("formatter input\n");
         let provider = doc.plugin_document(&text, None);
         assert!(provider.selection.is_none());
         assert!(provider.mode.is_none());
+        assert!(provider.open_files.is_empty());
         for context in [input, &provider] {
             assert_eq!(context.path.as_deref(), doc.path().unwrap().to_str());
             assert_eq!(context.file_name.as_deref(), Some("note.md"));

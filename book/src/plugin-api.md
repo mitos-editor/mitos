@@ -256,6 +256,24 @@ splitting characters. A block cursor covers the next grapheme if there is one.
 Supply up to 1,024 non-overlapping ranges or edits in document order. The
 limit for selected text or replacement text is 256 KiB in total.
 
+## Read other open files
+
+A command in a trusted workspace can list its open text files and read
+their unsaved changes. Paths are relative to the workspace root.
+
+```rust,ignore
+for file in ctx.open_files()? {
+    if file.modified {
+        let text = ctx.open_file_text(&file.path)?;
+        // Use the text as it was when the command started.
+    }
+}
+```
+
+This excludes scratch buffers, files outside the workspace and files
+without a path on disk. Mitos returns an error above 256 open files or
+256 KiB of text per read.
+
 ## Inspect syntax
 
 `ctx.syntax()` returns `Some(syntax)` when the snapshot has a syntax tree.
