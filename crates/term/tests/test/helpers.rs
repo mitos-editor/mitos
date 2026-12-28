@@ -145,7 +145,8 @@ pub async fn test_key_sequences(
     // Command tests start from a ready fixture. Startup tests exercise input
     // arriving while the initial syntax tree is still being built.
     if app.editor.documents().any(|doc| doc.is_syntax_pending()) {
-        tokio::time::timeout(Duration::from_secs(10), run_event_loop_until_idle(app)).await?;
+        app.wait_until_idle(&mut app.event_stream(), Duration::from_secs(10))
+            .await?;
     }
 
     const TIMEOUT: Duration = Duration::from_millis(500);
@@ -487,9 +488,7 @@ impl AppBuilder {
 }
 
 pub async fn run_event_loop_until_idle(app: &mut TestApplication) {
-    let (_, rx) = tokio::sync::mpsc::unbounded_channel();
-    let mut rx_stream = UnboundedReceiverStream::new(rx);
-    app.event_loop_until_idle(&mut rx_stream).await;
+    app.event_loop_until_idle(&mut app.event_stream()).await;
 }
 
 /// Send input and settle callbacks while keeping the application open for the
@@ -501,11 +500,8 @@ pub async fn keys(app: &mut TestApplication, keys: &str) -> anyhow::Result<()> {
             .map(|key| Ok(Event::Key(tui::backend::native::adapt(key)))),
     );
     app.editor.reset_idle_timer();
-    tokio::time::timeout(
-        Duration::from_secs(10),
-        app.event_loop_until_idle(&mut events),
-    )
-    .await?;
+    app.wait_until_idle(&mut events, Duration::from_secs(10))
+        .await?;
     Ok(())
 }
 

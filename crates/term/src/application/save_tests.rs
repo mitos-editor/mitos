@@ -39,12 +39,33 @@ async fn keys(app: &mut TestApplication, keys: &str) -> anyhow::Result<()> {
 
 async fn idle(app: &mut TestApplication) -> anyhow::Result<()> {
     assert!(
-        tokio::time::timeout(
-            std::time::Duration::from_secs(5),
-            app.event_loop_until_idle(&mut app.event_stream())
-        )
-        .await?
+        app.wait_until_idle(&mut app.event_stream(), std::time::Duration::from_secs(5))
+            .await?
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn idle_timeout_reports_an_unfinished_required_job() -> anyhow::Result<()> {
+    let mut app = application()?;
+    idle(&mut app).await?;
+    let (done, wait) = tokio::sync::oneshot::channel();
+    app.jobs.add(
+        Job::new(async move {
+            wait.await?;
+            Ok(())
+        })
+        .wait_before_exiting(),
+    );
+
+    let error = app
+        .wait_until_idle(&mut app.event_stream(), std::time::Duration::ZERO)
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("required job"), "{error}");
+    done.send(()).unwrap();
+    idle(&mut app).await?;
+    assert!(app.pending_work().is_none());
     Ok(())
 }
 
