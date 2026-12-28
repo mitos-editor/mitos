@@ -479,3 +479,29 @@ async fn presave_respects_server_interest_and_manual_delay_focus_reasons() -> an
     assert!(f.app.close().await.is_empty());
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn verbose_logs_omit_document_contents() -> anyhow::Result<()> {
+    let Some(root) = super::helpers::isolation::workspace(
+        "test::editing_hooks::verbose_logs_omit_document_contents",
+    )?
+    else {
+        return Ok(());
+    };
+    let log = root.join("verbose.log");
+    term::logging::init_file(log::LevelFilter::Debug, &log)?;
+    let mut f = Fixture::new(&root, &["--no-save-hooks"], false).await?;
+    f.replace("private-document-marker\n")?;
+    let request = f.prepare(false)?;
+    f.app.editor.submit_save(request)?;
+    f.app.editor.flush_writes().await?;
+    let save = lsp::wait_message(&f.log, "textDocument/didSave").await?;
+    assert_eq!(save["params"]["text"], "private-document-marker\n");
+    assert!(f.app.close().await.is_empty());
+
+    let logs = std::fs::read_to_string(log)?;
+    assert!(logs.contains("-> textDocument/didSave"));
+    assert!(logs.contains("<- response #"));
+    assert!(!logs.contains("private-document-marker"));
+    Ok(())
+}

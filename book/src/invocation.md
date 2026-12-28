@@ -76,7 +76,7 @@ for the editor interface.
 | `-g build` / `--grammar build` | Compile configured grammars |
 | `--strict` | Exit on an error in operations such as grammar fetching |
 | `--migrate-config <file> --stdout` | Export migrated configuration without rewriting the input |
-| `-v`, `-vv`, `-vvv` | Increase log detail |
+| `-v`, `-vv`, `-vvv` | Increase log detail. `-vvv` records raw language server and debugger traffic, which can include secrets. |
 | `--log <file>` | Choose a log file |
 | `-V` / `--version` | Print the version |
 | `-h` / `--help` | Print usage information |

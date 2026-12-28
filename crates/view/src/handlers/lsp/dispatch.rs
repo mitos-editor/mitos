@@ -86,10 +86,8 @@ impl Editor {
                         return None;
                     }
                     Err(err) => {
-                        error!(
-                            "Ignoring unknown notification from Language Server: {}",
-                            err
-                        );
+                        error!("Ignoring malformed language server notification {method}");
+                        log::trace!("Notification error: {err}");
                         return None;
                     }
                 };
@@ -105,7 +103,7 @@ impl Editor {
                         return Some(HostAction::ShowMessage(params));
                     }
                     Notification::LogMessage(params) => {
-                        log::info!("window/logMessage: {:?}", params);
+                        log::trace!("window/logMessage: {params:?}");
                     }
                     Notification::ProgressMessage(params) => {
                         return self
@@ -136,12 +134,8 @@ impl Editor {
                         })
                     }
                     Err(err) => {
-                        log::error!(
-                            "Language Server: Received malformed method call {} in request {}: {}",
-                            method,
-                            id,
-                            err
-                        );
+                        error!("Malformed language server call {method} #{id}");
+                        log::trace!("Request error: {err}");
                         Err(lsp_client::jsonrpc::Error {
                             code: lsp_client::jsonrpc::ErrorCode::ParseError,
                             message: format!("Malformed method call: {}", method),

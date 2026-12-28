@@ -115,7 +115,8 @@ impl Editor {
 
         tokio::spawn(async move {
             if let Err(err) = future.await {
-                log::error!("Error executing LSP command: {err}");
+                log::error!("Failed to execute LSP command");
+                log::trace!("LSP command error: {err}");
             }
         });
     }

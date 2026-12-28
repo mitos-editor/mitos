@@ -83,7 +83,8 @@ impl Editor {
                         return false;
                     }
                     Err(err) => {
-                        log::warn!("Discarding invalid DAP event '{}': {err}", event.event);
+                        log::warn!("Discarding invalid DAP event '{}'", event.event);
+                        log::trace!("Invalid event: {err}");
                         return false;
                     }
                 };
@@ -115,7 +116,7 @@ impl Editor {
                             None => "Debug:".to_owned(),
                         };
 
-                        log::info!("Debug session {id}: {output}");
+                        log::trace!("Debug session {id}: {output}");
                         if active {
                             self.set_status(format!("{} {}", prefix, output));
                         }
@@ -177,7 +178,7 @@ impl Editor {
                         }
                     }
                     ev => {
-                        log::warn!("Unhandled event {:?}", ev);
+                        log::trace!("Unhandled event {ev:?}");
                         return false; // return early to skip render
                     }
                 }
