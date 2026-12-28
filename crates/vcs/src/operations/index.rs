@@ -1,6 +1,21 @@
 //! Shared limits and locking for native index edits.
 use super::*;
 
+impl PreparedOperation {
+    /// Recheck the plan after acquiring the lock. A concurrent writer may
+    /// have finished between the initial check and the lock acquisition.
+    pub(super) fn lock_index(&self, repo: &gix::Repository) -> Result<gix::lock::File> {
+        let lock = gix::lock::File::acquire_to_update_resource(
+            repo.index_path(),
+            gix::lock::acquire::Fail::Immediately,
+            None,
+            repo.refs.shared_repository_permissions,
+        )?;
+        self.ensure_current()?;
+        Ok(lock)
+    }
+}
+
 pub(super) fn can_write(repo: &gix::Repository, index: &gix::index::File) -> bool {
     // gix cannot serialize resolve-undo information. Preserve sparse checkout
     // and conflict-index semantics with Git as well.

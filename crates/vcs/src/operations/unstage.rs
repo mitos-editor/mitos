@@ -15,13 +15,7 @@ impl PreparedOperation {
             unreachable!()
         };
         let repo = self.repository.open_read(true)?;
-        let lock = gix::lock::File::acquire_to_update_resource(
-            repo.index_path(),
-            gix::lock::acquire::Fail::Immediately,
-            None,
-            repo.refs.shared_repository_permissions,
-        )?;
-        self.ensure_current()?;
+        let lock = self.lock_index(&repo)?;
         let mut index = repo.open_index()?;
         if !index::can_write(&repo, &index) {
             return Ok(NativeOutcome::Unsupported("index format"));
