@@ -434,6 +434,7 @@ impl RequestSender {
 
             let (callback_tx, callback_rx) = oneshot::channel();
 
+            let start = tokio::time::Instant::now();
             let id = server_tx.send_request(R::COMMAND, arguments, callback_tx)?;
 
             // Dropping the wait releases transport bookkeeping, including on cancellation.
@@ -446,6 +447,11 @@ impl RequestSender {
                 .map_err(|_| Error::Timeout(id))? // return Timeout
                 .map_err(|_| Error::StreamClosed)??;
 
+            log::debug!(
+                "DAP {} #{id} completed in {:?}",
+                R::COMMAND,
+                start.elapsed()
+            );
             Ok(response.body.unwrap_or_default())
         }
     }

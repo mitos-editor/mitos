@@ -105,14 +105,14 @@ fn convert_diagnostic(
     let start = if let Some(start) = lsp_pos_to_pos(text, diagnostic.range.start, offset_encoding) {
         start
     } else {
-        log::warn!("lsp position out of bounds - {:?}", diagnostic);
+        log::warn!("LSP position out of bounds: {:?}", diagnostic.range);
         return None;
     };
 
     let end = if let Some(end) = lsp_pos_to_pos(text, diagnostic.range.end, offset_encoding) {
         end
     } else {
-        log::warn!("lsp position out of bounds - {:?}", diagnostic);
+        log::warn!("LSP position out of bounds: {:?}", diagnostic.range);
         return None;
     };
 

@@ -120,10 +120,6 @@ impl Client {
         enable_snippets: bool,
         client_info: lsp::ClientInfo,
     ) -> Result<lsp::InitializeResult> {
-        if let Some(config) = &self.config {
-            log::info!("Using custom LSP config: {}", config);
-        }
-
         #[allow(deprecated)]
         let params = lsp::InitializeParams {
             process_id: std::process::id().try_into().ok(),

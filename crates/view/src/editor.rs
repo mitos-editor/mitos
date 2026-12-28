@@ -340,7 +340,8 @@ impl Editor {
     #[inline]
     pub fn set_status<T: Into<Cow<'static, str>>>(&mut self, status: T) {
         let status = status.into();
-        log::debug!("editor status: {}", status);
+        // The status line can contain server messages or debuggee output.
+        log::trace!("editor status: {status}");
         self.status_msg = Some((status, Severity::Info));
     }
 
@@ -352,7 +353,7 @@ impl Editor {
         M: FnOnce() -> C,
     {
         let error = message().into();
-        log::debug!("editor error: {}", error);
+        log::trace!("editor error: {error}");
         self.status_msg = Some((error, Severity::Error));
     }
 
@@ -364,7 +365,7 @@ impl Editor {
         M: FnOnce() -> C,
     {
         let warning = message().into();
-        log::warn!("editor warning: {}", warning);
+        log::trace!("editor warning: {warning}");
         self.status_msg = Some((warning, Severity::Warning));
     }
 
