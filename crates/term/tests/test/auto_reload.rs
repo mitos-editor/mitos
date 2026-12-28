@@ -350,6 +350,51 @@ async fn native_events_stay_with_their_editor_and_old_watchers_cannot_apply_call
     Ok(())
 }
 
+#[tokio::test]
+async fn polling_resumes_after_the_callback_queue_fills() -> anyhow::Result<()> {
+    use tokio::sync::mpsc;
+    use view::{callbacks::EditorCallback, features::auto_reload::AutoReloadHandler};
+
+    let dir = TempDir::new()?;
+    let path = dir.path().join("poll.txt");
+    changed(&path, "before\n", 1)?;
+    let (tx, mut callbacks) = mpsc::channel::<EditorCallback>(1);
+    tx.try_send(Box::new(|_| ().into())).unwrap();
+    let (attempts, mut started) = mpsc::unbounded_channel();
+    let sender = super::helpers::callbacks::bounded_sender(&tx, move |blocking, callback| {
+        assert!(!blocking, "polling must wait for callback capacity");
+        attempts.send(()).unwrap();
+        callback
+    });
+    let mut config = test_config();
+    config.editor.files.reload.enable = true;
+    config.editor.files.reload.poll.enable = true;
+    config.editor.files.reload.poll.interval = 100;
+    let mut app = AppBuilder::new()
+        .with_config(config)
+        .with_handler_setup(move |handlers, config| {
+            handlers.auto_reload = AutoReloadHandler::new(sender, config);
+        })
+        .with_file(&path, None)
+        .build()?;
+
+    tokio::time::timeout(Duration::from_secs(5), async {
+        changed(&path, "first\n", 2)?;
+        assert_eq!(started.recv().await, Some(()));
+        drop(callbacks.recv().await.unwrap());
+        callbacks.recv().await.unwrap()(&mut app.editor);
+        assert_eq!(text(&app), "first\n");
+
+        changed(&path, "second\n", 3)?;
+        callbacks.recv().await.unwrap()(&mut app.editor);
+        assert_eq!(text(&app), "second\n");
+        anyhow::Ok(())
+    })
+    .await??;
+    assert!(app.close().await.is_empty());
+    Ok(())
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn polling_uses_its_owner_and_queued_polls_respect_disabled_settings() -> anyhow::Result<()> {
     let dir = TempDir::new()?;

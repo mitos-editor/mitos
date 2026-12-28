@@ -13,45 +13,30 @@ use std::{
 use crate::file_watcher::{EventType, Events};
 use crate::{callbacks::EditorCallbackSender, events::ConfigDidChange, DocumentId, Editor};
 use editor_config::Config;
-use event::{register_hook, send_blocking, AsyncHook};
+use event::{register_hook, Latest};
 use stdx::path::canonicalize_existing;
-use tokio::{sync::mpsc::Sender, time::Instant};
-
-#[derive(Debug)]
-enum PollEvent {
-    PollAfter { interval: u64 },
-    Stop,
-}
 
 pub struct AutoReloadHandler {
     callbacks: Arc<EditorCallbackSender>,
-    events: Sender<PollEvent>,
+    poll: Arc<Latest<Option<Duration>>>,
 }
 
 impl AutoReloadHandler {
     pub fn new(callbacks: EditorCallbackSender, config: &Config) -> Self {
         let callbacks = Arc::new(callbacks);
-        let weak = Arc::downgrade(&callbacks);
-        let events = PollHandler {
-            callbacks: weak.clone(),
-        }
-        .spawn();
-        let handler = Self { callbacks, events };
+        let owner = Arc::downgrade(&callbacks);
+        let poll = Latest::spawn(move |interval| poll_after(owner.clone(), interval));
+        let handler = Self { callbacks, poll };
         handler.configure(config, false);
         handler
     }
 
     fn configure(&self, config: &Config, live_reviews: bool) {
-        let event = if config.files.reload.poll.enable
-            && (config.files.reload.enable || config.files.watch.watch_vcs || live_reviews)
-        {
-            PollEvent::PollAfter {
-                interval: config.files.reload.poll.interval.max(100),
-            }
-        } else {
-            PollEvent::Stop
-        };
-        send_blocking(&self.events, event);
+        let files = &config.files;
+        let enabled = files.reload.poll.enable
+            && (files.reload.enable || files.watch.watch_vcs || live_reviews);
+        self.poll
+            .send(enabled.then(|| Duration::from_millis(files.reload.poll.interval.max(100))));
     }
 }
 
@@ -63,46 +48,25 @@ pub(crate) fn configure(editor: &Editor) {
     );
 }
 
-fn dispatch(
-    callbacks: &Weak<EditorCallbackSender>,
-    callback: impl FnOnce(&mut Editor) + Send + 'static,
-) {
-    let Some(sender) = callbacks.upgrade() else {
+async fn poll_after(owner: Weak<EditorCallbackSender>, interval: Option<Duration>) {
+    let Some(interval) = interval else { return };
+    tokio::time::sleep(interval).await;
+    let Some(callbacks) = owner.upgrade() else {
         return;
     };
-    let owner = callbacks.clone();
-    sender.send_blocking(move |editor| {
-        // Also reject callbacks queued before this handler was replaced.
-        if owner.ptr_eq(&Arc::downgrade(&editor.handlers.auto_reload.callbacks)) {
-            callback(editor);
-        }
-    });
-}
-
-struct PollHandler {
-    callbacks: Weak<EditorCallbackSender>,
-}
-
-impl AsyncHook for PollHandler {
-    type Event = PollEvent;
-
-    fn handle_event(&mut self, event: Self::Event, _: Option<Instant>) -> Option<Instant> {
-        match event {
-            PollEvent::PollAfter { interval } => {
-                Some(Instant::now() + Duration::from_millis(interval))
+    callbacks
+        .send(move |editor| {
+            // A queued poll may outlive the handler or a configuration change.
+            if !owner.ptr_eq(&Arc::downgrade(&editor.handlers.auto_reload.callbacks))
+                || !editor.config().files.reload.poll.enable
+            {
+                return;
             }
-            PollEvent::Stop => None,
-        }
-    }
-
-    fn finish_debounce(&mut self) {
-        dispatch(&self.callbacks, |editor| {
-            if editor.config().files.reload.poll.enable {
-                check_unwatched(editor);
-            }
+            check_unwatched(editor);
+            // Schedule the next poll only after this one has run.
             configure(editor);
-        });
-    }
+        })
+        .await;
 }
 
 /// A request to discard unsaved changes for one observed external modification.
