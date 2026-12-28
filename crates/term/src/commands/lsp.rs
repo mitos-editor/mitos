@@ -6,7 +6,6 @@ use crate::{
     ui::{self, overlay::overlaid, FileLocation, Picker, Popup, PromptEvent},
 };
 use editor_core::Selection;
-use futures_util::FutureExt;
 use language_config::LanguageServerFeature;
 use lsp_client::{lsp, util::lsp_range_to_range, OffsetEncoding};
 use std::path::Path;
@@ -582,14 +581,6 @@ pub fn symbol_picker(cx: &mut Context) {
     .with_quicklist(move |_editor, item| location_to_quicklist_entry(&item.symbol.location))
     .truncate_start(false);
     cx.push_layer(Box::new(overlaid(picker)));
-}
-
-struct WorkspaceSymbolPickerData {
-    style: SymbolPickerData,
-    published: std::sync::Arc<std::sync::Mutex<workspace_symbols::PublishedSymbols>>,
-    symbols: std::sync::Arc<
-        arc_swap::ArcSwap<view::features::workspace_symbols::WorkspaceSymbolsSession>,
-    >,
 }
 
 pub fn workspace_symbol_picker(cx: &mut Context) {

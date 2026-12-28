@@ -71,7 +71,7 @@ impl DynamicQuery {
 }
 
 pub(super) struct DynamicQueryHandler<T: 'static + Send + Sync, D: 'static + Send + Sync> {
-    callback: Arc<DynQueryCallback<T, D>>,
+    callback: Option<Arc<DynQueryCallback<T, D>>>,
     jobs: job::JobSender,
     picker_version: Arc<atomic::AtomicUsize>,
     // Duration used as a debounce.
@@ -89,8 +89,18 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> DynamicQueryHandler<T, 
         jobs: job::JobSender,
         picker_version: Arc<atomic::AtomicUsize>,
     ) -> Self {
+        let mut handler = Self::for_source(duration_ms, jobs, picker_version);
+        handler.callback = Some(Arc::new(callback));
+        handler
+    }
+
+    pub(super) fn for_source(
+        duration_ms: Option<u64>,
+        jobs: job::JobSender,
+        picker_version: Arc<atomic::AtomicUsize>,
+    ) -> Self {
         Self {
-            callback: Arc::new(callback),
+            callback: None,
             jobs,
             picker_version,
             debounce: Duration::from_millis(duration_ms.unwrap_or(100)),
@@ -167,13 +177,20 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> AsyncHook for DynamicQu
             };
             let refresh = matches!(dynamic_query.pending.take(), Some(QueryKind::Refresh));
             let cancel = dynamic_query.request.restart();
+            if !refresh {
+                picker.results.discard_pending();
+                picker.results.preserve_selection = false;
+                picker.results.matcher.restart(false);
+            }
+            let Some(callback) = callback else {
+                if let Some(updates) = &mut picker.updates {
+                    updates.source.query(editor, &query, cancel);
+                }
+                return;
+            };
             let injector = if refresh {
                 picker.refresh_injector()
             } else {
-                picker.results.discard_pending();
-
-                picker.results.preserve_selection = false;
-                picker.results.matcher.restart(false);
                 picker.injector()
             };
             let get_options = (callback)(
