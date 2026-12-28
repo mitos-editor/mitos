@@ -1,17 +1,9 @@
 //! Terminal presentation of shared navigation results.
-use view::{
-    features::navigation::{NavigationKind, NavigationUpdate},
-    Editor,
-};
+use view::features::navigation::{NavigationKind, NavigationUpdate};
 
-use crate::{compositor::Compositor, job::Jobs};
+use crate::compositor::{Compositor, Context};
 
-pub fn show(
-    editor: &mut Editor,
-    compositor: &mut Compositor,
-    jobs: &mut Jobs,
-    update: NavigationUpdate,
-) {
+pub fn show(cx: &mut Context, compositor: &mut Compositor, update: NavigationUpdate) {
     let title = match update.kind() {
         NavigationKind::Declaration => "Declarations",
         NavigationKind::Definition => "Definitions",
@@ -19,8 +11,8 @@ pub fn show(
         NavigationKind::Implementation => "Implementations",
         NavigationKind::References | NavigationKind::SelectReferences => "References",
     };
-    if let Some(locations) = update.resolve(editor) {
-        crate::smooth_scroll::animate(editor, jobs, |editor| {
+    if let Some(locations) = update.resolve(cx.editor) {
+        crate::smooth_scroll::animate(cx, |editor| {
             crate::commands::lsp::goto_impl(title, editor, compositor, locations)
         });
     }

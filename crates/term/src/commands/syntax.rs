@@ -244,7 +244,7 @@ pub(super) fn match_brackets(cx: &mut Context) {
 
 fn goto_ts_object_impl(cx: &mut Context, object: &'static str, direction: Direction) {
     let count = cx.count();
-    crate::smooth_scroll::animate(cx.editor, cx.jobs, |editor| {
+    crate::smooth_scroll::animate(&mut cx.as_ui(), |editor| {
         editor.apply_motion(move |editor: &mut Editor| {
             let movement = if editor.mode() == Mode::Select {
                 Movement::Extend
