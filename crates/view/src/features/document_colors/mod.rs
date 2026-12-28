@@ -5,7 +5,6 @@ mod requests;
 mod state;
 
 pub use presentation::{request_color_presentations, ColorPresentationContext, ColorPresentations};
-pub(crate) use requests::register_hooks;
-pub use requests::DocumentColorsHandler;
+pub(crate) use requests::{register_hooks, request_document_colors};
 pub use state::DocumentColorSwatches;
 pub(crate) use state::DocumentColors;

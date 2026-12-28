@@ -4,6 +4,7 @@ use crate::{
     features::{
         auto_reload, auto_save, blame, buffer_search, code_action_hint, code_actions, code_lenses,
         completion::{self, CompletionEvent, CompletionHandler},
+        debounce::debounce_documents,
         diagnostics, document_colors, document_highlight, document_links, document_symbols, hover,
         inlay_hints, inline_completion, navigation, rename, semantic_tokens,
         signature_help::{self, SignatureHelpInvoked},
@@ -37,9 +38,30 @@ impl DocumentHooks {
     }
 }
 
+/// Independent destinations for features with the same document refresh lifecycle.
+pub struct DocumentRefresh<T> {
+    pub colors: T,
+    pub links: T,
+}
+
+pub(crate) type RefreshQueues = DocumentRefresh<tokio::sync::mpsc::Sender<DocumentId>>;
+
+impl DocumentRefresh<EditorCallbackSender> {
+    // Start the queues only after the frontend has chosen both callback destinations.
+    fn bind(&self) -> RefreshQueues {
+        DocumentRefresh {
+            colors: debounce_documents(self.colors.clone(), |editor, doc| {
+                document_colors::request_document_colors(editor, doc, None);
+            }),
+            links: debounce_documents(self.links.clone(), |editor, doc| {
+                document_links::request_document_links(editor, doc, None);
+            }),
+        }
+    }
+}
+
 pub(crate) struct DocumentServices {
-    pub document_colors: document_colors::DocumentColorsHandler,
-    pub document_links: document_links::DocumentLinksHandler,
+    pub document_refresh: RefreshQueues,
     pub code_lenses: code_lenses::DocumentCodeLensesHandler,
     pub document_symbols: document_symbols::DocumentSymbolsHandler,
     pub semantic_tokens: semantic_tokens::SemanticTokensHandler,
@@ -69,8 +91,7 @@ pub struct Handlers {
     pub(crate) status_messages: tokio::sync::mpsc::Receiver<event::status::StatusMessage>,
     pub document_symbols: document_symbols::DocumentSymbolsHandler,
     pub document_highlight: document_highlight::DocumentHighlightHandler,
-    pub document_links: document_links::DocumentLinksHandler,
-    pub document_colors: document_colors::DocumentColorsHandler,
+    pub document_refresh: DocumentRefresh<EditorCallbackSender>,
     pub code_lenses: code_lenses::DocumentCodeLensesHandler,
     pub semantic_tokens: semantic_tokens::SemanticTokensHandler,
     pub syntax: syntax::SyntaxHandler,
@@ -141,8 +162,10 @@ impl Handlers {
             document_highlight: document_highlight::DocumentHighlightHandler::new(
                 callbacks.clone(),
             ),
-            document_links: document_links::DocumentLinksHandler::new(callbacks.clone()),
-            document_colors: document_colors::DocumentColorsHandler::new(callbacks.clone()),
+            document_refresh: DocumentRefresh {
+                colors: callbacks.clone(),
+                links: callbacks.clone(),
+            },
             code_lenses: code_lenses::DocumentCodeLensesHandler::new(callbacks.clone()),
             semantic_tokens: semantic_tokens::SemanticTokensHandler::new(callbacks.clone()),
             syntax: syntax::SyntaxHandler::new(callbacks.clone()),
@@ -183,8 +206,7 @@ impl Handlers {
         assert!(
             self.document_hooks
                 .set(DocumentServices {
-                    document_colors: self.document_colors.clone(),
-                    document_links: self.document_links.clone(),
+                    document_refresh: self.document_refresh.bind(),
                     code_lenses: self.code_lenses.clone(),
                     document_symbols: self.document_symbols.clone(),
                     semantic_tokens: self.semantic_tokens.clone(),
