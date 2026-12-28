@@ -258,33 +258,20 @@ impl Sidebar {
 
     fn picker_action(&mut self, action: PickerAction, steps: u32, cx: &mut Context) -> EventResult {
         let result = self.picker.execute_actions_with_steps(&[action], steps, cx);
-        if !matches!(result, EventResult::Consumed(Some(_))) && action == PickerAction::Accept {
+        let navigated = matches!(
+            action,
+            PickerAction::Item(PickerItemAction::Directory(
+                DirectoryAction::Expand | DirectoryAction::Collapse
+            ))
+        ) && self.state == State::Filtering
+            && self.picker.filter_is_empty();
+        if !matches!(result, EventResult::Consumed(Some(_)))
+            && (action == PickerAction::Accept || navigated)
+        {
             self.state = State::Navigating;
             self.reset_input();
         }
         result
-    }
-
-    /// Resolve `expand`/`collapse` against the selected row, for `l`/`h` style trees.
-    fn tree_action(&mut self, expand: bool) -> Option<PickerAction> {
-        let (path, is_dir) = self.picker.selection()?.clone();
-        let data = self.picker.editor_data();
-        let expanded = is_dir && data.tree.as_ref()?.is_expanded(&path);
-        let fold = |action| PickerAction::Item(PickerItemAction::Directory(action));
-        if expand {
-            return match (is_dir, expanded) {
-                (false, _) => Some(PickerAction::Accept),
-                (true, false) => Some(fold(DirectoryAction::Open)),
-                (true, true) => None,
-            };
-        }
-        if !expanded {
-            // Top-level rows have no parent row: the root itself is not listed.
-            let parent = path.parent().filter(|parent| *parent != data.root)?;
-            let parent = parent.to_path_buf();
-            self.picker.select_where(|(path, _)| *path == parent);
-        }
-        Some(fold(DirectoryAction::Close))
     }
 
     pub fn handle_event(&mut self, event: &Event, cx: &mut Context) -> EventResult {
@@ -333,18 +320,7 @@ impl Sidebar {
         let count = self.count.take();
         let steps = count.map_or(1, |count| count.get() as u32);
         for action in actions {
-            let action = match action {
-                SidebarAction::Expand | SidebarAction::Collapse => {
-                    match self.tree_action(action == SidebarAction::Expand) {
-                        Some(action) => SidebarAction::Picker(action),
-                        None => continue,
-                    }
-                }
-                action => action,
-            };
             match action {
-                // Resolved to picker actions above.
-                SidebarAction::Expand | SidebarAction::Collapse => continue,
                 SidebarAction::Resize => {
                     return EventResult::Consumed(Some(Box::new(move |compositor, cx| {
                         if let Some(view) = compositor.find::<EditorView>() {

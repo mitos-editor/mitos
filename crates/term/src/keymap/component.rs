@@ -93,7 +93,10 @@ pub enum PickerItemAction {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum DirectoryAction {
+    Collapse,
+    Expand,
     #[serde(rename = "fold_open")]
     Open,
     #[serde(rename = "fold_close")]
@@ -107,8 +110,6 @@ pub enum DirectoryAction {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SidebarAction {
-    Collapse,
-    Expand,
     Filter,
     FocusEditor,
     Hide,
@@ -122,8 +123,6 @@ pub enum SidebarAction {
 impl SidebarAction {
     pub fn description(self) -> &'static str {
         match self {
-            Self::Collapse => "Collapse directory or go to parent",
-            Self::Expand => "Expand directory or open file",
             Self::Filter => "Filter files",
             Self::FocusEditor => "Focus document window",
             Self::Hide => "Hide file explorer",
@@ -178,6 +177,8 @@ impl PickerAction {
                 PickerItemAction::DeletePath => "Delete file or directory",
                 PickerItemAction::YankPath => "Yank path",
                 PickerItemAction::Directory(action) => match action {
+                    DirectoryAction::Collapse => "Collapse directory or its parent",
+                    DirectoryAction::Expand => "Expand directory or open file",
                     DirectoryAction::Open => "Expand selected directory",
                     DirectoryAction::Close => "Collapse selected directory",
                     DirectoryAction::Toggle => "Toggle selected directory",

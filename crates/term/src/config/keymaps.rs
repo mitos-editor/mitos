@@ -63,8 +63,8 @@ impl<'de> Deserialize<'de> for SidebarBinding {
         let directory =
             |action| SidebarAction::Picker(PickerAction::Item(PickerItemAction::Directory(action)));
         Ok(Self(match action.as_str() {
-            "collapse" => SidebarAction::Collapse,
-            "expand" => SidebarAction::Expand,
+            "collapse" => directory(DirectoryAction::Collapse),
+            "expand" => directory(DirectoryAction::Expand),
             "filter" => SidebarAction::Filter,
             "focus_editor" => SidebarAction::FocusEditor,
             "hide" => SidebarAction::Hide,

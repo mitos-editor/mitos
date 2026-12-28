@@ -161,6 +161,23 @@ After confirming a search, press `Enter` again to open the selected file.
 Opening a file returns focus to the editor. The sidebar keeps your search and
 selection when you return. Press `/` to start a new search or `Esc` to clear it.
 
+For separate keys to expand and collapse directories, add these bindings to
+`config.toml`.
+
+```toml
+[keys.sidebar]
+l = "expand"
+h = "collapse"
+```
+
+`expand` opens a file or expands a directory. An open directory stays open.
+`collapse` closes an open directory. On a file or a closed directory, it
+selects and closes the parent directory if the parent has a row in the sidebar.
+
+Expanding or collapsing a directory clears the search and shows the full tree.
+Opening a file keeps the search. You can also bind these actions under
+`keys.sidebar-filter` to act on a match while typing the search.
+
 [File actions](#file-explorer), such as `Alt-n` to create a file and `Alt-m` to
 move it, also work in the sidebar. Remap navigation keys under `keys.sidebar`
 and search keys under `keys.sidebar-filter`; see [component keys](./remapping.md#component-keys).
