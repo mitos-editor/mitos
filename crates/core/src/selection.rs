@@ -548,29 +548,9 @@ impl Selection {
         if self.len() < 2 {
             return self;
         }
-        let mut primary = self.ranges[self.primary_index];
+        let primary = self.primary();
         self.ranges.sort_unstable_by_key(Range::from);
-
-        self.ranges.dedup_by(|curr_range, prev_range| {
-            if prev_range.overlaps(curr_range) {
-                let new_range = curr_range.merge(*prev_range);
-                if prev_range == &primary || curr_range == &primary {
-                    primary = new_range;
-                }
-                *prev_range = new_range;
-                true
-            } else {
-                false
-            }
-        });
-
-        self.primary_index = self
-            .ranges
-            .iter()
-            .position(|&range| range == primary)
-            .unwrap();
-
-        self
+        self.merge_ordered(primary, Range::overlaps)
     }
 
     /// Replaces ranges with one spanning from first to last range.
@@ -581,28 +561,28 @@ impl Selection {
     }
 
     /// Merges all ranges that are consecutive.
-    pub fn merge_consecutive_ranges(mut self) -> Self {
-        let mut primary = self.ranges[self.primary_index];
+    pub fn merge_consecutive_ranges(self) -> Self {
+        let primary = self.primary();
+        self.merge_ordered(primary, |left, right| left.to() == right.from())
+    }
 
-        self.ranges.dedup_by(|curr_range, prev_range| {
-            if prev_range.to() == curr_range.from() {
-                let new_range = curr_range.merge(*prev_range);
-                if prev_range == &primary || curr_range == &primary {
-                    primary = new_range;
-                }
-                *prev_range = new_range;
-                true
-            } else {
-                false
+    fn merge_ordered(mut self, mut primary: Range, merge: impl Fn(&Range, &Range) -> bool) -> Self {
+        self.ranges.dedup_by(|curr, prev| {
+            if !merge(prev, curr) {
+                return false;
             }
+            let merged = curr.merge(*prev);
+            if *prev == primary || *curr == primary {
+                primary = merged;
+            }
+            *prev = merged;
+            true
         });
-
         self.primary_index = self
             .ranges
             .iter()
             .position(|&range| range == primary)
             .unwrap();
-
         self
     }
 
@@ -1451,6 +1431,23 @@ mod test {
             result.fragments(text.slice(..)).collect::<Vec<_>>(),
             &["", "abcd", "efg", "rs", "xyz"]
         );
+    }
+
+    #[test]
+    fn merging_preserves_a_backward_primary_through_sorting_and_chained_merges() {
+        let selection = Selection::new(
+            smallvec![
+                Range::new(8, 6),
+                Range::new(0, 1),
+                Range::new(6, 4),
+                Range::new(9, 7)
+            ],
+            0,
+        );
+        assert_eq!(selection.primary(), Range::new(9, 6));
+        let merged = selection.merge_consecutive_ranges();
+        assert_eq!(merged.ranges(), &[Range::new(0, 1), Range::new(9, 4)]);
+        assert_eq!(merged.primary_index(), 1);
     }
 
     #[test]
