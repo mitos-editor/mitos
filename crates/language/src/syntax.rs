@@ -351,12 +351,6 @@ impl Loader {
         self.languages_by_extension.get(extension).copied()
     }
 
-    pub fn language_for_scope(&self, scope: &str) -> Option<Language> {
-        self.languages.iter().enumerate().find_map(|(idx, config)| {
-            (scope == config.config.scope).then_some(Language(idx as u32))
-        })
-    }
-
     /// Resolve document language tags by exact name, file extension, then longest
     /// injection-regex match. Shared by all queries using `@injection.language`.
     pub fn language_for_match(&self, text: RopeSlice) -> Option<Language> {
