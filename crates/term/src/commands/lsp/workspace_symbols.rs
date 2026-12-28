@@ -119,24 +119,11 @@ pub(super) fn picker(cx: &mut Context) {
                     return;
                 }
             };
-            let (view, doc) = current_ref!(cx.editor);
-            let origin = (
-                view.id,
-                doc.id(),
-                doc.version(),
-                doc.selection(view.id).clone(),
-            );
+            let origin = request.jump_target(cx.editor);
             cx.jobs.callback(async move {
                 let result = request.run().await;
                 Ok(Callback::editor(move |editor| {
-                    let (view, doc) = current_ref!(editor);
-                    if (
-                        view.id,
-                        doc.id(),
-                        doc.version(),
-                        doc.selection(view.id).clone(),
-                    ) != origin
-                    {
+                    if !origin.is_current(editor) {
                         return;
                     }
                     match result {

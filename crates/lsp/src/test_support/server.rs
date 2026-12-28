@@ -461,6 +461,7 @@ pub fn run() -> anyhow::Result<()> {
             if args.iter().any(|arg| arg == "--hold-symbol-resolves") {
                 continue;
             }
+            wait_for_gate(&args, "--symbol-resolve-gate");
             let mut symbol = params.clone();
             symbol["location"]["range"] = range(3, 6);
             respond_result(&mut output, id, symbol)?;

@@ -220,6 +220,12 @@ pub struct WorkspaceSymbolResolveTask {
 }
 
 impl WorkspaceSymbolResolveTask {
+    /// Only a submitted jump requires the original focus, view binding and selection.
+    /// Previews and quicklist exports can finish while the user is in another pane.
+    pub fn jump_target(&self, editor: &Editor) -> super::request::CommandTarget {
+        super::request::CommandTarget::capture(editor, self.symbol.query.target.cancel.clone())
+    }
+
     pub async fn run(self) -> Result<Option<WorkspaceSymbolResolution>> {
         let location = match self.future {
             Some(future) => {
