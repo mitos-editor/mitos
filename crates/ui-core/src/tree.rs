@@ -17,30 +17,6 @@ impl<K> Default for Tree<K> {
     }
 }
 
-/// Keep matching rows and their ancestors in depth-first order. Descendants of
-/// matching directories still have to match independently.
-pub fn filter_rows<T>(
-    rows: Vec<(T, usize)>,
-    mut matches: impl FnMut(&T) -> bool,
-) -> Vec<(T, usize)> {
-    let mut keep = vec![false; rows.len()];
-    let mut ancestors = Vec::new();
-    for (index, (node, depth)) in rows.iter().enumerate() {
-        ancestors.truncate(*depth);
-        if matches(node) {
-            keep[index] = true;
-            for &ancestor in &ancestors {
-                keep[ancestor] = true;
-            }
-        }
-        ancestors.push(index);
-    }
-    rows.into_iter()
-        .zip(keep)
-        .filter_map(|(row, keep)| keep.then_some(row))
-        .collect()
-}
-
 impl<K: Eq + Hash> Tree<K> {
     pub fn is_expanded(&self, key: &K) -> bool {
         self.expanded.contains(key)
@@ -95,27 +71,6 @@ impl<K: Eq + Hash> Tree<K> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn filtering_keeps_only_matches_and_their_parent_chains() {
-        let rows = vec![
-            ("root", 0),
-            ("left", 1),
-            ("match", 2),
-            ("other", 2),
-            ("right", 1),
-            ("unrelated", 2),
-        ];
-        assert_eq!(
-            filter_rows(rows.clone(), |node| *node == "match"),
-            [("root", 0), ("left", 1), ("match", 2)]
-        );
-        assert_eq!(
-            filter_rows(rows.clone(), |node| *node == "left"),
-            [("root", 0), ("left", 1)]
-        );
-        assert!(filter_rows(rows, |_| false).is_empty());
-    }
 
     #[test]
     fn expansion_is_lazy_ordered_and_retained_below_collapsed_parents() {

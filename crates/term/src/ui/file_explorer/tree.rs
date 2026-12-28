@@ -438,6 +438,24 @@ mod tests {
     }
 
     #[test]
+    fn search_keeps_only_matches_and_their_ancestors() {
+        let root = Path::new("workspace");
+        let rows = [
+            ((root.join("src"), true), 0),
+            ((root.join("src/left"), true), 1),
+            ((root.join("src/left/match"), false), 2),
+            ((root.join("src/left/other"), false), 2),
+            ((root.join("src/right"), true), 1),
+            ((root.join("src/right/unrelated"), false), 2),
+        ];
+        for (query, count) in [("^match$", 3), ("^left$", 2), ("^missing$", 0)] {
+            let (options, _) = matches(root, query, &rows);
+            let expected = rows[..count].iter().map(|(item, _)| item);
+            assert!(options.iter().eq(expected), "{query}: {options:?}");
+        }
+    }
+
+    #[test]
     fn search_selects_the_first_match_with_its_parents_above_it() {
         let root = Path::new("workspace");
         let rows = [
