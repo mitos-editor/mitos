@@ -714,7 +714,6 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
     }
 
     /// Shortcuts shown together, wrapping between hints when space is limited.
-    #[cfg(feature = "git")]
     pub(crate) fn with_help(mut self, help: fn(&ComponentKeymaps) -> Vec<String>) -> Self {
         self.help = Some(help);
         self
