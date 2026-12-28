@@ -225,20 +225,7 @@ impl Editor {
             hook.events.contains(&PluginEvent::DocumentClose)
                 && hook.matches_language(doc.language_name())
         }) {
-            let context = plugins::DocumentContext {
-                mode: None,
-                text: doc.text().clone(),
-                selection: None,
-                syntax: None,
-                modified: doc.is_modified(),
-                binary: doc.is_binary(),
-                path: doc.path().and_then(|p| p.to_str()).map(str::to_owned),
-                file_name: doc
-                    .path()
-                    .and_then(|p| p.file_name()?.to_str())
-                    .map(str::to_owned),
-                language: doc.language_name().map(str::to_owned),
-            };
+            let context = doc.plugin_document(doc.text(), None);
             self.plugins.events.push(Pending {
                 origin: Origin::Closed(
                     doc.id(),

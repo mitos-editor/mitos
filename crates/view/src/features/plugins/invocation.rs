@@ -303,17 +303,7 @@ impl Editor {
         let context = DocumentContext {
             mode: view.map(|_| self.mode().to_string()),
             syntax: selection.as_ref().and_then(|_| doc.plugin_syntax()),
-            text: doc.text().clone(),
-            selection,
-            language: doc.language_name().map(str::to_owned),
-            file_name: doc
-                .path()
-                .and_then(Path::file_name)
-                .and_then(|name| name.to_str())
-                .map(str::to_owned),
-            path: doc.path().and_then(Path::to_str).map(str::to_owned),
-            modified: doc.is_modified(),
-            binary: doc.is_binary(),
+            ..doc.plugin_document(doc.text(), selection)
         };
         let target = self.prepare_plugin_tool_target(name, Some(document));
         Ok(PluginTask {
