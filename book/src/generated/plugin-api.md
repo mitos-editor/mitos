@@ -661,6 +661,42 @@ workspace-root: func() -> result<string, string>;
 <details class="plugin-api-entry">
 <summary>
 
+### `editor.open-files` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+List up to 256 open files from the start of this command.
+
+```wit
+open-files: func() -> result<list<open-file>, string>;
+```
+
+See [`editor.open-file`](#editoropen-file).
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `editor.open-file-text` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Read up to 256 KiB from an open file, including unsaved edits.
+
+```wit
+open-file-text: func(path: string) -> result<string, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `editor.refresh-providers` {.plugin-api-symbol}
 
 </summary>
@@ -1042,6 +1078,27 @@ Zero-based line and Unicode scalar column in the original snapshot.
 record position {
   line: u32,
   column: u32,
+}
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `editor.open-file` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+An open text file in the command's trusted workspace. Paths are workspace-relative.
+
+```wit
+record open-file {
+  path: string,
+  language: option<string>,
+  modified: bool,
 }
 ```
 

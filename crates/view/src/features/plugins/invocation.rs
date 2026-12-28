@@ -289,6 +289,30 @@ impl Editor {
         }
     }
 
+    fn open_plugin_files(
+        &self,
+        root: &Path,
+    ) -> std::collections::BTreeMap<String, plugins::OpenFileSnapshot> {
+        self.documents()
+            .filter_map(|doc| {
+                let path = doc.path()?.strip_prefix(root).ok()?.to_str()?;
+                if doc.is_binary() || doc.is_virtual() || doc.workspace_root() != root {
+                    return None;
+                }
+                Some((
+                    path.to_owned(),
+                    plugins::OpenFileSnapshot {
+                        text: doc.text().clone(),
+                        language: doc.language_name().map(str::to_owned),
+                        modified: doc.is_modified(),
+                    },
+                ))
+            })
+            // Leave the command usable, but reject reads rather than returning a partial list.
+            .take(plugins::MAX_OPEN_FILES + 1)
+            .collect()
+    }
+
     fn prepare_plugin_task(
         &mut self,
         name: String,
@@ -301,6 +325,11 @@ impl Editor {
             .context("plugin document is closed")?;
         let selection = view.map(|view| doc.selection(view).clone());
         let context = DocumentContext {
+            open_files: if invocation.is_command() {
+                self.open_plugin_files(doc.workspace_root())
+            } else {
+                Default::default()
+            },
             mode: view.map(|_| self.mode().to_string()),
             syntax: selection.as_ref().and_then(|_| doc.plugin_syntax()),
             ..doc.plugin_document(doc.text(), selection)

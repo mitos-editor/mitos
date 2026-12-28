@@ -95,6 +95,7 @@ impl crate::Document {
     ) -> plugins::DocumentContext {
         let path = self.path();
         plugins::DocumentContext {
+            open_files: Default::default(),
             text: text.clone(),
             selection,
             mode: None,

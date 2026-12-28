@@ -33,6 +33,7 @@ pub use archive::{
 };
 pub use assets::Assets;
 pub use context::{Decoration, DecorationKind, DocumentContext, ExecutionContext, SyntaxProvider};
+pub use context::{OpenFileSnapshot, MAX_OPEN_FILES};
 pub use development::{DevelopmentBuild, BUILD_OUTPUT_LIMIT};
 pub use diagnostics::{BufferFinding, FileFinding};
 pub use language::{DocumentFeatures, Provider, ProviderKind, ProviderOutput, ProviderRequest};
@@ -514,6 +515,11 @@ impl Plugins {
 }
 
 impl Invocation {
+    /// Only interactive commands and their responses need sibling files.
+    pub fn is_command(&self) -> bool {
+        self.event.is_none()
+    }
+
     /// Run the callback on a blocking worker.
     pub fn run(self, context: ExecutionContext) -> Completion {
         let output = self.package.call(|runtime| {

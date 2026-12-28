@@ -4,6 +4,8 @@ use crate::{
     Decorations, Diagnostic, Document, Event, Layer, Process, Result, Selections, Storage, Syntax,
 };
 
+pub use editor::OpenFile;
+
 /// An interactive command with the focused document and selection.
 pub struct CommandContext(pub(crate) CommandOptions);
 
@@ -36,6 +38,16 @@ impl CommandContext {
     /// Read or change the focused selection.
     pub fn selection(&self) -> Selections<'_, Self> {
         Selections { _context: self }
+    }
+
+    /// Open text files from the same trusted workspace, in path order.
+    pub fn open_files(&self) -> Result<Vec<OpenFile>> {
+        editor::open_files()
+    }
+
+    /// Read one open file by its workspace-relative path.
+    pub fn open_file_text(&self, path: &str) -> Result<String> {
+        editor::open_file_text(path)
     }
 
     /// Count supplied with a keybinding.
