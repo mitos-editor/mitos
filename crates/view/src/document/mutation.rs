@@ -85,19 +85,7 @@ impl Document {
             previous.replace(*position) != Some(*position)
         });
         for state in self.view_states.values_mut() {
-            state.edit_location = None;
-            state.expansion_history.clear();
-            state.inlay_hints.apply_changes(changes);
-            state
-                .document_highlights
-                .apply_changes(changes, self.buffer.text().len_chars());
-            super::presentation::map_view(
-                &mut state.selection,
-                &mut state.folds,
-                &mut state.position,
-                changes,
-                self.buffer.text(),
-            );
+            state.apply_changes(changes, self.buffer.text());
         }
 
         super::presentation::map_syntax(
