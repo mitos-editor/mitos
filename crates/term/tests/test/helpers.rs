@@ -168,7 +168,7 @@ pub async fn test_key_sequences(
             }
         }
 
-        let app_exited = !app.event_loop_until_idle(&mut rx_stream).await;
+        let app_exited = !app.event_loop_until_idle(&mut rx_stream).await?;
 
         if !app_exited {
             let (view, doc) = current_ref!(app.editor);
@@ -202,7 +202,7 @@ pub async fn test_key_sequences(
         }
 
         let event_loop = app.event_loop(&mut rx_stream);
-        tokio::time::timeout(TIMEOUT, event_loop).await?;
+        tokio::time::timeout(TIMEOUT, event_loop).await??;
     }
 
     let errs = app.close().await;
@@ -496,7 +496,9 @@ impl AppBuilder {
 }
 
 pub async fn run_event_loop_until_idle(app: &mut TestApplication) {
-    app.event_loop_until_idle(&mut app.event_stream()).await;
+    app.event_loop_until_idle(&mut app.event_stream())
+        .await
+        .unwrap();
 }
 
 /// Send input and settle callbacks while keeping the application open for the

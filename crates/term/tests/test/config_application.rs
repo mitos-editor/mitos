@@ -219,7 +219,7 @@ async fn application_reload_publishes_settings_after_resources_and_preserves_fai
         let event = termina::event::Event::Key(tui::backend::native::adapt(key));
         #[cfg(windows)]
         let event = crossterm::event::Event::Key(tui::backend::native::adapt(key));
-        app.handle_terminal_events(Ok(event)).await;
+        app.handle_terminal_events(event).await;
     }
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     assert_eq!(app.editor.get_status().unwrap().0, "7");

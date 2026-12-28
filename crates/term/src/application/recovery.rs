@@ -183,6 +183,19 @@ impl Recovery {
         Some(drafts.bind(editor))
     }
 
+    /// On abnormal exit, keep the latest eligible drafts and layout for the next launch.
+    pub(super) async fn preserve(mut self, editor: &Editor) {
+        if let Some(mut drafts) = self.drafts.take() {
+            // Periodic checkpoints skip busy writers. Finish the previous snapshot
+            // before capturing any edits made since it started.
+            drafts.wait_for_writes().await;
+            drafts.checkpoint(editor);
+            drafts.wait_for_writes().await;
+        }
+        self.checkpoint(editor);
+        self.instance.clean_if_empty();
+    }
+
     pub(super) async fn quit(mut self, keep_layout: bool) {
         if let Some(drafts) = self.drafts.take() {
             drafts.quit().await;

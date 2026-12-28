@@ -109,7 +109,7 @@ fn app(
 
 async fn press(app: &mut TestApplication, keys: &str) -> anyhow::Result<()> {
     for key in ui_core::input::parse_macro(keys)? {
-        app.handle_terminal_events(Ok(Event::Key(tui::backend::native::adapt(key))))
+        app.handle_terminal_events(Event::Key(tui::backend::native::adapt(key)))
             .await;
     }
 

@@ -84,7 +84,7 @@ async fn insert_mode_defers_saves_until_the_terminal_forwards_exit() -> anyhow::
     let escape = crossterm::event::Event::Key(tui::backend::native::adapt(
         ui_core::input::parse_macro("<esc>")?[0],
     ));
-    f.app.handle_terminal_events(Ok(escape)).await;
+    f.app.handle_terminal_events(escape).await;
     assert_eq!(f.app.editor.mode(), Mode::Normal);
     f.publish().await?;
     assert_eq!(f.disk(), "inserted\n");

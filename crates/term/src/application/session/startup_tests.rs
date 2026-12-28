@@ -13,7 +13,7 @@ use view::{editor::Action, tree::Dimension, view::ViewPosition, Editor};
 async fn press(app: &mut TestApplication, keys: &str) -> anyhow::Result<()> {
     for key in ui_core::input::parse_macro(keys)? {
         let key = TerminalEvent::Key(tui::backend::native::adapt(key));
-        app.handle_terminal_events(Ok(key)).await;
+        app.handle_terminal_events(key).await;
     }
     Ok(())
 }
@@ -286,7 +286,7 @@ async fn quit_restores_split_proportions_and_positions_in_a_smaller_terminal() -
         .into_iter()
         .map(|key| Ok(TerminalEvent::Key(tui::backend::native::adapt(key))));
     let mut events = futures_util::stream::iter(events);
-    assert!(!app.event_loop_until_idle(&mut events).await);
+    assert!(!app.event_loop_until_idle(&mut events).await?);
     assert!(app.close().await.is_empty());
 
     let mut clean = start(70, 20, true)?;

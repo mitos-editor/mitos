@@ -413,7 +413,8 @@ async fn native_and_batched_file_changes_only_reach_the_owning_editors_servers(
         }) => {
             result.context("native file change did not reach its owning language server")?;
         }
-        () = first.app.event_loop(&mut input) => {
+        result = first.app.event_loop(&mut input) => {
+            result?;
             anyhow::bail!("editor exited before delivering the native file change");
         }
     }

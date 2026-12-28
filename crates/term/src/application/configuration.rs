@@ -239,7 +239,7 @@ mod tests {
         app.compositor.push(Box::new(UpdateOnIdle(false)));
         tokio::time::pause();
         let mut input = futures_util::stream::pending();
-        assert!(app.event_loop_until_idle(&mut input).await);
+        assert!(app.event_loop_until_idle(&mut input).await?);
         assert_eq!(
             app.editor.config().inline_blame.show,
             editor_config::InlineBlameShow::AllLines
@@ -255,7 +255,7 @@ mod tests {
             let event = termina::event::Event::Key(tui::backend::native::adapt(key));
             #[cfg(windows)]
             let event = crossterm::event::Event::Key(tui::backend::native::adapt(key));
-            app.handle_terminal_events(Ok(event)).await;
+            app.handle_terminal_events(event).await;
         }
         Ok(())
     }

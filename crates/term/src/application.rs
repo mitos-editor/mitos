@@ -123,20 +123,16 @@ where
         (&mut self.compositor, context)
     }
 
-    pub async fn event_loop<S>(&mut self, input_stream: &mut S)
+    pub async fn event_loop<S>(&mut self, input_stream: &mut S) -> std::io::Result<()>
     where
         S: Stream<Item = std::io::Result<TerminalEvent>> + Unpin,
     {
         self.request_frame();
-
-        loop {
-            if !self.pump(input_stream, false).await {
-                break;
-            }
-        }
+        self.pump(input_stream, false).await?;
+        Ok(())
     }
 
-    pub async fn event_loop_until_idle<S>(&mut self, input_stream: &mut S) -> bool
+    pub async fn event_loop_until_idle<S>(&mut self, input_stream: &mut S) -> std::io::Result<bool>
     where
         S: Stream<Item = std::io::Result<TerminalEvent>> + Unpin,
     {
@@ -170,7 +166,7 @@ where
         }
     }
 
-    async fn pump<S>(&mut self, input_stream: &mut S, until_idle: bool) -> bool
+    async fn pump<S>(&mut self, input_stream: &mut S, until_idle: bool) -> std::io::Result<bool>
     where
         S: Stream<Item = std::io::Result<TerminalEvent>> + Unpin,
     {
@@ -180,7 +176,7 @@ where
                 self.editor.run_after_writes();
             }
             if self.editor.should_close() {
-                return false;
+                return Ok(false);
             }
 
             // One input event can enqueue several callbacks. Drain a bounded
@@ -194,7 +190,7 @@ where
             }
 
             if self.editor.should_close() {
-                return false;
+                return Ok(false);
             }
 
             let mut frame_deadline = None;
@@ -221,11 +217,11 @@ where
                 if let Some(Some(event)) =
                     tokio::task::unconstrained(input_stream.next()).now_or_never()
                 {
-                    self.handle_terminal_events(event).await;
+                    self.handle_terminal_events(event?).await;
                     idle_seen = false;
                     continue;
                 }
-                return true;
+                return Ok(true);
             }
 
             // Keep callbacks and saves progressing even when terminal input is
@@ -263,23 +259,23 @@ where
                 Some(signal) = self.signals.next() => {
                     idle_seen = false;
                     if !self.handle_signals(signal).await {
-                        return false;
+                        return Ok(false);
                     };
                 }
                 Some(request) = self.jobs.interactive_requests.recv() => {
                     idle_seen = false;
                     match self.interactive_shell(request).await {
                         Ok(true) => {},
-                        Ok(false) => return false,
+                        Ok(false) => return Ok(false),
                         Err(error) => {
                             log::error!("Could not restore terminal after interactive shell: {error}");
-                            return false;
+                            return Ok(false);
                         }
                     }
                 }
                 Some(event) = input_stream.next() => {
                     idle_seen = false;
-                    self.handle_terminal_events(event).await;
+                    self.handle_terminal_events(event?).await;
                 }
                 Some(event) = self.config_updates.1.recv() => {
                     idle_seen = false;
@@ -377,23 +373,37 @@ where
         }
 
         self.checkpoint_program_resume(true);
-        self.event_loop(input_stream).await;
+        let input = self.event_loop(input_stream).await;
 
-        if self.editor.should_close()
+        if input.is_ok()
+            && self.editor.should_close()
             && let Some(resume) = self.program_resume.take()
         {
             resume.quit(self.terminal.backend_mut());
         }
 
         let close_errs = self.close().await;
-        self.finish_workspace_recovery().await;
-        self.restore_term()?;
+        if input.is_err() {
+            if let Some(recovery) = self.recovery.take() {
+                recovery.preserve(&self.editor).await;
+            }
+        } else {
+            self.finish_workspace_recovery().await;
+        }
+        let restored = self.restore_term();
 
         for err in close_errs {
             self.editor.exit_code = 1;
             eprintln!("Error: {}", err);
         }
 
+        if let Err(error) = input {
+            if let Err(restore_error) = restored {
+                log::error!("Could not restore terminal after input failed: {restore_error}");
+            }
+            return Err(Error::new(error).context("Failed to read terminal input"));
+        }
+        restored?;
         Ok(self.editor.exit_code)
     }
 
@@ -515,7 +525,8 @@ impl TestApplication {
             .with_context(|| {
                 let reason = self.pending_work().unwrap_or("the next idle event");
                 format!("timed out waiting for {reason}")
-            })
+            })?
+            .map_err(Into::into)
     }
 
     pub fn event_stream(
