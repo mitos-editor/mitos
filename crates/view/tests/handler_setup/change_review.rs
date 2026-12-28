@@ -897,6 +897,21 @@ async fn review_motions_preserve_cursors_selection_mode_wrapping_and_jumps() -> 
     let view_id = view.id;
     f.editor.set_mode(view::document::Mode::Normal);
     let doc = f.editor.document_mut(id).unwrap();
+    doc.set_selection(view_id, Selection::point(first));
+    f.editor
+        .navigate_review_hunk(Direction::Backward, 99, false);
+    let doc = f.editor.document(id).unwrap();
+    assert_eq!(
+        doc.selection(view_id)
+            .primary()
+            .cursor(doc.text().slice(..)),
+        first
+    );
+    assert_eq!(
+        f.editor.get_status().unwrap().0.as_ref(),
+        "Wrapped around document"
+    );
+    let doc = f.editor.document_mut(id).unwrap();
     let origin = doc.text().line_to_char_idx(rows[0] + 1);
     doc.set_selection(view_id, Selection::point(origin));
     f.editor.navigate_review_hunk(Direction::Forward, 1, false);
