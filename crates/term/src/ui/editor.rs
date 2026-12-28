@@ -36,6 +36,12 @@ use tui::{
     widgets::{Paragraph, Widget},
 };
 
+/// A non-character that dismisses pending keys without triggering a key binding.
+const DISMISS_KEY: KeyEvent = KeyEvent {
+    code: KeyCode::Null,
+    modifiers: KeyModifiers::empty(),
+};
+
 /// Keymap actions following a deferred command run through the same mode and repeat handling.
 #[derive(Default)]
 pub(crate) struct RemainingKeys {
@@ -116,15 +122,15 @@ impl EditorView {
         }
     }
 
-    pub(crate) fn focus_sidebar(&mut self, editor: &mut Editor) {
-        editor.cancel_completions();
-        self.clear_completion(editor);
+    pub(crate) fn focus_sidebar(&mut self, cx: &mut Context) {
+        self.run_pending_key(&mut commands::Context::from_ui(cx), DISMISS_KEY);
+        cx.editor.cancel_completions();
+        self.clear_completion(cx.editor);
         self.keymaps.reset();
         self.pending_auto_info_since = None;
-        self.pending_key = None;
         self.pseudo_pending.clear();
-        editor.autoinfo = None;
-        self.open_sidebar(editor);
+        cx.editor.autoinfo = None;
+        self.open_sidebar(cx.editor);
         if let Some(sidebar) = &mut self.sidebar {
             sidebar.focus();
         }
@@ -140,33 +146,33 @@ impl EditorView {
         editor.sidebar_open = self.sidebar.is_some();
     }
 
-    pub(crate) fn focus_visible_sidebar(&mut self, editor: &mut Editor) -> bool {
+    pub(crate) fn focus_visible_sidebar(&mut self, cx: &mut Context) -> bool {
         if let Some(sidebar) = &mut self.sidebar
             && sidebar.visible()
             && self.sidebar_area.is_some()
         {
-            self.focus_sidebar(editor);
+            self.focus_sidebar(cx);
             true
         } else {
             false
         }
     }
 
-    pub(crate) fn switch_sidebar_focus(&mut self, editor: &mut Editor) {
+    pub(crate) fn switch_sidebar_focus(&mut self, cx: &mut Context) {
         if self.sidebar_focused() {
             self.sidebar.as_mut().unwrap().focus_buffer();
         } else {
-            self.focus_sidebar(editor);
+            self.focus_sidebar(cx);
         }
     }
 
-    pub(crate) fn toggle_sidebar(&mut self, editor: &mut Editor) {
+    pub(crate) fn toggle_sidebar(&mut self, cx: &mut Context) {
         if let Some(sidebar) = &mut self.sidebar
             && sidebar.visible()
         {
-            sidebar.hide(editor);
+            sidebar.hide(cx.editor);
         } else {
-            self.focus_sidebar(editor);
+            self.focus_sidebar(cx);
         }
     }
 
@@ -409,15 +415,8 @@ impl EditorView {
     fn handle_non_key_input(&mut self, cxt: &mut commands::Context) {
         cxt.editor.status_msg = None;
         cxt.editor.reset_idle_timer();
-        // HACKS: create a fake key event that will never trigger any actual map
-        // and therefore simply acts as "dismiss"
-        let null_key_event = KeyEvent {
-            code: KeyCode::Null,
-            modifiers: KeyModifiers::empty(),
-        };
-        // dismiss any pending keys
-        self.run_pending_key(cxt, null_key_event);
-        self.handle_keymap_event(cxt.editor.mode(), cxt, null_key_event);
+        self.run_pending_key(cxt, DISMISS_KEY);
+        self.handle_keymap_event(cxt.editor.mode(), cxt, DISMISS_KEY);
         self.pseudo_pending.clear();
     }
 
@@ -711,7 +710,7 @@ impl Component for EditorView {
                         cx.interaction.selected_register = None;
                         cx.take_callback()
                     };
-                    self.focus_visible_sidebar(context.editor);
+                    self.focus_visible_sidebar(context);
                     return EventResult::Consumed(callback);
                 } else if !in_sidebar && let Some(sidebar) = &mut self.sidebar {
                     sidebar.focus_buffer();
@@ -758,7 +757,7 @@ impl Component for EditorView {
                 }
 
                 if key == crate::ctrl!('c') {
-                    if self.pending_key.take().is_some()
+                    if self.run_pending_key(&mut cx, DISMISS_KEY)
                         || !self.keymaps.pending().is_empty()
                         || self.keymaps.sticky().is_some()
                         || cx.interaction.count.is_some()

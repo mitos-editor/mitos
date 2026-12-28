@@ -419,6 +419,11 @@ fn jump_to_label(cx: &mut Context, labels: Vec<Range>, behaviour: Movement) {
     let primary_selection = doc.selection(view.id).primary();
     let view_id = view.id;
     let doc = doc.id();
+    let clear_labels = move |editor: &mut Editor| {
+        if let Some(doc) = editor.document_mut(doc) {
+            doc.remove_jump_labels(view_id);
+        }
+    };
     cx.on_next_key(move |cx, event| {
         let alphabet = &cx.editor.config().jump_label_alphabet;
         let Some(i) = event
@@ -426,17 +431,17 @@ fn jump_to_label(cx: &mut Context, labels: Vec<Range>, behaviour: Movement) {
             .filter(|_| event.modifiers.is_empty())
             .and_then(|ch| alphabet.iter().position(|&it| it == ch))
         else {
-            doc_mut!(cx.editor, &doc).remove_jump_labels(view_id);
+            clear_labels(cx.editor);
             return;
         };
         let outer = i * alphabet.len();
         // Bail if the given character cannot be a jump label.
         if outer > labels.len() {
-            doc_mut!(cx.editor, &doc).remove_jump_labels(view_id);
+            clear_labels(cx.editor);
             return;
         }
         cx.on_next_key(move |cx, event| {
-            doc_mut!(cx.editor, &doc).remove_jump_labels(view_id);
+            clear_labels(cx.editor);
             let alphabet = &cx.editor.config().jump_label_alphabet;
             let Some(inner) = event
                 .char()

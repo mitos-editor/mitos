@@ -324,13 +324,16 @@ pub(super) fn surround_replace(cx: &mut Context) {
                 return;
             }
         };
+        let (document, origin) = (doc.id(), view.id);
         let help = Info::new("Replace with a pair of", &SURROUND_HELP_TEXT[1..]);
         cx.on_next_key_with_help(help, move |cx, event| {
-            let (view, doc) = current!(cx.editor);
             let Some(character) = event.char() else {
-                replacement.cancel(doc, view.id);
+                if let Some(doc) = cx.editor.document_mut(document) {
+                    replacement.cancel(doc, origin);
+                }
                 return;
             };
+            let (view, doc) = current!(cx.editor);
             match replacement.apply(doc, view.id, character) {
                 Ok(()) => exit_select_mode(cx),
                 Err(err) => cx.editor.set_error(|| err.to_string()),
