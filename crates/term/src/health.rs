@@ -204,17 +204,15 @@ fn languages_selection(stdout: &mut Output<impl Write>) -> std::io::Result<()> {
     languages(stdout, selection, value, &resources)
 }
 
-fn languages(
-    stdout: &mut Output<impl Write>,
-    selection: Option<HashSet<String>>,
+fn language_config(
+    stdout: &Output<impl Write>,
     value: Result<toml::Value, toml::de::Error>,
-    resources: &Resources,
-) -> std::io::Result<()> {
-    let mut syn_loader_conf = match value
+) -> std::io::Result<language_config::Configuration> {
+    match value
         .map_err(language::loader::LanguageLoaderError::DeserializeError)
         .and_then(parse_lang_config)
     {
-        Ok(conf) => conf,
+        Ok(conf) => Ok(conf),
         Err(err) => {
             let stderr = std::io::stderr();
             let mut stderr = stderr.lock();
@@ -230,9 +228,18 @@ fn languages(
                 "{}",
                 stdout.styled("Using default language config", ColorSpec::BRIGHT_YELLOW)
             )?;
-            default_lang_config()
+            Ok(default_lang_config())
         }
-    };
+    }
+}
+
+fn languages(
+    stdout: &mut Output<impl Write>,
+    selection: Option<HashSet<String>>,
+    value: Result<toml::Value, toml::de::Error>,
+    resources: &Resources,
+) -> std::io::Result<()> {
+    let mut syn_loader_conf = language_config(stdout, value)?;
 
     syn_loader_conf
         .language
@@ -383,30 +390,7 @@ fn write_table(
 /// highlight queries, etc).
 async fn language(stdout: &mut Output<impl Write>, lang_str: String) -> std::io::Result<()> {
     let (sources, resources) = language_sources()?;
-    let syn_loader_conf = match sources
-        .value
-        .map_err(language::loader::LanguageLoaderError::DeserializeError)
-        .and_then(parse_lang_config)
-    {
-        Ok(conf) => conf,
-        Err(err) => {
-            let stderr = std::io::stderr();
-            let mut stderr = stderr.lock();
-
-            writeln!(
-                stderr,
-                "{}: {}",
-                stdout.styled("Error parsing user language config", ColorSpec::BRIGHT_RED),
-                err
-            )?;
-            writeln!(
-                stderr,
-                "{}",
-                stdout.styled("Using default language config", ColorSpec::BRIGHT_YELLOW)
-            )?;
-            default_lang_config()
-        }
-    };
+    let syn_loader_conf = language_config(stdout, sources.value)?;
 
     let lang = match syn_loader_conf
         .language
