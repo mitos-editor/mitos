@@ -368,7 +368,7 @@ The buffer picker continues to sort by most recent use.
 | Key | Type / accepted values | Default | Description |
 | --- | --- | --- | --- |
 | `insert-final-newline` | boolean | `true` | Add a final line ending on write when missing. |
-| `atomic` | boolean | `true` | Write through a temporary file and replace the original. Safer against interruption, but may confuse file watchers. |
+| `atomic` | boolean | `true` | Write a temporary file and replace the original when complete. Hard links and files with an unknown link count use an in-place write with a backup to preserve aliases. Readers can see partial updates in that case. Set to `false` for direct writes without a backup. |
 | `trim-final-newlines` | boolean | `false` | Remove line endings after the final line ending on write. |
 | `trim-trailing-whitespace` | boolean | `false` | Remove whitespace before line endings on write. |
 
