@@ -14,6 +14,7 @@ mod paging_tests;
 mod preview;
 mod query;
 mod query_options;
+mod quicklist;
 mod replacement;
 mod results;
 pub(crate) mod scroll;
@@ -65,6 +66,7 @@ use view::{
 
 use self::handlers::{DynamicQuery, DynamicQueryChange, DynamicQueryHandler, QueryKind};
 use self::preview::{render_preview_content, FilePreview, FileScroll};
+use self::quicklist::QuicklistExport;
 use self::replacement::{split_picker_input_area, CaseSensitiveToggle, Replacement};
 use super::spinner;
 
@@ -81,8 +83,6 @@ pub(crate) use updates::{PickerSource, SourceInput};
 
 type FileCallback<T> = Box<dyn for<'a> Fn(&'a Editor, &'a T) -> Option<FileLocation<'a>>>;
 type OpenTargetFn<T> = for<'a> fn(&'a Editor, &'a T) -> Option<PathOrId<'a>>;
-type QuicklistCallback<T> = Box<dyn Fn(&Editor, &T) -> Option<QuicklistEntry>>;
-type QuicklistBatchCallback<T> = Box<dyn Fn(&mut Context, Vec<&T>, event::TaskHandle)>;
 type SelectedPreview<'picker, 'editor> = (
     Preview<'picker, 'editor>,
     Option<(usize, usize)>,
@@ -344,10 +344,7 @@ pub struct Picker<T: 'static + Send + Sync, D: 'static> {
     custom_preview: Option<Box<dyn PickerPreview<T>>>,
     /// Given an item in the picker, return the file path and line number to display.
     file_fn: Option<FileCallback<T>>,
-    /// Given an item in the picker, return an explicit quicklist entry.
-    quicklist_fn: Option<QuicklistCallback<T>>,
-    quicklist_batch_fn: Option<QuicklistBatchCallback<T>>,
-    quicklist_task: event::TaskController,
+    quicklist: QuicklistExport<T>,
     replacement: Option<Replacement<T, D>>,
     case_sensitive: Option<CaseSensitiveToggle<D>>,
     dynamic_query: Option<DynamicQuery>,
@@ -489,9 +486,7 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
             preview_search: None,
             custom_preview: None,
             file_fn: None,
-            quicklist_fn: None,
-            quicklist_batch_fn: None,
-            quicklist_task: event::TaskController::new(),
+            quicklist: QuicklistExport::File,
             replacement: None,
             case_sensitive: None,
             dynamic_query: None,
@@ -542,7 +537,7 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
     /// Restoring the picker resumes its sources through their existing update path.
     pub(crate) fn suspend(&mut self) {
         self.rendered_results = None;
-        self.quicklist_task.cancel();
+        self.quicklist.cancel();
         self.query_options.needs_refresh |= self.query_options.pending.is_some()
             || (self.query_options.asynchronous.is_some() && self.results.is_refreshing())
             || (self.dynamic_query.is_some() && !self.has_file_source());
@@ -621,24 +616,6 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
     /// Highlight visible matches of the primary regex query in the file preview.
     pub fn with_search_preview(mut self) -> Self {
         self.preview_search = Some(preview::SearchPreview::default());
-        self
-    }
-
-    /// Defines how the contents of the picker are transformed into quicklist entries.
-    pub fn with_quicklist(
-        mut self,
-        quicklist_fn: impl Fn(&Editor, &T) -> Option<QuicklistEntry> + 'static,
-    ) -> Self {
-        self.quicklist_fn = Some(Box::new(quicklist_fn));
-        self
-    }
-
-    /// Resolve a snapshot of matched items when the user explicitly exports them.
-    pub(crate) fn with_quicklist_batch(
-        mut self,
-        callback: impl Fn(&mut Context, Vec<&T>, event::TaskHandle) + 'static,
-    ) -> Self {
-        self.quicklist_batch_fn = Some(Box::new(callback));
         self
     }
 
@@ -857,47 +834,6 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
         }
     }
 
-    /// Collects the picker's current matched items into quicklist entries.
-    fn quicklist_entries(&self, editor: &Editor) -> Vec<QuicklistEntry> {
-        let snapshot = self.results.matcher.snapshot();
-        let mut entries = Vec::with_capacity(snapshot.matched_item_count() as usize);
-
-        if let Some(quicklist_fn) = &self.quicklist_fn {
-            for item in snapshot.matched_items(0..snapshot.matched_item_count()) {
-                let Some(entry) = quicklist_fn(editor, item.data) else {
-                    continue;
-                };
-                entries.push(entry);
-            }
-            return entries;
-        }
-
-        let Some(file_fn) = &self.file_fn else {
-            return Vec::new();
-        };
-
-        for item in snapshot.matched_items(0..snapshot.matched_item_count()) {
-            let Some((path_or_id, line_range)) = file_fn(editor, item.data) else {
-                continue;
-            };
-
-            // TODO: quicklist currently captures the preview location only, which is
-            // usually just a path plus an optional coarse line span. Extend this
-            // handoff to preserve picker-specific jump metadata such as exact
-            // columns, selections, or offset-encoding-aware LSP ranges.
-            let target = match path_or_id {
-                PathOrId::Path(path) => QuicklistTarget::Path(path.to_path_buf()),
-                PathOrId::Id(id) => QuicklistTarget::Document(id),
-            };
-            let position = line_range.map_or(QuicklistPosition::None, |(start, end)| {
-                QuicklistPosition::LineRange { start, end }
-            });
-
-            entries.push(QuicklistEntry { target, position });
-        }
-
-        entries
-    }
     fn primary_query(&self) -> Arc<str> {
         self.query
             .get(&self.columns[self.primary_column].name)
@@ -992,7 +928,7 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
         if self.query == old_query {
             return false;
         }
-        self.quicklist_task.cancel();
+        self.quicklist.cancel();
         if self.query_options.synchronous.is_some() {
             return true;
         }
@@ -1479,34 +1415,6 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
                 after(compositor, cx);
             }
         })
-    }
-
-    fn populate_quicklist(&mut self, ctx: &mut Context) {
-        // Pickers can provide explicit quicklist entries when they have
-        // more precise jump data. Everything else falls back to preview
-        // locations, which are still usually just path + line span.
-        if let Some(callback) = &self.quicklist_batch_fn {
-            let snapshot = self.results.matcher.snapshot();
-            callback(
-                ctx,
-                snapshot
-                    .matched_items(0..snapshot.matched_item_count())
-                    .map(|item| item.data)
-                    .collect(),
-                self.quicklist_task.restart(),
-            );
-            return;
-        }
-        let entries = self.quicklist_entries(ctx.editor);
-        let count = entries.len();
-        ctx.editor.replace_quicklist(entries);
-        if count == 0 {
-            ctx.editor
-                .set_status("No quicklist entries available for this picker");
-        } else {
-            ctx.editor
-                .set_status(format!("Quicklist populated with {count} entries"));
-        }
     }
 
     /// A custom preview can also take over regular accept actions for some rows.
