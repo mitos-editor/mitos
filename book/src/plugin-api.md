@@ -445,6 +445,14 @@ For a paged search, use `ctx.page()` starting at zero. Return
 `Page::new(items).has_more(true)` when another page is available. Mitos loads up to
 eight pages of 256 rows each per query. Give every row a unique ID.
 
+### Send results to the quicklist
+
+In a trusted workspace, a command can call `ctx.ui().quicklist(&files)?`
+to replace the quicklist without opening a picker. Pass up to 256
+`FileTarget` values with workspace-relative paths and optional one-based
+line numbers. An empty list clears the quicklist. If any file is invalid,
+the existing list stays in place.
+
 ## External programs
 
 [Trust the workspace](./workspace-trust.md) before running a program. Use

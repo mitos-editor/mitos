@@ -17,6 +17,11 @@ impl<'a> Ui<'a> {
     pub fn message(&self, text: &str) -> Result {
         crate::__private::bindings::mitos::plugin::editor::message(text)
     }
+    /// Replace the editor quicklist after this command succeeds.
+    pub fn quicklist(&self, files: &[crate::FileTarget]) -> Result {
+        ui::set_quicklist(files)
+    }
+
     /// Deliver the submitted text to the callback. Escape cancels the command.
     pub fn input(&self, label: &str, handler: Response) -> Result {
         ui::request_prompt(&ui::PromptRequest {

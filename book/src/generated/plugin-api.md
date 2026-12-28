@@ -1400,6 +1400,24 @@ request-prompt: func(request: prompt-request) -> result<_, string>;
 <details class="plugin-api-entry">
 <summary>
 
+### `ui.set-quicklist` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Replace the quicklist with up to 256 workspace locations, in order.
+Pass an empty list to clear it. A command in a trusted workspace can do this once.
+
+```wit
+set-quicklist: func(files: list<file-target>) -> result<_, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `ui.open-picker` {.plugin-api-symbol}
 
 </summary>
