@@ -1,5 +1,6 @@
 use crate::compositor::DrawContext;
 use crate::keymap::KeyTrieNodeExt as _;
+mod mouse;
 mod render;
 mod resize;
 use super::highlights::primary_native_cursor_kind;
@@ -13,14 +14,13 @@ use crate::{
     ui::{layout::ApplicationLayout, Completion},
 };
 use render::{PaneOptions, PaneRenderer};
-use stdx::rope::RopeExt as _;
 
 use editor_config::BufferLine;
-use editor_core::{movement::Direction, unicode::width::UnicodeWidthStr, Range, Selection};
+use editor_core::unicode::width::UnicodeWidthStr;
 use std::num::NonZeroUsize;
 use tokio::time::Instant;
 use ui_core::{
-    input::{KeyEvent, MouseButton, MouseEvent, MouseEventKind},
+    input::KeyEvent,
     keyboard::{KeyCode, KeyModifiers},
 };
 use view::{
@@ -93,6 +93,8 @@ fn finish_input(editor: &mut Editor) {
 pub struct EditorView {
     pub(super) sidebar: Option<super::sidebar::Sidebar>,
     sidebar_area: Option<Rect>,
+    /// Opaque regions drawn above editor panes in the last frame.
+    mouse_overlays: Vec<Rect>,
     resizing: Option<resize::Resize>,
     pub keymaps: Keymaps,
     pending_auto_info_since: Option<Instant>,
@@ -110,6 +112,7 @@ impl EditorView {
         Self {
             sidebar: None,
             sidebar_area: None,
+            mouse_overlays: Vec::new(),
             resizing: None,
             keymaps,
             pending_auto_info_since: None,
@@ -420,243 +423,6 @@ impl EditorView {
         self.pseudo_pending.clear();
     }
 
-    fn handle_mouse_event(
-        &mut self,
-        event: &MouseEvent,
-        cxt: &mut commands::Context,
-    ) -> EventResult {
-        if event.kind != MouseEventKind::Moved {
-            self.handle_non_key_input(cxt)
-        }
-
-        let config = cxt.editor.config();
-        let MouseEvent {
-            kind,
-            row,
-            column,
-            modifiers,
-            ..
-        } = *event;
-
-        let pos_and_view = |editor: &Editor, row, column, ignore_virtual_text| {
-            editor.tree.views().find_map(|(view, _focus)| {
-                view.pos_at_screen_coords(
-                    &editor.documents[&view.document_id()],
-                    row,
-                    column,
-                    ignore_virtual_text,
-                )
-                .map(|pos| (pos, view.id))
-            })
-        };
-
-        let gutter_coords_and_view = |editor: &Editor, row, column| {
-            editor.tree.views().find_map(|(view, _focus)| {
-                view.gutter_coords_at_screen_coords(
-                    &editor.documents[&view.document_id()],
-                    row,
-                    column,
-                )
-                .map(|coords| (coords, view.id))
-            })
-        };
-
-        match kind {
-            MouseEventKind::Down(MouseButton::Left) => {
-                let editor = &mut cxt.editor;
-
-                if let Some((pos, view_id)) = pos_and_view(editor, row, column, true) {
-                    editor.focus(view_id);
-
-                    let prev_view_id = view!(editor).id;
-                    let mode = editor.mode();
-                    let doc = doc_mut!(editor, &view!(editor, view_id).document_id());
-
-                    if modifiers == KeyModifiers::ALT {
-                        let selection = doc.selection(view_id).clone();
-                        doc.set_selection(view_id, selection.push(Range::point(pos)));
-                    } else if mode == Mode::Select {
-                        // Discards non-primary selections for consistent UX with normal mode
-                        let primary = doc.selection(view_id).primary().put_cursor(
-                            doc.text().slice(..),
-                            pos,
-                            true,
-                        );
-                        cxt.interaction.mouse_down_range = Some(primary);
-                        doc.set_selection(view_id, Selection::single(primary.anchor, primary.head));
-                    } else {
-                        doc.set_selection(view_id, Selection::point(pos));
-                    }
-
-                    if view_id != prev_view_id {
-                        self.clear_completion(editor);
-                    }
-
-                    editor.ensure_cursor_in_view(view_id);
-
-                    return EventResult::Consumed(None);
-                }
-
-                if let Some((coords, view_id)) = gutter_coords_and_view(editor, row, column) {
-                    editor.focus(view_id);
-
-                    let (view, doc) = current!(cxt.editor);
-
-                    let Some(path) = doc.path().map(ToOwned::to_owned) else {
-                        return EventResult::Ignored(None);
-                    };
-
-                    if let Some(char_idx) =
-                        view.pos_at_visual_coords(doc, coords.row as u16, coords.col as u16, true)
-                    {
-                        let line = doc.text().char_to_line_idx(char_idx);
-                        commands::dap_toggle_breakpoints_impl(cxt, path, &[line]);
-                        return EventResult::Consumed(None);
-                    }
-                }
-
-                EventResult::Ignored(None)
-            }
-
-            MouseEventKind::Drag(MouseButton::Left) => {
-                let (view, doc) = current!(cxt.editor);
-
-                let pos = match view.pos_at_screen_coords(doc, row, column, true) {
-                    Some(pos) => pos,
-                    None => return EventResult::Ignored(None),
-                };
-
-                let mut selection = doc.selection(view.id).clone();
-                let primary = selection.primary_mut();
-                *primary = primary.put_cursor(doc.text().slice(..), pos, true);
-                doc.set_selection(view.id, selection);
-                let view_id = view.id;
-                cxt.editor.ensure_cursor_in_view(view_id);
-                EventResult::Consumed(None)
-            }
-
-            MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
-                let direction = match event.kind {
-                    MouseEventKind::ScrollUp => Direction::Backward,
-                    MouseEventKind::ScrollDown => Direction::Forward,
-                    _ => unreachable!(),
-                };
-
-                let Some((_, view_id)) = pos_and_view(cxt.editor, row, column, false) else {
-                    return EventResult::Ignored(None);
-                };
-                let behaviour = if cxt.editor.mode() == Mode::Select {
-                    editor_core::movement::Movement::Extend
-                } else {
-                    editor_core::movement::Movement::Move
-                };
-                cxt.editor.scroll_view(
-                    view_id,
-                    config.scroll.wheel_lines.unsigned_abs(),
-                    direction,
-                    view::editing::movement::ScrollCursor::KeepVisible,
-                    behaviour,
-                );
-
-                EventResult::Consumed(None)
-            }
-
-            MouseEventKind::Up(MouseButton::Left) => {
-                if !config.mouse.middle_click_paste {
-                    return EventResult::Ignored(None);
-                }
-
-                let (view, doc) = current!(cxt.editor);
-
-                let should_yank = match cxt.interaction.mouse_down_range.take() {
-                    Some(down_range) => doc.selection(view.id).primary() != down_range,
-                    None => {
-                        // This should not happen under normal cases. We fall back to the original
-                        // behavior of yanking on non-single-char selections.
-                        doc.selection(view.id)
-                            .primary()
-                            .slice(doc.text().slice(..))
-                            .len_chars()
-                            > 1
-                    }
-                };
-
-                if should_yank {
-                    commands::yank_main_selection_to_register(
-                        cxt.editor,
-                        config.mouse.yank_register,
-                    );
-                    EventResult::Consumed(None)
-                } else {
-                    EventResult::Ignored(None)
-                }
-            }
-
-            MouseEventKind::Up(MouseButton::Right) => {
-                if let Some((pos, view_id)) = gutter_coords_and_view(cxt.editor, row, column) {
-                    cxt.editor.focus(view_id);
-
-                    if let Some((pos, _)) = pos_and_view(cxt.editor, row, column, true) {
-                        doc_mut!(cxt.editor).set_selection(view_id, Selection::point(pos));
-                    } else {
-                        let (view, doc) = current!(cxt.editor);
-
-                        if let Some(pos) = view.pos_at_visual_coords(doc, pos.row as u16, 0, true) {
-                            doc.set_selection(view_id, Selection::point(pos));
-                            match modifiers {
-                                KeyModifiers::ALT => {
-                                    commands::MappableCommand::debug_edit_breakpoint_log_message
-                                        .execute(cxt)
-                                }
-                                _ => commands::MappableCommand::debug_edit_breakpoint_condition
-                                    .execute(cxt),
-                            };
-                        }
-                    }
-
-                    cxt.editor.ensure_cursor_in_view(view_id);
-                    return EventResult::Consumed(None);
-                }
-                EventResult::Ignored(None)
-            }
-
-            MouseEventKind::Up(MouseButton::Middle) => {
-                let editor = &mut cxt.editor;
-                if !config.mouse.middle_click_paste {
-                    return EventResult::Ignored(None);
-                }
-
-                if modifiers == KeyModifiers::ALT {
-                    commands::replace_selections_with_register(
-                        cxt.editor,
-                        config.mouse.yank_register,
-                        cxt.count(),
-                    );
-
-                    return EventResult::Consumed(None);
-                }
-
-                if let Some((pos, view_id)) = pos_and_view(editor, row, column, true) {
-                    let doc = doc_mut!(editor, &view!(editor, view_id).document_id());
-                    doc.set_selection(view_id, Selection::point(pos));
-                    cxt.editor.focus(view_id);
-
-                    commands::paste(
-                        cxt.editor,
-                        config.mouse.yank_register,
-                        editor_core::transform::PastePosition::Before,
-                        cxt.count(),
-                    );
-
-                    return EventResult::Consumed(None);
-                }
-
-                EventResult::Ignored(None)
-            }
-
-            _ => EventResult::Ignored(None),
-        }
-    }
     fn run_pending_key(&mut self, ctx: &mut commands::Context, event: KeyEvent) -> bool {
         if let Some(PendingKey { callback, .. }) = self.pending_key.take() {
             callback(ctx, event);
@@ -690,35 +456,6 @@ impl Component for EditorView {
     ) -> EventResult {
         if self.handle_resize_event(event, context) {
             return EventResult::Consumed(None);
-        }
-        if let Event::Mouse(mouse) = event {
-            let in_sidebar = self.sidebar_area.is_some_and(|area| {
-                mouse.column >= area.x
-                    && mouse.column < area.right()
-                    && mouse.row >= area.y
-                    && mouse.row < area.bottom()
-            });
-            if !context.editor.config().mouse.enable {
-                return EventResult::Consumed(None);
-            }
-            if matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left)) {
-                if in_sidebar && !self.sidebar_focused() {
-                    let callback = {
-                        let mut cx = commands::Context::from_ui(context);
-                        self.handle_non_key_input(&mut cx);
-                        cx.interaction.count = None;
-                        cx.interaction.selected_register = None;
-                        cx.take_callback()
-                    };
-                    self.focus_visible_sidebar(context);
-                    return EventResult::Consumed(callback);
-                } else if !in_sidebar && let Some(sidebar) = &mut self.sidebar {
-                    sidebar.focus_buffer();
-                }
-            }
-            if in_sidebar {
-                return self.sidebar.as_mut().unwrap().handle_event(event, context);
-            }
         }
         if self.sidebar_focused() && matches!(event, Event::Key(_) | Event::Paste(_)) {
             return self.sidebar.as_mut().unwrap().handle_event(event, context);
@@ -857,7 +594,7 @@ impl Component for EditorView {
                 EventResult::Consumed(callback)
             }
 
-            Event::Mouse(event) => self.handle_mouse_event(event, &mut cx),
+            Event::Mouse(event) => self.handle_mouse_event(event, context),
             Event::IdleTimeout => self.handle_idle_timeout(&mut cx),
             Event::FocusGained => {
                 self.terminal_focused = true;
@@ -929,6 +666,7 @@ impl Component for EditorView {
             cx.is_cursor_owner = owner;
         }
 
+        let overlay_start = cx.cursor_exclusions.len();
         let sidebar_info = self
             .sidebar
             .as_ref()
@@ -1087,6 +825,9 @@ impl Component for EditorView {
         if let Some(completion) = self.completion.as_mut() {
             completion.render(area, surface, cx);
         }
+        self.mouse_overlays.clear();
+        self.mouse_overlays
+            .extend_from_slice(&cx.cursor_exclusions[overlay_start..]);
     }
 
     fn owns_cursor(&self) -> bool {
