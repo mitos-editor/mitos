@@ -19,6 +19,8 @@ tokio = { workspace = true, features = ["rt", "rt-multi-thread", "time", "sync",
 parking_lot = { workspace = true, features = ["hardware-lock-elision", "send_guard", "arc_lock"] }
 anyhow.workspace = true
 log.workspace = true
+
+[dev-dependencies]
 futures-executor.workspace = true
 
 [features]

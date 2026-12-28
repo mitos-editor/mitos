@@ -1093,7 +1093,9 @@ does not duplicate LSP notifications, snippet transformations, or index entries.
 
 The terminal application supplies a sender backed by its existing bounded job
 queue, which applies editor-only callbacks in the event loop. Async sends wait
-for capacity; synchronous sends retain the queue's bounded-wait policy. Syntax
+for capacity. Synchronous sends are best effort and return immediately when
+the queue is full or closed. A required result must await delivery from its
+producer task. Syntax
 initialization, spelling, document features, pull diagnostics, code-action hints,
 automatic reload, autosave, signature help, and completion use explicit destinations.
 Work that needs a compositor uses terminal job callbacks. Editor-only work uses

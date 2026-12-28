@@ -28,8 +28,8 @@ pub type EditorCallback = Box<dyn FnOnce(&mut Editor) -> CallbackOutcome + Send>
 /// A completion destination bound to one editor by its application.
 ///
 /// The frontend queues callbacks and runs them on that editor's mutation path.
-/// Async sends wait for queue capacity. Synchronous sends use the frontend's
-/// bounded-wait policy; full or closed destinations may discard those callbacks.
+/// Async sends wait for queue capacity. Synchronous sends are best effort.
+/// A full or closed destination may discard those callbacks.
 #[derive(Clone)]
 pub struct EditorCallbackSender {
     redraw: event::Redraw,

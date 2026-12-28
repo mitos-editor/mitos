@@ -375,6 +375,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_full_callback_queue_cannot_block_the_runtime() {
+        let jobs = Jobs::new();
+        let sender = jobs.editor_callback_sender();
+        for _ in 0..jobs.callbacks.max_capacity() {
+            sender.send_blocking(|_| {});
+        }
+        assert_eq!(jobs.callbacks.capacity(), 0);
+
+        // Only this test thread can advance Tokio's clock. Close the receiver
+        // from another thread if a synchronous send waits on a Tokio timer.
+        let (returned, watch) = std::sync::mpsc::channel();
+        let receiver = jobs.callbacks;
+        let rescue = std::thread::spawn(move || {
+            let finished = watch
+                .recv_timeout(std::time::Duration::from_secs(2))
+                .is_ok();
+            drop(receiver);
+            finished
+        });
+        sender.send_blocking(|_| {});
+        let _ = returned.send(());
+        assert!(
+            rescue.join().unwrap(),
+            "the sender needed an external wake-up"
+        );
+    }
+
+    #[tokio::test]
     async fn editor_sender_keeps_its_queue_and_backpressure() {
         let mut first = Jobs::new();
         let sender = first.editor_callback_sender();
