@@ -43,9 +43,17 @@ type CallbackFn =
     Box<dyn FnMut(&mut Context, &str, PromptEvent) -> Option<crate::compositor::Callback>>;
 pub type DocFn = Box<dyn Fn(&str) -> Option<Cow<str>>>;
 
+/// Cancellation cannot interrupt a blocking syscall. The running task therefore
+/// owns the next step until it reports, even if its result is no longer useful.
 struct CompletionTask {
     results: Receiver<Vec<Completion>>,
-    obsolete: bool,
+    on_finish: OnFinish,
+}
+
+enum OnFinish {
+    Show,
+    Discard,
+    Replace(DeferredCompletion),
 }
 
 /// Identity of one prompt instance, independent of its text and component type.
@@ -82,11 +90,7 @@ pub struct Prompt {
     completion_fn: CompletionFn,
     /// Cancels background work computing deferred completions when they are no longer needed.
     task_controller: TaskController,
-    /// Retained until the worker reports, even after cancellation: a blocked syscall
-    /// cannot be interrupted, and must not spawn another worker on every keystroke.
-    deferred_completion: Option<CompletionTask>,
-    /// Only the latest deferred request waits for the occupied worker slot.
-    pending_completion: Option<DeferredCompletion>,
+    completion_task: Option<CompletionTask>,
     /// A completion selection and the input following it resume together once ready.
     pending_actions: Option<(Vec<PromptAction>, Vec<char>)>,
     pending_input: Vec<DeferredEvent>,
@@ -187,8 +191,7 @@ impl Prompt {
             search_syntax: None,
             completion_fn: Box::new(completion_fn),
             task_controller: TaskController::new(),
-            deferred_completion: None,
-            pending_completion: None,
+            completion_task: None,
             pending_actions: None,
             pending_input: Vec::new(),
             action_scheduled: false,
@@ -343,10 +346,9 @@ impl Prompt {
         self.exit_selection();
 
         self.task_controller.cancel();
-        if let Some(task) = &mut self.deferred_completion {
-            task.obsolete = true;
+        if let Some(task) = &mut self.completion_task {
+            task.on_finish = OnFinish::Discard;
         }
-        self.pending_completion = None;
         self.completion_line.clone_from(&self.line);
 
         if self.next_char_handler.is_some() {
@@ -378,8 +380,8 @@ impl Prompt {
             CompletionResult::Immediate(completion) => self.completion = completion,
             CompletionResult::Deferred(compute) => {
                 // Keep the menu visible while its replacement is pending.
-                if self.deferred_completion.is_some() {
-                    self.pending_completion = Some(compute);
+                if let Some(task) = &mut self.completion_task {
+                    task.on_finish = OnFinish::Replace(compute);
                 } else {
                     self.start_completion(editor, compute);
                 }
@@ -398,35 +400,34 @@ impl Prompt {
             let sender = tx;
             let _ = sender.send(compute(&handle));
         });
-        self.deferred_completion = Some(CompletionTask {
+        self.completion_task = Some(CompletionTask {
             results,
-            obsolete: false,
+            on_finish: OnFinish::Show,
         });
     }
 
     fn completion_pending(&self) -> bool {
-        self.pending_completion.is_some()
-            || self
-                .deferred_completion
-                .as_ref()
-                .is_some_and(|task| !task.obsolete)
+        self.completion_task
+            .as_ref()
+            .is_some_and(|task| !matches!(task.on_finish, OnFinish::Discard))
     }
 
-    /// Collect the worker's report before reusing its slot. Obsolete results never
-    /// replace current suggestions, including immediate results shown in the meantime.
     fn handle_deferred_completion(&mut self, editor: &Editor) {
-        let Some(task) = &self.deferred_completion else {
+        let Some(task) = self.completion_task.take() else {
             return;
         };
-        match task.results.try_recv() {
-            Ok(completion) if !task.obsolete => self.completion = completion,
-            Err(TryRecvError::Disconnected) if !task.obsolete => self.completion.clear(),
-            Ok(_) | Err(TryRecvError::Disconnected) => {}
-            Err(TryRecvError::Empty) => return,
-        }
-        self.deferred_completion = None;
-        if let Some(compute) = self.pending_completion.take() {
-            self.start_completion(editor, compute);
+        let completion = match task.results.try_recv() {
+            Ok(completion) => completion,
+            Err(TryRecvError::Disconnected) => Vec::new(),
+            Err(TryRecvError::Empty) => {
+                self.completion_task = Some(task);
+                return;
+            }
+        };
+        match task.on_finish {
+            OnFinish::Show => self.completion = completion,
+            OnFinish::Discard => {}
+            OnFinish::Replace(compute) => self.start_completion(editor, compute),
         }
     }
 
