@@ -151,6 +151,8 @@ impl PreparedOperation {
             (tree, edits)
         };
         let mut target = repo.index_from_tree(&target_tree)?;
+        let index_path = repo.index_path();
+        let had_index = index_path.try_exists()?;
         let original = repo.index_or_empty()?;
         if fast_forward.is_some() && !index::can_write(&repo, &original) {
             return Ok(NativeOutcome::Unsupported("index format"));
@@ -335,8 +337,12 @@ impl PreparedOperation {
         let lock = output.into_inner().map_err(|error| error.into_error())?;
         // Preserve originals until both index and HEAD have been committed. An I/O failure
         // retains this directory for recovery instead of discarding the saved files.
-        if let Ok(index) = std::fs::read(repo.index_path()) {
-            std::fs::write(scratch.path().join("index"), index)?;
+        if had_index {
+            std::fs::copy(index_path, scratch.path().join("index"))
+                .context("Failed to back up the index before checkout")?;
+        } else {
+            // The first checkout in an unborn repository may have no index yet.
+            ensure!(!index_path.try_exists()?, "Index appeared during checkout");
         }
         let result = (|| -> Result<()> {
             for path in &removed {
@@ -379,7 +385,7 @@ impl PreparedOperation {
         if let Err(error) = result {
             let recovery = scratch.keep();
             bail!(
-                "Checkout could not finish: {error}. Original files and index are saved at {}",
+                "Checkout could not finish: {error}. Recovery files are saved at {}",
                 recovery.display()
             );
         }

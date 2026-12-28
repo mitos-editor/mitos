@@ -1897,6 +1897,52 @@ async fn native_switch_handles_file_directory_transitions_without_removing_untra
 
 #[cfg(unix)]
 #[tokio::test]
+async fn native_switch_aborts_before_moving_files_if_index_backup_fails() -> Result<()> {
+    let dir = initial()?;
+    exec_git_cmd(&["switch", "-c", "filtered"], dir.path());
+    std::fs::write(
+        dir.path().join(".gitattributes"),
+        "*.txt filter=interrupt\n",
+    )?;
+    std::fs::write(dir.path().join("file.txt"), "filtered\n")?;
+    create_commit_with_message(dir.path(), true, "filtered");
+    exec_git_cmd(&["switch", "main"], dir.path());
+
+    // Move the existing index out of reach while the destination is being prepared.
+    let repo = GitRepository::discover(dir.path())?;
+    let index = repo.git_dir.join("index");
+    let held = repo.git_dir.join("held-index");
+    let smudge = format!("mv '{}' '{}' && cat", index.display(), held.display());
+    exec_git_cmd(&["config", "filter.interrupt.smudge", &smudge], dir.path());
+    exec_git_cmd(&["config", "filter.interrupt.required", "true"], dir.path());
+    let head = repo.open_read(true)?.head_id()?.detach();
+    let original = std::fs::read(&index)?;
+    let error = execute(
+        &repo,
+        RepositoryOperation::SwitchBranch {
+            name: "filtered".into(),
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(error.to_string().contains("back up the index"), "{error:#}");
+    assert_eq!(repo.open_read(true)?.head_id()?.detach(), head);
+    assert_eq!(std::fs::read(&held)?, original);
+    assert!(!index.exists());
+    assert!(!repo.git_dir.join("index.lock").exists());
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("file.txt"))?,
+        "initial\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join(".gitattributes"))?,
+        "* text eol=lf\n"
+    );
+    Ok(())
+}
+
+#[cfg(unix)]
+#[tokio::test]
 async fn native_switch_prepares_required_filters_before_changing_files_or_head() -> Result<()> {
     let dir = initial()?;
     exec_git_cmd(&["switch", "-c", "filtered"], dir.path());
