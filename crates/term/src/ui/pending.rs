@@ -218,7 +218,7 @@ mod tests {
             let mut compositor = Compositor::new(AREA);
             compositor.push(Box::new(Recorder(input.clone())));
             Ok(Self {
-                app: crate::ui::picker::test::application(false)?,
+                app: crate::application::test::with_polling(false)?,
                 compositor,
                 jobs: Jobs::new(),
                 config: Config::default(),

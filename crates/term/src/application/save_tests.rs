@@ -1,7 +1,6 @@
 //! Deferred lifecycle operations must preserve accepted saves and the user's current view.
 use super::*;
 use crate::{
-    args::Args,
     config::Config,
     job::{Callback, Job},
 };
@@ -14,15 +13,7 @@ fn application() -> anyhow::Result<TestApplication> {
     config.editor.format.on_save = false;
     config.editor.files.watch.enable = false;
     config.editor.files.reload.poll.enable = false;
-    TestApplication::new(
-        Args::default(),
-        config,
-        language::syntax::Loader::new(
-            toml::from_str("language = []")?,
-            loader::syntax::Resources::default(),
-        )?,
-        workspace::trust::WorkspaceTrust::fully_trusted(loader::workspace_trust_dir()),
-    )
+    super::test::with_config(config)
 }
 
 async fn keys(app: &mut TestApplication, keys: &str) -> anyhow::Result<()> {

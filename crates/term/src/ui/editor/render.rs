@@ -1021,7 +1021,7 @@ mod tests {
 
     #[tokio::test]
     async fn breadcrumb_clips_at_segment_boundaries() -> anyhow::Result<()> {
-        let mut app = crate::ui::picker::test::application(false)?;
+        let mut app = crate::application::test::with_polling(false)?;
         let workspace = tempfile::tempdir()?;
         let root = stdx::path::canonicalize(workspace.path());
         std::fs::create_dir(root.join(".git"))?;

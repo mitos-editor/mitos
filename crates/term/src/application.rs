@@ -21,6 +21,8 @@ mod session;
 #[cfg(not(windows))]
 mod signals;
 mod startup;
+#[cfg(test)]
+pub(crate) mod test;
 
 pub(crate) use draft_policy::{recover_policy, DraftAccess};
 pub(crate) use drafts::recover;

@@ -162,9 +162,9 @@ pub(super) fn terminal_config(config: &Config) -> tui::terminal::Config {
 
 #[cfg(test)]
 mod tests {
+    use crate::application::test::with_polling as application;
     use crate::application::TestApplication;
     use crate::compositor::{Component, Context, Event, EventResult};
-    use crate::ui::picker::test::application;
 
     #[tokio::test]
     async fn a_rejected_config_leaves_the_previous_snapshot_in_place_until_retry(

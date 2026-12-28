@@ -724,7 +724,7 @@ mod tests {
     async fn separator_uses_the_row_style_with_an_exact_override() -> anyhow::Result<()> {
         use tui::style::Color;
 
-        let mut app = crate::ui::picker::test::application(false)?;
+        let mut app = crate::application::test::with_polling(false)?;
         for (separator_scope, expected_fg) in [
             ("", Color::DarkGray),
             (
@@ -753,7 +753,7 @@ mod tests {
 
     #[tokio::test]
     async fn file_names_keep_external_package_paths() -> anyhow::Result<()> {
-        let mut app = crate::ui::picker::test::application(false)?;
+        let mut app = crate::application::test::with_polling(false)?;
         let document = view::current_ref!(app.editor).1.id();
         let external = tempfile::tempdir()?;
         let external = stdx::path::canonicalize(external.path());
@@ -813,7 +813,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn activity_is_delayed_animates_and_retires_without_idle_padding() -> anyhow::Result<()> {
-        let mut app = crate::ui::picker::test::application(false)?;
+        let mut app = crate::application::test::with_polling(false)?;
         let (view, doc) = view::current_ref!(app.editor);
         let (view_id, document) = (view.id, doc.id());
         let first = app.editor.start_activity("Formatting", Some(document));
@@ -836,7 +836,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn activity_targets_its_document_or_the_focused_statusline() -> anyhow::Result<()> {
-        let mut app = crate::ui::picker::test::application(false)?;
+        let mut app = crate::application::test::with_polling(false)?;
         let document = view::current_ref!(app.editor).1.id();
         let action = app.editor.start_activity("Formatting", Some(document));
         app.editor.new_file(view::editor::Action::VerticalSplit);

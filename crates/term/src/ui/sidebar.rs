@@ -385,16 +385,11 @@ mod tests {
 
     #[tokio::test]
     async fn shrinking_returns_focus_without_losing_the_visible_sidebar() -> anyhow::Result<()> {
-        use crate::{application::TestApplication, config::Config, job::Jobs, keymap::Keymaps};
+        use crate::{config::Config, job::Jobs, keymap::Keymaps};
         let mut config = Config::default();
         config.editor.files.watch.enable = false;
         config.editor.files.watch.watch_vcs = false;
-        let mut app = TestApplication::new(
-            Default::default(),
-            config.clone(),
-            language::syntax::Loader::default(),
-            workspace::trust::WorkspaceTrust::fully_trusted(loader::workspace_trust_dir()),
-        )?;
+        let mut app = crate::application::test::with_config(config.clone())?;
         let mut view = EditorView::new(Keymaps::new(Box::new(arc_swap::access::Constant(
             crate::keymap::default(),
         ))));
