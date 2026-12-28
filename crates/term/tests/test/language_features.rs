@@ -226,6 +226,38 @@ async fn inlay_hints_reject_edits_and_reuse_pending_and_completed_requests() -> 
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn inlay_settings_clear_hidden_and_pending_hints() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut f = Fixture::new(dir.path()).await?;
+    inlay_hints::refresh(&mut f.app.editor);
+    f.response().await?(&mut f.app.editor);
+    let (view, doc) = current_ref!(f.app.editor);
+    let (id, pane) = (doc.id(), view.id);
+    assert!(doc.inlay_hints(pane).is_some());
+    f.app.editor.new_file(Action::Replace);
+    super::helpers::keys(&mut f.app, ":set lsp.inlay-hints.enable false<ret>").await?;
+    assert!(f
+        .app
+        .editor
+        .document(id)
+        .unwrap()
+        .inlay_hints(pane)
+        .is_none());
+
+    f.app.editor.switch(id, Action::Replace);
+    super::helpers::keys(&mut f.app, ":set lsp.inlay-hints.enable true<ret>").await?;
+    inlay_hints::refresh(&mut f.app.editor);
+    let response = f.response().await?;
+    super::helpers::keys(&mut f.app, ":set lsp.inlay-hints.length-limit 7<ret>").await?;
+    response(&mut f.app.editor);
+    assert!(current_ref!(f.app.editor).1.inlay_hints(pane).is_none());
+    inlay_hints::refresh(&mut f.app.editor);
+    f.response().await?(&mut f.app.editor);
+    assert!(current_ref!(f.app.editor).1.inlay_hints(pane).is_some());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn inlay_hint_server_refresh_rejects_queued_hints_without_an_edit() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
     let mut f = Fixture::with_args(dir.path(), &["--inlay-refresh"]).await?;

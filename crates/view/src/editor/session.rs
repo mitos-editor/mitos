@@ -205,7 +205,7 @@ impl Editor {
             doc.ensure_view_init(id);
         }
         doc_mut!(self).mark_as_focused();
-        self._refresh();
+        self.refresh_views();
         true
     }
 }

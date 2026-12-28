@@ -283,6 +283,41 @@ async fn inlay_hints_do_not_capture_the_document_cursor() {
 }
 
 #[tokio::test]
+async fn hiding_wrapped_hints_keeps_the_cursor_visible() {
+    use text_layout::text_annotations::InlineAnnotation;
+    use view::document::{DocumentInlayHints, DocumentInlayHintsId};
+
+    let text = format!("{}abc#[x|]#\n", "line\n".repeat(90));
+    let mut app = cursor_app(false, "block", Native, &text);
+    keys(
+        &mut app,
+        "<esc>:set soft-wrap.enable true<ret>:set lsp.inlay-hints.enable true<ret>",
+    )
+    .await;
+    assert_eq!(app.editor.config().soft_wrap.enable, Some(true));
+    assert!(app.editor.config().lsp.inlay_hints.enable);
+    let (view, doc) = view::current!(app.editor);
+    let pos = doc.selection(view.id).primary().from();
+    let mut hints = DocumentInlayHints::empty_with_id(DocumentInlayHintsId {
+        first_line: 0,
+        last_line: 91,
+    });
+    hints
+        .other_inlay_hints
+        .push(InlineAnnotation::new(pos - 2, "hint ".repeat(120)));
+    doc.set_inlay_hints(view.id, hints);
+    view.ensure_cursor_in_view(doc, 0);
+    keys(&mut app, ":set lsp.inlay-hints.enable false<ret>").await;
+    let (view, doc) = current_ref!(app.editor);
+    assert!(doc.inlay_hints(view.id).is_none());
+    assert_editor_cursor(&app, true);
+    let cursor = app.editor.cursor().0.unwrap();
+    let cell = &app.terminal_backend().buffer()[(cursor.col as u16, cursor.row as u16)];
+    assert_eq!(cell.symbol(), "x");
+    assert!(app.close().await.is_empty());
+}
+
+#[tokio::test]
 async fn keymap_help_hides_only_the_native_cursor_it_covers() {
     let text = format!("{}{}#[x|]#\n", "line\n".repeat(140), "a".repeat(110));
     for shape in ["block", "bar", "underline"] {

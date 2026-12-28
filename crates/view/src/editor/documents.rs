@@ -210,7 +210,7 @@ impl Editor {
             }
         };
 
-        self._refresh();
+        self.refresh_views();
         if let Some((focus_lost, view)) = focus_lost {
             self.events()
                 .clone()
@@ -413,7 +413,7 @@ impl Editor {
             doc.remove_view(id);
         }
         self.tree.remove(id);
-        self._refresh();
+        self.refresh_views();
     }
 
     pub fn close_view_or_quit(&mut self, id: ViewId) {
@@ -512,7 +512,7 @@ impl Editor {
             doc.mark_as_focused();
         }
 
-        self._refresh();
+        self.refresh_views();
 
         crate::handlers::lsp::close_document(&doc);
         self.events()
