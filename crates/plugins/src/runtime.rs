@@ -19,6 +19,7 @@ wasmtime::component::bindgen!({
         "mitos:plugin/registry.register-command": trappable,
         "mitos:plugin/registry.register-provider": trappable,
         "mitos:plugin/registry.register-symbols": trappable,
+        "mitos:plugin/registry.register-highlights": trappable,
         "mitos:plugin/registry.register-hook": trappable,
     },
 });
@@ -105,6 +106,17 @@ impl catalog_bindings::Host for PluginState {
     ) -> wasmtime::Result<()> {
         self.registering()?
             .provider(slot, language, crate::ProviderKind::Symbols(handler))
+            .map_err(|error| wasmtime::format_err!("{error:#}"))
+    }
+
+    fn register_highlights(
+        &mut self,
+        slot: u32,
+        language: String,
+        handler: u32,
+    ) -> wasmtime::Result<()> {
+        self.registering()?
+            .provider(slot, language, crate::ProviderKind::Highlights(handler))
             .map_err(|error| wasmtime::format_err!("{error:#}"))
     }
 
@@ -235,6 +247,13 @@ impl editor_bindings::Host for PluginState {
 
     fn refresh_providers(&mut self) -> Result<(), String> {
         self.executing()?.refresh_providers().map_err(host_error)
+    }
+
+    fn publish_highlights(
+        &mut self,
+        items: Vec<editor_bindings::Decoration>,
+    ) -> Result<(), String> {
+        self.executing()?.highlights(items).map_err(host_error)
     }
 
     fn set_decorations(

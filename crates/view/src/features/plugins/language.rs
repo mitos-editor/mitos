@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 #[derive(Default)]
 pub(crate) struct Languages {
+    pub(super) highlights: super::Decorations,
     symbol_revision: u64,
     pending: BTreeMap<String, event::TaskController>,
     providers: BTreeMap<String, DocumentFeatures>,
@@ -24,6 +25,7 @@ impl Languages {
 
     pub fn clear(&mut self, package: Option<&str>) {
         self.invalidate_symbols(package);
+        super::clear_registrations(&mut self.highlights, package);
         super::clear_registrations(&mut self.pending, package);
         super::clear_registrations(&mut self.providers, package);
     }
@@ -198,7 +200,11 @@ impl Editor {
             |kind| {
                 matches!(
                     kind,
-                    Kind::Links | Kind::TextObjects | Kind::CodeLenses | Kind::Symbols(_)
+                    Kind::Links
+                        | Kind::TextObjects
+                        | Kind::CodeLenses
+                        | Kind::Symbols(_)
+                        | Kind::Highlights(_)
                 )
             },
             None,
@@ -239,6 +245,11 @@ impl Editor {
                             return CallbackOutcome::None;
                         }
                         match result {
+                            Ok(Output::Document(DocumentFeatures::Highlights(items))) => {
+                                let layer = doc.plugin_layer(items);
+                                doc.plugin_features.highlights.insert(name, layer);
+                                CallbackOutcome::Redraw
+                            }
                             Ok(Output::Document(items)) => {
                                 if matches!(items, DocumentFeatures::Symbols(_)) {
                                     doc.plugin_features.symbol_revision =

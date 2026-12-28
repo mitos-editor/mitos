@@ -130,6 +130,18 @@ impl Plugin {
         });
     }
 
+    /// Return scoped highlights for this document. The editor refreshes them after edits.
+    pub fn highlights(
+        &mut self,
+        language: &str,
+        mut provide: impl FnMut(&ProviderContext) -> Result<Vec<crate::Decoration>> + 'static,
+    ) {
+        use crate::__private::bindings::mitos::plugin::{editor, registry};
+        self.query(language, registry::register_highlights, move |ctx| {
+            editor::publish_highlights(&provide(ctx)?)
+        });
+    }
+
     fn provider(
         &mut self,
         language: &str,

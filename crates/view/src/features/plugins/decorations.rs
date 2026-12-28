@@ -22,11 +22,16 @@ impl Document {
         provider: &str,
         items: Vec<plugins::Decoration>,
     ) {
-        use plugins::DecorationKind;
         if items.is_empty() {
             self.plugin_decorations.remove(provider);
             return;
         }
+        let layer = self.plugin_layer(items);
+        self.plugin_decorations.insert(provider.into(), layer);
+    }
+
+    pub(super) fn plugin_layer(&self, items: Vec<plugins::Decoration>) -> Layer {
+        use plugins::DecorationKind;
         let mut layer = Layer::default();
         for item in items {
             let start = item.span.start as usize;
@@ -73,7 +78,7 @@ impl Document {
                 }
             });
         }
-        self.plugin_decorations.insert(provider.into(), layer);
+        layer
     }
 
     pub(crate) fn annotate_plugins<'a>(
@@ -123,7 +128,11 @@ impl Document {
                 overlays.push(OverlayHighlights::Homogeneous { highlight, ranges });
             }
         }
-        for layer in self.plugin_decorations.values() {
+        for layer in self
+            .plugin_decorations
+            .values()
+            .chain(self.plugin_features.highlights.values())
+        {
             for (scope, ranges) in &layer.highlights {
                 if let Some(highlight) = theme.find_highlight(scope) {
                     overlays.push(OverlayHighlights::Homogeneous {

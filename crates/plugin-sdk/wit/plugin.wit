@@ -44,6 +44,9 @@ interface registry {
     /// Register a private response handler for document symbols.
     register-symbols: func(slot: u32, language: string, handler: u32);
 
+    /// Register a private response handler for highlights.
+    register-highlights: func(slot: u32, language: string, handler: u32);
+
     /// The exact event delivered to the hook.
     enum event {
         document-open, post-save, workspace-open, document-change, document-close,
@@ -93,6 +96,8 @@ interface editor {
     }
     /// Replace one of this plugin's 16 decoration layers. An empty list clears the layer.
     set-decorations: func(layer: u8, items: list<decoration>) -> result<_, string>;
+    /// Return highlight decorations for the current document revision.
+    publish-highlights: func(items: list<decoration>) -> result<_, string>;
 
     /// How Mitos presents a diagnostic.
     enum severity {

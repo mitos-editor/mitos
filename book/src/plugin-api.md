@@ -384,6 +384,22 @@ take precedence.
 
 ## Decorate text
 
+Use `editor.highlights` to keep a language's highlights up to date as
+you edit. Return a list of `Decoration::highlight` values. Each one
+pairs a character range with a theme scope.
+
+```rust,ignore
+editor.highlights("markdown", |ctx| {
+    Ok(if ctx.document().line(0)?.starts_with("# ") {
+        vec![Decoration::highlight(0..1, "keyword")]
+    } else {
+        vec![]
+    })
+});
+```
+
+Use a decoration layer for changes you want to control from a command.
+
 Use theme scopes to highlight ranges, add text between characters or put
 a one-cell marker beside a line. Offsets count characters from zero.
 
