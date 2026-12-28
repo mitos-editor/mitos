@@ -20,6 +20,7 @@ pub(crate) struct Fixture {
     pub config: Arc<ArcSwap<Config>>,
     pub callbacks: mpsc::UnboundedReceiver<EditorCallback>,
     pub dir: tempfile::TempDir,
+    pub trust_dir: tempfile::TempDir,
 }
 
 impl Fixture {
@@ -97,6 +98,8 @@ impl Fixture {
         let (callbacks_tx, callbacks) = callback_channel();
         let mut handlers = Handlers::with_events(&config.load(), callbacks_tx, events);
         setup(&mut handlers, &config.load());
+        // A decision should neither touch the user profile nor change the test repository.
+        let trust_dir = tempfile::tempdir()?;
         let mut editor = Editor::new(
             Rect::new(0, 0, 80, 24),
             Arc::new(theme::Loader::new(loader::theme::Resources::new(vec![]))),
@@ -106,7 +109,7 @@ impl Fixture {
             )?)),
             config.clone(),
             handlers,
-            workspace::trust::WorkspaceTrust::fully_trusted(loader::workspace_trust_dir()),
+            workspace::trust::WorkspaceTrust::fully_trusted(trust_dir.path().to_owned()),
         );
         editor.new_file(Action::VerticalSplit);
         let dir = tempfile::tempdir()?;
@@ -118,6 +121,7 @@ impl Fixture {
             config,
             callbacks,
             dir,
+            trust_dir,
         })
     }
 

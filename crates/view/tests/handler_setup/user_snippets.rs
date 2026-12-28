@@ -161,8 +161,6 @@ async fn disk_fixture() -> anyhow::Result<Fixture> {
     f.editor.set_snippet_resources(loader::snippets::Resources {
         user_file: f.dir.path().join("user-snippets.toml"),
     });
-    f.editor.workspace_trust =
-        workspace::trust::WorkspaceTrust::fully_trusted(f.dir.path().join("trust"));
     Ok(f)
 }
 
@@ -199,10 +197,9 @@ async fn project_definitions_require_trust_and_old_candidates_cannot_cross_trust
         .iter()
         .find(|item| item.filter_text() == "local")
         .unwrap();
-    f.editor.workspace_trust = workspace::trust::WorkspaceTrust::new(
-        workspace::trust::Config::default(),
-        f.dir.path().join("trust"),
-    );
+    f.editor
+        .workspace_trust
+        .set_config(workspace::trust::Config::default());
     assert!(!f.editor.accept_completion(&session, item)?);
     assert!(f.editor.insert_user_snippet(&candidate).is_err());
     assert_eq!(f.editor.snippet_candidates()[0].snippet.body, "global");
@@ -517,10 +514,9 @@ async fn a_workspace_with_only_a_snippet_directory_is_reported_as_restricted() -
         f.dir.path().join(".mitos/snippets/team.toml"),
         "[[snippet]]\nname='team'\nbody='team'",
     )?;
-    f.editor.workspace_trust = workspace::trust::WorkspaceTrust::new(
-        workspace::trust::Config::default(),
-        f.dir.path().join("trust"),
-    );
+    f.editor
+        .workspace_trust
+        .set_config(workspace::trust::Config::default());
     let root = current_ref!(f.editor).1.workspace_root().to_path_buf();
     assert!(f.editor.workspace_trust.workspace_restricted(&root));
     assert!(!f

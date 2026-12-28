@@ -43,11 +43,12 @@ async fn failed_explicit_decisions_return_storage_errors_without_refreshing_conf
     ] {
         let mut f = Fixture::new("")?;
         let workspace = current_ref!(f.editor).1.workspace_root().to_owned();
-        let store = f.dir.path().join("trust-store");
-        f.editor.workspace_trust =
-            workspace::trust::WorkspaceTrust::new(Config::default(), store.clone());
+        f.editor.workspace_trust.set_config(Config::default());
         f.editor.workspace_trust.trust(&workspace)?;
-        let entry = std::fs::read_dir(&store)?.next().unwrap()?.path();
+        let entry = std::fs::read_dir(f.trust_dir.path())?
+            .next()
+            .unwrap()?
+            .path();
         std::fs::remove_file(&entry)?;
         std::fs::create_dir(&entry)?;
         let error = apply_decision(&mut f.editor, &workspace, decision).unwrap_err();
@@ -178,7 +179,7 @@ async fn stale_workspace_prompts_are_rejected_before_delivery_and_resolution() -
                 }),
                 "implicit" => {
                     f.editor.workspace_trust = workspace::trust::WorkspaceTrust::fully_trusted(
-                        loader::workspace_trust_dir(),
+                        f.trust_dir.path().to_owned(),
                     )
                 }
                 _ => unreachable!(),
