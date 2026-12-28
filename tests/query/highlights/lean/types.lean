@@ -9,3 +9,11 @@ example : Lean.Expr := by sorry
 --        ^ @type
 example : Fin («value.Index» 0) := by sorry
 --             ^ @function
+#synth Inhabited (List Nat)
+--^ @keyword.directive
+--     ^ @type
+--                ^ @type
+--                     ^ @type
+assert_exists Nat Nat.succ
+--^ @keyword
+--                ^ @variable

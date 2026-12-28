@@ -1,0 +1,5 @@
+(use (math . m) (data (list (head . first))))
+;     ^ @namespace
+;            ^ @namespace
+;                      ^ @namespace
+;                                   ^ !@namespace

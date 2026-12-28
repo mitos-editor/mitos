@@ -38,7 +38,6 @@
   "case"
   "checker"
   "class"
-  "class"
   "clocking"
   "config"
   "const"
@@ -313,6 +312,18 @@
     (simple_identifier) @type)) ; Parent class
 
 ; Function/task/methods
+(tf_call
+  [
+    (simple_identifier) @function.call
+    (hierarchical_identifier
+      (simple_identifier) @function.call .)
+  ])
+
+(variable_lvalue
+  (tf_call)
+  (select
+    (simple_identifier) @variable.other.member))
+
 (function_body_declaration
   name: (simple_identifier) @function)
 

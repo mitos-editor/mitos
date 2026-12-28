@@ -32,6 +32,16 @@
   .
   (symbol) @namespace)
 
+(use_item_group
+  .
+  (symbol) @namespace)
+
+; Only top-level aliases always refer to modules.
+(use_module
+  (use_alias
+    name: (symbol) @namespace
+    alias: (symbol) @namespace))
+
 ; Val definition
 "val" @keyword
 

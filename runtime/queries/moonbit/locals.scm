@@ -2,12 +2,17 @@
 [
   (structure)
   (function_definition)
+  (enumview_definition)
+  (quantifier_expression)
   (anonymous_lambda_expression)
   (named_lambda_expression)
   (block_expression)
 ] @local.scope
 
 ; Definitions
+(quantifier_expression
+  name: (lowercase_identifier) @local.definition.variable)
+
 (value_definition
   (lowercase_identifier) @local.definition.variable)
 

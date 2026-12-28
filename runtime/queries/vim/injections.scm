@@ -1,44 +1,55 @@
-(lua_statement
-  (script
-    (body) @injection.content
-    (#set! injection.language "lua")))
+; Only script commands take embedded code. Other commands also have arguments.
+(command
+  name: (command_name) @injection.language
+  [
+    (arguments) @injection.content
+    (heredoc
+      (body) @injection.content)
+  ]
+  (#any-of? @injection.language "lua" "ruby" "perl" "python" "tcl"))
 
-(lua_statement
-  (chunk) @injection.content
-  (#set! injection.language "lua"))
-
-(ruby_statement
-  (script
-    (body) @injection.content
-    (#set! injection.language "ruby")))
-
-(ruby_statement
-  (chunk) @injection.content
-  (#set! injection.language "ruby"))
-
-(python_statement
-  (script
-    (body) @injection.content
-    (#set! injection.language "python")))
-
-(python_statement
-  (chunk) @injection.content
+(command
+  name: (command_name) @_name
+  [
+    (arguments) @injection.content
+    (heredoc
+      (body) @injection.content)
+  ]
+  (#any-of? @_name "py" "pyt" "pyth" "pytho" "py3" "python3" "pyx" "pythonx")
   (#set! injection.language "python"))
 
-; If we support perl at some point...
-; (perl_statement (script (body) @perl))
-; (perl_statement (chunk) @perl)
-(autocmd_statement
-  (pattern) @injection.content
-  (#set! injection.language "regex"))
+(command
+  name: (command_name) @_name
+  [
+    (arguments) @injection.content
+    (heredoc
+      (body) @injection.content)
+  ]
+  (#eq? @_name "rub")
+  (#set! injection.language "ruby"))
 
-((set_item
-  option: (option_name) @_option
-  value: (set_value) @injection.content)
-  (#any-of? @_option
-    "includeexpr" "inex" "printexpr" "pexpr" "formatexpr" "fex" "indentexpr" "inde" "foldtext" "fdt"
-    "foldexpr" "fde" "diffexpr" "dex" "patchexpr" "pex" "charconvert" "ccv")
-  (#set! injection.language "vim"))
+(command
+  name: (command_name) @_name
+  [
+    (arguments) @injection.content
+    (heredoc
+      (body) @injection.content)
+  ]
+  (#any-of? @_name "pe" "per")
+  (#set! injection.language "perl"))
 
-((comment) @injection.content
+(command
+  name: (command_name) @_name
+  [
+    (arguments) @injection.content
+    (heredoc
+      (body) @injection.content)
+  ]
+  (#any-of? @_name "mz" "mzs" "mzsc" "mzsch" "mzsche" "mzschem" "mzscheme")
+  (#set! injection.language "scheme"))
+
+([
+  (comment)
+  (line_continuation_comment)
+] @injection.content
   (#set! injection.language "comment"))

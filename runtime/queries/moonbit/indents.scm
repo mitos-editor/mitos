@@ -3,9 +3,10 @@
   (loop_expression)
   (match_expression)
   (struct_expression)
-  (function_definition)
   (struct_definition)
   (enum_definition)
+  (enumview_definition)
+  (attribute_array)
   (trait_definition)
   (impl_definition)
   (apply_expression)
@@ -19,3 +20,7 @@
   "}"
   "]"
 ] @outdent
+
+; The constructors and the view body share one indentation level.
+(enumview_definition
+  (block_expression) @outdent)
