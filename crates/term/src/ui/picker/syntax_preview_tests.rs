@@ -1,4 +1,3 @@
-use crate::compositor::Context;
 use std::time::Duration;
 
 use language::syntax;
@@ -394,18 +393,9 @@ async fn search_preview_highlights_visible_matches_and_refreshes_query_and_case(
         })))?;
     let config = Config::default();
     let updates = tokio::sync::mpsc::unbounded_channel().0;
-    let cx = Context {
-        config: crate::config::Context {
-            current: &config,
-            updates: &updates,
-        },
-        editor: &mut fixture.app.editor,
-        interaction: &mut fixture.app.interaction,
-        jobs: &mut fixture.jobs,
-        scroll: None,
-        image_picker: None,
-        is_cursor_owner: true,
-    };
+    let cx = fixture
+        .app
+        .component_context(&config, &updates, &mut fixture.jobs);
     let area = Rect::new(0, 0, 30, 2);
     let mut search = SearchPreview::default();
     let mut scroll = FileScroll::default();
@@ -462,18 +452,9 @@ async fn preview_rendering_tolerates_locations_beyond_a_shortened_file() -> anyh
         .unwrap();
     let config = Config::default();
     let updates = tokio::sync::mpsc::unbounded_channel().0;
-    let cx = Context {
-        config: crate::config::Context {
-            current: &config,
-            updates: &updates,
-        },
-        editor: &mut fixture.app.editor,
-        interaction: &mut fixture.app.interaction,
-        jobs: &mut fixture.jobs,
-        scroll: None,
-        image_picker: None,
-        is_cursor_owner: true,
-    };
+    let cx = fixture
+        .app
+        .component_context(&config, &updates, &mut fixture.jobs);
     let area = Rect::new(0, 0, 30, 20);
     render_preview_content(
         Preview::Cached(&entry.preview),

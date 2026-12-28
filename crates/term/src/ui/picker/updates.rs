@@ -439,7 +439,6 @@ impl<T: Send + Sync + 'static, D: Send + Sync + 'static> Picker<T, D> {
 mod initial_options_tests {
     use super::*;
     use crate::{
-        compositor::Context,
         keymap::component::PickerAction,
         ui::{
             picker::test::{application, draw, until},
@@ -517,18 +516,7 @@ mod initial_options_tests {
         let config = crate::config::Config::default();
         let updates = tokio::sync::mpsc::unbounded_channel().0;
         let mut jobs = crate::job::Jobs::new();
-        let mut cx = Context {
-            config: crate::config::Context {
-                current: &config,
-                updates: &updates,
-            },
-            editor: &mut app.editor,
-            interaction: &mut app.interaction,
-            jobs: &mut jobs,
-            scroll: None,
-            image_picker: None,
-            is_cursor_owner: true,
-        };
+        let mut cx = app.component_context(&config, &updates, &mut jobs);
         let _ = picker.execute_actions(&[PickerAction::Cancel], &mut cx);
         assert!(old.is_canceled());
         let _ = old_result.send(Ok(vec![1]));

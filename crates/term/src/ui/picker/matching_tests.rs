@@ -192,18 +192,7 @@ async fn decorative_prefixes_do_not_match_and_preserve_unicode_highlights() -> a
     let config = AppConfig::default();
     let updates = tokio::sync::mpsc::unbounded_channel().0;
     let mut jobs = Jobs::new();
-    let mut cx = Context {
-        config: crate::config::Context {
-            current: &config,
-            updates: &updates,
-        },
-        editor: &mut app.editor,
-        interaction: &mut app.interaction,
-        jobs: &mut jobs,
-        scroll: None,
-        image_picker: None,
-        is_cursor_owner: true,
-    };
+    let mut cx = app.component_context(&config, &updates, &mut jobs);
     let area = Rect::new(0, 0, 70, 20);
     let mut surface = Surface::empty(area);
     picker.update_and_render(area, &mut surface, &mut cx);

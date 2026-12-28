@@ -235,18 +235,7 @@ mod tests {
         let config = crate::config::Config::default();
         let updates = tokio::sync::mpsc::unbounded_channel().0;
         let mut jobs = Jobs::new();
-        let mut cx = Context {
-            config: crate::config::Context {
-                current: &config,
-                updates: &updates,
-            },
-            editor: &mut app.editor,
-            interaction: &mut app.interaction,
-            jobs: &mut jobs,
-            scroll: None,
-            image_picker: None,
-            is_cursor_owner: true,
-        };
+        let mut cx = app.component_context(&config, &updates, &mut jobs);
         let area = Rect::new(0, 0, 80, 20);
         let mut surface = Buffer::empty(area);
         preview.update(Some(&selected), area, &mut cx);
