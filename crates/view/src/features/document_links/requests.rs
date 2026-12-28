@@ -5,40 +5,20 @@ use futures_util::stream::FuturesUnordered;
 use language_config::LanguageServerFeature;
 
 use crate::{
-    callbacks::EditorCallbackSender,
-    events::{DocumentDidChange, DocumentFocusLost, SelectionDidChange},
-    features::{
-        debounce::debounce_documents,
-        request::{register_document_refresh, DocumentRequest},
-    },
+    events::{DocumentFocusLost, SelectionDidChange},
+    features::request::{register_document_refresh, register_edit_refresh, DocumentRequest},
     DocumentId, Editor,
 };
 
 use super::DocumentLink;
 
-/// Scheduling handle attached to documents owned by this editor.
-#[derive(Clone)]
-pub struct DocumentLinksHandler {
-    callbacks: EditorCallbackSender,
-    events: tokio::sync::mpsc::Sender<DocumentId>,
-}
-
-impl DocumentLinksHandler {
-    pub fn new(callbacks: EditorCallbackSender) -> Self {
-        let events = debounce_documents(callbacks.clone(), |editor, doc| {
-            request_document_links(editor, doc, None);
-        });
-        Self { callbacks, events }
-    }
-}
-
 /// Request document links for a specific document and cache them for navigation.
-fn request_document_links(
+pub(crate) fn request_document_links(
     editor: &mut Editor,
     doc_id: DocumentId,
     exited_server: Option<lsp_client::LanguageServerId>,
 ) {
-    let callbacks = editor.handlers.document_links.callbacks.clone();
+    let callbacks = editor.handlers.document_refresh.links.clone();
     let Some(doc) = editor.document_mut(doc_id) else {
         return;
     };
@@ -127,14 +107,10 @@ pub(crate) fn register_hooks(events: &event::EventHub, hooks: crate::handlers::D
         }
         Ok(())
     });
-    register_hook!(events => move |event: &mut DocumentDidChange<'_>| {
-        event.doc.document_links.request.cancel();
-        if !event.doc.is_content_readonly() {
-            hooks.with_services(|services| {
-                event::send_blocking(&services.document_links.events, event.doc.id());
-            });
-        }
-
-        Ok(())
-    });
+    register_edit_refresh(
+        events,
+        hooks,
+        |doc| &mut doc.document_links.request,
+        |queues| &queues.links,
+    );
 }

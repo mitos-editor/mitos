@@ -4,8 +4,7 @@ mod navigation;
 mod requests;
 mod state;
 
-pub(crate) use requests::register_hooks;
-pub use requests::DocumentLinksHandler;
+pub(crate) use requests::{register_hooks, request_document_links};
 pub use state::DocumentLink;
 pub(crate) use state::DocumentLinks;
 

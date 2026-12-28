@@ -12,8 +12,7 @@ use view::{
     current, current_ref,
     editor::Action,
     features::{
-        code_lenses::DocumentCodeLensesHandler, document_colors::DocumentColorsHandler,
-        document_highlight::DocumentHighlightHandler, document_links::DocumentLinksHandler,
+        code_lenses::DocumentCodeLensesHandler, document_highlight::DocumentHighlightHandler,
         document_symbols::DocumentSymbolsHandler,
     },
 };
@@ -119,11 +118,11 @@ impl Fixture {
                 if let Some(sender) = hover.clone() {
                     handlers.hover = view::features::hover::HoverHandler::new(sender);
                 }
-                handlers.document_colors = DocumentColorsHandler::new(sender(Feature::Colors, &tx));
+                handlers.document_refresh.colors = sender(Feature::Colors, &tx);
                 handlers.code_lenses = DocumentCodeLensesHandler::new(sender(Feature::Lenses, &tx));
                 handlers.document_highlight =
                     DocumentHighlightHandler::new(sender(Feature::Highlights, &tx));
-                handlers.document_links = DocumentLinksHandler::new(sender(Feature::Links, &tx));
+                handlers.document_refresh.links = sender(Feature::Links, &tx);
                 handlers.document_symbols =
                     DocumentSymbolsHandler::new(sender(Feature::Symbols, &tx));
             })

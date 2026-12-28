@@ -6,13 +6,14 @@ use lsp_client::LanguageServerId;
 use crate::{
     callbacks::EditorCallbackSender,
     events::{
-        DocumentDidOpen, DocumentLanguageDidChange, LanguageServerExited, LanguageServerInitialized,
+        DocumentDidChange, DocumentDidOpen, DocumentLanguageDidChange, LanguageServerExited,
+        LanguageServerInitialized,
     },
+    handlers::{DocumentHooks, RefreshQueues},
     Document, DocumentId, Editor, View, ViewId,
 };
 
 /// Refresh document caches when the set of language servers can change.
-/// Edit debouncing and any navigation work belong to the individual feature.
 pub(crate) fn register_document_refresh(
     events: &event::EventHub,
     request: fn(&mut Editor, DocumentId, Option<LanguageServerId>),
@@ -43,6 +44,24 @@ pub(crate) fn register_document_refresh(
         }
         // The exiting server is still in the registry while its hooks run.
         refresh_all(event.editor, Some(event.server_id));
+        Ok(())
+    });
+}
+
+/// Cancel stale responses immediately. Each feature debounces further edits separately.
+pub(crate) fn register_edit_refresh(
+    events: &event::EventHub,
+    hooks: DocumentHooks,
+    request: fn(&mut Document) -> &mut event::TaskController,
+    queue: fn(&RefreshQueues) -> &tokio::sync::mpsc::Sender<DocumentId>,
+) {
+    event::register_hook!(events => move |event: &mut DocumentDidChange<'_>| {
+        request(event.doc).cancel();
+        if !event.doc.is_content_readonly() {
+            hooks.with_services(|services| {
+                event::send_blocking(queue(&services.document_refresh), event.doc.id());
+            });
+        }
         Ok(())
     });
 }

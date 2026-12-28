@@ -1,46 +1,24 @@
 //! Shared coordination for LSP document colors results.
 
-use event::register_hook;
 use futures_util::stream::FuturesUnordered;
 use language_config::LanguageServerFeature;
 use lsp_client::lsp;
 use text_layout::text_annotations::InlineAnnotation;
 
 use crate::{
-    callbacks::EditorCallbackSender,
-    events::DocumentDidChange,
-    features::{
-        debounce::debounce_documents,
-        request::{register_document_refresh, DocumentRequest},
-    },
+    features::request::{register_document_refresh, register_edit_refresh, DocumentRequest},
     DocumentId, Editor,
 };
 use theme::Theme;
 
 use super::DocumentColorSwatches;
 
-/// Scheduling handle attached to documents owned by this editor.
-#[derive(Clone)]
-pub struct DocumentColorsHandler {
-    callbacks: EditorCallbackSender,
-    events: tokio::sync::mpsc::Sender<DocumentId>,
-}
-
-impl DocumentColorsHandler {
-    pub fn new(callbacks: EditorCallbackSender) -> Self {
-        let events = debounce_documents(callbacks.clone(), |editor, doc| {
-            request_document_colors(editor, doc, None);
-        });
-        Self { callbacks, events }
-    }
-}
-
-fn request_document_colors(
+pub(crate) fn request_document_colors(
     editor: &mut Editor,
     doc_id: DocumentId,
     exited_server: Option<lsp_client::LanguageServerId>,
 ) {
-    let callbacks = editor.handlers.document_colors.callbacks.clone();
+    let callbacks = editor.handlers.document_refresh.colors.clone();
     if !editor.config().lsp.color_swatches.enable {
         return;
     }
@@ -138,15 +116,10 @@ pub(crate) fn register_hooks(events: &event::EventHub, hooks: crate::handlers::D
     register_document_refresh(events, request_document_colors, |doc| {
         doc.document_colors.clear_cache();
     });
-    register_hook!(events => move |event: &mut DocumentDidChange<'_>| {
-        // Cancel the ongoing request, if present.
-        event.doc.document_colors.request.cancel();
-        if !event.doc.is_content_readonly() {
-            hooks.with_services(|services| {
-                event::send_blocking(&services.document_colors.events, event.doc.id());
-            });
-        }
-
-        Ok(())
-    });
+    register_edit_refresh(
+        events,
+        hooks,
+        |doc| &mut doc.document_colors.request,
+        |queues| &queues.colors,
+    );
 }
