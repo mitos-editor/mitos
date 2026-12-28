@@ -12,16 +12,9 @@ pub(crate) struct Languages {
 }
 
 impl Languages {
-    pub fn clear(&mut self) {
-        self.pending.clear();
-        self.providers.clear();
-    }
-
-    pub fn remove(&mut self, id: &str) {
-        self.pending
-            .retain(|name, _| !plugins::belongs_to_package(name, id));
-        self.providers
-            .retain(|name, _| !plugins::belongs_to_package(name, id));
+    pub fn clear(&mut self, package: Option<&str>) {
+        super::clear_registrations(&mut self.pending, package);
+        super::clear_registrations(&mut self.providers, package);
     }
 }
 
@@ -180,10 +173,7 @@ impl Editor {
         let Some(doc) = self.document_mut(id) else {
             return;
         };
-        match package {
-            Some(id) => doc.plugin_features.remove(id),
-            None => doc.plugin_features.clear(),
-        }
+        doc.plugin_features.clear(package);
         let doc = self.document(id).unwrap();
         let version = doc.version();
         let requests = self.language_requests(
