@@ -538,6 +538,22 @@ pub struct TypableCommand {
     pub args: CommandArgs,
 }
 
+impl TypableCommand {
+    const fn simple(
+        name: &'static str,
+        doc: &'static str,
+        run: fn(&mut compositor::Context, Args) -> anyhow::Result<()>,
+    ) -> Self {
+        Self {
+            name,
+            aliases: &[],
+            doc,
+            action: CommandAction::Committed(run),
+            args: CommandArgs::new(&[], &[]),
+        }
+    }
+}
+
 /// Ordinary commands run only on submission; previews receive prompt lifecycle events.
 #[derive(Clone, Copy)]
 pub enum CommandAction {
@@ -681,20 +697,24 @@ pub(super) const WRITE_NO_CODE_ACTIONS_FLAG: Flag = Flag {
     ..Flag::DEFAULT
 };
 
+const WRITE_FLAGS: &[Flag] = &[WRITE_NO_FORMAT_FLAG, WRITE_NO_CODE_ACTIONS_FLAG];
+const WRITE_ARGS: CommandArgs = CommandArgs::new(&[], &[completers::filename]).flags(WRITE_FLAGS);
+const WRITE_ALL_ARGS: CommandArgs = CommandArgs::new(&[], &[]).flags(WRITE_FLAGS);
+
 pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
     TypableCommand {
         name: "exit",
         aliases: &["x", "xit"],
         doc: "Write changes to disk if the buffer is modified and then quit. Accepts an optional path (`:exit some/path.txt`).",
         action: CommandAction::Committed(super::application::typed::exit::<false>),
-        args: CommandArgs::new(&[], &[completers::filename]).flags(&[WRITE_NO_FORMAT_FLAG, WRITE_NO_CODE_ACTIONS_FLAG]),
+        args: WRITE_ARGS,
     },
     TypableCommand {
         name: "exit!",
         aliases: &["x!", "xit!"],
         doc: "Force write changes to disk, creating necessary subdirectories, if the buffer is modified and then quit. Accepts an optional path (`:exit! some/path.txt`).",
         action: CommandAction::Committed(super::application::typed::exit::<true>),
-        args: CommandArgs::new(&[], &[completers::filename]).flags(&[WRITE_NO_FORMAT_FLAG, WRITE_NO_CODE_ACTIONS_FLAG]),
+        args: WRITE_ARGS,
     },
     TypableCommand {
         name: "quit",
@@ -724,13 +744,11 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         action: CommandAction::CommittedWithCallback(super::files::typed::recent_files),
         args: CommandArgs::new(&[], &[]),
     },
-    TypableCommand {
-        name: "recover",
-        aliases: &[],
-        doc: "Review and recover unsaved file edits from a previous editor run.",
-        action: CommandAction::Committed(crate::application::recover),
-        args: CommandArgs::new(&[], &[]),
-    },
+    TypableCommand::simple(
+        "recover",
+        "Review and recover unsaved file edits from a previous editor run.",
+        crate::application::recover,
+    ),
     TypableCommand {
         name: "recover-policy",
         aliases: &[],
@@ -794,61 +812,53 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         action: CommandAction::Committed(super::buffers::typed::buffer_previous),
         args: CommandArgs::new(&[], &[]),
     },
-    TypableCommand {
-        name: "buffer-move-previous",
-        aliases: &[],
-        doc: "Move current buffer one position earlier in the buffer list.",
-        action: CommandAction::Committed(super::buffers::typed::buffer_move_previous),
-        args: CommandArgs::new(&[], &[]),
-    },
-    TypableCommand {
-        name: "buffer-move-next",
-        aliases: &[],
-        doc: "Move current buffer one position later in the buffer list.",
-        action: CommandAction::Committed(super::buffers::typed::buffer_move_next),
-        args: CommandArgs::new(&[], &[]),
-    },
-    TypableCommand {
-        name: "buffer-move-start",
-        aliases: &[],
-        doc: "Move current buffer to the start of the buffer list.",
-        action: CommandAction::Committed(super::buffers::typed::buffer_move_start),
-        args: CommandArgs::new(&[], &[]),
-    },
-    TypableCommand {
-        name: "buffer-move-end",
-        aliases: &[],
-        doc: "Move current buffer to the end of the buffer list.",
-        action: CommandAction::Committed(super::buffers::typed::buffer_move_end),
-        args: CommandArgs::new(&[], &[]),
-    },
+    TypableCommand::simple(
+        "buffer-move-previous",
+        "Move current buffer one position earlier in the buffer list.",
+        super::buffers::typed::buffer_move_previous,
+    ),
+    TypableCommand::simple(
+        "buffer-move-next",
+        "Move current buffer one position later in the buffer list.",
+        super::buffers::typed::buffer_move_next,
+    ),
+    TypableCommand::simple(
+        "buffer-move-start",
+        "Move current buffer to the start of the buffer list.",
+        super::buffers::typed::buffer_move_start,
+    ),
+    TypableCommand::simple(
+        "buffer-move-end",
+        "Move current buffer to the end of the buffer list.",
+        super::buffers::typed::buffer_move_end,
+    ),
     TypableCommand {
         name: "write",
         aliases: &["w"],
         doc: "Write changes to disk. Accepts an optional path (`:write some/path.txt`).",
         action: CommandAction::Committed(super::files::typed::write::<false>),
-        args: CommandArgs::new(&[], &[completers::filename]).flags(&[WRITE_NO_FORMAT_FLAG, WRITE_NO_CODE_ACTIONS_FLAG]),
+        args: WRITE_ARGS,
     },
     TypableCommand {
         name: "write!",
         aliases: &["w!"],
         doc: "Force write changes to disk creating necessary subdirectories. Accepts an optional path (`:write! some/path.txt`).",
         action: CommandAction::Committed(super::files::typed::write::<true>),
-        args: CommandArgs::new(&[], &[completers::filename]).flags(&[WRITE_NO_FORMAT_FLAG,WRITE_NO_CODE_ACTIONS_FLAG]),
+        args: WRITE_ARGS,
     },
     TypableCommand {
         name: "write-buffer-close",
         aliases: &["wbc"],
         doc: "Write changes to disk and closes the buffer. Accepts an optional path (`:write-buffer-close some/path.txt`).",
         action: CommandAction::Committed(super::files::typed::write_buffer_close::<false>),
-        args: CommandArgs::new(&[], &[completers::filename]).flags(&[WRITE_NO_FORMAT_FLAG,WRITE_NO_CODE_ACTIONS_FLAG]),
+        args: WRITE_ARGS,
     },
     TypableCommand {
         name: "write-buffer-close!",
         aliases: &["wbc!"],
         doc: "Force write changes to disk creating necessary subdirectories and closes the buffer. Accepts an optional path (`:write-buffer-close! some/path.txt`).",
         action: CommandAction::Committed(super::files::typed::write_buffer_close::<true>),
-        args: CommandArgs::new(&[], &[completers::filename]).flags(&[WRITE_NO_FORMAT_FLAG,WRITE_NO_CODE_ACTIONS_FLAG]),
+        args: WRITE_ARGS,
     },
     TypableCommand {
         name: "new",
@@ -900,42 +910,42 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         aliases: &["wq"],
         doc: "Write changes to disk and close the current view. Accepts an optional path (`:wq some/path.txt`).",
         action: CommandAction::Committed(super::application::typed::write_quit),
-        args: CommandArgs::new(&[], &[completers::filename]).flags(&[WRITE_NO_FORMAT_FLAG, WRITE_NO_CODE_ACTIONS_FLAG]),
+        args: WRITE_ARGS,
     },
     TypableCommand {
         name: "write-quit!",
         aliases: &["wq!"],
         doc: "Write changes to disk and close the current view forcefully. Accepts an optional path (`:wq! some/path.txt`).",
         action: CommandAction::Committed(super::application::typed::force_write_quit),
-        args: CommandArgs::new(&[], &[completers::filename]).flags(&[WRITE_NO_FORMAT_FLAG, WRITE_NO_CODE_ACTIONS_FLAG]),
+        args: WRITE_ARGS,
     },
     TypableCommand {
         name: "write-all",
         aliases: &["wa"],
         doc: "Write changes from all buffers to disk.",
         action: CommandAction::Committed(super::files::typed::write_all::<false>),
-        args: CommandArgs::new(&[], &[]).flags(&[WRITE_NO_FORMAT_FLAG, WRITE_NO_CODE_ACTIONS_FLAG]),
+        args: WRITE_ALL_ARGS,
     },
     TypableCommand {
         name: "write-all!",
         aliases: &["wa!"],
         doc: "Forcefully write changes from all buffers to disk creating necessary subdirectories.",
         action: CommandAction::Committed(super::files::typed::write_all::<true>),
-        args: CommandArgs::new(&[], &[]).flags(&[WRITE_NO_FORMAT_FLAG, WRITE_NO_CODE_ACTIONS_FLAG]),
+        args: WRITE_ALL_ARGS,
     },
     TypableCommand {
         name: "write-quit-all",
         aliases: &["wqa", "xa"],
         doc: "Write changes from all buffers to disk and close all views.",
         action: CommandAction::Committed(super::application::typed::write_all_quit::<false>),
-        args: CommandArgs::new(&[], &[]).flags(&[WRITE_NO_FORMAT_FLAG, WRITE_NO_CODE_ACTIONS_FLAG]),
+        args: WRITE_ALL_ARGS,
     },
     TypableCommand {
         name: "write-quit-all!",
         aliases: &["wqa!", "xa!"],
         doc: "Forcefully write changes from all buffers to disk, creating necessary subdirectories, and close all views after successful saves.",
         action: CommandAction::Committed(super::application::typed::write_all_quit::<true>),
-        args: CommandArgs::new(&[], &[]).flags(&[WRITE_NO_FORMAT_FLAG, WRITE_NO_CODE_ACTIONS_FLAG]),
+        args: WRITE_ALL_ARGS,
     },
     TypableCommand {
         name: "quit-all",
@@ -979,13 +989,11 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         action: CommandAction::Committed(super::registers::typed::yank_joined),
         args: CommandArgs::new(&[], &[completers::none]),
     },
-    TypableCommand {
-        name: "clipboard-yank",
-        aliases: &[],
-        doc: "Yank main selection into system clipboard.",
-        action: CommandAction::Committed(super::registers::typed::yank_main_selection_to_clipboard),
-        args: CommandArgs::new(&[], &[]),
-    },
+    TypableCommand::simple(
+        "clipboard-yank",
+        "Yank main selection into system clipboard.",
+        super::registers::typed::yank_main_selection_to_clipboard,
+    ),
     TypableCommand {
         name: "clipboard-yank-join",
         aliases: &[],
@@ -993,13 +1001,11 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         action: CommandAction::Committed(super::registers::typed::yank_joined_to_clipboard),
         args: CommandArgs::new(&[], &[completers::none]),
     },
-    TypableCommand {
-        name: "primary-clipboard-yank",
-        aliases: &[],
-        doc: "Yank main selection into system primary clipboard.",
-        action: CommandAction::Committed(super::registers::typed::yank_main_selection_to_primary_clipboard),
-        args: CommandArgs::new(&[], &[]),
-    },
+    TypableCommand::simple(
+        "primary-clipboard-yank",
+        "Yank main selection into system primary clipboard.",
+        super::registers::typed::yank_main_selection_to_primary_clipboard,
+    ),
     TypableCommand {
         name: "primary-clipboard-yank-join",
         aliases: &[],
@@ -1007,55 +1013,41 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         action: CommandAction::Committed(super::registers::typed::yank_joined_to_primary_clipboard),
         args: CommandArgs::new(&[], &[completers::none]),
     },
-    TypableCommand {
-        name: "clipboard-paste-after",
-        aliases: &[],
-        doc: "Paste system clipboard after selections.",
-        action: CommandAction::Committed(super::registers::typed::paste_clipboard_after),
-        args: CommandArgs::new(&[], &[]),
-    },
-    TypableCommand {
-        name: "clipboard-paste-before",
-        aliases: &[],
-        doc: "Paste system clipboard before selections.",
-        action: CommandAction::Committed(super::registers::typed::paste_clipboard_before),
-        args: CommandArgs::new(&[], &[]),
-    },
-    TypableCommand {
-        name: "clipboard-paste-replace",
-        aliases: &[],
-        doc: "Replace selections with content of system clipboard.",
-        action: CommandAction::Committed(super::registers::typed::replace_selections_with_clipboard),
-        args: CommandArgs::new(&[], &[]),
-    },
-    TypableCommand {
-        name: "primary-clipboard-paste-after",
-        aliases: &[],
-        doc: "Paste primary clipboard after selections.",
-        action: CommandAction::Committed(super::registers::typed::paste_primary_clipboard_after),
-        args: CommandArgs::new(&[], &[]),
-    },
-    TypableCommand {
-        name: "primary-clipboard-paste-before",
-        aliases: &[],
-        doc: "Paste primary clipboard before selections.",
-        action: CommandAction::Committed(super::registers::typed::paste_primary_clipboard_before),
-        args: CommandArgs::new(&[], &[]),
-    },
-    TypableCommand {
-        name: "primary-clipboard-paste-replace",
-        aliases: &[],
-        doc: "Replace selections with content of system primary clipboard.",
-        action: CommandAction::Committed(super::registers::typed::replace_selections_with_primary_clipboard),
-        args: CommandArgs::new(&[], &[]),
-    },
-    TypableCommand {
-        name: "show-clipboard-provider",
-        aliases: &[],
-        doc: "Show clipboard provider name in status bar.",
-        action: CommandAction::Committed(super::registers::typed::show_clipboard_provider),
-        args: CommandArgs::new(&[], &[]),
-    },
+    TypableCommand::simple(
+        "clipboard-paste-after",
+        "Paste system clipboard after selections.",
+        super::registers::typed::paste_clipboard_after,
+    ),
+    TypableCommand::simple(
+        "clipboard-paste-before",
+        "Paste system clipboard before selections.",
+        super::registers::typed::paste_clipboard_before,
+    ),
+    TypableCommand::simple(
+        "clipboard-paste-replace",
+        "Replace selections with content of system clipboard.",
+        super::registers::typed::replace_selections_with_clipboard,
+    ),
+    TypableCommand::simple(
+        "primary-clipboard-paste-after",
+        "Paste primary clipboard after selections.",
+        super::registers::typed::paste_primary_clipboard_after,
+    ),
+    TypableCommand::simple(
+        "primary-clipboard-paste-before",
+        "Paste primary clipboard before selections.",
+        super::registers::typed::paste_primary_clipboard_before,
+    ),
+    TypableCommand::simple(
+        "primary-clipboard-paste-replace",
+        "Replace selections with content of system primary clipboard.",
+        super::registers::typed::replace_selections_with_primary_clipboard,
+    ),
+    TypableCommand::simple(
+        "show-clipboard-provider",
+        "Show clipboard provider name in status bar.",
+        super::registers::typed::show_clipboard_provider,
+    ),
     TypableCommand {
         name: "change-current-working-directory",
         aliases: &["cd"],
@@ -1063,13 +1055,11 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         action: CommandAction::Committed(super::workspace::change_current_directory),
         args: CommandArgs::new(&[completers::directory], &[]),
     },
-    TypableCommand {
-        name: "show-directory-stack",
-        aliases: &[],
-        doc: "Show the directory stack as a space-delimited string.",
-        action: CommandAction::Committed(super::workspace::show_directory_stack),
-        args: CommandArgs::new(&[], &[]),
-    },
+    TypableCommand::simple(
+        "show-directory-stack",
+        "Show the directory stack as a space-delimited string.",
+        super::workspace::show_directory_stack,
+    ),
     TypableCommand {
         name: "push-directory",
         aliases: &["pushd"],
@@ -1168,27 +1158,21 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         action: CommandAction::Committed(super::lsp::typed::lsp_stop),
         args: CommandArgs::new(&[], &[]).rest(completers::active_language_servers),
     },
-    TypableCommand {
-        name: "tree-sitter-scopes",
-        aliases: &[],
-        doc: "Display tree sitter scopes, primarily for theming and development.",
-        action: CommandAction::Committed(super::syntax::typed::tree_sitter_scopes),
-        args: CommandArgs::new(&[], &[]),
-    },
-    TypableCommand {
-        name: "highlight-inspect",
-        aliases: &[],
-        doc: "Inspect syntax captures, semantic classification, matching theme selectors and styles under the cursor.",
-        action: CommandAction::Committed(super::syntax::typed::highlight_inspect),
-        args: CommandArgs::new(&[], &[]),
-    },
-    TypableCommand {
-        name: "tree-sitter-layers",
-        aliases: &[],
-        doc: "Display language names of tree-sitter injection layers under the cursor.",
-        action: CommandAction::Committed(super::syntax::typed::tree_sitter_layers),
-        args: CommandArgs::new(&[], &[]),
-    },
+    TypableCommand::simple(
+        "tree-sitter-scopes",
+        "Display tree sitter scopes, primarily for theming and development.",
+        super::syntax::typed::tree_sitter_scopes,
+    ),
+    TypableCommand::simple(
+        "highlight-inspect",
+        "Inspect syntax captures, semantic classification, matching theme selectors and styles under the cursor.",
+        super::syntax::typed::highlight_inspect,
+    ),
+    TypableCommand::simple(
+        "tree-sitter-layers",
+        "Display language names of tree-sitter injection layers under the cursor.",
+        super::syntax::typed::tree_sitter_layers,
+    ),
     TypableCommand {
         name: "debug-start",
         aliases: &["dbg"],
@@ -1245,13 +1229,11 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         action: CommandAction::Deferred(super::windows::typed::split_left),
         args: CommandArgs::new(&[], &[]).rest(completers::filename),
     },
-    TypableCommand {
-        name: "split-left-new",
-        aliases: &[],
-        doc: "Open a scratch buffer to the left.",
-        action: CommandAction::Committed(super::windows::typed::split_left_new),
-        args: CommandArgs::new(&[], &[]),
-    },
+    TypableCommand::simple(
+        "split-left-new",
+        "Open a scratch buffer to the left.",
+        super::windows::typed::split_left_new,
+    ),
     TypableCommand {
         name: "split-up",
         aliases: &[],
@@ -1259,20 +1241,16 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         action: CommandAction::Deferred(super::windows::typed::split_up),
         args: CommandArgs::new(&[], &[]).rest(completers::filename),
     },
-    TypableCommand {
-        name: "split-up-new",
-        aliases: &[],
-        doc: "Open a scratch buffer above.",
-        action: CommandAction::Committed(super::windows::typed::split_up_new),
-        args: CommandArgs::new(&[], &[]),
-    },
-    TypableCommand {
-        name: "tutor",
-        aliases: &[],
-        doc: "Open the tutorial.",
-        action: CommandAction::Committed(super::files::typed::tutor),
-        args: CommandArgs::new(&[], &[]),
-    },
+    TypableCommand::simple(
+        "split-up-new",
+        "Open a scratch buffer above.",
+        super::windows::typed::split_up_new,
+    ),
+    TypableCommand::simple(
+        "tutor",
+        "Open the tutorial.",
+        super::files::typed::tutor,
+    ),
     TypableCommand {
         name: "goto",
         aliases: &["g"],
@@ -1316,13 +1294,11 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         action: CommandAction::Committed(super::config::get_option),
         args: CommandArgs::new(&[completers::setting], &[]),
     },
-    TypableCommand {
-        name: "clear-search-highlights",
-        aliases: &[],
-        doc: "Clear search highlights in the focused split.",
-        action: CommandAction::Committed(super::search::clear_search_highlights),
-        args: CommandArgs::new(&[], &[]),
-    },
+    TypableCommand::simple(
+        "clear-search-highlights",
+        "Clear search highlights in the focused split.",
+        super::search::clear_search_highlights,
+    ),
     TypableCommand {
         name: "sort",
         aliases: &[],
@@ -1391,10 +1367,11 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         name: "snippet-insert", aliases: &[], doc: "Insert a named user-defined snippet at the selections.",
         action: CommandAction::Committed(super::snippets::typed::insert), args: CommandArgs::new(&[completers::none], &[]),
     },
-    TypableCommand {
-        name: "snippet-reload", aliases: &[], doc: "Reload global and trusted workspace snippet definitions.",
-        action: CommandAction::Committed(super::snippets::typed::reload), args: CommandArgs::new(&[], &[]),
-    },
+    TypableCommand::simple(
+        "snippet-reload",
+        "Reload global and trusted workspace snippet definitions.",
+        super::snippets::typed::reload,
+    ),
     TypableCommand {
         name: "snippet-open", aliases: &[], doc: "Open the user snippet configuration or a named .toml file in snippets/.",
         action: CommandAction::Committed(super::snippets::typed::open), args: CommandArgs::new(&[], &[completers::none]),
@@ -1403,13 +1380,11 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         name: "snippet-open-workspace", aliases: &[], doc: "Open the workspace snippet configuration or a named .toml file in .mitos/snippets/.",
         action: CommandAction::Committed(super::snippets::typed::open_workspace), args: CommandArgs::new(&[], &[completers::none]),
     },
-    TypableCommand {
-        name: "plugins",
-        aliases: &[],
-        doc: "Browse installed plugins, inspect commands and loading errors, or reload a plugin.",
-        action: CommandAction::Committed(super::plugins::browse),
-        args: CommandArgs::new(&[], &[]),
-    },
+    TypableCommand::simple(
+        "plugins",
+        "Browse installed plugins, inspect commands and loading errors, or reload a plugin.",
+        super::plugins::browse,
+    ),
     TypableCommand {
         name: "plugin-reload",
         aliases: &[],
@@ -1424,48 +1399,36 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         action: CommandAction::Committed(super::plugins::develop),
         args: CommandArgs::new(&[completers::directory], &[completers::none]),
     },
-    TypableCommand {
-        name: "config-reload",
-        aliases: &[],
-        doc: "Refresh user config.",
-        action: CommandAction::Committed(super::config::refresh_config),
-        args: CommandArgs::new(&[], &[]),
-    },
-    TypableCommand {
-        name: "config-open",
-        aliases: &[],
-        doc: "Open the user config.toml file.",
-        action: CommandAction::Committed(super::config::open_config),
-        args: CommandArgs::new(&[], &[]),
-    },
-    TypableCommand {
-        name: "config-migrate",
-        aliases: &[],
-        doc: "Migrate legacy user settings after confirmation, creating a backup.",
-        action: CommandAction::Committed(super::config::migrate_config),
-        args: CommandArgs::new(&[], &[]),
-    },
-    TypableCommand {
-        name: "config-migrate-workspace",
-        aliases: &[],
-        doc: "Migrate legacy trusted workspace settings after confirmation, creating a backup.",
-        action: CommandAction::Committed(super::config::migrate_workspace_config),
-        args: CommandArgs::new(&[], &[]),
-    },
-    TypableCommand {
-        name: "config-open-workspace",
-        aliases: &[],
-        doc: "Open the workspace config.toml file.",
-        action: CommandAction::Committed(super::config::open_workspace_config),
-        args: CommandArgs::new(&[], &[]),
-    },
-    TypableCommand {
-        name: "log-open",
-        aliases: &[],
-        doc: "Open the mitos log file.",
-        action: CommandAction::Committed(super::application::typed::open_log),
-        args: CommandArgs::new(&[], &[]),
-    },
+    TypableCommand::simple(
+        "config-reload",
+        "Refresh user config.",
+        super::config::refresh_config,
+    ),
+    TypableCommand::simple(
+        "config-open",
+        "Open the user config.toml file.",
+        super::config::open_config,
+    ),
+    TypableCommand::simple(
+        "config-migrate",
+        "Migrate legacy user settings after confirmation, creating a backup.",
+        super::config::migrate_config,
+    ),
+    TypableCommand::simple(
+        "config-migrate-workspace",
+        "Migrate legacy trusted workspace settings after confirmation, creating a backup.",
+        super::config::migrate_workspace_config,
+    ),
+    TypableCommand::simple(
+        "config-open-workspace",
+        "Open the workspace config.toml file.",
+        super::config::open_workspace_config,
+    ),
+    TypableCommand::simple(
+        "log-open",
+        "Open the mitos log file.",
+        super::application::typed::open_log,
+    ),
     TypableCommand {
         name: "insert-output",
         aliases: &[],
@@ -1522,20 +1485,16 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         action: CommandAction::Committed(super::conflicts::source),
         args: CommandArgs::new(&[completers::none], &[]),
     },
-    TypableCommand {
-        name: "vcs-blame",
-        aliases: &[],
-        doc: "Show commit details for the current line, with actions to copy the commit ID or message.",
-        action: CommandAction::Committed(super::vcs::typed::blame),
-        args: CommandArgs::new(&[], &[]),
-    },
-    TypableCommand {
-        name: "vcs-branches",
-        aliases: &[],
-        doc: "Browse local branches. Press Enter to switch to the selected branch.",
-        action: CommandAction::Committed(super::vcs::typed::branches),
-        args: CommandArgs::new(&[], &[]),
-    },
+    TypableCommand::simple(
+        "vcs-blame",
+        "Show commit details for the current line, with actions to copy the commit ID or message.",
+        super::vcs::typed::blame,
+    ),
+    TypableCommand::simple(
+        "vcs-branches",
+        "Browse local branches. Press Enter to switch to the selected branch.",
+        super::vcs::typed::branches,
+    ),
     TypableCommand {
         name: "vcs-branch-create",
         aliases: &[],
@@ -1550,13 +1509,11 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         action: CommandAction::Committed(super::vcs::typed::branch_switch),
         args: CommandArgs::new(&[completers::none], &[]),
     },
-    TypableCommand {
-        name: "vcs-worktrees",
-        aliases: &[],
-        doc: "Browse worktrees. Enter opens the selected worktree's file picker.",
-        action: CommandAction::Committed(super::vcs::typed::worktrees),
-        args: CommandArgs::new(&[], &[]),
-    },
+    TypableCommand::simple(
+        "vcs-worktrees",
+        "Browse worktrees. Enter opens the selected worktree's file picker.",
+        super::vcs::typed::worktrees,
+    ),
     TypableCommand {
         name: "vcs-worktree-create",
         aliases: &[],
@@ -1599,13 +1556,11 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         action: CommandAction::Committed(super::vcs::typed::push),
         args: CommandArgs::new(&[], &[completers::none]),
     },
-    TypableCommand {
-        name: "vcs-show-change",
-        aliases: &[],
-        doc: "Inspect the current change against HEAD, including deleted lines and unsaved edits.",
-        action: CommandAction::Committed(super::vcs::typed::show_change),
-        args: CommandArgs::new(&[], &[]),
-    },
+    TypableCommand::simple(
+        "vcs-show-change",
+        "Inspect the current change against HEAD, including deleted lines and unsaved edits.",
+        super::vcs::typed::show_change,
+    ),
     TypableCommand {
         name: "vcs-diff",
         aliases: &[],
@@ -1613,76 +1568,56 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         action: CommandAction::Committed(super::vcs::typed::diff),
         args: CommandArgs::new(&[], &[completers::diff_comparison]),
     },
-    TypableCommand {
-        name: "vcs-history",
-        aliases: &[],
-        doc: "Browse repository commits and their files.",
-        action: CommandAction::Committed(super::vcs::typed::git_history),
-        args: CommandArgs::new(&[], &[]),
-    },
-    TypableCommand {
-        name: "vcs-file-history",
-        aliases: &[],
-        doc: "Browse commits that changed the current file.",
-        action: CommandAction::Committed(super::vcs::typed::file_history),
-        args: CommandArgs::new(&[], &[]),
-    },
-    TypableCommand {
-        name: "vcs-diff-refresh",
-        aliases: &[],
-        doc: "Reload the current diff. Reviews of past commits keep the versions originally chosen.",
-        action: CommandAction::Committed(super::vcs::typed::diff_refresh),
-        args: CommandArgs::new(&[], &[]),
-    },
-    TypableCommand {
-        name: "vcs-diff-open-source",
-        aliases: &[],
-        doc: "Open the source at the selected diff line.",
-        action: CommandAction::Committed(super::vcs::typed::diff_open_source),
-        args: CommandArgs::new(&[], &[]),
-    },
-    TypableCommand {
-        name: "vcs-diff-open-file",
-        aliases: &[],
-        doc: "Open the current file from a diff review.",
-        action: CommandAction::Committed(super::vcs::typed::diff_open_file),
-        args: CommandArgs::new(&[], &[]),
-    },
-    TypableCommand {
-        name: "vcs-restore-change",
-        aliases: &[],
-        doc: "Restore selected hunks from HEAD in the buffer. Use u to undo; saved files and staged changes stay unchanged.",
-        action: CommandAction::Committed(super::vcs::typed::restore_change),
-        args: CommandArgs::new(&[], &[]),
-    },
-    TypableCommand {
-        name: "vcs-changes",
-        aliases: &[],
-        doc: "Browse changed files in the workspace.",
-        action: CommandAction::Committed(super::vcs::typed::changed_files),
-        args: CommandArgs::new(&[], &[]),
-    },
-    TypableCommand {
-        name: "vcs-repository-changes",
-        aliases: &[],
-        doc: "Browse changed files throughout the current repository.",
-        action: CommandAction::Committed(super::vcs::typed::repository_changes),
-        args: CommandArgs::new(&[], &[]),
-    },
-    TypableCommand {
-        name: "vcs-stashes",
-        aliases: &[],
-        doc: "Browse Git stashes in the current repository.",
-        action: CommandAction::Committed(super::vcs::typed::stashes),
-        args: CommandArgs::new(&[], &[]),
-    },
-    TypableCommand {
-        name: "vcs-toggle-inline-blame",
-        aliases: &[],
-        doc: "Show or hide inline Git blame.",
-        action: CommandAction::Committed(super::vcs::typed::toggle_blame),
-        args: CommandArgs::new(&[], &[]),
-    },
+    TypableCommand::simple(
+        "vcs-history",
+        "Browse repository commits and their files.",
+        super::vcs::typed::git_history,
+    ),
+    TypableCommand::simple(
+        "vcs-file-history",
+        "Browse commits that changed the current file.",
+        super::vcs::typed::file_history,
+    ),
+    TypableCommand::simple(
+        "vcs-diff-refresh",
+        "Reload the current diff. Reviews of past commits keep the versions originally chosen.",
+        super::vcs::typed::diff_refresh,
+    ),
+    TypableCommand::simple(
+        "vcs-diff-open-source",
+        "Open the source at the selected diff line.",
+        super::vcs::typed::diff_open_source,
+    ),
+    TypableCommand::simple(
+        "vcs-diff-open-file",
+        "Open the current file from a diff review.",
+        super::vcs::typed::diff_open_file,
+    ),
+    TypableCommand::simple(
+        "vcs-restore-change",
+        "Restore selected hunks from HEAD in the buffer. Use u to undo; saved files and staged changes stay unchanged.",
+        super::vcs::typed::restore_change,
+    ),
+    TypableCommand::simple(
+        "vcs-changes",
+        "Browse changed files in the workspace.",
+        super::vcs::typed::changed_files,
+    ),
+    TypableCommand::simple(
+        "vcs-repository-changes",
+        "Browse changed files throughout the current repository.",
+        super::vcs::typed::repository_changes,
+    ),
+    TypableCommand::simple(
+        "vcs-stashes",
+        "Browse Git stashes in the current repository.",
+        super::vcs::typed::stashes,
+    ),
+    TypableCommand::simple(
+        "vcs-toggle-inline-blame",
+        "Show or hide inline Git blame.",
+        super::vcs::typed::toggle_blame,
+    ),
     TypableCommand {
         name: "clear-register",
         aliases: &[],
@@ -1697,13 +1632,11 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         action: CommandAction::Committed(super::registers::typed::set_register),
         args: CommandArgs::new(&[completers::register, completers::none], &[]).raw_after(1),
     },
-    TypableCommand {
-        name: "redraw",
-        aliases: &[],
-        doc: "Clear and re-render the whole UI",
-        action: CommandAction::Committed(super::application::typed::redraw),
-        args: CommandArgs::new(&[], &[]),
-    },
+    TypableCommand::simple(
+        "redraw",
+        "Clear and re-render the whole UI",
+        super::application::typed::redraw,
+    ),
     TypableCommand {
         name: "move",
         aliases: &["mv"],
@@ -1779,3 +1712,20 @@ pub static TYPABLE_COMMAND_MAP: LazyLock<HashMap<&'static str, &'static TypableC
             })
             .collect()
     });
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn builtin_names_and_aliases_are_unique_and_resolve_to_their_command() {
+        let mut names = std::collections::HashSet::new();
+        for command in TYPABLE_COMMAND_LIST {
+            for name in std::iter::once(command.name).chain(command.aliases.iter().copied()) {
+                assert!(names.insert(name), "duplicate command or alias {name}");
+                assert_eq!(TYPABLE_COMMAND_MAP[name].name, command.name, "{name}");
+            }
+        }
+        assert_eq!(names.len(), TYPABLE_COMMAND_MAP.len());
+    }
+}
