@@ -142,7 +142,7 @@ pub fn command_palette(cx: &mut Context) {
                             view.sync_changes(doc);
                         }
                     }
-                    let next_key = ctx.on_next_key_callback.take();
+                    let next_key = ctx.pending_key.take();
                     let callback = ctx.take_callback();
                     if callback.is_none() && next_key.is_none() {
                         ui::picker::PickerCallbackResult::Close
@@ -152,10 +152,10 @@ pub fn command_palette(cx: &mut Context) {
                                 if let Some(callback) = callback {
                                     callback(compositor, cx);
                                 }
-                                if let Some(callback) = next_key
+                                if let Some(pending) = next_key
                                     && let Some(editor) = compositor.find::<ui::EditorView>()
                                 {
-                                    editor.set_next_key_callback(callback);
+                                    editor.set_pending_key(pending);
                                 }
                             },
                         ))

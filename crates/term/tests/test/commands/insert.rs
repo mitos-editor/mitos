@@ -761,7 +761,7 @@ async fn input_notifications_report_only_accepted_input() -> anyhow::Result<()> 
         editor: &mut app.editor,
         interaction: &mut app.interaction,
         callback: Vec::new(),
-        on_next_key_callback: None,
+        pending_key: None,
         jobs: &mut jobs,
     };
     let before = view::doc!(cx.editor).text().clone();

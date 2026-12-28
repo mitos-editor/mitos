@@ -292,8 +292,8 @@ static SURROUND_HELP_TEXT: [(&str, &str); 6] = [
 ];
 
 pub(super) fn surround_add(cx: &mut Context) {
-    cx.on_next_key(move |cx, event| {
-        cx.editor.autoinfo = None;
+    let help = Info::new("Surround selections with", &SURROUND_HELP_TEXT[1..]);
+    cx.on_next_key_with_help(help, move |cx, event| {
         let delimiter = match event.char() {
             Some(ch) => Delimiter::Character(ch),
             None if event.code == KeyCode::Enter => Delimiter::LineEnding,
@@ -305,16 +305,12 @@ pub(super) fn surround_add(cx: &mut Context) {
             Err(err) => cx.editor.set_error(|| err.to_string()),
         }
     });
-    cx.editor.autoinfo = Some(Info::new(
-        "Surround selections with",
-        &SURROUND_HELP_TEXT[1..],
-    ));
 }
 
 pub(super) fn surround_replace(cx: &mut Context) {
     let count = cx.count();
-    cx.on_next_key(move |cx, event| {
-        cx.editor.autoinfo = None;
+    let help = Info::new("Replace surrounding pair of", &SURROUND_HELP_TEXT);
+    cx.on_next_key_with_help(help, move |cx, event| {
         let character = match event.char() {
             Some('m') => None,
             Some(ch) => Some(ch),
@@ -328,8 +324,8 @@ pub(super) fn surround_replace(cx: &mut Context) {
                 return;
             }
         };
-        cx.on_next_key(move |cx, event| {
-            cx.editor.autoinfo = None;
+        let help = Info::new("Replace with a pair of", &SURROUND_HELP_TEXT[1..]);
+        cx.on_next_key_with_help(help, move |cx, event| {
             let (view, doc) = current!(cx.editor);
             let Some(character) = event.char() else {
                 replacement.cancel(doc, view.id);
@@ -340,21 +336,13 @@ pub(super) fn surround_replace(cx: &mut Context) {
                 Err(err) => cx.editor.set_error(|| err.to_string()),
             }
         });
-        cx.editor.autoinfo = Some(Info::new(
-            "Replace with a pair of",
-            &SURROUND_HELP_TEXT[1..],
-        ));
     });
-    cx.editor.autoinfo = Some(Info::new(
-        "Replace surrounding pair of",
-        &SURROUND_HELP_TEXT,
-    ));
 }
 
 pub(super) fn surround_delete(cx: &mut Context) {
     let count = cx.count();
-    cx.on_next_key(move |cx, event| {
-        cx.editor.autoinfo = None;
+    let help = Info::new("Delete surrounding pair of", &SURROUND_HELP_TEXT);
+    cx.on_next_key_with_help(help, move |cx, event| {
         let character = match event.char() {
             Some('m') => None,
             Some(ch) => Some(ch),
@@ -366,7 +354,6 @@ pub(super) fn surround_delete(cx: &mut Context) {
             Err(err) => cx.editor.set_error(|| err.to_string()),
         }
     });
-    cx.editor.autoinfo = Some(Info::new("Delete surrounding pair of", &SURROUND_HELP_TEXT));
 }
 
 enum IncrementDirection {

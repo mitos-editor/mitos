@@ -243,12 +243,8 @@ pub(super) fn paste_before_all(cx: &mut Context) {
 }
 
 pub(super) fn select_register(cx: &mut Context) {
-    cx.editor.autoinfo = Some(Info::from_registers(
-        "Select register",
-        &cx.editor.registers,
-    ));
-    cx.on_next_key(move |cx, event| {
-        cx.editor.autoinfo = None;
+    let help = Info::from_registers("Select register", &cx.editor.registers);
+    cx.on_next_key_with_help(help, move |cx, event| {
         if let Some(ch) = event.char() {
             cx.interaction.selected_register = Some(ch);
         }
@@ -259,12 +255,8 @@ pub(super) fn insert_register(cx: &mut Context) {
     // TODO: count is reset to 1 before next key so we move it into the closure here.
     // Would be nice to carry over.
     let count = cx.count();
-    cx.editor.autoinfo = Some(Info::from_registers(
-        "Insert register",
-        &cx.editor.registers,
-    ));
-    cx.on_next_key(move |cx, event| {
-        cx.editor.autoinfo = None;
+    let help = Info::from_registers("Insert register", &cx.editor.registers);
+    cx.on_next_key_with_help(help, move |cx, event| {
         if let Some(ch) = event.char() {
             cx.register = Some(ch);
             paste(
@@ -279,13 +271,8 @@ pub(super) fn insert_register(cx: &mut Context) {
 }
 
 pub(super) fn copy_between_registers(cx: &mut Context) {
-    cx.editor.autoinfo = Some(Info::from_registers(
-        "Copy from register",
-        &cx.editor.registers,
-    ));
-    cx.on_next_key(move |cx, event| {
-        cx.editor.autoinfo = None;
-
+    let help = Info::from_registers("Copy from register", &cx.editor.registers);
+    cx.on_next_key_with_help(help, move |cx, event| {
         let Some(source) = event.char() else {
             return;
         };
@@ -297,13 +284,8 @@ pub(super) fn copy_between_registers(cx: &mut Context) {
         };
         let values: Vec<_> = values.map(|value| value.to_string()).collect();
 
-        cx.editor.autoinfo = Some(Info::from_registers(
-            "Copy into register",
-            &cx.editor.registers,
-        ));
-        cx.on_next_key(move |cx, event| {
-            cx.editor.autoinfo = None;
-
+        let help = Info::from_registers("Copy into register", &cx.editor.registers);
+        cx.on_next_key_with_help(help, move |cx, event| {
             let Some(dest) = event.char() else {
                 return;
             };

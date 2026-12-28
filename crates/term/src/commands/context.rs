@@ -3,7 +3,7 @@
 use std::{future::Future, num::NonZeroUsize};
 
 use ui_core::input::KeyEvent;
-use view::Editor;
+use view::{info::Info, Editor};
 
 use crate::{
     compositor::{self, Component, Compositor},
@@ -11,6 +11,12 @@ use crate::{
 };
 
 pub type OnKeyCallback = Box<dyn FnOnce(&mut Context, KeyEvent)>;
+
+/// A single key continuation owns its help, even when it asks for another key.
+pub struct PendingKey {
+    pub(crate) callback: OnKeyCallback,
+    pub(crate) help: Option<Info>,
+}
 
 pub struct Context<'a> {
     pub config: crate::config::Context<'a>,
@@ -20,7 +26,7 @@ pub struct Context<'a> {
     pub interaction: &'a mut crate::compositor::InteractionState,
 
     pub callback: Vec<crate::compositor::Callback>,
-    pub on_next_key_callback: Option<OnKeyCallback>,
+    pub pending_key: Option<PendingKey>,
     pub jobs: &'a mut Jobs,
 }
 
@@ -33,7 +39,7 @@ impl<'a> Context<'a> {
             editor: cx.editor,
             interaction: cx.interaction,
             callback: Vec::new(),
-            on_next_key_callback: None,
+            pending_key: None,
             jobs: cx.jobs,
         }
     }
@@ -87,11 +93,19 @@ impl<'a> Context<'a> {
     }
 
     #[inline]
-    pub fn on_next_key(
+    pub fn on_next_key(&mut self, callback: impl FnOnce(&mut Context, KeyEvent) + 'static) {
+        self.on_next_key_with_help(None, callback);
+    }
+
+    pub(crate) fn on_next_key_with_help(
         &mut self,
-        on_next_key_callback: impl FnOnce(&mut Context, KeyEvent) + 'static,
+        help: impl Into<Option<Info>>,
+        callback: impl FnOnce(&mut Context, KeyEvent) + 'static,
     ) {
-        self.on_next_key_callback = Some(Box::new(on_next_key_callback));
+        self.pending_key = Some(PendingKey {
+            callback: Box::new(callback),
+            help: help.into(),
+        });
     }
 
     #[inline]
