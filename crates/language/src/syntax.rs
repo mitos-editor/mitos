@@ -72,6 +72,66 @@ pub struct LanguageData {
     fold_query: OnceLock<Option<FoldQuery>>,
 }
 
+/// The editor and the query checker use the same file and compiler. Only the
+/// editor reads and fills the cache for the selected language.
+struct QuerySource<T> {
+    file: &'static str,
+    compile: fn(Grammar, &str, &str) -> Result<Option<T>>,
+    cache: fn(&LanguageData) -> &OnceLock<Option<T>>,
+}
+
+impl<T> QuerySource<T> {
+    fn load(&self, loader: &Loader, data: &LanguageData, grammar: Grammar) -> Result<Option<T>> {
+        let name = &data.config.language_id;
+        (self.compile)(grammar, name, &loader.resources.query(name, self.file))
+    }
+
+    fn cached<'a>(&self, loader: &'a Loader, lang: Language) -> Option<&'a T> {
+        let data = loader.language(lang);
+        (self.cache)(data)
+            .get_or_init(|| {
+                // Editor features require valid highlighting. Validation runs uncached.
+                let grammar = data.syntax_config(loader)?.grammar;
+                self.load(loader, data, grammar)
+                    .inspect_err(|error| log::error!("{error:#}"))
+                    .ok()
+                    .flatten()
+            })
+            .as_ref()
+    }
+}
+
+const INDENTS: QuerySource<IndentQuery> = QuerySource {
+    file: "indents.scm",
+    compile: queries::compile_indent_query,
+    cache: |data| &data.indent_query,
+};
+const TEXT_OBJECTS: QuerySource<TextObjectQuery> = QuerySource {
+    file: "textobjects.scm",
+    compile: queries::compile_textobject_query,
+    cache: |data| &data.textobject_query,
+};
+const TAGS: QuerySource<TagQuery> = QuerySource {
+    file: "tags.scm",
+    compile: queries::compile_tag_query,
+    cache: |data| &data.tag_query,
+};
+const RAINBOWS: QuerySource<RainbowQuery> = QuerySource {
+    file: "rainbows.scm",
+    compile: queries::compile_rainbow_query,
+    cache: |data| &data.rainbow_query,
+};
+const SPELLCHECK: QuerySource<SpellcheckQuery> = QuerySource {
+    file: "spellcheck.scm",
+    compile: queries::compile_spellcheck_query,
+    cache: |data| &data.spellcheck_query,
+};
+const FOLDS: QuerySource<FoldQuery> = QuerySource {
+    file: "folds.scm",
+    compile: queries::compile_fold_query,
+    cache: |data| &data.fold_query,
+};
+
 impl LanguageData {
     fn new(config: LanguageConfiguration) -> Self {
         Self {
@@ -129,98 +189,6 @@ impl LanguageData {
                     .map_err(|err| {
                         log::error!("{err:#}");
                     })
-                    .ok()
-                    .flatten()
-            })
-            .as_ref()
-    }
-
-    fn load_indent_query(&self, grammar: Grammar, loader: &Loader) -> Result<Option<IndentQuery>> {
-        let name = &self.config.language_id;
-        queries::compile_indent_query(grammar, name, &loader.resources.query(name, "indents.scm"))
-    }
-
-    fn indent_query(&self, loader: &Loader) -> Option<&IndentQuery> {
-        self.query(loader, &self.indent_query, Self::load_indent_query)
-    }
-
-    fn load_textobject_query(
-        &self,
-        grammar: Grammar,
-        loader: &Loader,
-    ) -> Result<Option<TextObjectQuery>> {
-        let name = &self.config.language_id;
-        queries::compile_textobject_query(
-            grammar,
-            name,
-            &loader.resources.query(name, "textobjects.scm"),
-        )
-    }
-
-    fn textobject_query(&self, loader: &Loader) -> Option<&TextObjectQuery> {
-        self.query(loader, &self.textobject_query, Self::load_textobject_query)
-    }
-
-    fn load_tag_query(&self, grammar: Grammar, loader: &Loader) -> Result<Option<TagQuery>> {
-        let name = &self.config.language_id;
-        queries::compile_tag_query(grammar, name, &loader.resources.query(name, "tags.scm"))
-    }
-
-    fn tag_query(&self, loader: &Loader) -> Option<&TagQuery> {
-        self.query(loader, &self.tag_query, Self::load_tag_query)
-    }
-
-    fn load_rainbow_query(
-        &self,
-        grammar: Grammar,
-        loader: &Loader,
-    ) -> Result<Option<RainbowQuery>> {
-        let name = &self.config.language_id;
-        queries::compile_rainbow_query(grammar, name, &loader.resources.query(name, "rainbows.scm"))
-    }
-
-    fn rainbow_query(&self, loader: &Loader) -> Option<&RainbowQuery> {
-        self.query(loader, &self.rainbow_query, Self::load_rainbow_query)
-    }
-
-    fn load_spellcheck_query(
-        &self,
-        grammar: Grammar,
-        loader: &Loader,
-    ) -> Result<Option<SpellcheckQuery>> {
-        let name = &self.config.language_id;
-        queries::compile_spellcheck_query(
-            grammar,
-            name,
-            &loader.resources.query(name, "spellcheck.scm"),
-        )
-    }
-
-    fn spellcheck_query(&self, loader: &Loader) -> Option<&SpellcheckQuery> {
-        self.query(loader, &self.spellcheck_query, Self::load_spellcheck_query)
-    }
-
-    fn load_fold_query(&self, grammar: Grammar, loader: &Loader) -> Result<Option<FoldQuery>> {
-        let name = &self.config.language_id;
-        queries::compile_fold_query(grammar, name, &loader.resources.query(name, "folds.scm"))
-    }
-
-    fn fold_query(&self, loader: &Loader) -> Option<&FoldQuery> {
-        self.query(loader, &self.fold_query, Self::load_fold_query)
-    }
-
-    fn query<'a, T>(
-        &self,
-        loader: &Loader,
-        cache: &'a OnceLock<Option<T>>,
-        load: fn(&Self, Grammar, &Loader) -> Result<Option<T>>,
-    ) -> Option<&'a T> {
-        cache
-            .get_or_init(|| {
-                // Preserve the editor feature gate on successful highlighting.
-                let grammar = self.syntax_config(loader)?.grammar;
-                load(self, grammar, loader)
-                    .inspect_err(|error| log::error!("{error:#}"))
                     .ok()
                     .flatten()
             })
@@ -316,12 +284,12 @@ impl Loader {
             return Ok(());
         };
         let grammar = syntax.grammar;
-        data.load_indent_query(grammar, self)?;
-        data.load_textobject_query(grammar, self)?;
-        data.load_tag_query(grammar, self)?;
-        data.load_rainbow_query(grammar, self)?;
-        data.load_spellcheck_query(grammar, self)?;
-        data.load_fold_query(grammar, self)?;
+        INDENTS.load(self, data, grammar)?;
+        TEXT_OBJECTS.load(self, data, grammar)?;
+        TAGS.load(self, data, grammar)?;
+        RAINBOWS.load(self, data, grammar)?;
+        SPELLCHECK.load(self, data, grammar)?;
+        FOLDS.load(self, data, grammar)?;
         Ok(())
     }
 
@@ -425,23 +393,27 @@ impl Loader {
     }
 
     pub fn indent_query(&self, lang: Language) -> Option<&IndentQuery> {
-        self.language(lang).indent_query(self)
+        INDENTS.cached(self, lang)
     }
 
     pub fn textobject_query(&self, lang: Language) -> Option<&TextObjectQuery> {
-        self.language(lang).textobject_query(self)
+        TEXT_OBJECTS.cached(self, lang)
     }
 
     pub fn tag_query(&self, lang: Language) -> Option<&TagQuery> {
-        self.language(lang).tag_query(self)
+        TAGS.cached(self, lang)
     }
 
     fn rainbow_query(&self, lang: Language) -> Option<&RainbowQuery> {
-        self.language(lang).rainbow_query(self)
+        RAINBOWS.cached(self, lang)
     }
 
     fn spellcheck_query(&self, lang: Language) -> Option<&SpellcheckQuery> {
-        self.language(lang).spellcheck_query(self)
+        SPELLCHECK.cached(self, lang)
+    }
+
+    fn fold_query(&self, lang: Language) -> Option<&FoldQuery> {
+        FOLDS.cached(self, lang)
     }
 
     pub fn language_server_configs(&self) -> &HashMap<String, LanguageServerConfiguration> {
@@ -877,7 +849,7 @@ impl Syntax {
         let mut ranges = Vec::new();
         let mut iter = self.query_iter::<_, (), _>(
             source,
-            |lang| loader.language(lang).fold_query(loader).map(|q| &q.query),
+            |lang| loader.fold_query(lang).map(|q| &q.query),
             range,
         );
         while let Some(event) = iter.next() {
@@ -885,8 +857,7 @@ impl Syntax {
                 continue;
             };
             let query = loader
-                .language(iter.current_language())
-                .fold_query(loader)
+                .fold_query(iter.current_language())
                 .expect("a fold capture requires a fold query");
             if Some(mat.capture) == query.capture {
                 ranges.push(FoldRange::new(source, &mat.node));
