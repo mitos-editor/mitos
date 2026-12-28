@@ -911,16 +911,9 @@ impl Editor {
             None
         };
 
-        let matched = match direction {
-            Direction::Forward => {
-                self.quicklist
-                    .next_entry(count, current_doc_id, current_path, same_file)
-            }
-            Direction::Backward => {
-                self.quicklist
-                    .prev_entry(count, current_doc_id, current_path, same_file)
-            }
-        };
+        let matched =
+            self.quicklist
+                .find_entry(direction, count, current_doc_id, current_path, same_file);
 
         let Some(QuicklistMatch { index, entry }) = matched else {
             return false;
