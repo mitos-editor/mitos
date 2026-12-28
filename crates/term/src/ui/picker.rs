@@ -32,7 +32,6 @@ use crate::{
     compositor::{self, Component, Compositor, Context, Cursor, Event, EventResult},
     ui::{self, panel, picker::query::PickerQuery},
 };
-use event::AsyncHook;
 use futures_util::future::BoxFuture;
 use nucleo::{Config, Nucleo};
 use thiserror::Error;

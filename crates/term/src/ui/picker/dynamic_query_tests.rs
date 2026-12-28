@@ -26,6 +26,24 @@ fn picker(editor: &view::Editor) -> Picker<u8, ()> {
     )
 }
 
+fn apply(
+    jobs: &mut Jobs,
+    app: &mut TestApplication,
+    compositor: &mut Compositor,
+    callback: job::Callback,
+) {
+    jobs.handle_callback(
+        crate::config::Context {
+            current: &crate::config::Config::default(),
+            updates: &tokio::sync::mpsc::unbounded_channel().0,
+        },
+        &mut app.editor,
+        &mut app.interaction,
+        compositor,
+        Ok(Some(callback)),
+    );
+}
+
 fn query(query: &str) -> DynamicQueryChange {
     DynamicQueryChange {
         query: query.into(),
@@ -33,17 +51,11 @@ fn query(query: &str) -> DynamicQueryChange {
     }
 }
 
-fn handler(
-    picker: &mut Picker<u8, ()>,
-    jobs: &Jobs,
-) -> (
-    DynamicQueryHandler<u8, ()>,
-    tokio::sync::mpsc::Receiver<DynamicQueryChange>,
-) {
-    // Drive debounce by hand to control queued callback ordering.
-    let (sender, changes) = tokio::sync::mpsc::channel(4);
+fn handler(picker: &mut Picker<u8, ()>, jobs: &Jobs) -> DynamicQueryHandler<u8, ()> {
+    // Drive publication by hand to control queued callback ordering.
+    let sender = Latest::spawn(|_| async {});
     picker.dynamic_query = Some(DynamicQuery::new(sender, picker.primary_query()));
-    let handler = DynamicQueryHandler::new(
+    DynamicQueryHandler::new(
         |query, editor, _, _| {
             editor.set_status(format!("query: {query}"));
             Box::pin(async { Ok(()) })
@@ -51,8 +63,52 @@ fn handler(
         None,
         jobs.sender(),
         picker.results.version.clone(),
+    )
+}
+
+#[tokio::test]
+async fn the_final_query_survives_a_saturated_job_queue() -> anyhow::Result<()> {
+    let mut app = application()?;
+    let mut jobs = Jobs::new();
+    let mut compositor = Compositor::new(Rect::new(0, 0, 80, 24));
+    let capacity = jobs.callbacks.max_capacity();
+    let sender = jobs.sender();
+    for _ in 0..capacity {
+        sender.enqueue(job::Callback::editor(|_| {}));
+    }
+    let mut picker = picker(&app.editor).with_dynamic_query(
+        |query, editor, _, _| {
+            editor.set_status(format!("query: {query}"));
+            Box::pin(async { Ok(()) })
+        },
+        None,
+        &jobs,
     );
-    (handler, changes)
+    tokio::task::yield_now().await;
+    for index in 1..=256 {
+        picker.prompt.set_line(index.to_string(), &app.editor);
+        picker.handle_prompt_change(true);
+    }
+    compositor.push(Box::new(overlaid(picker)));
+    tokio::task::yield_now().await;
+    for _ in 0..capacity {
+        assert!(matches!(
+            jobs.callbacks.try_recv(),
+            Ok(job::Callback::Editor(_))
+        ));
+    }
+    let callback = tokio::time::timeout(Duration::from_secs(5), jobs.callbacks.recv())
+        .await?
+        .unwrap();
+    apply(&mut jobs, &mut app, &mut compositor, callback);
+    assert_eq!(app.editor.get_status().unwrap().0.as_ref(), "query: 256");
+    assert!(!compositor
+        .find::<Overlay<Picker<u8, ()>>>()
+        .unwrap()
+        .content
+        .dynamic_query_pending());
+    assert!(app.close().await.is_empty());
+    Ok(())
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -64,8 +120,8 @@ async fn queued_queries_validate_picker_identity_and_generation() -> anyhow::Res
         let mut original = picker(&app.editor);
         original.prompt.set_line("old".into(), &app.editor);
         original.handle_prompt_change(false);
-        let (mut handler, _changes) = handler(&mut original, &jobs);
-        handler.handle_event(query("old"), None);
+        let handler = handler(&mut original, &jobs);
+        handler.queue(query("old")).await;
         compositor.push(Box::new(overlaid(original)));
         let callback = jobs.callbacks.recv().await.unwrap();
         match change {
@@ -74,7 +130,14 @@ async fn queued_queries_validate_picker_identity_and_generation() -> anyhow::Res
                 compositor.push(Box::new(overlaid(picker(&app.editor))));
             }
             "supersede" => {
-                handler.handle_event(query("new"), None);
+                let picker = &mut compositor
+                    .find::<Overlay<Picker<u8, ()>>>()
+                    .unwrap()
+                    .content;
+                picker.prompt.set_line("new".into(), &app.editor);
+                picker.handle_prompt_change(true);
+                picker.prompt.set_line("old".into(), &app.editor);
+                picker.handle_prompt_change(true);
             }
             "close" => {
                 let original = &compositor
@@ -88,16 +151,7 @@ async fn queued_queries_validate_picker_identity_and_generation() -> anyhow::Res
             }
             _ => {}
         }
-        jobs.handle_callback(
-            crate::config::Context {
-                current: &crate::config::Config::default(),
-                updates: &tokio::sync::mpsc::unbounded_channel().0,
-            },
-            &mut app.editor,
-            &mut app.interaction,
-            &mut compositor,
-            Ok(Some(callback)),
-        );
+        apply(&mut jobs, &mut app, &mut compositor, callback);
         assert_eq!(
             app.editor.get_status().map(|(message, _)| message.as_ref()),
             (change == "none").then_some("query: old"),
@@ -116,33 +170,15 @@ async fn only_the_latest_queued_query_starts_a_provider() -> anyhow::Result<()> 
     let mut picker = picker(&app.editor);
     picker.prompt.set_line("new".into(), &app.editor);
     picker.handle_prompt_change(false);
-    let (mut handler, _changes) = handler(&mut picker, &jobs);
+    let handler = handler(&mut picker, &jobs);
     compositor.push(Box::new(overlaid(picker)));
-    handler.handle_event(query("old"), None);
-    handler.handle_event(query("new"), None);
+    handler.queue(query("old")).await;
+    handler.queue(query("new")).await;
     let old = jobs.callbacks.recv().await.unwrap();
     let new = jobs.callbacks.recv().await.unwrap();
-    jobs.handle_callback(
-        crate::config::Context {
-            current: &crate::config::Config::default(),
-            updates: &tokio::sync::mpsc::unbounded_channel().0,
-        },
-        &mut app.editor,
-        &mut app.interaction,
-        &mut compositor,
-        Ok(Some(old)),
-    );
+    apply(&mut jobs, &mut app, &mut compositor, old);
     assert!(app.editor.get_status().is_none());
-    jobs.handle_callback(
-        crate::config::Context {
-            current: &crate::config::Config::default(),
-            updates: &tokio::sync::mpsc::unbounded_channel().0,
-        },
-        &mut app.editor,
-        &mut app.interaction,
-        &mut compositor,
-        Ok(Some(new)),
-    );
+    apply(&mut jobs, &mut app, &mut compositor, new);
     assert_eq!(app.editor.get_status().unwrap().0.as_ref(), "query: new");
     assert!(app.close().await.is_empty());
     Ok(())
@@ -156,20 +192,11 @@ async fn queries_skipped_during_debounce_can_be_requested_again() -> anyhow::Res
     let mut picker = picker(&app.editor);
     picker.prompt.set_line("new".into(), &app.editor);
     picker.handle_prompt_change(false);
-    let (mut handler, _changes) = handler(&mut picker, &jobs);
+    let handler = handler(&mut picker, &jobs);
     compositor.push(Box::new(overlaid(picker)));
-    handler.handle_event(query("old"), None);
+    handler.queue(query("old")).await;
     let skipped = jobs.callbacks.recv().await.unwrap();
-    jobs.handle_callback(
-        crate::config::Context {
-            current: &crate::config::Config::default(),
-            updates: &tokio::sync::mpsc::unbounded_channel().0,
-        },
-        &mut app.editor,
-        &mut app.interaction,
-        &mut compositor,
-        Ok(Some(skipped)),
-    );
+    apply(&mut jobs, &mut app, &mut compositor, skipped);
     assert!(app.editor.get_status().is_none());
     let picker = &mut compositor
         .find::<Overlay<Picker<u8, ()>>>()
@@ -177,21 +204,12 @@ async fn queries_skipped_during_debounce_can_be_requested_again() -> anyhow::Res
         .content;
     picker.prompt.set_line("old".into(), &app.editor);
     picker.handle_prompt_change(false);
-    handler.handle_event(query("old"), None);
+    handler.queue(query("old")).await;
     let callback = jobs
         .callbacks
         .try_recv()
         .expect("revisited query is queued");
-    jobs.handle_callback(
-        crate::config::Context {
-            current: &crate::config::Config::default(),
-            updates: &tokio::sync::mpsc::unbounded_channel().0,
-        },
-        &mut app.editor,
-        &mut app.interaction,
-        &mut compositor,
-        Ok(Some(callback)),
-    );
+    apply(&mut jobs, &mut app, &mut compositor, callback);
     assert_eq!(app.editor.get_status().unwrap().0.as_ref(), "query: old");
     assert!(app.close().await.is_empty());
     Ok(())
@@ -241,16 +259,7 @@ async fn editing_suspending_or_closing_a_picker_drops_its_running_provider() -> 
         let callback = tokio::time::timeout(Duration::from_secs(5), jobs.callbacks.recv())
             .await?
             .unwrap();
-        jobs.handle_callback(
-            crate::config::Context {
-                current: &crate::config::Config::default(),
-                updates: &tokio::sync::mpsc::unbounded_channel().0,
-            },
-            &mut app.editor,
-            &mut app.interaction,
-            &mut compositor,
-            Ok(Some(callback)),
-        );
+        apply(&mut jobs, &mut app, &mut compositor, callback);
         let done = tokio::time::timeout(Duration::from_secs(5), running.recv())
             .await?
             .unwrap();
