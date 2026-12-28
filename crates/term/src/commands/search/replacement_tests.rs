@@ -3,7 +3,7 @@ use crate::{
     application::TestApplication,
     compositor::{Component, Compositor, Context as UiContext, Event},
     config::Config,
-    job::Jobs,
+    job::{Callback, Jobs},
     ui::{overlay::Overlay, picker::test},
 };
 use std::time::Duration;
@@ -103,6 +103,19 @@ impl Harness {
             .join("\n")
     }
 
+    fn handle_callback(&mut self, callback: Callback) {
+        self.jobs.handle_callback(
+            crate::config::Context {
+                current: &self.config,
+                updates: &tokio::sync::mpsc::unbounded_channel().0,
+            },
+            &mut self.app.editor,
+            &mut self.app.interaction,
+            &mut self.compositor,
+            Ok(Some(callback)),
+        );
+    }
+
     async fn settle(&mut self) -> anyhow::Result<()> {
         self.settle_with_timeout(Duration::from_secs(5)).await
     }
@@ -110,19 +123,8 @@ impl Harness {
     async fn settle_with_timeout(&mut self, timeout: Duration) -> anyhow::Result<()> {
         tokio::time::timeout(timeout, async {
             loop {
-                let config = &self.config;
-                let updates = tokio::sync::mpsc::unbounded_channel().0;
                 while let Ok(callback) = self.jobs.callbacks.try_recv() {
-                    self.jobs.handle_callback(
-                        crate::config::Context {
-                            current: config,
-                            updates: &updates,
-                        },
-                        &mut self.app.editor,
-                        &mut self.app.interaction,
-                        &mut self.compositor,
-                        Ok(Some(callback)),
-                    );
+                    self.handle_callback(callback);
                 }
                 let picker = &mut self
                     .compositor
@@ -500,6 +502,11 @@ async fn case_toggle_requeries_and_replacement_prompt_owns_register_input() -> a
 
 #[tokio::test]
 async fn closing_during_case_refresh_keeps_reopened_replacement_usable() -> anyhow::Result<()> {
+    reopen_during_case_refresh(false).await?;
+    reopen_during_case_refresh(true).await
+}
+
+async fn reopen_during_case_refresh(already_queued: bool) -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("file.txt");
     std::fs::write(&path, "foo\nFOO\n")?;
@@ -507,22 +514,17 @@ async fn closing_during_case_refresh_keeps_reopened_replacement_usable() -> anyh
     h.event(Event::Paste("foo".into()));
     h.settle().await?;
     h.key("A-c");
-    h.key("esc");
-    // Let the queued refresh run while the picker is hidden, as it would
-    // while editing a document before reopening the cached picker.
-    let callback = tokio::time::timeout(Duration::from_secs(5), h.jobs.callbacks.recv())
-        .await?
-        .unwrap();
-    h.jobs.handle_callback(
-        crate::config::Context {
-            current: &Config::default(),
-            updates: &tokio::sync::mpsc::unbounded_channel().0,
-        },
-        &mut h.app.editor,
-        &mut h.app.interaction,
-        &mut h.compositor,
-        Ok(Some(callback)),
-    );
+    // Closing before the worker runs cancels the refresh. If it already
+    // queued a callback, let that callback run while the picker is hidden.
+    if already_queued {
+        let callback = tokio::time::timeout(Duration::from_secs(5), h.jobs.callbacks.recv())
+            .await?
+            .unwrap();
+        h.key("esc");
+        h.handle_callback(callback);
+    } else {
+        h.key("esc");
+    }
     let cached = h.compositor.last_picker.take().unwrap();
     h.compositor.push(cached);
     h.settle().await?;
