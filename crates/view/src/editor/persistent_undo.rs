@@ -77,16 +77,24 @@ fn fingerprint(text: &Rope) -> [u8; 32] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::editor::{tests::editor, Action};
+    use crate::editor::{tests::editor_with_config, Action};
+    use crate::Editor;
     use editor_core::Transaction;
+
+    fn with_undo(directory: &Path) -> (Editor, tempfile::TempDir) {
+        let (mut editor, store) = editor_with_config("#[|x]#\n", |config| {
+            config.files.persistent_undo = true;
+        });
+        editor.set_history_directory(directory);
+        (editor, store)
+    }
 
     #[tokio::test]
     async fn save_and_reopen_restores_undo_only_for_matching_text() -> anyhow::Result<()> {
         let directory = tempfile::tempdir()?;
         let file = directory.path().join("notes.txt");
         std::fs::write(&file, "old\n")?;
-        let (mut original, _store) = editor("#[|x]#\n");
-        original.enable_persistent_undo(directory.path());
+        let (mut original, _store) = with_undo(directory.path());
         let id = original.open(&file, Action::Replace)?;
         {
             let (view, doc) = current!(original);
@@ -97,8 +105,7 @@ mod tests {
         original.save(id, None::<PathBuf>, false)?;
         original.flush_writes().await?;
 
-        let (mut reopened, _store) = editor("#[|x]#\n");
-        reopened.enable_persistent_undo(directory.path());
+        let (mut reopened, _store) = with_undo(directory.path());
         reopened.open(&file, Action::Replace)?;
         let doc = doc_mut!(reopened);
         assert!(!doc.is_modified());
@@ -109,8 +116,7 @@ mod tests {
         assert!(!doc.is_modified());
 
         std::fs::write(&file, "alt\n")?;
-        let (mut changed, _store) = editor("#[|x]#\n");
-        changed.enable_persistent_undo(directory.path());
+        let (mut changed, _store) = with_undo(directory.path());
         changed.open(&file, Action::Replace)?;
         assert!(!doc_mut!(changed).undo());
         assert_eq!(doc!(changed).text().to_string(), "alt\n");

@@ -399,11 +399,6 @@ impl Editor {
         id
     }
 
-    /// Set up persistent undo for a frontend before it opens any documents.
-    pub fn enable_persistent_undo(&mut self, directory: &Path) {
-        self.undo_store = Some(super::persistent_undo::UndoStore::new(directory));
-    }
-
     pub fn close(&mut self, id: ViewId) {
         if let Some(view) = self.tree.try_get(id) {
             self.remember_file_position(view.document_id(), id);

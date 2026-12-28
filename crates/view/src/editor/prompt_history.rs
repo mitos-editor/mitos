@@ -34,7 +34,7 @@ struct Entry {
 
 pub(crate) struct PromptHistory {
     store: StateFile,
-    config: HistoryConfig,
+    pub(crate) config: HistoryConfig,
     pending: Vec<Entry>,
 }
 
@@ -55,6 +55,9 @@ impl PromptHistory {
     }
 
     pub(crate) fn load(&self) -> Vec<PromptInput> {
+        if !self.config.search && !self.config.commands {
+            return Vec::new();
+        }
         let entries: Vec<Entry> = self.store.load().unwrap_or_else(|error| {
             log::warn!("Could not read prompt history: {error}");
             Vec::new()
@@ -128,7 +131,7 @@ mod tests {
         let (mut original, _store) = editor("#[|x]#\n");
         original
             .registers
-            .enable_prompt_history(directory.path(), HistoryConfig::default());
+            .configure_prompt_history(directory.path(), HistoryConfig::default());
         let literal = SearchHistoryEntry {
             text: "a.b".into(),
             syntax: SearchSyntax::Literal,
@@ -146,7 +149,7 @@ mod tests {
         };
         enabled
             .registers
-            .enable_prompt_history(directory.path(), options.clone());
+            .configure_prompt_history(directory.path(), options.clone());
         assert_eq!(
             enabled.registers.search_history('/').next(),
             Some(literal.clone())
@@ -159,7 +162,7 @@ mod tests {
         let (mut reopened, _store) = editor("#[|x]#\n");
         reopened
             .registers
-            .enable_prompt_history(directory.path(), options);
+            .configure_prompt_history(directory.path(), options);
         assert_eq!(
             reopened.registers.search_history('/').collect::<Vec<_>>(),
             [SearchHistoryEntry::regex("x.*".into()), literal]

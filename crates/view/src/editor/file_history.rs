@@ -36,12 +36,13 @@ struct Entry {
 
 pub(super) struct FileHistory {
     store: StateFile,
+    exclude_through: Option<DocumentId>,
     saved: Vec<Entry>,
     pending: Vec<Entry>,
 }
 
 impl FileHistory {
-    fn new(directory: &Path) -> Self {
+    pub(super) fn new(directory: &Path, exclude_through: Option<DocumentId>) -> Self {
         let store = StateFile::new(directory, "recent-files-v1.json");
         let saved = store.load().unwrap_or_else(|error| {
             log::warn!("Could not read recent files: {error}");
@@ -49,6 +50,7 @@ impl FileHistory {
         });
         Self {
             store,
+            exclude_through,
             saved,
             pending: Vec::new(),
         }
@@ -70,7 +72,7 @@ impl FileHistory {
         );
     }
 
-    fn flush(self) {
+    pub(super) fn flush(self) {
         if !self.pending.is_empty()
             && let Err(error) = self
                 .store
@@ -96,13 +98,6 @@ fn merge_entries(entries: &mut Vec<Entry>, pending: impl IntoIterator<Item = Ent
 }
 
 impl Editor {
-    /// Set up file history for an interactive frontend before opening its initial files.
-    pub fn enable_file_history(&mut self, directory: &Path) {
-        if self.config().files.history {
-            self.file_history = Some(FileHistory::new(directory));
-        }
-    }
-
     pub fn recent_files(&mut self) -> Vec<(PathBuf, usize)> {
         if let Some(view) = self.tree.try_get(self.tree.focus()) {
             self.remember_file_position(view.document_id(), view.id);
@@ -146,6 +141,9 @@ impl Editor {
         let Some(history) = &mut self.file_history else {
             return;
         };
+        if history.exclude_through.is_some_and(|last| document <= last) {
+            return;
+        }
         let Some(document) = self.documents.get(&document) else {
             return;
         };
@@ -200,12 +198,12 @@ mod tests {
         let contents = "subject\n\nbody\n";
         std::fs::write(&path, contents)?;
         let position = TextPosition::capture(editor_core::Rope::from(contents).slice(..), 10);
-        let mut history = FileHistory::new(directory.path());
+        let mut history = FileHistory::new(directory.path(), None);
         history.remember(&path, position.clone(), vec![position]);
         history.flush();
 
         let (mut editor, _store) = editor("#[|x]#\n");
-        editor.enable_file_history(directory.path());
+        editor.set_history_directory(directory.path());
         editor.open(&path, Action::Replace)?;
         let (view, doc) = current!(editor);
         assert_eq!(
@@ -231,8 +229,8 @@ mod tests {
 
         let (mut original, _store) = editor("#[|x]#\n");
         let (mut newer, _store) = editor("#[|x]#\n");
-        original.enable_file_history(directory.path());
-        newer.enable_file_history(directory.path());
+        original.set_history_directory(directory.path());
+        newer.set_history_directory(directory.path());
 
         original.open(&first, Action::Replace)?;
         let (view, doc) = current!(original);
@@ -247,7 +245,7 @@ mod tests {
         original.quit();
 
         let (mut reopened, _store) = editor("#[|x]#\n");
-        reopened.enable_file_history(directory.path());
+        reopened.set_history_directory(directory.path());
         let paths: Vec<_> = reopened
             .recent_files()
             .into_iter()
@@ -278,7 +276,7 @@ mod tests {
         std::fs::write(&path, "abc\ndef\n")?;
 
         let (mut original, _store) = editor("#[|x]#\n");
-        original.enable_file_history(directory.path());
+        original.set_history_directory(directory.path());
         let id = original.open(&path, Action::Replace)?;
         for (position, text) in [(1, "X"), (0, "Y")] {
             let doc = doc!(original);
@@ -293,7 +291,7 @@ mod tests {
         original.quit();
 
         let (mut reopened, _store) = editor("#[|x]#\n");
-        reopened.enable_file_history(directory.path());
+        reopened.set_history_directory(directory.path());
         reopened.open(&path, Action::Replace)?;
         let (view, doc) = current!(reopened);
         assert_eq!(doc.edit_location(view.id, Direction::Backward, 1), Some(1));

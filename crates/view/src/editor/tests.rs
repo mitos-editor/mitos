@@ -9,6 +9,13 @@ use editor_core::{test, LineEnding, Rope};
 use std::sync::Arc;
 
 pub(crate) fn editor(input: &str) -> (Editor, tempfile::TempDir) {
+    editor_with_config(input, |_| {})
+}
+
+pub(super) fn editor_with_config(
+    input: &str,
+    configure: impl FnOnce(&mut Config),
+) -> (Editor, tempfile::TempDir) {
     let store = tempfile::tempdir().unwrap();
     let mut config = Config::default();
     config.files.watch.enable = false;
@@ -17,6 +24,7 @@ pub(crate) fn editor(input: &str) -> (Editor, tempfile::TempDir) {
     config.lsp.enable = false;
     config.completion.auto_trigger = false;
     config.completion.path.enable = false;
+    configure(&mut config);
     let callbacks = EditorCallbackSender::new(Default::default(), |_| async {}, |_| {});
     let handlers = Handlers::new(&config, callbacks);
     let config = Arc::new(ArcSwap::from_pointee(config));

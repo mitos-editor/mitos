@@ -94,12 +94,15 @@ impl Registers {
         self.clipboard.set_backend(backend);
     }
 
-    pub fn enable_prompt_history(
+    pub(crate) fn configure_prompt_history(
         &mut self,
         directory: &std::path::Path,
         config: editor_config::HistoryConfig,
     ) {
-        if !config.search && !config.commands {
+        // Keep live registers intact on reload. Only subsequent prompt
+        // submissions should use the new recording policy.
+        if let Some(history) = &mut self.prompt_history {
+            history.config = config;
             return;
         }
         let history = PromptHistory::new(directory, config);

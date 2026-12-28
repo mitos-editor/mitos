@@ -4,6 +4,7 @@ use super::{History, Inversion, Revision};
 use editor_core::{ChangeSet, ChangeSetBuilder, Operation, Transaction};
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::HashMap,
     num::NonZeroUsize,
     time::{Duration, Instant},
 };
@@ -85,14 +86,39 @@ impl Budget {
 }
 
 impl History {
+    pub(crate) fn start_persistence(&mut self, pending: bool) {
+        // An open undo group can already contain private edits.
+        self.persistent_start = self.revisions.len() + usize::from(pending);
+    }
+
     pub(crate) fn snapshot(&self) -> Option<UndoSnapshot> {
-        let (root, revisions) = self.revisions.split_first()?;
-        if revisions.is_empty() || revisions.len() > MAX_REVISIONS {
+        let recent = self.revisions.get(self.persistent_start..)?;
+        if recent.is_empty() || recent.len() > MAX_REVISIONS {
             return None;
         }
+        // Undo can cross the recording boundary and branch from a different
+        // private revision. Keep only the tree connected to the current text.
+        let mut root = self.current;
+        while root >= self.persistent_start {
+            root = self.revisions[root].parent;
+        }
+        let mut ids = HashMap::from([(root, 0)]);
+        let mut branch = Vec::new();
+        for (i, revision) in recent.iter().enumerate() {
+            if ids.contains_key(&revision.parent) {
+                branch.push(revision);
+                ids.insert(self.persistent_start + i, branch.len());
+            }
+        }
+        if branch.is_empty() {
+            return None;
+        }
+
+        let child = |revision: &Revision| NonZeroUsize::new(*ids.get(&revision.last_child?.get())?);
+        let root = &self.revisions[root];
         let mut budget = Budget::default();
-        let revisions = revisions
-            .iter()
+        let revisions = branch
+            .into_iter()
             .map(|revision| {
                 let changes = budget.capture(
                     revision.transaction.changes().changes(),
@@ -110,8 +136,8 @@ impl History {
                     }
                 };
                 Some(SavedRevision {
-                    parent: revision.parent,
-                    last_child: revision.last_child,
+                    parent: ids[&revision.parent],
+                    last_child: child(revision),
                     elapsed_ms: revision
                         .timestamp
                         .duration_since(root.timestamp)
@@ -124,8 +150,8 @@ impl History {
             })
             .collect::<Option<_>>()?;
         Some(UndoSnapshot {
-            current: self.current,
-            root_child: root.last_child,
+            current: ids[&self.current],
+            root_child: child(root),
             revisions,
         })
     }
@@ -233,6 +259,33 @@ mod tests {
     fn replay(buffer: &mut Buffer, action: HistoryAction) {
         let mut plan = buffer.prepare_history(action);
         while buffer.apply_history_step(&mut plan).unwrap().is_some() {}
+    }
+
+    #[test]
+    fn persistence_excludes_open_groups_and_disconnected_branches() {
+        let mut buffer = Buffer::new(Rope::from("first"));
+        replace(&mut buffer, "second");
+        let change = Transaction::change(buffer.text(), [(0, 6, Some("third".into()))].into_iter());
+        buffer.apply(change.changes()).unwrap();
+        buffer.start_undo_persistence();
+        buffer.commit_changes().unwrap();
+        assert!(buffer.undo_snapshot().is_none());
+
+        replace(&mut buffer, "other branch");
+        replay(&mut buffer, HistoryAction::Undo);
+        replay(&mut buffer, HistoryAction::Undo);
+        replace(&mut buffer, "fourth");
+        replace(&mut buffer, "fifth");
+        replay(&mut buffer, HistoryAction::Undo);
+
+        let snapshot = buffer.undo_snapshot().unwrap();
+        assert_eq!(snapshot.revisions.len(), 2);
+        let mut reopened = Buffer::new(buffer.text().clone());
+        assert!(reopened.restore_undo(snapshot));
+        replay(&mut reopened, HistoryAction::Redo);
+        assert_eq!(reopened.text().to_string(), "fifth");
+        replay(&mut reopened, HistoryAction::Earlier(UndoKind::Steps(10)));
+        assert_eq!(reopened.text().to_string(), "second");
     }
 
     #[test]

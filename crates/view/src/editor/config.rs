@@ -82,6 +82,7 @@ impl Editor {
     /// relevant members.
     pub fn refresh_config(&mut self, old_config: &Config) {
         let config = self.config();
+        self.refresh_history(&config);
         self.auto_pairs = (&config.auto_pairs).into();
         // Apply path-based settings before layout and feature observers read them.
         // Other live settings are read through the installed configuration snapshot.

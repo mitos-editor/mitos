@@ -139,6 +139,12 @@ impl Buffer {
         self.history.current_revision()
     }
 
+    /// Exclude existing undo, redo and pending edits from future snapshots
+    /// without removing them from the live undo tree.
+    pub fn start_undo_persistence(&mut self) {
+        self.history.start_persistence(!self.changes.is_empty());
+    }
+
     /// Capture committed undo and redo branches for the current text.
     pub fn undo_snapshot(&self) -> Option<history::UndoSnapshot> {
         self.changes

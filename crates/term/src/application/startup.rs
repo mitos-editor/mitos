@@ -305,13 +305,7 @@ where
         let plugin_errors = startup_plugins.discovered.errors;
         editor.load_startup_plugins(startup_plugins.discovered.components)?;
         if terminal_input.is_some() {
-            let state_dir = loader::state_dir();
-            editor.enable_file_history(&state_dir);
-            if editor.config().files.persistent_undo {
-                editor.enable_persistent_undo(&state_dir);
-            }
-            let history = editor.config().history.clone();
-            editor.registers.enable_prompt_history(&state_dir, history);
+            editor.set_history_directory(&loader::state_dir());
         }
         let presentation_hooks =
             handlers::bind_editor(&editor, jobs.sender(), compositor.prompt_sessions());

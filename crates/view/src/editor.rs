@@ -99,6 +99,7 @@ pub struct Editor {
     /// Borrow the store directly when simultaneously borrowing a view or another field.
     /// For ordinary lookups and iteration use [`Editor::document`] and [`Editor::documents()`].
     pub documents: Documents,
+    history_directory: Option<PathBuf>,
     file_history: Option<file_history::FileHistory>,
     undo_store: Option<persistent_undo::UndoStore>,
 
@@ -254,6 +255,7 @@ impl Editor {
             mode: Mode::Normal,
             tree: Tree::new(area, conf.splits.strategy),
             documents: Documents::new(),
+            history_directory: None,
             file_history: None,
             undo_store: None,
             writes: WriteQueue::default(),

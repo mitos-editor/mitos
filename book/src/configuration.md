@@ -322,6 +322,16 @@ and [command history](./command-line.md#command-history) for the keys to recall 
 | `search` | boolean | `true` | Remember accepted searches in the default search register. |
 | `commands` | boolean | `false` | Remember command lines, which can include shell commands or sensitive arguments. |
 
+Changes to prompt history, file history and persistent undo take effect with
+`:set` or `:config-reload`. Turning a setting off stops new recordings. Entries
+already captured and writes already queued can finish. This leaves existing
+records on disk and keeps the current session’s registers and undo tree intact.
+
+Turning history back on records new input and new undo groups. A group already
+in progress stays private. Recent files and edit locations resume for files
+opened after you turn file history on. Close and reopen an existing buffer to
+include it again.
+
 ### `[editor.files]`
 
 | Key | Type / accepted values | Default | Description |

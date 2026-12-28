@@ -73,6 +73,8 @@ pub enum HistoryAction {
 pub(crate) struct History {
     revisions: Vec<Revision>,
     current: usize,
+    /// Earlier revisions stay available in memory but cannot be exported.
+    persistent_start: usize,
 }
 
 /// A single point in history. See [History] for more information.
@@ -171,6 +173,7 @@ impl Default for History {
                 timestamp: Instant::now(),
             }],
             current: 0,
+            persistent_start: 1,
         }
     }
 }
