@@ -224,8 +224,7 @@ impl Editor {
             .plugins
             .registry
             .prepare_command(&name, args, options)?;
-        let (view, doc) = current_ref!(self);
-        self.prepare_plugin_task(name, invocation, doc.id(), Some(view.id))
+        self.prepare_plugin_command_task(name, invocation)
     }
 
     pub fn prepare_plugin_response(
@@ -246,8 +245,7 @@ impl Editor {
             .plugins
             .registry
             .prepare_response(&name, handler, value)?;
-        let (view, doc) = current_ref!(self);
-        self.prepare_plugin_task(name, invocation, doc.id(), Some(view.id))
+        self.prepare_plugin_command_task(name, invocation)
     }
 
     /// Use the triggering document for a document hook and the workspace for a workspace hook.
@@ -287,6 +285,44 @@ impl Editor {
                 invocation,
             })
         }
+    }
+
+    /// Capture sibling files for commands and their responses, never for document hooks.
+    fn prepare_plugin_command_task(
+        &mut self,
+        name: String,
+        invocation: Invocation,
+    ) -> Result<PluginTask> {
+        let (view, doc) = current_ref!(self);
+        let mut task = self.prepare_plugin_task(name, invocation, doc.id(), Some(view.id))?;
+        if let Some(context) = &mut task.document {
+            context.open_files = self.open_plugin_files(&task.target.workspace);
+        }
+        Ok(task)
+    }
+
+    fn open_plugin_files(
+        &self,
+        root: &Path,
+    ) -> std::collections::BTreeMap<String, plugins::OpenFileSnapshot> {
+        self.documents()
+            .filter_map(|doc| {
+                let path = doc.path()?.strip_prefix(root).ok()?.to_str()?;
+                if doc.is_binary() || doc.is_virtual() || doc.workspace_root() != root {
+                    return None;
+                }
+                Some((
+                    path.to_owned(),
+                    plugins::OpenFileSnapshot {
+                        text: doc.text().clone(),
+                        language: doc.language_name().map(str::to_owned),
+                        modified: doc.is_modified(),
+                    },
+                ))
+            })
+            // Leave the command usable, but reject reads rather than returning a partial list.
+            .take(plugins::MAX_OPEN_FILES + 1)
+            .collect()
     }
 
     fn prepare_plugin_task(

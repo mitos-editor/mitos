@@ -227,6 +227,14 @@ impl editor_bindings::Host for PluginState {
         Ok(self.executing()?.settings())
     }
 
+    fn open_files(&mut self) -> Result<Vec<editor_bindings::OpenFile>, String> {
+        self.executing()?.open_files().map_err(host_error)
+    }
+
+    fn open_file_text(&mut self, path: String) -> Result<String, String> {
+        self.executing()?.open_file_text(&path).map_err(host_error)
+    }
+
     fn workspace_root(&mut self) -> Result<String, String> {
         self.executing()?.workspace_root().map_err(host_error)
     }

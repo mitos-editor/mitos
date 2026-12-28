@@ -239,6 +239,18 @@ interface editor {
     /// if the path cannot be represented as UTF-8.
     workspace-root: func() -> result<string, string>;
 
+    /// An open text file in the command's trusted workspace. Paths are workspace-relative.
+    record open-file {
+        path: string,
+        language: option<string>,
+        modified: bool,
+    }
+
+    /// List up to 256 open files from the start of this command.
+    open-files: func() -> result<list<open-file>, string>;
+    /// Read up to 256 KiB from an open file, including unsaved edits.
+    open-file-text: func(path: string) -> result<string, string>;
+
     /// Request fresh links, text objects and code lenses from this plugin after the command or hook succeeds.
     refresh-providers: func() -> result<_, string>;
     /// Set this plugin's workspace status line label (up to 128 bytes). Empty clears it.

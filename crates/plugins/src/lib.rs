@@ -33,6 +33,7 @@ pub use archive::{
 };
 pub use assets::Assets;
 pub use context::{Decoration, DecorationKind, DocumentContext, ExecutionContext, SyntaxProvider};
+pub use context::{OpenFileSnapshot, MAX_OPEN_FILES};
 pub use development::{DevelopmentBuild, BUILD_OUTPUT_LIMIT};
 pub use diagnostics::{BufferFinding, FileFinding};
 pub use language::{DocumentFeatures, Provider, ProviderKind, ProviderOutput, ProviderRequest};
