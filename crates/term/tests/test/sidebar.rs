@@ -171,6 +171,138 @@ async fn folder_folds_keep_nested_expansion_until_collapse_all() -> anyhow::Resu
     Ok(())
 }
 
+fn tree_navigation_config() -> term::config::Config {
+    let mut config = test_config();
+    config.editor.file_explorer.hidden = true;
+    config.component_keys = term::config::Config::load(
+        Ok(&r#"
+            [keys.sidebar]
+            l = "expand"
+            h = "collapse"
+            [keys.sidebar-filter]
+            F6 = "expand"
+            F7 = "collapse"
+        "#
+        .to_owned()),
+        Err(Default::default()),
+    )
+    .unwrap()
+    .component_keys;
+    config
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn expand_and_collapse_walk_the_tree_like_h_and_l() -> anyhow::Result<()> {
+    if super::helpers::isolation::workspace(
+        "test::sidebar::expand_and_collapse_walk_the_tree_like_h_and_l",
+    )?
+    .is_none()
+    {
+        return Ok(());
+    }
+    let (mut app, _dir, root) = sidebar_fixture(tree_navigation_config())?;
+
+    // A closed top-level directory has no parent row.
+    keys(&mut app, "<C-w>eggh<A-y>").await?;
+    assert_yanked_path(&app, &root);
+
+    // Expanding an expanded directory is a no-op.
+    keys(&mut app, "lljlljll").await?;
+    assert!(screen(&app).contains("d.txt"));
+
+    // Collapsing from a file collapses and selects its parent.
+    keys(&mut app, "jh<A-y>").await?;
+    assert!(!screen(&app).contains("d.txt"));
+    assert_yanked_path(&app, &root.join("sub/deep"));
+
+    // Collapsing a collapsed directory goes one level further up.
+    keys(&mut app, "h<A-y>").await?;
+    assert!(!screen(&app).contains("c.txt"));
+    assert_yanked_path(&app, &root.join("sub"));
+
+    // Expanding a file opens it.
+    keys(&mut app, "ljjl").await?;
+    assert_eq!(
+        current_ref!(app.editor).1.path(),
+        Some(root.join("sub/c.txt").as_path())
+    );
+    Ok(())
+}
+
+fn assert_yanked_path(app: &TestApplication, expected: &std::path::Path) {
+    let selected: Vec<_> = app.editor.registers.read('"').unwrap().collect();
+    assert_eq!(
+        selected,
+        [stdx::path::get_relative_path(expected).to_string_lossy()]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn directory_navigation_returns_to_the_full_tree() -> anyhow::Result<()> {
+    if super::helpers::isolation::workspace(
+        "test::sidebar::directory_navigation_returns_to_the_full_tree",
+    )?
+    .is_none()
+    {
+        return Ok(());
+    }
+    let (mut app, _dir, root) = sidebar_fixture(tree_navigation_config())?;
+    keys(&mut app, "<C-w>e/d.txt<ret>h<A-y>").await?;
+    assert_yanked_path(&app, &root.join("sub/deep"));
+    assert!(screen(&app).contains("c.txt"));
+    assert!(!screen(&app).contains("d.txt"));
+
+    // The existing fold keys leave filtered results alone.
+    keys(&mut app, "/^deep$<ret>zozc").await?;
+    assert!(!screen(&app).contains("c.txt"));
+    keys(&mut app, "l").await?;
+    assert!(screen(&app).contains("d.txt"));
+
+    // Leave search even when the directory was already open before it.
+    keys(&mut app, "/^deep$<F6>").await?;
+    assert!(!screen(&app).contains("(filter)"));
+    assert!(screen(&app).contains("d.txt"));
+    keys(&mut app, "/^deep$<F7>").await?;
+    assert!(!screen(&app).contains("(filter)"));
+    assert!(screen(&app).contains("c.txt"));
+    assert!(!screen(&app).contains("d.txt"));
+    keys(&mut app, "l").await?;
+    assert!(screen(&app).contains("d.txt"));
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn expanding_a_pending_file_match_opens_it_and_keeps_the_search() -> anyhow::Result<()> {
+    if super::helpers::isolation::workspace(
+        "test::sidebar::expanding_a_pending_file_match_opens_it_and_keeps_the_search",
+    )?
+    .is_none()
+    {
+        return Ok(());
+    }
+    let (mut app, _dir, root) = sidebar_fixture(tree_navigation_config())?;
+    keys(&mut app, "<C-w>e").await?;
+    queued_keys(&mut app, "/b.txt<F6>").await?;
+    keys(&mut app, "").await?;
+    assert_eq!(
+        current_ref!(app.editor).1.path(),
+        Some(root.join("b.txt").as_path())
+    );
+    keys(&mut app, "<C-e>").await?;
+    assert!(!screen(&app).contains("sub/"));
+    keys(&mut app, "<esc>").await?;
+    assert!(screen(&app).contains("sub/"));
+
+    // A settled result also opens directly, without confirming the query first.
+    keys(&mut app, "/c.txt").await?;
+    keys(&mut app, "<F6>").await?;
+    assert_eq!(
+        current_ref!(app.editor).1.path(),
+        Some(root.join("sub/c.txt").as_path())
+    );
+    Ok(())
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn enter_confirms_search_and_preserves_results_until_escape() -> anyhow::Result<()> {
     if super::helpers::isolation::workspace(

@@ -260,14 +260,18 @@ fn accept(
     let (path, is_dir) = item;
     if *is_dir {
         return if data.tree.is_some() {
-            fold_directory(cx.editor, Some(item), data, DirectoryAction::Toggle)
+            directory_action(cx.editor, Some(item), data, DirectoryAction::Toggle)
         } else {
-            replace_directory(cx.editor, stdx::path::normalize(path), None)
+            replace_directory(cx.editor, stdx::path::normalize(path), None, None)
         };
     }
 
-    if let Err(err) = cx.editor.open(path, action) {
-        cx.editor.set_error(|| {
+    open_file(cx.editor, path, action)
+}
+
+fn open_file(editor: &mut Editor, path: &Path, action: Action) -> ActionResult {
+    if let Err(err) = editor.open(path, action) {
+        editor.set_error(|| {
             if let Some(err) = err.source() {
                 format!("{}", err)
             } else {
@@ -283,11 +287,15 @@ fn replace_directory(
     editor: &mut Editor,
     root: PathBuf,
     tree: Option<ExplorerTree>,
+    select: Option<&Path>,
 ) -> ActionResult {
     match content(&root, tree.as_ref(), &editor.config().file_explorer, || {
         false
     }) {
         Ok(options) => PickerCallbackResult::Replace {
+            cursor: select
+                .and_then(|target| options.iter().position(|(path, _)| path == target))
+                .map(|index| index as u32),
             options,
             editor_data: ExplorerData {
                 root,
@@ -303,16 +311,37 @@ fn replace_directory(
     }
 }
 
-fn fold_directory(
+fn directory_action(
     editor: &mut Editor,
     item: Option<&ExplorerItem>,
     data: &ExplorerData,
     action: DirectoryAction,
 ) -> ActionResult {
+    if let (DirectoryAction::Expand, Some((path, false))) = (action, item) {
+        return open_file(editor, path, Action::Replace);
+    }
     let Some(mut tree) = data.tree.clone() else {
         return PickerCallbackResult::KeepOpen;
     };
+    let mut select = None;
     let changed = match (action, item) {
+        (DirectoryAction::Expand | DirectoryAction::Collapse, Some((path, is_dir))) => {
+            let expand = action == DirectoryAction::Expand;
+            let target = if !expand && (!is_dir || !tree.is_expanded(path)) {
+                // The workspace root has no row to select.
+                let Some(parent) = path.parent().filter(|parent| *parent != data.root) else {
+                    return PickerCallbackResult::KeepOpen;
+                };
+                select = Some(parent);
+                parent
+            } else {
+                path.as_path()
+            };
+            // Search shows ancestors as open without changing their saved expansion.
+            // Restore the full tree even if the target already has the requested state.
+            tree.reveal(&data.root, target);
+            tree.expanded.set_expanded(target.to_owned(), expand) || tree.searching
+        }
         (DirectoryAction::CloseAll, _) => tree.expanded.clear(),
         (DirectoryAction::Toggle, Some((path, true))) => {
             tree.reveal(&data.root, path);
@@ -329,7 +358,7 @@ fn fold_directory(
     }
     tree.searching = false;
     tree.reset_index();
-    replace_directory(editor, data.root.clone(), Some(tree))
+    replace_directory(editor, data.root.clone(), Some(tree), select)
 }
 
 /// Run an explorer item action for the selected entry of the directory `data.root`.
@@ -343,9 +372,10 @@ pub(super) fn action(
     let selected = item.filter(|(path, _)| path.file_name().is_some());
     match action {
         PickerItemAction::Directory(action)
-            if data.tree.as_ref().is_some_and(|tree| !tree.searching) =>
+            if matches!(action, DirectoryAction::Expand | DirectoryAction::Collapse)
+                || data.tree.as_ref().is_some_and(|tree| !tree.searching) =>
         {
-            fold_directory(cx.editor, selected, data, action)
+            directory_action(cx.editor, selected, data, action)
         }
         PickerItemAction::CreatePath => prompt(
             "create:",

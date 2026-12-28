@@ -11,7 +11,9 @@ use view::{graphics::Rect, info::Info, Editor};
 use crate::{
     compositor::{Component, Context, Cursor, DeferredEvent, DrawContext, Event, EventResult},
     keymap::{
-        component::{ComponentKeymaps, PickerAction, SidebarAction},
+        component::{
+            ComponentKeymaps, DirectoryAction, PickerAction, PickerItemAction, SidebarAction,
+        },
         consume_count_key,
     },
 };
@@ -250,7 +252,16 @@ impl Sidebar {
 
     fn picker_action(&mut self, action: PickerAction, steps: u32, cx: &mut Context) -> EventResult {
         let result = self.picker.execute_actions_with_steps(&[action], steps, cx);
-        if !matches!(result, EventResult::Consumed(Some(_))) && action == PickerAction::Accept {
+        let navigated = matches!(
+            action,
+            PickerAction::Item(PickerItemAction::Directory(
+                DirectoryAction::Expand | DirectoryAction::Collapse
+            ))
+        ) && self.state == State::Filtering
+            && self.picker.filter_is_empty();
+        if !matches!(result, EventResult::Consumed(Some(_)))
+            && (action == PickerAction::Accept || navigated)
+        {
             self.state = State::Navigating;
             self.reset_input();
         }

@@ -565,6 +565,10 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
         self.prompt.cancel_input();
     }
 
+    pub(super) fn filter_is_empty(&self) -> bool {
+        self.prompt.line().is_empty()
+    }
+
     pub(super) fn clear_filter(&mut self, editor: &Editor) {
         self.prompt.clear(editor);
         if self.handle_prompt_change(false) {
@@ -788,8 +792,9 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
             PickerCallbackResult::Replace {
                 options,
                 editor_data,
+                cursor,
             } => {
-                self.replace_options(options, editor_data, editor);
+                self.replace_options(options, editor_data, cursor, editor);
                 PickerClose::KeepOpen(None)
             }
             PickerCallbackResult::Refresh {
@@ -802,7 +807,13 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
         }
     }
 
-    fn replace_options(&mut self, options: Vec<T>, editor_data: D, editor: &Editor) {
+    fn replace_options(
+        &mut self,
+        options: Vec<T>,
+        editor_data: D,
+        cursor: Option<u32>,
+        editor: &Editor,
+    ) {
         self.cancel_query_options();
         self.query_options.needs_refresh = false;
         if self.on_close.is_some() {
@@ -813,6 +824,8 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
             self.prompt.clear(editor);
             self.query.parse("");
             let pending = self.results.pending_options.as_mut().unwrap();
+            pending.preserve_selection = cursor.is_none();
+            pending.cursor = cursor;
             for column in 0..self.columns.iter().filter(|column| column.filter).count() {
                 pending.matcher.pattern.reparse(
                     column,
@@ -826,7 +839,7 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
             self.publish_options();
         } else {
             self.clear_filter(editor);
-            self.results.cursor = 0;
+            self.results.cursor = cursor.unwrap_or(0);
             self.results.offset = 0;
             self.reset_options(options, editor_data);
         }
@@ -1635,6 +1648,8 @@ pub(crate) enum PickerCallbackResult<T, D> {
     Replace {
         options: Vec<T>,
         editor_data: D,
+        /// Select this row in the replacement instead of following the old selection.
+        cursor: Option<u32>,
     },
     /// Preserve the query and restore the nearest row after matching finishes.
     Refresh {

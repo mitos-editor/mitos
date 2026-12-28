@@ -294,6 +294,7 @@ async fn embedded_directory_navigation_rejects_the_previous_scan() -> anyhow::Re
     picker.replace_options(
         vec![(sub.clone(), true)],
         Data { root: sub, started },
+        None,
         &app.editor,
     );
     assert!(cancel.is_canceled());
