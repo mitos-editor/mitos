@@ -248,7 +248,7 @@
 | qmv |  |  |  |  |  |  |  |
 | quarto | ✓ |  | ✓ |  |  | ✓ |  |
 | quint | ✓ |  |  |  |  |  | `quint-language-server` |
-| r | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | `R` |
+| r | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | `air`, `R` |
 | racket | ✓ |  | ✓ |  | ✓ |  | `racket` |
 | regex | ✓ |  |  |  | ✓ |  |  |
 | rego | ✓ |  |  |  |  |  | first available: `regols` → `regal` |
