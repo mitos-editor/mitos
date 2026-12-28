@@ -282,79 +282,73 @@ impl ChangedFiles {
     }
 }
 
-fn changed_file_picker_for_scope(cx: &mut Context, scope: vcs::ChangedFileScope) {
-    pub struct FileChangeData {
+struct FileChangeData {
+    scope: vcs::ChangedFileScope,
+    workspace_root: std::path::PathBuf,
+    paths: super::picker::PathStyleConfig,
+    inactive: Style,
+    added: Span<'static>,
+    modified: Span<'static>,
+    conflict: Span<'static>,
+    deleted: Span<'static>,
+    renamed: Span<'static>,
+}
+
+impl FileChangeData {
+    fn new(
+        editor: &Editor,
         scope: vcs::ChangedFileScope,
         workspace_root: std::path::PathBuf,
-        icons: bool,
-        paths: super::picker::PathStyleConfig,
-        style_inactive: Style,
-        style_untracked: Style,
-        style_modified: Style,
-        style_conflict: Style,
-        style_deleted: Style,
-        style_renamed: Style,
-    }
-
-    fn change_cell(change: Option<&FileChange>, data: &FileChangeData) -> Cell<'static> {
-        let Some(change) = change else {
-            return Span::styled("—", data.style_inactive).into();
-        };
-        let (label, style) = match change {
-            FileChange::Untracked { .. } => ("untracked", data.style_untracked),
-            FileChange::Added { .. } => ("added", data.style_untracked),
-            FileChange::Modified { .. } => ("modified", data.style_modified),
-            FileChange::Conflict { .. } => ("conflict", data.style_conflict),
-            FileChange::Deleted { .. } => ("deleted", data.style_deleted),
-            FileChange::Renamed { .. } => ("renamed", data.style_renamed),
-        };
-        Span::styled(label, style).into()
-    }
-
-    fn change_prefix(change: Option<&FileChange>, data: &FileChangeData) -> Option<Span<'static>> {
-        let change = change?;
-        let icons = &*ICONS;
-        let (plain, icon, style) = match change {
-            FileChange::Untracked { .. } | FileChange::Added { .. } => {
-                ("+ ", icons.vcs().added(), data.style_untracked)
+    ) -> Self {
+        let icons = editor.config().icons;
+        let vcs = ICONS.vcs();
+        let prefix = |plain: &'static str, icon: theme::icons::Icon, key: &str| {
+            let style = editor.theme.get(key);
+            if icons {
+                Span::styled(icon.with_no_left_padding().to_string(), style)
+            } else {
+                Span::styled(plain, style)
             }
-            FileChange::Modified { .. } => ("~ ", icons.vcs().modified(), data.style_modified),
-            FileChange::Conflict { .. } => ("x ", icons.vcs().conflict(), data.style_conflict),
-            FileChange::Deleted { .. } => ("- ", icons.vcs().removed(), data.style_deleted),
-            FileChange::Renamed { .. } => ("> ", icons.vcs().renamed(), data.style_renamed),
         };
-        if data.icons {
-            Some(Span::styled(icon.with_no_left_padding().to_string(), style))
-        } else {
-            Some(Span::styled(plain, style))
+        Self {
+            scope,
+            workspace_root,
+            paths: super::picker::PathStyleConfig::new(editor),
+            inactive: editor.theme.get("ui.text.inactive"),
+            added: prefix("+ ", vcs.added(), "diff.plus"),
+            modified: prefix("~ ", vcs.modified(), "diff.delta"),
+            conflict: prefix("x ", vcs.conflict(), "diff.delta.conflict"),
+            deleted: prefix("- ", vcs.removed(), "diff.minus"),
+            renamed: prefix("> ", vcs.renamed(), "diff.delta.moved"),
         }
     }
 
-    fn staged_column<'a>(entry: &'a ChangedFileEntry, data: &FileChangeData) -> Cell<'a> {
-        change_cell(entry.status.staged.as_ref(), data)
-    }
-    fn unstaged_column<'a>(entry: &'a ChangedFileEntry, data: &FileChangeData) -> Cell<'a> {
-        change_cell(entry.status.unstaged.as_ref(), data)
-    }
-
-    fn staged_prefix<'a>(
-        entry: &'a ChangedFileEntry,
-        data: &'a FileChangeData,
-    ) -> Option<Span<'a>> {
-        change_prefix(entry.status.staged.as_ref(), data)
-    }
-    fn unstaged_prefix<'a>(
-        entry: &'a ChangedFileEntry,
-        data: &'a FileChangeData,
-    ) -> Option<Span<'a>> {
-        change_prefix(entry.status.unstaged.as_ref(), data)
+    fn status(&self, change: &FileChange) -> (&'static str, &Span<'static>) {
+        match change {
+            FileChange::Untracked { .. } => ("untracked", &self.added),
+            FileChange::Added { .. } => ("added", &self.added),
+            FileChange::Modified { .. } => ("modified", &self.modified),
+            FileChange::Conflict { .. } => ("conflict", &self.conflict),
+            FileChange::Deleted { .. } => ("deleted", &self.deleted),
+            FileChange::Renamed { .. } => ("renamed", &self.renamed),
+        }
     }
 
-    fn path_column<'a>(entry: &'a ChangedFileEntry, data: &FileChangeData) -> Cell<'a> {
-        data.paths
-            .stylize(Some(Path::new(&entry.display_path)), None)
+    fn cell(&self, change: Option<&FileChange>) -> Cell<'static> {
+        let Some(change) = change else {
+            return Span::styled("—", self.inactive).into();
+        };
+        let (label, prefix) = self.status(change);
+        Span::styled(label, prefix.style).into()
     }
 
+    fn prefix(&self, change: Option<&FileChange>) -> Option<Span<'_>> {
+        let (_, prefix) = self.status(change?);
+        Some(Span::styled(prefix.content.as_ref(), prefix.style))
+    }
+}
+
+fn changed_file_picker_for_scope(cx: &mut Context, scope: vcs::ChangedFileScope) {
     if !scope.path().exists() {
         cx.editor.set_error(|| "Changed file scope does not exist");
         return;
@@ -363,16 +357,20 @@ fn changed_file_picker_for_scope(cx: &mut Context, scope: vcs::ChangedFileScope)
     let workspace_root = workspace::ResolvedWorkspace::resolve(scope.path()).into_root();
     let initial = ChangedFiles::new(cx.editor, scope.clone(), &workspace_root);
 
-    let added = cx.editor.theme.get("diff.plus");
-    let modified = cx.editor.theme.get("diff.delta");
-    let conflict = cx.editor.theme.get("diff.delta.conflict");
-    let deleted = cx.editor.theme.get("diff.minus");
-    let renamed = cx.editor.theme.get("diff.delta.moved");
-
+    type Column = PickerColumn<ChangedFileEntry, FileChangeData>;
     let columns = [
-        PickerColumn::new("staged", staged_column).with_prefix(staged_prefix),
-        PickerColumn::new("unstaged", unstaged_column).with_prefix(unstaged_prefix),
-        PickerColumn::new("path", path_column),
+        Column::new("staged", |entry, data| {
+            data.cell(entry.status.staged.as_ref())
+        })
+        .with_prefix(|entry, data| data.prefix(entry.status.staged.as_ref())),
+        Column::new("unstaged", |entry, data| {
+            data.cell(entry.status.unstaged.as_ref())
+        })
+        .with_prefix(|entry, data| data.prefix(entry.status.unstaged.as_ref())),
+        Column::new("path", |entry, data| {
+            data.paths
+                .stylize(Some(Path::new(&entry.display_path)), None)
+        }),
     ];
 
     let picker = Picker::new(
@@ -380,18 +378,7 @@ fn changed_file_picker_for_scope(cx: &mut Context, scope: vcs::ChangedFileScope)
         columns,
         2, // path
         [],
-        FileChangeData {
-            scope,
-            workspace_root: workspace_root.clone(),
-            icons: cx.editor.config().icons,
-            paths: super::picker::PathStyleConfig::new(cx.editor),
-            style_inactive: cx.editor.theme.get("ui.text.inactive"),
-            style_untracked: added,
-            style_modified: modified,
-            style_conflict: conflict,
-            style_deleted: deleted,
-            style_renamed: renamed,
-        },
+        FileChangeData::new(cx.editor, scope, workspace_root.clone()),
         |cx, entry: &ChangedFileEntry, action| {
             let path_to_open = entry.status.path();
             if let Err(err) = cx.editor.open(path_to_open, action) {

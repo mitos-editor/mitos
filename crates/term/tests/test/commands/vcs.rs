@@ -569,11 +569,27 @@ async fn changed_file_pickers_include_staged_only_files() -> anyhow::Result<()> 
     git(&repo, &["add", "existing.txt", "staged-only.txt"]);
     std::fs::write(repo.join("untracked.txt"), "untracked\n")?;
 
+    for icons in [false, true] {
+        check_changed_file_pickers(&existing, icons).await?;
+    }
+    Ok(())
+}
+
+async fn check_changed_file_pickers(existing: &Path, icons: bool) -> anyhow::Result<()> {
+    let (added, modified) = if icons {
+        let vcs = theme::icons::ICONS.vcs();
+        (
+            vcs.added().with_no_left_padding().to_string(),
+            vcs.modified().with_no_left_padding().to_string(),
+        )
+    } else {
+        ("+ ".to_owned(), "~ ".to_owned())
+    };
     let mut config = test_config();
-    config.editor.icons = false;
+    config.editor.icons = icons;
     let mut app = AppBuilder::new()
         .with_config(config)
-        .with_file(&existing, None)
+        .with_file(existing, None)
         .build()?;
     run_event_loop_until_idle(&mut app).await;
     for keys in [
@@ -586,13 +602,7 @@ async fn changed_file_pickers_include_staged_only_files() -> anyhow::Result<()> 
         press_keys(&mut app, keys).await?;
         let screen = tokio::time::timeout(Duration::from_secs(10), async {
             loop {
-                let screen: String = app
-                    .terminal_backend()
-                    .buffer()
-                    .content
-                    .iter()
-                    .map(|cell| cell.symbol())
-                    .collect();
+                let screen = review_screen(&app);
                 if screen.contains("3/3") {
                     break screen;
                 }
@@ -604,11 +614,12 @@ async fn changed_file_pickers_include_staged_only_files() -> anyhow::Result<()> 
             "existing.txt",
             "staged-only.txt",
             "untracked.txt",
-            "+ added",
-            "~ modified",
-            "+ untracked",
+            &format!("{added}added"),
+            &format!("{modified}modified"),
+            &format!("{added}untracked"),
+            "—",
         ] {
-            assert!(screen.contains(text), "missing {text}: {screen}");
+            assert!(screen.contains(text), "missing {text:?}: {screen}");
         }
         press_keys(&mut app, "<esc>").await?;
     }
