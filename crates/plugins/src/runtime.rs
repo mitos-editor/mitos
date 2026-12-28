@@ -50,25 +50,37 @@ pub(crate) struct Runtime {
     plugin: Plugin,
 }
 
-/// Setup collects registrations. A callback has an execution context instead.
 struct PluginState {
     storage: crate::storage::Storage,
     limits: StoreLimits,
-    registration: Option<Registrations>,
-    execution: Option<Execution>,
+    phase: Phase,
+}
+
+// Keep the callback context inline in the reusable store to avoid allocating on every call.
+#[expect(clippy::large_enum_variant)]
+#[derive(Default)]
+enum Phase {
+    #[default]
+    Idle,
+    Registering(Registrations),
+    Executing(Execution),
 }
 
 impl PluginState {
     fn registering(&mut self) -> wasmtime::Result<&mut Registrations> {
-        self.registration.as_mut().ok_or_else(|| {
-            wasmtime::format_err!("plugin commands and hooks can only be registered during setup")
-        })
+        match &mut self.phase {
+            Phase::Registering(registrations) => Ok(registrations),
+            _ => Err(wasmtime::format_err!(
+                "plugin commands and hooks can only be registered during setup"
+            )),
+        }
     }
 
     fn executing(&mut self) -> Result<&mut Execution, String> {
-        self.execution
-            .as_mut()
-            .ok_or_else(|| "editor context is only available during a callback".into())
+        match &mut self.phase {
+            Phase::Executing(execution) => Ok(execution),
+            _ => Err("editor context is only available during a callback".into()),
+        }
     }
 }
 
@@ -127,7 +139,7 @@ impl editor_bindings::Host for PluginState {
             .map_err(host_error)
     }
     fn mode(&mut self) -> Option<String> {
-        self.execution.as_ref()?.mode()
+        self.executing().ok()?.mode()
     }
 
     fn get_selection(&mut self) -> Result<editor_bindings::Selection, String> {
@@ -157,7 +169,7 @@ impl editor_bindings::Host for PluginState {
     }
 
     fn document_metadata(&mut self) -> Option<editor_bindings::DocumentInfo> {
-        self.execution.as_ref()?.document_metadata()
+        self.executing().ok()?.document_metadata()
     }
 
     fn line(&mut self, index: u32) -> Result<String, String> {
@@ -393,8 +405,7 @@ impl Runtime {
                     .table_elements(1024)
                     .instances(16)
                     .build(),
-                registration: None,
-                execution: None,
+                phase: Phase::Idle,
             },
         );
         store.limiter(|state| &mut state.limits);
@@ -417,17 +428,14 @@ impl Runtime {
 
     fn setup(&mut self) -> Result<Registrations> {
         self.store.set_fuel(FUEL)?;
-        self.store.data_mut().registration = Some(Registrations::default());
+        self.store.data_mut().phase = Phase::Registering(Registrations::default());
         let result = self
             .plugin
             .mitos_plugin_callbacks()
             .call_setup(&mut self.store);
-        let pending = self
-            .store
-            .data_mut()
-            .registration
-            .take()
-            .expect("registration is active during setup");
+        let Phase::Registering(pending) = std::mem::take(&mut self.store.data_mut().phase) else {
+            unreachable!("registration is active during setup");
+        };
         result
             .map_err(anyhow::Error::from)
             .context("setting up plugin commands and hooks")?;
@@ -548,14 +556,11 @@ impl Runtime {
         run: impl FnOnce(&Plugin, &mut Store<PluginState>) -> wasmtime::Result<T>,
     ) -> wasmtime::Result<(T, Execution)> {
         self.store.set_fuel(FUEL)?;
-        self.store.data_mut().execution = Some(Execution::new(context, callback));
+        self.store.data_mut().phase = Phase::Executing(Execution::new(context, callback));
         let result = run(&self.plugin, &mut self.store);
-        let execution = self
-            .store
-            .data_mut()
-            .execution
-            .take()
-            .expect("editor context is active while a handler runs");
+        let Phase::Executing(execution) = std::mem::take(&mut self.store.data_mut().phase) else {
+            unreachable!("editor context is active while a handler runs");
+        };
         Ok((result?, execution))
     }
 }
