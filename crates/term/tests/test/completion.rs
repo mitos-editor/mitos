@@ -110,7 +110,7 @@ impl Fixture {
         lsp::initialize(&mut self.app, self.server_count).await
     }
 
-    fn trigger(&self) {
+    fn schedule(&self) {
         let (view, doc) = current_ref!(self.app.editor);
         self.app
             .editor
@@ -126,23 +126,29 @@ impl Fixture {
             });
     }
 
-    async fn response(&mut self) -> anyhow::Result<EditorCallback> {
-        loop {
-            let (scheduling, callback) =
-                tokio::time::timeout(Duration::from_secs(5), self.callbacks.recv())
-                    .await?
-                    .context("completion callback queue closed")?;
-            if scheduling {
-                callback(&mut self.app.editor);
-                while let Some(update) = completion::next_update(&mut self.app.editor) {
-                    self.app
-                        .handle_editor_event(EditorEvent::Completion(update))
-                        .await;
-                }
-            } else {
-                return Ok(callback);
-            }
+    async fn trigger(&mut self) -> anyhow::Result<()> {
+        self.schedule();
+        self.start().await
+    }
+
+    async fn start(&mut self) -> anyhow::Result<()> {
+        // A callback that resolves a previously accepted item can arrive
+        // before the next request starts, without publishing an update.
+        let mut next = Some(self.update().await?);
+        while let Some(update) = next {
+            self.app
+                .handle_editor_event(EditorEvent::Completion(update))
+                .await;
+            next = completion::next_update(&mut self.app.editor);
         }
+        Ok(())
+    }
+
+    async fn response(&mut self) -> anyhow::Result<EditorCallback> {
+        let (_, callback) = tokio::time::timeout(Duration::from_secs(5), self.callbacks.recv())
+            .await?
+            .context("completion callback queue closed")?;
+        Ok(callback)
     }
 
     async fn update(&mut self) -> anyhow::Result<CompletionUpdate> {
@@ -234,7 +240,7 @@ impl Fixture {
     }
 
     async fn show(&mut self) -> anyhow::Result<()> {
-        self.trigger();
+        self.trigger().await?;
         tokio::time::timeout(Duration::from_secs(5), async {
             loop {
                 let update = self.update().await?;
@@ -251,12 +257,82 @@ impl Fixture {
     }
 }
 
+#[tokio::test]
+async fn manual_completion_survives_a_saturated_callback_queue() -> anyhow::Result<()> {
+    let (tx, mut callbacks) = mpsc::channel::<EditorCallback>(1);
+    tx.try_send(Box::new(|_| ().into())).unwrap();
+    let (attempts, mut started) = mpsc::unbounded_channel();
+    let sender = super::helpers::callbacks::bounded_sender(&tx, move |blocking, callback| {
+        assert!(
+            !blocking,
+            "completion must wait asynchronously for queue space"
+        );
+        attempts.send(()).unwrap();
+        callback
+    });
+    let mut app = super::helpers::AppBuilder::new()
+        .with_handler_setup(move |handlers, config| {
+            handlers.completions = CompletionHandler::new(sender, config);
+        })
+        .build()?;
+    app.editor.set_mode(Mode::Insert);
+    while completion::next_update(&mut app.editor).is_some() {}
+    let handler = &app.editor.handlers().completions;
+    let (view, doc) = current_ref!(app.editor);
+    let request = || CompletionEvent::ManualTrigger {
+        cursor: 0,
+        doc: doc.id(),
+        view: view.id,
+    };
+    handler.event(request());
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(5), started.recv()).await?,
+        Some(())
+    );
+    for _ in 0..256 {
+        handler.event(request());
+    }
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(5), started.recv()).await?,
+        Some(())
+    );
+    // Typing in the same view keeps the manual request in flight.
+    handler.event(CompletionEvent::AutoTrigger {
+        cursor: 1,
+        doc: doc.id(),
+        view: view.id,
+    });
+    drop(callbacks.recv().await.unwrap());
+    let last = tokio::time::timeout(Duration::from_secs(5), callbacks.recv())
+        .await?
+        .unwrap();
+    last(&mut app.editor);
+    assert!(completion::next_update(&mut app.editor).is_some());
+    assert!(started.try_recv().is_err());
+
+    let (view, doc) = current_ref!(app.editor);
+    let handler = &app.editor.handlers().completions;
+    handler.event(CompletionEvent::TriggerChar {
+        cursor: 1,
+        doc: doc.id(),
+        view: view.id,
+    });
+    let stale = tokio::time::timeout(Duration::from_secs(5), callbacks.recv())
+        .await?
+        .unwrap();
+    handler.event(CompletionEvent::DeleteText { cursor: 0 });
+    stale(&mut app.editor);
+    assert!(completion::next_update(&mut app.editor).is_none());
+    assert!(app.close().await.is_empty());
+    Ok(())
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn shared_providers_preserve_protocol_ordering_and_incomplete_refresh() -> anyhow::Result<()>
 {
     let dir = tempfile::tempdir()?;
     let mut f = Fixture::new(dir.path(), "😀 incomplete ap\n", &["alpha", "beta"]).await?;
-    f.trigger();
+    f.trigger().await?;
     let (items, _) = f.completion_with_count(4).await?;
     assert_eq!(items.len(), 4);
     for (priority, name) in [(0, "alpha"), (-1, "beta")] {
@@ -293,7 +369,7 @@ async fn typing_survives_but_cancel_mode_rename_and_focus_reject_old_results() -
 {
     let dir = tempfile::tempdir()?;
     let mut f = Fixture::new(dir.path(), "😀 ap\n", &["alpha"]).await?;
-    f.trigger();
+    f.trigger().await?;
     let old = f.response().await?;
     f.key("p").await?;
     old(&mut f.app.editor);
@@ -302,7 +378,7 @@ async fn typing_survives_but_cancel_mode_rename_and_focus_reject_old_results() -
         update.apply(&mut f.app.editor),
         Some(CompletionChange::Show { .. })
     ));
-    f.trigger();
+    f.trigger().await?;
     let old = f.update().await?;
     f.app
         .editor
@@ -310,19 +386,19 @@ async fn typing_survives_but_cancel_mode_rename_and_focus_reject_old_results() -
         .completions
         .event(CompletionEvent::Cancel);
     assert!(old.apply(&mut f.app.editor).is_none());
-    f.trigger();
+    f.trigger().await?;
     let old = f.update().await?;
     f.app.editor.set_mode(Mode::Normal);
     assert!(old.apply(&mut f.app.editor).is_none());
     f.app.editor.set_mode(Mode::Insert);
-    f.trigger();
+    f.trigger().await?;
     let old = f.update().await?;
     f.app.editor.set_doc_path(
         current_ref!(f.app.editor).1.id(),
         &dir.path().join("renamed.completion-test"),
     );
     assert!(old.apply(&mut f.app.editor).is_none());
-    f.trigger();
+    f.trigger().await?;
     let old = f.update().await?;
     let doc = current_ref!(f.app.editor).1.id();
     f.app.editor.new_file(Action::Replace);
@@ -338,13 +414,13 @@ async fn editor_ownership_rejects_queued_work() -> anyhow::Result<()> {
     let b = tempfile::tempdir()?;
     let mut first = Fixture::new(a.path(), "😀 ap\n", &["alpha"]).await?;
     let mut second = Fixture::new(b.path(), "😀 ap\n", &["alpha"]).await?;
-    first.trigger();
+    first.trigger().await?;
     first.response().await?(&mut second.app.editor);
     assert!(completion::next_update(&mut second.app.editor).is_none());
-    first.trigger();
+    first.trigger().await?;
     let update = first.update().await?;
     assert!(update.apply(&mut second.app.editor).is_none());
-    second.trigger();
+    second.trigger().await?;
     assert_eq!(second.items().await?.len(), 2);
     assert!(first.app.close().await.is_empty());
     assert!(second.app.close().await.is_empty());
@@ -568,9 +644,9 @@ async fn focus_change_restores_preview_in_original_document() -> anyhow::Result<
 async fn queued_stale_response_does_not_hide_fresh_completions() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
     let mut f = Fixture::new(dir.path(), "😀 ap\n", &["alpha"]).await?;
-    f.trigger();
+    f.trigger().await?;
     let stale = f.response().await?;
-    f.trigger();
+    f.trigger().await?;
     let fresh = f.response().await?;
 
     // Replay real replies in a fixed order after the new trigger invalidates the first.
@@ -608,22 +684,11 @@ async fn canceled_inflight_requests_and_late_providers_keep_their_session() -> a
     assert!(old.apply(&mut f.app.editor).is_none());
     // Hold a request after the server has received it, then cancel before its reply.
     std::fs::remove_file(&f.response_gate)?;
-    f.trigger();
-    loop {
-        let (scheduling, callback) =
-            tokio::time::timeout(Duration::from_secs(5), f.callbacks.recv())
-                .await?
-                .unwrap();
-        callback(&mut f.app.editor);
-        if scheduling {
-            let update = completion::next_update(&mut f.app.editor).unwrap();
-            assert!(matches!(
-                update.apply(&mut f.app.editor),
-                Some(CompletionChange::Started)
-            ));
-            break;
-        }
-    }
+    f.schedule();
+    assert!(matches!(
+        f.update().await?.apply(&mut f.app.editor),
+        Some(CompletionChange::Started)
+    ));
     tokio::time::timeout(Duration::from_secs(5), async {
         while std::fs::read_to_string(&f.log)
             .unwrap_or_default()
@@ -640,7 +705,7 @@ async fn canceled_inflight_requests_and_late_providers_keep_their_session() -> a
         .handlers()
         .completions
         .event(CompletionEvent::Cancel);
-    f.trigger();
+    f.trigger().await?;
     std::fs::write(&f.response_gate, "ready")?;
     let (items, _) = f.completion_with_count(4).await?;
     assert_eq!(items.len(), 4);
@@ -652,7 +717,7 @@ async fn canceled_inflight_requests_and_late_providers_keep_their_session() -> a
 async fn resolved_items_and_incomplete_refreshes_expire_with_the_menu() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
     let mut f = Fixture::new(dir.path(), "😀 incomplete ap\n", &["alpha"]).await?;
-    f.trigger();
+    f.trigger().await?;
     let Some(CompletionChange::Show { mut items, session }) =
         f.update().await?.apply(&mut f.app.editor)
     else {
@@ -692,7 +757,7 @@ async fn shared_path_and_word_providers_work_without_lsp() -> anyhow::Result<()>
     while completion::next_update(&mut f.app.editor).is_some() {}
     assert!(current_ref!(f.app.editor).1.path_completion_enabled());
     assert_eq!(f.app.editor.mode(), Mode::Insert);
-    f.trigger();
+    f.trigger().await?;
     assert!(f
         .items()
         .await
@@ -718,7 +783,7 @@ async fn shared_path_and_word_providers_work_without_lsp() -> anyhow::Result<()>
     })
     .await
     .context("word indexing")?;
-    f.trigger();
+    f.trigger().await?;
     let items = f.items().await.context("word provider")?;
     assert!(items.iter().any(|item| item.filter_text() == "apple"));
     assert!(items.iter().any(|item| item.filter_text() == "apricot"));
@@ -737,6 +802,7 @@ async fn automatic_triggers_and_configuration_changes_keep_request_lifetimes() -
     f.app
         .apply_config_update(term::config::ConfigEvent::UpdateEditor(Box::new(config)));
     completion::trigger_auto_completion(&f.app.editor, true);
+    f.start().await?;
     let update = f.update().await?;
     let requests = std::fs::read_to_string(&f.log)?;
     let request: serde_json::Value = serde_json::from_str(requests.lines().last().unwrap())?;
@@ -748,7 +814,7 @@ async fn automatic_triggers_and_configuration_changes_keep_request_lifetimes() -
         .apply_config_update(term::config::ConfigEvent::UpdateEditor(Box::new(config)));
     assert!(update.apply(&mut f.app.editor).is_none());
     while completion::next_update(&mut f.app.editor).is_some() {}
-    f.trigger();
+    f.trigger().await?;
     assert_eq!(f.items().await?.len(), 2);
     assert!(f.app.close().await.is_empty());
     Ok(())
@@ -819,7 +885,7 @@ async fn empty_snippet_completions_preserve_typing_and_existing_previews() -> an
 
     let dir = tempfile::tempdir()?;
     let mut f = Fixture::new(dir.path(), "😀 ap\n", &["alpha"]).await?;
-    f.trigger();
+    f.trigger().await?;
     let Some(CompletionChange::Show { items, session }) =
         f.update().await?.apply(&mut f.app.editor)
     else {
@@ -865,7 +931,7 @@ async fn accepting_a_trigger_character_preserves_the_next_completion_request() -
 
     let dir = tempfile::tempdir()?;
     let mut f = Fixture::new(dir.path(), "😀 ap\n", &["alpha"]).await?;
-    f.trigger();
+    f.trigger().await?;
     let Some(CompletionChange::Show { items, session }) =
         f.update().await?.apply(&mut f.app.editor)
     else {
@@ -886,6 +952,7 @@ async fn accepting_a_trigger_character_preserves_the_next_completion_request() -
     assert!(f.app.editor.accept_completion(&session, &item).unwrap());
     assert!(f.app.editor.finish_completion().is_some());
     assert_eq!(f.text(), "😀 apricot.\n");
+    f.start().await?;
     assert!(matches!(
         f.update().await?.apply(&mut f.app.editor),
         Some(CompletionChange::Show { .. })
@@ -1026,7 +1093,7 @@ async fn completion_popup_and_documentation_share_the_live_border_override() -> 
 
     let dir = tempfile::tempdir()?;
     let mut f = Fixture::new(dir.path(), "ap\n", &["alpha"]).await?;
-    f.trigger();
+    f.trigger().await?;
     let (mut items, session) = f.completion_with_count(2).await?;
     for item in &mut items {
         if let CompletionItem::Lsp(item) = item {
@@ -1160,7 +1227,7 @@ async fn list_defaults_feed_preview_acceptance_and_resolution() -> anyhow::Resul
         Some(&response),
     )?;
     f.initialize().await?;
-    f.trigger();
+    f.trigger().await?;
     let (mut items, session) = f.completion_with_count(1).await?;
     let CompletionItem::Lsp(item) = &mut items[0] else {
         panic!("LSP item")

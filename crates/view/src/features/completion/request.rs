@@ -17,11 +17,11 @@ use tokio::task::JoinSet;
 use tokio::time::{timeout_at, Instant};
 
 use super::{
-    dispatch, handle_response, path::path_completion, replace_completions, word, CompletionEvent,
+    handle_response, path::path_completion, replace_completions, word, CompletionEvent,
     CompletionItems, CompletionResponse, CompletionSession, CompletionUpdate, Payload,
     ResponseContext, Shared,
 };
-use std::sync::Weak;
+use std::sync::{atomic::Ordering, Weak};
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub(super) enum TriggerKind {
@@ -38,133 +38,130 @@ pub(super) struct Trigger {
     pub(super) kind: TriggerKind,
 }
 
-pub(super) struct Debounce {
-    /// The currently active trigger which will cause a completion request after the timeout.
-    trigger: Option<Trigger>,
-    in_flight: Option<Trigger>,
-    task_controller: TaskController,
-    owner: Weak<Shared>,
-    epoch: u64,
-}
-
-impl Debounce {
-    pub(super) fn new(owner: Weak<Shared>) -> Self {
+impl Trigger {
+    fn new(pos: usize, doc: DocumentId, view: ViewId, kind: TriggerKind) -> Self {
         Self {
-            owner,
-            epoch: 0,
-            task_controller: TaskController::new(),
-            trigger: None,
-            in_flight: None,
+            pos,
+            doc,
+            view,
+            kind,
         }
     }
 }
 
-impl event::AsyncHook for Debounce {
-    type Event = (CompletionEvent, u64);
+#[derive(Default)]
+pub(super) struct Debounce {
+    pub(super) trigger: Option<Trigger>,
+    task: TaskController,
+    delaying: bool,
+}
 
-    fn handle_event(
-        &mut self,
-        (event, epoch): Self::Event,
-        _old_timeout: Option<Instant>,
-    ) -> Option<Instant> {
-        self.epoch = epoch;
-        if self.in_flight.is_some() && !self.task_controller.is_running() {
-            self.in_flight = None;
-        }
-        match event {
-            CompletionEvent::AutoTrigger {
-                cursor: trigger_pos,
-                doc,
-                view,
-            } => {
-                // Technically it shouldn't be possible to switch views/documents in insert mode
-                // but people may create weird keymaps/use the mouse so let's be extra careful.
-                if self
+pub(super) struct Scheduled {
+    trigger: Trigger,
+    epoch: u64,
+    delay: Duration,
+    handle: TaskHandle,
+}
+
+impl super::CompletionHandler {
+    pub fn event(&self, event: CompletionEvent) {
+        let mut state = self.shared.debounce.lock();
+        // Keep the original anchor while typing. Once the delay expires, let
+        // the request finish even if the editor queue is temporarily full.
+        let (trigger, invalidate) = match event {
+            CompletionEvent::AutoTrigger { cursor, doc, view } => {
+                let same = state
                     .trigger
-                    .or(self.in_flight)
-                    .is_none_or(|trigger| trigger.doc != doc || trigger.view != view)
-                {
-                    self.trigger = Some(Trigger {
-                        pos: trigger_pos,
-                        view,
-                        doc,
-                        kind: TriggerKind::Auto,
-                    });
+                    .is_some_and(|t| t.doc == doc && t.view == view);
+                if same && state.task.is_running() {
+                    if !state.delaying {
+                        return;
+                    }
+                    (state.trigger, false)
+                } else {
+                    (
+                        Some(Trigger::new(cursor, doc, view, TriggerKind::Auto)),
+                        !same,
+                    )
                 }
             }
-            CompletionEvent::TriggerChar { cursor, doc, view } => {
-                // immediately request completions and drop all auto completion requests
-                self.task_controller.cancel();
-                self.trigger = Some(Trigger {
-                    pos: cursor,
-                    view,
-                    doc,
-                    kind: TriggerKind::TriggerChar,
-                });
-            }
-            CompletionEvent::ManualTrigger { cursor, doc, view } => {
-                // immediately request completions and drop all auto completion requests
-                self.trigger = Some(Trigger {
-                    pos: cursor,
-                    view,
-                    doc,
-                    kind: TriggerKind::Manual,
-                });
-                // stop debouncing immediately and request the completion
-                self.finish_debounce();
-                return None;
-            }
-            CompletionEvent::Cancel => {
-                self.trigger = None;
-                self.task_controller.cancel();
-            }
-            CompletionEvent::DeleteText { cursor } => {
-                // if we deleted the original trigger, abort the completion
-                if matches!(self.trigger.or(self.in_flight), Some(Trigger{ pos, .. }) if cursor < pos)
-                {
-                    self.trigger = None;
-                    self.task_controller.cancel();
-                }
-            }
-        }
-        self.trigger.map(|trigger| {
-            // if the current request was closed forget about it
-            // otherwise immediately restart the completion request
-            let timeout = if trigger.kind == TriggerKind::Auto {
-                self.owner
-                    .upgrade()
-                    .map(|owner| *owner.timeout.lock())
-                    .unwrap_or_default()
-            } else {
-                // we want almost instant completions for trigger chars
-                // and restarting completion requests. The small timeout here mainly
-                // serves to better handle cases where the completion handler
-                // may fall behind (so multiple events in the channel) and macros
-                Duration::from_millis(5)
-            };
-            Instant::now() + timeout
-        })
-    }
+            CompletionEvent::ManualTrigger { cursor, doc, view } => (
+                Some(Trigger::new(cursor, doc, view, TriggerKind::Manual)),
+                true,
+            ),
+            CompletionEvent::TriggerChar { cursor, doc, view } => (
+                Some(Trigger::new(cursor, doc, view, TriggerKind::TriggerChar)),
+                true,
+            ),
+            CompletionEvent::DeleteText { cursor } => match state.trigger {
+                Some(t) if cursor < t.pos => (None, true),
+                _ if state.delaying => (state.trigger, false),
+                _ => return,
+            },
+            CompletionEvent::Cancel => (None, true),
+        };
 
-    fn finish_debounce(&mut self) {
-        let trigger = self.trigger.take().expect("debounce always has a trigger");
-        self.in_flight = Some(trigger);
-        let handle = self.task_controller.restart();
-        let owner = self.owner.clone();
-        let epoch = self.epoch;
-        dispatch(&self.owner, move |editor| {
+        if invalidate {
+            self.shared.epoch.fetch_add(1, Ordering::Relaxed);
+        }
+        state.trigger = trigger;
+        let Some(trigger) = trigger else {
+            state.delaying = false;
+            state.task.cancel();
+            self.requests.send(None);
+            return;
+        };
+        let delay = match trigger.kind {
+            TriggerKind::Manual => Duration::ZERO,
+            TriggerKind::TriggerChar => Duration::from_millis(5),
+            TriggerKind::Auto => self.trigger_delay,
+        };
+        state.delaying = !delay.is_zero();
+        self.requests.send(Some(Scheduled {
+            trigger,
+            epoch: self.shared.epoch.load(Ordering::Relaxed),
+            delay,
+            handle: state.task.restart(),
+        }));
+    }
+}
+
+pub(super) async fn queue(owner: Weak<Shared>, scheduled: Option<Scheduled>) {
+    let Some(Scheduled {
+        trigger,
+        epoch,
+        delay,
+        handle,
+    }) = scheduled
+    else {
+        return;
+    };
+    if !delay.is_zero() {
+        tokio::time::sleep(delay).await;
+    }
+    let Some(shared) = owner.upgrade() else {
+        return;
+    };
+    {
+        let mut state = shared.debounce.lock();
+        if handle.is_canceled() {
+            return;
+        }
+        state.delaying = false;
+    }
+    let callbacks = shared.callbacks.clone();
+    drop(shared);
+    callbacks
+        .send(move |editor| {
             if super::belongs_to(&owner, editor, epoch) && !handle.is_canceled() {
                 editor.present(|pending| {
-                    pending.completion.push_back(CompletionUpdate::start(
-                        owner.clone(),
-                        epoch,
-                        trigger,
-                        handle,
-                    ))
+                    pending
+                        .completion
+                        .push_back(CompletionUpdate::start(owner, epoch, trigger, handle))
                 });
             }
-        });
-    }
+        })
+        .await;
 }
 
 pub(super) fn request_completions(

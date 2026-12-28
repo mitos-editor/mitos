@@ -16,7 +16,7 @@ use crate::{
 };
 use editor_config::Config;
 use editor_core::{chars::char_is_word, Uri};
-use event::{register_hook, send_blocking, AsyncHook, TaskController, TaskHandle};
+use event::{register_hook, Latest, TaskController, TaskHandle};
 use language_config::LanguageServerFeature;
 use lsp_client::lsp;
 use parking_lot::Mutex;
@@ -30,7 +30,7 @@ use std::{
 };
 use stdx::rope::RopeExt as _;
 use stdx::rope::RopeSliceExt;
-use tokio::{sync::mpsc::Sender, task::JoinSet};
+use tokio::task::JoinSet;
 
 pub(crate) use acceptance::AcceptedCompletions;
 use acceptance::{additional_edits_transaction, AcceptedCompletion};
@@ -58,13 +58,13 @@ mod word;
 struct Shared {
     callbacks: EditorCallbackSender,
     epoch: AtomicU64,
-    trigger: Mutex<Option<Trigger>>,
-    timeout: Mutex<Duration>,
+    debounce: Mutex<Debounce>,
 }
 
 pub struct CompletionHandler {
     shared: Arc<Shared>,
-    event_tx: Sender<(CompletionEvent, u64)>,
+    requests: Arc<Latest<Option<request::Scheduled>>>,
+    trigger_delay: Duration,
     pub active_completions: HashMap<CompletionProvider, ResponseContext>,
     request_controller: TaskController,
     session_controller: TaskController,
@@ -84,13 +84,13 @@ impl CompletionHandler {
         let shared = Arc::new(Shared {
             callbacks,
             epoch: AtomicU64::new(0),
-            trigger: Mutex::new(None),
-            timeout: Mutex::new(config.completion.trigger_delay),
+            debounce: Mutex::default(),
         });
-        let event_tx = Debounce::new(Arc::downgrade(&shared)).spawn();
+        let owner = Arc::downgrade(&shared);
         Self {
             shared,
-            event_tx,
+            requests: Latest::spawn(move |scheduled| request::queue(owner.clone(), scheduled)),
+            trigger_delay: config.completion.trigger_delay,
             active_completions: HashMap::new(),
             request_controller: TaskController::new(),
             session_controller: TaskController::new(),
@@ -98,56 +98,6 @@ impl CompletionHandler {
             edit: None,
             selected: None,
         }
-    }
-
-    pub fn event(&self, event: CompletionEvent) {
-        let mut trigger = self.shared.trigger.lock();
-        let invalidate = match &event {
-            CompletionEvent::Cancel => {
-                *trigger = None;
-                true
-            }
-            CompletionEvent::ManualTrigger { cursor, doc, view }
-            | CompletionEvent::TriggerChar { cursor, doc, view } => {
-                *trigger = Some(Trigger {
-                    pos: *cursor,
-                    doc: *doc,
-                    view: *view,
-                    kind: if matches!(&event, CompletionEvent::ManualTrigger { .. }) {
-                        TriggerKind::Manual
-                    } else {
-                        TriggerKind::TriggerChar
-                    },
-                });
-                true
-            }
-            CompletionEvent::AutoTrigger { cursor, doc, view } => {
-                let changed =
-                    trigger.is_none_or(|trigger| trigger.doc != *doc || trigger.view != *view);
-                if changed {
-                    *trigger = Some(Trigger {
-                        pos: *cursor,
-                        doc: *doc,
-                        view: *view,
-                        kind: TriggerKind::Auto,
-                    });
-                }
-                changed
-            }
-            CompletionEvent::DeleteText { cursor } => {
-                let changed = trigger.is_some_and(|trigger| *cursor < trigger.pos);
-                if changed {
-                    *trigger = None;
-                }
-                changed
-            }
-        };
-        if invalidate {
-            self.shared.epoch.fetch_add(1, Ordering::Relaxed);
-        }
-        let epoch = self.shared.epoch.load(Ordering::Relaxed);
-        drop(trigger);
-        send_blocking(&self.event_tx, (event, epoch));
     }
 
     /// Dismiss the displayed session without canceling a newly scheduled trigger.
@@ -220,7 +170,7 @@ impl CompletionSession {
             )
             .is_trusted();
         let handler = &mut editor.handlers.completions;
-        *handler.shared.trigger.lock() = Some(trigger);
+        handler.shared.debounce.lock().trigger = Some(trigger);
         Self {
             owner: Arc::downgrade(&handler.shared),
             epoch,
@@ -549,12 +499,6 @@ pub fn next_update(editor: &mut Editor) -> Option<CompletionUpdate> {
         .with(|pending| pending.completion.pop_front())
 }
 
-fn dispatch(owner: &Weak<Shared>, callback: impl FnOnce(&mut Editor) + Send + 'static) {
-    if let Some(shared) = owner.upgrade() {
-        shared.callbacks.send_blocking(callback);
-    }
-}
-
 async fn deliver(session: CompletionSession, request: Option<TaskHandle>, payload: Payload) {
     let Some(shared) = session.owner.upgrade() else {
         return;
@@ -623,7 +567,7 @@ async fn replace_completions(
 // Invalidation can precede frontend delivery. Discard presentation state immediately.
 pub(crate) fn invalidate(editor: &mut Editor) {
     let handler = &editor.handlers.completions;
-    if handler.session.is_none() && handler.shared.trigger.lock().is_none() {
+    if handler.session.is_none() && handler.shared.debounce.lock().trigger.is_none() {
         return;
     }
     crate::features::inline_completion::dismiss(editor);
@@ -642,8 +586,9 @@ pub(crate) fn register_hooks(events: &event::EventHub) {
         let handler = &mut event.editor.handlers.completions;
         let active = handler
             .shared
-            .trigger
+            .debounce
             .lock()
+            .trigger
             .is_some_and(|trigger| trigger.doc == event.doc.id());
         if active {
             invalidate(event.editor);
@@ -662,11 +607,12 @@ pub(crate) fn register_hooks(events: &event::EventHub) {
     });
     register_hook!(events => move |event: &mut ConfigDidChange<'_>| {
         let handler = &mut event.editor.handlers.completions;
-        *handler.shared.timeout.lock() = event.new.completion.trigger_delay;
+        handler.trigger_delay = event.new.completion.trigger_delay;
         let automatic = handler
             .shared
-            .trigger
+            .debounce
             .lock()
+            .trigger
             .is_some_and(|trigger| trigger.kind != TriggerKind::Manual);
         if (event.old.lsp.enable && !event.new.lsp.enable)
             || event.old.completion.snippets != event.new.completion.snippets
