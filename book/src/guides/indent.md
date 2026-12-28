@@ -431,3 +431,7 @@ been removed. `header` is the one scope the engine reads.)
 `tests/indent/<language-id>.<ext>` in both modes: re-indenting each line
 and simulating a newline typed after it, so a rule that is correct one way but
 wrong the other is caught.
+
+Use comments at column zero to describe or separate examples. Indented line
+comments are checked for reindentation. The typing check skips line comments
+on either side of the newline. Each fixture must exercise at least one line.

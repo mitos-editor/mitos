@@ -1,5 +1,5 @@
 use crate::DynError;
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 use stdx::rope::RopeExt;
 
 pub fn check(languages: impl Iterator<Item = String>) -> Result<(), DynError> {
@@ -11,27 +11,28 @@ pub fn check(languages: impl Iterator<Item = String>) -> Result<(), DynError> {
     use ropey::Rope;
     use stdx::rope::RopeSliceExt;
 
-    let filter: HashSet<String> = languages.collect();
+    let mut requested: BTreeSet<String> = languages.collect();
+    let all = requested.is_empty();
     let loader = language::loader::default_lang_loader(loader::syntax::Resources::new(vec![
         crate::path::runtime(),
     ]));
     let corpus = crate::path::tests_indent();
     let tab_width = 4;
+    let mut checked = 0usize;
     let mut errors = 0usize;
     let mut over_notes = 0usize;
 
     let mut entries: Vec<_> = std::fs::read_dir(&corpus)?
-        .filter_map(Result::ok)
-        .map(|e| e.path())
-        .filter(|p| p.is_file())
-        .collect();
+        .map(|entry| entry.map(|e| e.path()))
+        .collect::<Result<_, _>>()?;
     entries.sort();
 
-    for path in entries {
+    for path in entries.iter().filter(|path| path.is_file()) {
         let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-        if !filter.is_empty() && !filter.contains(stem) {
+        if !all && !requested.remove(stem) {
             continue;
         }
+        let before = checked;
         let file = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
 
         // Corpus files are named <language-id>.<ext>; resolve the language by id.
@@ -56,11 +57,9 @@ pub fn check(languages: impl Iterator<Item = String>) -> Result<(), DynError> {
                 .ok_or_else(|| format!("{file}: language '{stem}' has no indent config"))?
                 .unit,
         );
-        // Lines that are commented out are skipped: they self-document edge
-        // cases (e.g. known indent limitations) without being asserted on.
         let comment_tokens: Vec<String> = config.comment_tokens.clone().unwrap_or_default();
 
-        let doc = Rope::from_reader(&mut std::fs::File::open(&path)?)?;
+        let doc = Rope::from_reader(&mut std::fs::File::open(path)?)?;
         let text = doc.slice(..);
         let syntax = Syntax::new(text, language, &loader)
             .map_err(|e| format!("{file}: failed to parse: {e:?}"))?;
@@ -75,13 +74,16 @@ pub fn check(languages: impl Iterator<Item = String>) -> Result<(), DynError> {
             };
 
             let trimmed = line.slice_chars(pos..).to_string();
-            if comment_tokens
+            let is_comment = comment_tokens
                 .iter()
-                .any(|tok| trimmed.starts_with(tok.as_str()))
-            {
+                .any(|tok| trimmed.starts_with(tok.as_str()));
+            // Column-zero comments separate examples. Nested comments are
+            // reindented like code, but never start a typing check.
+            if is_comment && pos == 0 {
                 continue;
             }
 
+            checked += 1;
             let suggested = treesitter_indent_for_pos(
                 indent_query,
                 &syntax,
@@ -109,6 +111,10 @@ pub fn check(languages: impl Iterator<Item = String>) -> Result<(), DynError> {
                     actual.chars().count(),
                     suggested.chars().count(),
                 );
+            }
+
+            if is_comment {
+                continue;
             }
 
             // Typing direction: simulate pressing Enter at the end of this line and check the indent computed for the next line.
@@ -187,14 +193,23 @@ pub fn check(languages: impl Iterator<Item = String>) -> Result<(), DynError> {
                 }
             }
         }
+        if checked == before {
+            return Err(format!("{file}: no lines checked").into());
+        }
     }
 
+    if let Some(language) = requested.first() {
+        return Err(format!("No indentation fixture for '{language}'").into());
+    }
+    if checked == 0 {
+        return Err(format!("No indentation fixtures in {}", corpus.display()).into());
+    }
     if over_notes > 0 {
         println!("Indent check: {over_notes} typing over-indent note(s) (not failures; review for regressions)");
     }
     match errors {
         0 => {
-            println!("Indent check succeeded");
+            println!("Indent check succeeded for {checked} lines");
             Ok(())
         }
         n => Err(format!("Indent check failed: {n} line(s) with wrong indentation").into()),

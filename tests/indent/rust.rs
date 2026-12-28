@@ -5,7 +5,9 @@ use std::{
     time::Duration,
 };
 mod test {
+    /// A function inside a module.
     fn hello_world() {
+        // A comment inside a function.
         1 + 1;
 
         let does_indentation_work = 1;
