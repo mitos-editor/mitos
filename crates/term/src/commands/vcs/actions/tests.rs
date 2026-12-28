@@ -204,18 +204,7 @@ fn frame(
     area: view::graphics::Rect,
 ) -> Vec<String> {
     let updates = tokio::sync::mpsc::unbounded_channel().0;
-    let mut cx = Context {
-        config: crate::config::Context {
-            current: config,
-            updates: &updates,
-        },
-        editor: &mut app.editor,
-        interaction: &mut app.interaction,
-        jobs,
-        scroll: None,
-        image_picker: None,
-        is_cursor_owner: true,
-    };
+    let mut cx = app.component_context(config, &updates, jobs);
     let mut surface = tui::buffer::Buffer::empty(area);
     component.required_size((area.width, area.height));
     component.update_and_render(area, &mut surface, &mut cx);

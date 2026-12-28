@@ -395,18 +395,7 @@ mod tests {
         ))));
         let mut jobs = Jobs::new();
         let updates = tokio::sync::mpsc::unbounded_channel().0;
-        let mut cx = Context {
-            config: crate::config::Context {
-                current: &config,
-                updates: &updates,
-            },
-            editor: &mut app.editor,
-            interaction: &mut app.interaction,
-            scroll: None,
-            jobs: &mut jobs,
-            image_picker: None,
-            is_cursor_owner: true,
-        };
+        let mut cx = app.component_context(&config, &updates, &mut jobs);
         view.focus_sidebar(&mut cx);
         view.update(Rect::new(0, 0, 80, 24), &mut cx);
         assert!(view.sidebar.as_ref().unwrap().focused());

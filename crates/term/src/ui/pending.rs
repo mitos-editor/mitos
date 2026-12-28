@@ -230,18 +230,9 @@ mod tests {
         fn run<R>(&mut self, call: impl FnOnce(&mut Compositor, &mut Context) -> R) -> R {
             call(
                 &mut self.compositor,
-                &mut Context {
-                    config: crate::config::Context {
-                        current: &self.config,
-                        updates: &self.updates,
-                    },
-                    editor: &mut self.app.editor,
-                    interaction: &mut self.app.interaction,
-                    jobs: &mut self.jobs,
-                    scroll: None,
-                    image_picker: None,
-                    is_cursor_owner: true,
-                },
+                &mut self
+                    .app
+                    .component_context(&self.config, &self.updates, &mut self.jobs),
             )
         }
 

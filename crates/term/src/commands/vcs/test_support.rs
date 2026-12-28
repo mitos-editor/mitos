@@ -1,6 +1,6 @@
 use crate::{
     application::TestApplication,
-    compositor::{self, Component, Context, Event},
+    compositor::{self, Component, Event},
     job::Jobs,
     ui::{picker::test::frame, Picker},
 };
@@ -31,18 +31,7 @@ pub(super) fn key(
 ) {
     let config = crate::config::Config::default();
     let updates = tokio::sync::mpsc::unbounded_channel().0;
-    let mut cx = Context {
-        config: crate::config::Context {
-            current: &config,
-            updates: &updates,
-        },
-        editor: &mut app.editor,
-        interaction: &mut app.interaction,
-        jobs,
-        scroll: None,
-        image_picker: None,
-        is_cursor_owner: true,
-    };
+    let mut cx = app.component_context(&config, &updates, jobs);
     assert!(compositor.handle_event(&Event::Key(key.parse().unwrap()), &mut cx));
 }
 
@@ -63,17 +52,6 @@ pub(super) fn press(component: &mut impl Component, app: &mut TestApplication, k
     let mut jobs = Jobs::new();
     component.handle_event(
         &Event::Key(key.parse().unwrap()),
-        &mut Context {
-            config: crate::config::Context {
-                current: &config,
-                updates: &updates,
-            },
-            editor: &mut app.editor,
-            interaction: &mut app.interaction,
-            jobs: &mut jobs,
-            scroll: None,
-            image_picker: None,
-            is_cursor_owner: true,
-        },
+        &mut app.component_context(&config, &updates, &mut jobs),
     );
 }

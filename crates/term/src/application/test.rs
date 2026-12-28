@@ -21,3 +21,23 @@ pub(crate) fn with_polling(poll: bool) -> anyhow::Result<TestApplication> {
     config.editor.files.reload.poll.interval = 100;
     with_config(config)
 }
+
+impl TestApplication {
+    /// Isolated components own the cursor and use the test's job and config channels.
+    pub(crate) fn component_context<'a>(
+        &'a mut self,
+        current: &'a Config,
+        updates: &'a tokio::sync::mpsc::UnboundedSender<crate::config::ConfigEvent>,
+        jobs: &'a mut crate::job::Jobs,
+    ) -> crate::compositor::Context<'a> {
+        crate::compositor::Context {
+            config: crate::config::Context { current, updates },
+            editor: &mut self.editor,
+            interaction: &mut self.interaction,
+            jobs,
+            scroll: None,
+            image_picker: None,
+            is_cursor_owner: true,
+        }
+    }
+}

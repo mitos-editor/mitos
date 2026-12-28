@@ -69,18 +69,7 @@ fn with_context<R>(
 ) -> R {
     let updates = tokio::sync::mpsc::unbounded_channel().0;
     let mut jobs = Jobs::new();
-    run(&mut Context {
-        config: crate::config::Context {
-            current: config,
-            updates: &updates,
-        },
-        editor: &mut app.editor,
-        interaction: &mut app.interaction,
-        jobs: &mut jobs,
-        scroll: None,
-        image_picker: None,
-        is_cursor_owner: true,
-    })
+    run(&mut app.component_context(config, &updates, &mut jobs))
 }
 
 pub(crate) async fn until<T: Send + Sync, D: Send + Sync>(
