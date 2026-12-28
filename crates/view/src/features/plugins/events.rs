@@ -225,7 +225,7 @@ impl Editor {
             hook.events.contains(&PluginEvent::DocumentClose)
                 && hook.matches_language(doc.language_name())
         }) {
-            let context = doc.plugin_document(doc.text(), None);
+            let context = doc.plugin_snapshot(doc.text(), None);
             self.plugins.events.push(Pending {
                 origin: Origin::Closed(
                     doc.id(),

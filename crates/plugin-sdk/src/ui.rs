@@ -13,6 +13,41 @@ impl Preview {
     }
 }
 
+pub use ui::DocumentSpec;
+
+impl Default for DocumentSpec {
+    fn default() -> Self {
+        Self {
+            title: "Draft".into(),
+            text: String::new(),
+            language: None,
+        }
+    }
+}
+
+impl DocumentSpec {
+    /// Start with an empty, editable draft.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Set a display label. This never selects a file to overwrite.
+    pub fn title(mut self, title: impl Into<String>) -> Self {
+        self.title = title.into();
+        self
+    }
+
+    pub fn text(mut self, text: impl Into<String>) -> Self {
+        self.text = text.into();
+        self
+    }
+
+    pub fn language(mut self, name: impl Into<String>) -> Self {
+        self.language = Some(name.into());
+        self
+    }
+}
+
 /// A private callback. The editor keeps the response until the user accepts.
 #[derive(Clone, Copy)]
 pub struct Response(pub(crate) u32);
@@ -26,6 +61,12 @@ impl<'a> Ui<'a> {
     pub(crate) fn new(command: &'a CommandContext) -> Self {
         Self { _command: command }
     }
+
+    /// Open a new document when this command succeeds.
+    pub fn open_document(&self, spec: DocumentSpec) -> Result {
+        ui::open_document(&spec)
+    }
+
     pub fn message(&self, text: &str) -> Result {
         crate::__private::bindings::mitos::plugin::editor::message(text)
     }

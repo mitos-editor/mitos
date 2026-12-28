@@ -303,7 +303,7 @@ impl Editor {
         let context = DocumentContext {
             mode: view.map(|_| self.mode().to_string()),
             syntax: selection.as_ref().and_then(|_| doc.plugin_syntax()),
-            ..doc.plugin_document(doc.text(), selection)
+            ..doc.plugin_snapshot(doc.text(), selection)
         };
         let target = self.prepare_plugin_tool_target(name, Some(document));
         Ok(PluginTask {
@@ -453,6 +453,9 @@ impl Editor {
             && let Some((package, _)) = target.name.split_once('.')
         {
             self.refresh_open_plugin_providers(Some(package));
+        }
+        if interactive && let Some(spec) = output.open_document {
+            self.open_plugin_document(target.workspace, spec)?;
         }
         if interactive && let Some(status) = status {
             self.set_status(status);

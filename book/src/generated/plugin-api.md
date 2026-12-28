@@ -1502,7 +1502,26 @@ See [`editor.range`](#editorrange).
 
 ## `ui`
 
-Open a picker after a command succeeds.
+Open a document, picker or prompt after a command succeeds.
+
+<details class="plugin-api-entry">
+<summary>
+
+### `ui.open-document` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Open an editable, unsaved copy after the command succeeds.
+
+```wit
+open-document: func(content: document-spec) -> result<_, string>;
+```
+
+See [`ui.document-spec`](#uidocument-spec).
+
+</div>
+</details>
 
 <details class="plugin-api-entry">
 <summary>
@@ -1592,6 +1611,27 @@ open-picker-with-options: func(spec: picker-spec, options: picker-options) -> re
 ```
 
 See [`ui.picker-spec`](#uipicker-spec), [`ui.picker-options`](#uipicker-options).
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `ui.document-spec` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+UTF-8 text with a display title and an optional editor language name.
+
+```wit
+record document-spec {
+  title: string,
+  text: string,
+  language: option<string>,
+}
+```
 
 </div>
 </details>

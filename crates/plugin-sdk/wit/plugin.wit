@@ -352,8 +352,18 @@ interface syntax {
     nodes: func(kind: string, span: range) -> result<list<syntax-node>, string>;
 }
 
-/// Open a picker after a command succeeds.
+/// Open a document, picker or prompt after a command succeeds.
 interface ui {
+    /// UTF-8 text with a display title and an optional editor language name.
+    record document-spec {
+        title: string,
+        text: string,
+        language: option<string>,
+    }
+
+    /// Open an editable, unsaved copy after the command succeeds.
+    open-document: func(content: document-spec) -> result<_, string>;
+
     /// Resume a private callback after input. With a value, ask for
     /// confirmation and send that value only if the answer is yes.
     record prompt-request {

@@ -349,6 +349,10 @@ impl ui::Host for PluginState {
         self.executing()?.set_quicklist(files).map_err(host_error)
     }
 
+    fn open_document(&mut self, content: ui::DocumentSpec) -> Result<(), String> {
+        self.executing()?.open_document(content).map_err(host_error)
+    }
+
     fn request_prompt(&mut self, request: ui::PromptRequest) -> Result<(), String> {
         self.executing()?
             .request_prompt(request)

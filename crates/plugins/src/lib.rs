@@ -40,7 +40,7 @@ pub use manifest::{discover, installed_names, Discovery, InstalledComponent};
 use package::Package;
 pub use package::{PackageLoader, PreparedPackage, PreparedPlugins};
 pub use runtime::ui::Preview as PreviewMode;
-pub use runtime::ui::PromptRequest;
+pub use runtime::ui::{DocumentSpec, PromptRequest};
 pub use runtime::{
     CodeAction, CodeLens, CommandOptions, CompletionItem, JobEvent, OutputMode, ProcessOptions,
     ProcessOutput, Severity, SyntaxNode, SyntaxTag, TextRange, WorkingDirectory,
@@ -179,6 +179,7 @@ pub enum DocumentEffect {
 #[derive(Default)]
 pub struct CommandOutput {
     pub statusline: Option<String>,
+    pub open_document: Option<DocumentSpec>,
     pub refresh_providers: bool,
     pub quicklist: Option<Vec<(std::path::PathBuf, usize)>>,
     pub prompt: Option<PromptRequest>,
