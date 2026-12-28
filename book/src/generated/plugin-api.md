@@ -1400,6 +1400,24 @@ request-prompt: func(request: prompt-request) -> result<_, string>;
 <details class="plugin-api-entry">
 <summary>
 
+### `ui.request-form` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Ask for one to eight text fields in order. The response is a JSON array
+of strings. Cancelling any field cancels the entire form.
+
+```wit
+request-form: func(labels: list<string>, handler: u32) -> result<_, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `ui.open-picker` {.plugin-api-symbol}
 
 </summary>

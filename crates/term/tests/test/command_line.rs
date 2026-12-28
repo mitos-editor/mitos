@@ -2015,6 +2015,29 @@ async fn wasm_dynamic_command_completion_and_value_flags() -> anyhow::Result<()>
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn wasm_form_submits_once_or_discards_all_answers() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    install_plugin(
+        root.path(),
+        "ask",
+        include_bytes!("../../../plugins/tests/fixtures/forms.wasm"),
+    )?;
+    let mut app = AppBuilder::new().build()?;
+    load_plugins(&mut app, root.path()).await?;
+    keys(&mut app, ":ask.branch<ret>").await?;
+    wait_for_plugin_text(&mut app, "Branch:").await?;
+    keys(&mut app, "discard<ret>").await?;
+    wait_for_plugin_text(&mut app, "Start point:").await?;
+    keys(&mut app, "<esc>").await?;
+    assert!(!screen(&app).contains("Create discard"));
+    keys(&mut app, ":ask.branch<ret>").await?;
+    wait_for_plugin_text(&mut app, "Branch:").await?;
+    keys(&mut app, "new<ret>main<ret>").await?;
+    wait_for_plugin_text(&mut app, "Create new from main").await?;
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn wasm_dynamic_prompts_release_the_worker_and_cancel_cleanly() -> anyhow::Result<()> {
     let root = tempfile::tempdir()?;
     install_plugin(

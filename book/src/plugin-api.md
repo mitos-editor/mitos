@@ -176,6 +176,19 @@ editor.command("check", "Check the selected name", move |ctx, _| {
 Use `ctx.ui().input("Name", show)` to pass the entered text to the same
 handler. Cancelling either prompt skips the handler.
 
+For a few related questions, use a form. Mitos asks for each value in
+order. Press Escape at any step to discard the answers.
+
+```rust,ignore
+let branch = editor.form(["Branch", "Start point"], |ctx, [name, base]| {
+    ctx.ui().message(&format!("Create {name} from {base}"))
+});
+editor.command("branch", "Choose a branch", move |ctx, _| ctx.ui().form(&branch));
+```
+
+Forms accept one to eight text fields. Use them for ordinary text.
+Answers are visible while you type.
+
 ## Text and selections
 
 Each command reads the text and selections as they were when it started.

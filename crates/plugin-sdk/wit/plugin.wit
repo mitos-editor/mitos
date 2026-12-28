@@ -354,6 +354,10 @@ interface ui {
     }
     request-prompt: func(request: prompt-request) -> result<_, string>;
 
+    /// Ask for one to eight text fields in order. The response is a JSON array
+    /// of strings. Cancelling any field cancels the entire form.
+    request-form: func(labels: list<string>, handler: u32) -> result<_, string>;
+
     /// What a secondary label communicates. Mitos picks the colour from the editor theme.
     enum picker-tone {
         neutral,

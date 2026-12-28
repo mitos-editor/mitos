@@ -164,7 +164,10 @@ fn dispatch(
     );
     let prompt = request
         .as_ref()
-        .map(|r| (r.label.clone(), r.value.is_some()))
+        .map(|r| {
+            let (label, confirm) = r.current();
+            (label.to_owned(), confirm)
+        })
         .or_else(|| {
             let confirm = command.rules.confirm;
             let label = command.rules.prompt.as_ref()?;
@@ -176,11 +179,13 @@ fn dispatch(
         let mut controller = event::TaskController::new();
         let target =
             view::features::request::CommandTarget::capture(cx.editor, controller.restart());
+        let history = (!confirm && !matches!(request, Some(plugins::PromptRequest::Form { .. })))
+            .then_some('@');
         let mut pending = Some((controller, name, args, options, complete, request));
         let suffix = if confirm { " [y/N] " } else { ": " };
         let prompt = Prompt::new_with_callback(
             format!("{label}{suffix}").into(),
-            (!confirm).then_some('@'),
+            history,
             completers::none,
             move |cx, answer, event| {
                 if event != PromptEvent::Validate
@@ -190,11 +195,6 @@ fn dispatch(
                     return None;
                 }
                 let (_controller, name, mut args, options, complete, request) = pending.take()?;
-                let response =
-                    request.map(|r| (r.handler, r.value.unwrap_or_else(|| answer.to_owned())));
-                if !confirm && response.is_none() {
-                    args.push(answer.to_owned());
-                }
                 let command = command.clone();
                 if !target.is_current(cx.editor)
                     || !cx
@@ -205,7 +205,30 @@ fn dispatch(
                 {
                     return None;
                 }
-                Some(Box::new(move |_, cx| {
+                let answer = answer.to_owned();
+                Some(Box::new(move |compositor, cx| {
+                    use std::ops::ControlFlow;
+                    let response = match request.map(|r| r.submit(&answer)).transpose() {
+                        Ok(Some(ControlFlow::Continue(next))) => {
+                            match dispatch(cx, name, args, options, complete, Some(next)) {
+                                Ok(Some(callback)) => callback(compositor, cx),
+                                Ok(None) => (),
+                                Err(error) => cx.editor.set_error(|| error.to_string()),
+                            }
+                            return;
+                        }
+                        Ok(Some(ControlFlow::Break(response))) => Some(response),
+                        Ok(None) => {
+                            if !confirm {
+                                args.push(answer);
+                            }
+                            None
+                        }
+                        Err(error) => {
+                            cx.editor.set_error(|| error.to_string());
+                            return;
+                        }
+                    };
                     if let Err(error) = run(cx, name, args, options, complete, response) {
                         cx.editor.set_error(|| error.to_string());
                     }

@@ -6,6 +6,33 @@ use crate::{__private::bindings::mitos::plugin::ui, CommandContext, Picker, Pick
 pub struct Response(pub(crate) u32);
 pub(crate) type Respond = Box<dyn FnMut(&CommandContext, &str) -> Result>;
 
+/// A sequence of text prompts with one private callback.
+pub struct Form {
+    labels: Vec<String>,
+    handler: Response,
+}
+
+impl crate::Plugin {
+    /// Ask for one to eight values and deliver them together in label order.
+    pub fn form<const N: usize>(
+        &mut self,
+        labels: [&str; N],
+        mut submit: impl FnMut(&CommandContext, [String; N]) -> Result + 'static,
+    ) -> Form {
+        let handler = self.response(move |ctx, value| {
+            let answers: Vec<String> = serde_json::from_str(value).map_err(|e| e.to_string())?;
+            submit(
+                ctx,
+                answers.try_into().map_err(|_| "unexpected form length")?,
+            )
+        });
+        Form {
+            labels: labels.into_iter().map(str::to_owned).collect(),
+            handler,
+        }
+    }
+}
+
 /// Operations which may open a user interface after a successful command.
 pub struct Ui<'a> {
     _command: &'a CommandContext,
@@ -17,6 +44,11 @@ impl<'a> Ui<'a> {
     pub fn message(&self, text: &str) -> Result {
         crate::__private::bindings::mitos::plugin::editor::message(text)
     }
+    /// Open a form. Escape discards all answers without calling the handler.
+    pub fn form(&self, form: &Form) -> Result {
+        ui::request_form(&form.labels, form.handler.0)
+    }
+
     /// Deliver the submitted text to the callback. Escape cancels the command.
     pub fn input(&self, label: &str, handler: Response) -> Result {
         ui::request_prompt(&ui::PromptRequest {

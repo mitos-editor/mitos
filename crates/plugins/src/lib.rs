@@ -10,6 +10,7 @@ mod language;
 mod manifest;
 mod package;
 mod picker;
+mod prompt;
 mod registrations;
 mod runtime;
 mod storage;
@@ -39,7 +40,7 @@ pub use language::{DocumentFeatures, Provider, ProviderKind, ProviderOutput, Pro
 pub use manifest::{discover, installed_names, Discovery, InstalledComponent};
 use package::Package;
 pub use package::{PackageLoader, PreparedPackage, PreparedPlugins};
-pub use runtime::ui::PromptRequest;
+pub use prompt::PromptRequest;
 pub use runtime::{
     CodeLens, CommandOptions, CompletionItem, JobEvent, OutputMode, ProcessOptions, ProcessOutput,
     Severity, SyntaxNode, SyntaxTag, TextRange, WorkingDirectory,

@@ -331,9 +331,19 @@ impl syntax::Host for PluginState {
 }
 
 impl ui::Host for PluginState {
+    fn request_form(&mut self, labels: Vec<String>, handler: u32) -> Result<(), String> {
+        self.executing()?
+            .request_prompt(crate::PromptRequest::Form {
+                labels,
+                handler,
+                answers: Vec::new(),
+            })
+            .map_err(host_error)
+    }
+
     fn request_prompt(&mut self, request: ui::PromptRequest) -> Result<(), String> {
         self.executing()?
-            .request_prompt(request)
+            .request_prompt(crate::PromptRequest::Single(request))
             .map_err(host_error)
     }
 

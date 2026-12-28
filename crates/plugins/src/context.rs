@@ -770,19 +770,7 @@ impl Execution {
             self.output.prompt.is_none() && self.output.picker.is_none(),
             "a command can open one picker or prompt"
         );
-        ensure!(
-            !request.label.trim().is_empty()
-                && request.label.len() <= MAX_STATUS_BYTES
-                && !request.label.contains(char::is_control),
-            "invalid prompt label"
-        );
-        ensure!(
-            request
-                .value
-                .as_ref()
-                .is_none_or(|s| s.len() <= MAX_TEXT_BYTES),
-            "prompt value too long"
-        );
+        request.validate()?;
         self.output.prompt = Some(request);
         Ok(())
     }
