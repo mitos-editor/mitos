@@ -10,7 +10,7 @@ use crate::{
     },
 };
 use event::TaskController;
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 use tokio::sync::oneshot;
 use tui::buffer::Buffer;
 use ui_core::keymap::Keymap;
@@ -115,20 +115,11 @@ impl<T, K: Eq> PickerPreview<T> for HistoricalReviewPreview<T, K> {
         {
             let request = request.clone();
             let cancel = self.task.restart();
-            let redraw = cx.editor.redraw().clone();
-            let (tx, rx) = oneshot::channel();
-            self.pending = Some(rx);
-            tokio::spawn(async move {
-                let work = async {
-                    tokio::time::sleep(Duration::from_millis(60)).await;
-                    let result = request.run(cancel.clone()).await;
-                    if !cancel.is_canceled() {
-                        let _ = tx.send(result);
-                        redraw.request();
-                    }
-                };
-                event::cancelable_future(work, &cancel).await;
-            });
+            self.pending = Some(super::delayed_preview(
+                cancel.clone(),
+                cx.editor.redraw().clone(),
+                request.run(cancel),
+            ));
         }
         if let Some(pending) = &mut self.pending {
             match pending.try_recv() {
@@ -240,6 +231,7 @@ mod tests {
     use super::*;
     use crate::{application::TestApplication, job::Jobs, ui::picker::test::application};
     use crate::{args::Args, config::Config};
+    use std::time::Duration;
 
     fn render(
         preview: &mut HistoricalReviewPreview<u8, u8>,
