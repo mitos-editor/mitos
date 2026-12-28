@@ -128,7 +128,7 @@ impl AsyncHook for SpellingHook {
 /// document has moved on since the snapshot (`version`) or the change is too large/fragmented to
 /// be worth doing incrementally.
 fn recheck_document(editor: &mut Editor, doc_id: DocumentId, changes: ChangeSet, version: i32) {
-    let Some(doc) = editor.documents.get(&doc_id) else {
+    let Some(doc) = editor.document(doc_id) else {
         return;
     };
     if doc.spelling_languages.is_empty() || doc.is_syntax_pending() {
@@ -186,7 +186,7 @@ fn recheck_document(editor: &mut Editor, doc_id: DocumentId, changes: ChangeSet,
         );
     }
 
-    let doc = editor.documents.get_mut(&doc_id).unwrap();
+    let doc = editor.document_mut(doc_id).unwrap();
     doc.splice_diagnostics(diagnostics, &regions, &PROVIDER);
     editor
         .events()
@@ -200,7 +200,7 @@ fn recheck_document(editor: &mut Editor, doc_id: DocumentId, changes: ChangeSet,
 
 /// Checks an entire document off the main loop and replaces its spelling diagnostics wholesale.
 fn check_document(editor: &mut Editor, doc_id: DocumentId) {
-    let Some(doc) = editor.documents.get(&doc_id) else {
+    let Some(doc) = editor.document(doc_id) else {
         return;
     };
     if doc.spelling_languages.is_empty() || doc.is_syntax_pending() {
@@ -245,7 +245,7 @@ fn check_document(editor: &mut Editor, doc_id: DocumentId) {
                     return;
                 }
             };
-            let Some(doc) = editor.documents.get_mut(&doc_id) else {
+            let Some(doc) = editor.document_mut(doc_id) else {
                 return;
             };
             if !snapshot.is_current(&doc.buffer) {

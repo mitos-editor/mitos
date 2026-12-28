@@ -186,7 +186,7 @@ fn request_document_diagnostics_for_language_servers(
         .collect();
 
     for (server_id, provider, request_id, future) in requests {
-        let doc = editor.documents.get_mut(&doc_id).unwrap();
+        let doc = editor.document_mut(doc_id).unwrap();
         let cancel = doc
             .pull_diagnostics
             .requests

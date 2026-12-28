@@ -224,7 +224,7 @@ fn jump_to_diagnostic(editor: &mut Editor, location: &DiagnosticLocation, action
             jump_to_position(editor, path, *range, *offset_encoding, action);
         }
         DiagnosticLocation::Document { doc_id, range, .. } => {
-            if !editor.documents.contains_key(doc_id) {
+            if editor.document(*doc_id).is_none() {
                 return;
             }
             let (view, doc) = current!(editor);
@@ -252,7 +252,7 @@ fn diagnostic_file_location<'a>(
             Some((range.start.line as usize, range.end.line as usize)),
         )),
         DiagnosticLocation::Document { doc_id, range, .. } => {
-            let text = editor.documents.get(doc_id)?.text();
+            let text = editor.document(*doc_id)?.text();
             let len = text.len_chars();
             let start = text.char_to_line_idx(range.start.min(len));
             let end = text.char_to_line_idx(range.end.min(len));
