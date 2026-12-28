@@ -100,6 +100,14 @@ fn blocked_by(path: &Path, blocked: &[PathBuf]) -> bool {
 }
 
 impl WriteQueue {
+    /// Reserve both the path as named and the file it currently resolves to.
+    pub(crate) fn path_aliases(path: &Path) -> [PathBuf; 2] {
+        [
+            stdx::path::canonicalize(path),
+            stdx::path::canonicalize_existing(path),
+        ]
+    }
+
     pub(crate) fn block(&mut self, paths: Vec<PathBuf>) -> anyhow::Result<FileWriteBlock> {
         anyhow::ensure!(
             !self.has_pending() && self.paths.lock().is_empty(),
@@ -107,13 +115,8 @@ impl WriteQueue {
         );
         self.blocked.retain(|paths| paths.strong_count() != 0);
         let mut paths: Vec<_> = paths
-            .into_iter()
-            .flat_map(|path| {
-                [
-                    stdx::path::canonicalize(&path),
-                    stdx::path::canonicalize_existing(&path),
-                ]
-            })
+            .iter()
+            .flat_map(|path| Self::path_aliases(path))
             .collect();
         paths.sort();
         paths.dedup();
