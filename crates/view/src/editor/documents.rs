@@ -544,6 +544,7 @@ impl Editor {
         }
     }
 
+    /// All open documents in buffer navigation order, including hidden buffers.
     #[inline]
     pub fn documents(&self) -> impl Iterator<Item = &Document> {
         self.documents.values()

@@ -144,7 +144,7 @@ impl ReloadRequest {
 
     pub(crate) fn discard_stale(&self, editor: &mut Editor) {
         if self.belongs_to(editor)
-            && let Some(doc) = editor.documents.get_mut(&self.doc)
+            && let Some(doc) = editor.document_mut(self.doc)
             && doc.path() == Some(self.path.as_path())
             && doc.auto_reload_seen_mtime() == Some(self.modified)
         {
@@ -206,7 +206,7 @@ pub fn check_unwatched(editor: &mut Editor) {
             .map(|doc| doc.id())
             .collect();
         for id in ids {
-            if let Some(doc) = editor.documents.get(&id)
+            if let Some(doc) = editor.document(id)
                 && let Some(path) = doc.path()
                 && let Ok(mtime) = path.metadata().and_then(|meta| meta.modified())
                 && mtime != doc.last_saved_time()
@@ -234,7 +234,7 @@ fn handle_document_change(editor: &mut Editor, doc_id: DocumentId) {
     {
         return;
     }
-    let Some(doc) = editor.documents.get_mut(&doc_id) else {
+    let Some(doc) = editor.document_mut(doc_id) else {
         return;
     };
     let Some(path) = doc.path().map(ToOwned::to_owned) else {

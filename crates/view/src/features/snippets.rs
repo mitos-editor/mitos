@@ -102,8 +102,7 @@ impl Editor {
     pub fn reload_snippets(&mut self) -> Result<()> {
         let catalog = Arc::new(loader::snippets::load(&self.snippets.resources.user_file)?);
         let roots: HashSet<_> = self
-            .documents
-            .values()
+            .documents()
             .map(|doc| doc.workspace_root().to_path_buf())
             .collect();
         let mut projects = HashMap::new();

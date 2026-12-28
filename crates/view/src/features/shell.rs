@@ -25,7 +25,7 @@ pub enum ShellBehavior {
 impl Editor {
     /// Selection shell operations still executing or waiting to apply their results.
     pub fn has_pending_shell_filters(&self) -> bool {
-        self.documents.values().any(|doc| {
+        self.documents().any(|doc| {
             doc.view_states.values().any(|state| {
                 state
                     .shell_filters

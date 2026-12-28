@@ -283,12 +283,7 @@ impl Editor {
                 Request::Historical(request)
             }
         };
-        self.documents
-            .get_mut(&id)
-            .unwrap()
-            .review_mut()
-            .unwrap()
-            .request = request.clone();
+        self.document_mut(id).unwrap().review_mut().unwrap().request = request.clone();
         let mut work = request.work(None);
         if let Work::Read {
             observed: previous, ..
@@ -300,7 +295,7 @@ impl Editor {
     }
 
     fn start_review(&mut self, id: DocumentId, work: Work) {
-        let doc = self.documents.get_mut(&id).unwrap();
+        let doc = self.document_mut(id).unwrap();
         let old = doc.snapshot();
         let state = doc.review_mut().unwrap();
         let cancel = state.task.restart();
@@ -341,10 +336,8 @@ impl Editor {
                         if !loading {
                             started_callbacks.send_blocking(move |editor| {
                                 if !started_cancel.is_canceled()
-                                    && let Some(state) = editor
-                                        .documents
-                                        .get_mut(&id)
-                                        .and_then(|doc| doc.review_mut())
+                                    && let Some(state) =
+                                        editor.document_mut(id).and_then(|doc| doc.review_mut())
                                 {
                                     state.loading = true;
                                     editor.redraw().request();
@@ -399,8 +392,7 @@ impl Editor {
                     {
                         if matches!(request, Some(Request::Live(_))) {
                             editor
-                                .documents
-                                .get_mut(&id)
+                                .document_mut(id)
                                 .unwrap()
                                 .review_mut()
                                 .unwrap()

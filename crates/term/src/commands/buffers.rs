@@ -131,7 +131,7 @@ fn buffer_picker_for_editor(editor: &Editor) -> Picker<BufferMeta, PathStyleConf
     .with_item_actions(|maps| &maps.buffer_picker, close_selected_buffer)
     .with_initial_cursor(initial_cursor)
     .with_preview(|editor, meta| {
-        let doc = &editor.documents.get(&meta.id)?;
+        let doc = editor.document(meta.id)?;
         let lines = doc.selections().next().map(|selection| {
             let cursor_line = selection.primary().cursor_line(doc.text().slice(..));
             (cursor_line, cursor_line)

@@ -67,7 +67,7 @@ pub fn refresh(editor: &mut Editor) {
             .language_servers_with_feature(LanguageServerFeature::InlayHints)
             .next()
         else {
-            let doc = editor.documents.get_mut(&doc_id).unwrap();
+            let doc = editor.document_mut(doc_id).unwrap();
             if let Some(state) = doc.view_states.get_mut(&view_id) {
                 state.inlay_hints = Default::default();
             }
@@ -100,7 +100,7 @@ pub fn refresh(editor: &mut Editor) {
         else {
             continue;
         };
-        let doc = editor.documents.get_mut(&doc_id).unwrap();
+        let doc = editor.document_mut(doc_id).unwrap();
         let cancel = doc.view_state_mut(view_id).inlay_hints.start(key.clone());
         let request = Request {
             owner: Arc::downgrade(&callbacks),

@@ -68,7 +68,7 @@ impl Editor {
             self.diagnostics.remove(&uri);
         }
         self.prepare_document_language_change(doc_id);
-        let doc = self.documents.get_mut(&doc_id).unwrap();
+        let doc = self.document_mut(doc_id).unwrap();
         doc.set_language(config, &loader);
         doc.detect_indent_and_line_ending();
         self.refresh_document_language_services(doc_id);
@@ -94,7 +94,7 @@ impl Editor {
         }
         let loader = self.syn_loader.load_full();
         self.prepare_document_language_change(doc_id);
-        let doc = self.documents.get_mut(&doc_id).unwrap();
+        let doc = self.document_mut(doc_id).unwrap();
         doc.detect_language(&loader);
         doc.refresh_settings();
         self.refresh_document_language_services(doc_id);
@@ -112,8 +112,7 @@ impl Editor {
             self.handlers.signature_hints.cancel();
         }
         // Reopen even when the next language uses the same server: didOpen carries languageId.
-        self.documents
-            .get_mut(&doc_id)
+        self.document_mut(doc_id)
             .unwrap()
             .close_language_server_documents();
     }

@@ -53,7 +53,7 @@ impl Documents {
     pub fn get_mut(&mut self, id: &DocumentId) -> Option<&mut Document> {
         self.documents.get_mut(id)
     }
-    pub fn contains_key(&self, id: &DocumentId) -> bool {
+    pub(super) fn contains_key(&self, id: &DocumentId) -> bool {
         self.documents.contains_key(id)
     }
     pub fn len(&self) -> usize {
@@ -68,7 +68,7 @@ impl Documents {
     pub fn values(&self) -> impl DoubleEndedIterator<Item = &Document> + ExactSizeIterator {
         self.documents.values()
     }
-    pub fn values_mut(
+    pub(crate) fn values_mut(
         &mut self,
     ) -> impl DoubleEndedIterator<Item = &mut Document> + ExactSizeIterator {
         self.documents.values_mut()

@@ -86,7 +86,7 @@ impl Editor {
         // Apply path-based settings before layout and feature observers read them.
         // Other live settings are read through the installed configuration snapshot.
         if old_config.files.editor_config != config.files.editor_config {
-            for document in self.documents.values_mut() {
+            for document in self.documents_mut() {
                 document.refresh_settings();
             }
         }

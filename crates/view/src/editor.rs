@@ -96,6 +96,8 @@ pub struct Editor {
     /// Current editing mode.
     mode: Mode,
     pub tree: Tree,
+    /// Borrow the store directly when simultaneously borrowing a view or another field.
+    /// For ordinary lookups and iteration use [`Editor::document`] and [`Editor::documents()`].
     pub documents: Documents,
     file_history: Option<file_history::FileHistory>,
     undo_store: Option<persistent_undo::UndoStore>,

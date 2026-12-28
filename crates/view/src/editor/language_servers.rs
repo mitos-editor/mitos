@@ -107,7 +107,7 @@ impl Editor {
         if !self.language_servers.configure(server_id) {
             return;
         }
-        for doc in self.documents.values_mut() {
+        for doc in self.documents_mut() {
             doc.open_language_server_document(server_id);
         }
         self.events()
@@ -127,8 +127,7 @@ impl Editor {
         servers: &[&str],
     ) -> anyhow::Result<()> {
         let doc = self
-            .documents
-            .get(&document)
+            .document(document)
             .context("Document no longer exists")?;
         let language_servers: Vec<_> = doc
             .language_servers
@@ -179,8 +178,7 @@ impl Editor {
     ) -> anyhow::Result<()> {
         let editor_config = self.config.load();
         let doc = self
-            .documents
-            .get(&document)
+            .document(document)
             .context("Document no longer exists")?;
         let config = doc
             .language
