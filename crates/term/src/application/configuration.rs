@@ -69,14 +69,23 @@ where
         if let Some(terminal) = terminal {
             config.terminal = terminal;
         }
-        if let Err(error) = self
-            .terminal
-            .backend_mut()
-            .reconfigure(terminal_config(&config))
-        {
+        if let Err(error) = self.install_config(config, B::reconfigure) {
             self.editor.set_error(|| error.to_string());
         }
+    }
+
+    fn install_config(
+        &mut self,
+        config: Config,
+        reconfigure: fn(&mut B, tui::terminal::Config) -> std::io::Result<()>,
+    ) -> std::io::Result<()> {
+        reconfigure(self.terminal.backend_mut(), terminal_config(&config))?;
+        // Cells can look identical to Ratatui while their terminal encoding changes.
+        if self.config.load().terminal.undercurl != config.terminal.undercurl {
+            self.compositor.need_full_redraw();
+        }
         self.config.store(Arc::new(config));
+        Ok(())
     }
 
     pub(super) fn refresh_config(&mut self) {
@@ -94,13 +103,8 @@ where
                 &self.terminal,
                 self.theme_mode,
             );
+            self.install_config(default_config, B::reconfigure)?;
             let _ = self.editor.apply_language_config(lang_loader, theme);
-
-            self.terminal
-                .backend_mut()
-                .reconfigure(terminal_config(&default_config))?;
-            // Store new config
-            self.config.store(Arc::new(default_config));
             view::features::semantic_tokens::refresh_after_config_reload(&mut self.editor);
             Ok(())
         };
@@ -158,9 +162,51 @@ pub(super) fn terminal_config(config: &Config) -> tui::terminal::Config {
 
 #[cfg(test)]
 mod tests {
+    use crate::application::test::with_polling as application;
     use crate::application::TestApplication;
     use crate::compositor::{Component, Context, Event, EventResult};
-    use crate::ui::picker::test::application;
+
+    #[tokio::test]
+    async fn a_rejected_config_leaves_the_previous_snapshot_in_place_until_retry(
+    ) -> anyhow::Result<()> {
+        let mut app = application(false)?;
+        let original = app.config.load_full();
+        let mut next = (*original).clone();
+        next.terminal.undercurl = !original.terminal.undercurl;
+        next.editor.mouse.enable = !original.editor.mouse.enable;
+        app.compositor.full_redraw = false;
+
+        let result = app.install_config(next.clone(), |_, _| {
+            Err(std::io::Error::other("write failed"))
+        });
+        assert!(result.is_err());
+        assert!(std::sync::Arc::ptr_eq(&original, &app.config.load_full()));
+        assert!(!app.compositor.full_redraw);
+
+        app.apply_config_update(crate::config::ConfigEvent::Update(Box::new(
+            next.editor_settings(),
+        )));
+        assert_eq!(app.editor.config().mouse.enable, next.editor.mouse.enable);
+        assert_eq!(
+            app.config.load().terminal.undercurl,
+            next.terminal.undercurl
+        );
+        assert!(app.compositor.full_redraw);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn changing_undercurl_repaints_existing_cells() -> anyhow::Result<()> {
+        let mut app = application(false)?;
+        for (enabled, repaint) in [(true, true), (true, false), (false, true)] {
+            app.compositor.full_redraw = false;
+            let mut settings = app.config.load().editor_settings();
+            settings.terminal.undercurl = enabled;
+            app.apply_config_update(crate::config::ConfigEvent::Update(Box::new(settings)));
+            assert_eq!(app.compositor.full_redraw, repaint);
+        }
+        Ok(())
+    }
 
     #[tokio::test]
     async fn idle_pump_applies_config_queued_by_idle_handlers() -> anyhow::Result<()> {

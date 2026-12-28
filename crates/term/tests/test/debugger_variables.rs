@@ -306,3 +306,37 @@ async fn variable_request_failures_and_late_stdio_replies_leave_the_browser_and_
     }
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn verbose_logs_omit_launch_arguments_and_variable_values() -> anyhow::Result<()> {
+    let Some(root) = super::helpers::isolation::workspace(
+        "test::debugger_variables::verbose_logs_omit_launch_arguments_and_variable_values",
+    )?
+    else {
+        return Ok(());
+    };
+    let log = root.join("verbose.log");
+    term::logging::init_file(log::LevelFilter::Debug, &log)?;
+    let (mut app, _) = start_fixture(serde_json::json!({
+        "inspectVariables": true,
+        "args": ["private-launch-marker"],
+        "emitOutput": "private-output-marker"
+    }))
+    .await?;
+    keys(&mut app, "<space>xv").await?;
+    wait_for_text(&mut app, "globals [expensive]").await?;
+    keys(&mut app, "locals<ret>").await?;
+    wait_for_text(&mut app, "answer").await?;
+    keys(&mut app, "object<ret>").await?;
+    wait_for_text(&mut app, "nested value").await?;
+    assert!(app.close().await.is_empty());
+
+    let logs = std::fs::read_to_string(log)?;
+    assert!(logs.contains("-> DAP launch #"));
+    assert!(logs.contains("<- DAP variables response #"));
+    assert!(logs.contains("<- DAP event output"));
+    assert!(!logs.contains("private-output-marker"));
+    assert!(!logs.contains("private-launch-marker"));
+    assert!(!logs.contains("nested value"));
+    Ok(())
+}

@@ -1,7 +1,6 @@
 //! Deferred lifecycle operations must preserve accepted saves and the user's current view.
 use super::*;
 use crate::{
-    args::Args,
     config::Config,
     job::{Callback, Job},
 };
@@ -14,15 +13,7 @@ fn application() -> anyhow::Result<TestApplication> {
     config.editor.format.on_save = false;
     config.editor.files.watch.enable = false;
     config.editor.files.reload.poll.enable = false;
-    TestApplication::new(
-        Args::default(),
-        config,
-        language::syntax::Loader::new(
-            toml::from_str("language = []")?,
-            loader::syntax::Resources::default(),
-        )?,
-        workspace::trust::WorkspaceTrust::fully_trusted(loader::workspace_trust_dir()),
-    )
+    super::test::with_config(config)
 }
 
 async fn keys(app: &mut TestApplication, keys: &str) -> anyhow::Result<()> {
@@ -39,12 +30,33 @@ async fn keys(app: &mut TestApplication, keys: &str) -> anyhow::Result<()> {
 
 async fn idle(app: &mut TestApplication) -> anyhow::Result<()> {
     assert!(
-        tokio::time::timeout(
-            std::time::Duration::from_secs(5),
-            app.event_loop_until_idle(&mut app.event_stream())
-        )
-        .await?
+        app.wait_until_idle(&mut app.event_stream(), std::time::Duration::from_secs(5))
+            .await?
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn idle_timeout_reports_an_unfinished_required_job() -> anyhow::Result<()> {
+    let mut app = application()?;
+    idle(&mut app).await?;
+    let (done, wait) = tokio::sync::oneshot::channel();
+    app.jobs.add(
+        Job::new(async move {
+            wait.await?;
+            Ok(())
+        })
+        .wait_before_exiting(),
+    );
+
+    let error = app
+        .wait_until_idle(&mut app.event_stream(), std::time::Duration::ZERO)
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("required job"), "{error}");
+    done.send(()).unwrap();
+    idle(&mut app).await?;
+    assert!(app.pending_work().is_none());
     Ok(())
 }
 

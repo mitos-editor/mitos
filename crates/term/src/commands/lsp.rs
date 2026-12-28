@@ -1,5 +1,5 @@
 use super::{navigation::push_jump, Context};
-use crate::ui::lsp::{symbol_kind_icon_name, symbol_kind_scope};
+use crate::ui::lsp::{symbol_kind_icon_name, symbol_kind_label, symbol_kind_scope};
 use crate::{
     compositor::Compositor,
     job::Callback,
@@ -285,7 +285,7 @@ mod jump_visibility_tests {
 
     #[tokio::test]
     async fn lsp_jump_reveals_the_target_after_horizontal_scrolling() -> anyhow::Result<()> {
-        let mut app = crate::ui::picker::test::application(false)?;
+        let mut app = crate::application::test::with_polling(false)?;
         let directory = tempfile::tempdir()?;
         let file = directory.path().join("target.txt");
         std::fs::write(&file, "abcdef".repeat(80))?;
@@ -314,48 +314,9 @@ mod jump_visibility_tests {
     }
 }
 
-fn display_symbol_kind(kind: lsp::SymbolKind) -> &'static str {
-    match kind {
-        lsp::SymbolKind::FILE => "file",
-        lsp::SymbolKind::MODULE => "module",
-        lsp::SymbolKind::NAMESPACE => "namespace",
-        lsp::SymbolKind::PACKAGE => "package",
-        lsp::SymbolKind::CLASS => "class",
-        lsp::SymbolKind::METHOD => "method",
-        lsp::SymbolKind::PROPERTY => "property",
-        lsp::SymbolKind::FIELD => "field",
-        lsp::SymbolKind::CONSTRUCTOR => "construct",
-        lsp::SymbolKind::ENUM => "enum",
-        lsp::SymbolKind::INTERFACE => "interface",
-        lsp::SymbolKind::FUNCTION => "function",
-        lsp::SymbolKind::VARIABLE => "variable",
-        lsp::SymbolKind::CONSTANT => "constant",
-        lsp::SymbolKind::STRING => "string",
-        lsp::SymbolKind::NUMBER => "number",
-        lsp::SymbolKind::BOOLEAN => "boolean",
-        lsp::SymbolKind::ARRAY => "array",
-        lsp::SymbolKind::OBJECT => "object",
-        lsp::SymbolKind::KEY => "key",
-        lsp::SymbolKind::NULL => "null",
-        lsp::SymbolKind::ENUM_MEMBER => "enummem",
-        lsp::SymbolKind::STRUCT => "struct",
-        lsp::SymbolKind::EVENT => "event",
-        lsp::SymbolKind::OPERATOR => "operator",
-        lsp::SymbolKind::TYPE_PARAMETER => "typeparam",
-        _ => {
-            log::warn!("Unknown symbol kind: {:?}", kind);
-            ""
-        }
-    }
-}
-
 impl SymbolPickerData {
     fn kind_cell(&self, kind: lsp::SymbolKind) -> Cell<'static> {
-        Span::styled(
-            display_symbol_kind(kind),
-            self.theme.get("ui.text.inactive"),
-        )
-        .into()
+        Span::styled(symbol_kind_label(kind), self.theme.get("ui.text.inactive")).into()
     }
 
     fn kind_icon(&self, kind: lsp::SymbolKind) -> Option<Span<'static>> {
@@ -497,11 +458,26 @@ mod symbol_picker_tests {
     }
 
     #[test]
+    fn picker_abbreviations_preserve_icon_names() {
+        use lsp::SymbolKind as Kind;
+        for (kind, icon, label) in [
+            (Kind::CONSTRUCTOR, "constructor", "construct"),
+            (Kind::ENUM_MEMBER, "enum_member", "enummem"),
+            (Kind::TYPE_PARAMETER, "type_param", "typeparam"),
+            (Kind::FUNCTION, "function", "function"),
+        ] {
+            assert_eq!(symbol_kind_icon_name(kind), icon);
+            assert_eq!(symbol_kind_label(kind), label);
+        }
+    }
+
+    #[test]
     fn unknown_symbol_kinds_have_distinct_stable_keys_without_icons() {
         let mut first = symbol_information_item();
         let mut second = symbol_information_item();
         first.symbol.kind = serde_json::from_value(serde_json::json!(100)).unwrap();
         second.symbol.kind = serde_json::from_value(serde_json::json!(101)).unwrap();
+        assert_eq!(symbol_kind_label(first.symbol.kind), "");
         assert_eq!(symbol_kind_icon_name(first.symbol.kind), "");
         assert_eq!(symbol_kind_icon_name(second.symbol.kind), "");
         assert_ne!(

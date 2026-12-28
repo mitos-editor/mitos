@@ -55,6 +55,16 @@ fn serve(mut input: impl BufRead, mut output: impl Write) -> anyhow::Result<()> 
             .as_str()
             .ok_or_else(|| anyhow::anyhow!("missing command"))?;
         if command == "launch" {
+            if let Some(text) = message["arguments"]["emitOutput"].as_str() {
+                eprintln!("{text}");
+                send(
+                    &mut output,
+                    &mut sequence,
+                    json!({
+                        "type":"event", "event":"output", "body":{"output":text}
+                    }),
+                )?;
+            }
             hold_variables = message["arguments"]["holdVariables"] == true;
             fail_variables = message["arguments"]["failVariables"] == true;
             source_path = message["arguments"]["sourcePath"].clone();

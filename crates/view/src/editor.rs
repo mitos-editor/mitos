@@ -81,7 +81,7 @@ use dap::{self as dap, registry::DebugAdapterId};
 use editor_core::{auto_pairs::AutoPairs, movement::Direction, Selection};
 
 use language::syntax;
-use lsp_client::{lsp, util::lsp_range_to_range};
+use lsp_client::util::lsp_range_to_range;
 
 use arc_swap::{
     access::{DynAccess, DynGuard},
@@ -96,6 +96,8 @@ pub struct Editor {
     /// Current editing mode.
     mode: Mode,
     pub tree: Tree,
+    /// Borrow the store directly when simultaneously borrowing a view or another field.
+    /// For ordinary lookups and iteration use [`Editor::document`] and [`Editor::documents()`].
     pub documents: Documents,
     file_history: Option<file_history::FileHistory>,
     undo_store: Option<persistent_undo::UndoStore>,
@@ -340,7 +342,8 @@ impl Editor {
     #[inline]
     pub fn set_status<T: Into<Cow<'static, str>>>(&mut self, status: T) {
         let status = status.into();
-        log::debug!("editor status: {}", status);
+        // The status line can contain server messages or debuggee output.
+        log::trace!("editor status: {status}");
         self.status_msg = Some((status, Severity::Info));
     }
 
@@ -352,7 +355,7 @@ impl Editor {
         M: FnOnce() -> C,
     {
         let error = message().into();
-        log::debug!("editor error: {}", error);
+        log::trace!("editor error: {error}");
         self.status_msg = Some((error, Severity::Error));
     }
 
@@ -364,7 +367,7 @@ impl Editor {
         M: FnOnce() -> C,
     {
         let warning = message().into();
-        log::warn!("editor warning: {}", warning);
+        log::trace!("editor warning: {warning}");
         self.status_msg = Some((warning, Severity::Warning));
     }
 
@@ -493,100 +496,6 @@ impl Editor {
                 view.sync_changes(doc);
             }
         }
-    }
-
-    pub fn save<P: Into<PathBuf>>(
-        &mut self,
-        doc_id: DocumentId,
-        path: Option<P>,
-        force: bool,
-    ) -> anyhow::Result<()> {
-        self.save_with_activity(doc_id, path.map(Into::into), force, None)
-    }
-
-    pub(crate) fn save_with_activity(
-        &mut self,
-        doc_id: DocumentId,
-        path: Option<PathBuf>,
-        force: bool,
-        activity: Option<crate::activity::ActivityGuard>,
-    ) -> anyhow::Result<()> {
-        let target = path
-            .as_deref()
-            .or_else(|| self.document(doc_id).and_then(|doc| doc.path()));
-        anyhow::ensure!(
-            !target.is_some_and(|path| self.file_writes_blocked(path)),
-            "File is being changed by another operation; try saving again when it finishes"
-        );
-        let undo_store = self.undo_store.clone();
-        let doc = doc_mut!(self, &doc_id);
-        let undo = undo_store.and_then(|store| Some((store, doc.buffer.undo_snapshot()?)));
-        // the path that will be written: the override, else the document's own path
-        let save_path = path.clone().or_else(|| doc.path().map(ToOwned::to_owned));
-        // Save-as completion can change the document's identity too. Reserve
-        // both its current path and the actual write destination until completion.
-        let paths = doc
-            .path()
-            .into_iter()
-            .map(ToOwned::to_owned)
-            .chain(save_path.iter().cloned())
-            .flat_map(|path| {
-                [
-                    stdx::path::canonicalize(&path),
-                    stdx::path::canonicalize_existing(&path),
-                ]
-            })
-            .collect();
-        let created = save_path.as_ref().is_some_and(|path| !path.exists());
-        let doc_save_future = doc.save(path, force)?;
-
-        // When a file is written to, notify the file event handler, unless the
-        // watcher already covers it, in which case filesentry reports the write.
-        let handler = self.language_servers.file_event_handler.clone();
-        let watched = save_path
-            .as_deref()
-            .is_some_and(|path| self.file_watcher.is_watching(path));
-        let future = async move {
-            let _activity = activity;
-            let res = doc_save_future.await;
-            if let (Ok(event), Some((store, history))) = (&res, undo) {
-                let path = event.path.clone();
-                let text = event.text.clone();
-                let time = event.save_time;
-                let _ =
-                    tokio::task::spawn_blocking(move || store.write(&path, &text, time, history))
-                        .await;
-            }
-            if !watched && let Ok(event) = &res {
-                handler.file_changed(
-                    event.path.clone(),
-                    if created {
-                        lsp::FileChangeType::CREATED
-                    } else {
-                        lsp::FileChangeType::CHANGED
-                    },
-                );
-            }
-            res
-        };
-
-        self.writes.enqueue(doc_id, paths, future)
-    }
-
-    /// Whether accepted saves or writes still await completion in the event loop or a flush.
-    pub fn has_pending_writes(&self) -> bool {
-        self.writes.has_pending() || self.saves.has_pending()
-    }
-
-    pub fn block_file_writes(
-        &mut self,
-        paths: Vec<PathBuf>,
-    ) -> anyhow::Result<crate::save::FileWriteBlock> {
-        self.writes.block(paths)
-    }
-
-    pub fn file_writes_blocked(&self, path: &Path) -> bool {
-        self.writes.is_blocked(path)
     }
 
     pub fn resize(&mut self, area: Rect) {
@@ -813,41 +722,6 @@ impl Editor {
     /// remain pending for the next turn.
     pub fn begin_frame(&mut self) {
         self.redraw().start_frame();
-    }
-
-    /// The shared successful-write completion path, including write-and-quit.
-    /// The event describes the written text, not edits made after submission.
-    pub fn complete_document_write(&mut self, event: &crate::document::DocumentSavedEvent) {
-        if let Some(doc) = self.document_mut(event.doc_id) {
-            log::debug!(
-                "document {:?} saved with revision {}",
-                doc.path(),
-                event.revision
-            );
-            doc.set_last_saved_revision(event.revision, event.save_time);
-            self.set_doc_path(event.doc_id, &event.path);
-            if let Some(doc) = self.document_mut(event.doc_id) {
-                doc.breakpoint_saved_text = Some(event.text.clone());
-            }
-            if self
-                .document(event.doc_id)
-                .is_some_and(|doc| doc.text() == &event.text)
-            {
-                self.debugger_source_saved(&event.path);
-            }
-        } else {
-            self.debugger_closed_source_written(event);
-        }
-        if let Some(reservation) = &event.reservation {
-            reservation.release();
-        }
-        self.events()
-            .clone()
-            .dispatch(crate::events::DocumentDidSave {
-                editor: self,
-                write: event,
-            })
-            .report_to(self.status_sender());
     }
 
     /// Debugger sessions and breakpoints owned by this editor.

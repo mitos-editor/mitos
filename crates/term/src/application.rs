@@ -21,6 +21,8 @@ mod session;
 #[cfg(not(windows))]
 mod signals;
 mod startup;
+#[cfg(test)]
+pub(crate) mod test;
 
 pub(crate) use draft_policy::{recover_policy, DraftAccess};
 pub(crate) use drafts::recover;
@@ -141,6 +143,33 @@ where
         self.pump(input_stream, true).await
     }
 
+    /// The idle probe and timeout messages must agree about outstanding work.
+    fn pending_work(&self) -> Option<&'static str> {
+        if self.render_state.requested.is_some() {
+            Some("a requested frame")
+        } else if !self.config_updates.1.is_empty() {
+            Some("a configuration update")
+        } else if !self.jobs.wait_futures.is_empty() {
+            Some("a required job")
+        } else if self.editor.has_pending_writes() {
+            Some("a document write")
+        } else if self.editor.has_pending_shell_filters() {
+            Some("a shell filter")
+        } else if self.jobs.command_expansion.is_running() {
+            Some("command expansion")
+        } else if self.editor.plugin_work_pending() {
+            Some("plugin work")
+        } else if self.jobs.smooth_scroll.task.is_running() {
+            Some("smooth scrolling")
+        } else if self.editor.documents().any(|doc| doc.is_syntax_pending()) {
+            Some("syntax parsing")
+        } else if self.compositor.has_pending_render() {
+            Some("a component render")
+        } else {
+            None
+        }
+    }
+
     async fn pump<S>(&mut self, input_stream: &mut S, until_idle: bool) -> bool
     where
         S: Stream<Item = std::io::Result<TerminalEvent>> + Unpin,
@@ -185,19 +214,7 @@ where
             use futures_util::StreamExt;
 
             // Idle is reported after its requested frame and accepted work finish.
-            if until_idle
-                && idle_seen
-                && self.render_state.requested.is_none()
-                && self.config_updates.1.is_empty()
-                && self.jobs.wait_futures.is_empty()
-                && !self.editor.has_pending_writes()
-                && !self.editor.has_pending_shell_filters()
-                && !self.jobs.command_expansion.is_running()
-                && !self.editor.plugin_work_pending()
-                && !self.jobs.smooth_scroll.task.is_running()
-                && !self.editor.documents().any(|doc| doc.is_syntax_pending())
-                && !self.compositor.has_pending_render()
-            {
+            if until_idle && idle_seen && self.pending_work().is_none() {
                 use futures_util::FutureExt;
                 // A cooperative stream may yield with input still queued. This
                 // single readiness probe must distinguish that from an empty queue.
@@ -482,6 +499,25 @@ impl Application {
 }
 
 impl TestApplication {
+    /// Wait for the test frontend to settle, reporting what blocked it on timeout.
+    #[cfg(any(test, feature = "integration"))]
+    pub async fn wait_until_idle<S>(
+        &mut self,
+        input: &mut S,
+        timeout: std::time::Duration,
+    ) -> anyhow::Result<bool>
+    where
+        S: Stream<Item = std::io::Result<TerminalEvent>> + Unpin,
+    {
+        use anyhow::Context as _;
+        tokio::time::timeout(timeout, self.event_loop_until_idle(input))
+            .await
+            .with_context(|| {
+                let reason = self.pending_work().unwrap_or("the next idle event");
+                format!("timed out waiting for {reason}")
+            })
+    }
+
     pub fn event_stream(
         &self,
     ) -> impl Stream<Item = std::io::Result<TerminalEvent>> + Unpin + use<> {

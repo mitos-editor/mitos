@@ -89,6 +89,29 @@ async fn stale_command_results_are_discarded() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
+async fn reload_discards_late_results_but_keeps_other_packages_running() -> anyhow::Result<()> {
+    let mut fixture = Fixture::new("abc\n")?;
+    let editor = &mut fixture.editor;
+    let root = fixture.dir.path();
+    load(editor, root, "demo")?;
+    load(editor, root, "other")?;
+    let (view, doc) = current!(editor);
+    doc.set_selection(view.id, Selection::single(0, 1));
+    let old = editor
+        .prepare_plugin_command("demo.wrap".into(), vec![])?
+        .run()
+        .await;
+    let other = editor.prepare_plugin_command("other.wrap".into(), vec![])?;
+
+    load(editor, root, "demo")?;
+    assert!(editor.finish_plugin_command(old)?.is_none());
+    assert_eq!(current_ref!(editor).1.text(), "abc\n");
+    assert!(editor.finish_plugin_command(other.run().await)?.is_some());
+    assert_eq!(current_ref!(editor).1.text(), "[a]bc\n");
+    Ok(())
+}
+
+#[tokio::test]
 async fn targeted_reload_only_cancels_the_owning_picker() -> anyhow::Result<()> {
     let mut fixture = Fixture::new("")?;
     let editor = &mut fixture.editor;
@@ -110,6 +133,13 @@ async fn targeted_reload_only_cancels_the_owning_picker() -> anyhow::Result<()> 
         picker.search(String::new(), 0).await?.0[0].label,
         "Initial row"
     );
+    std::fs::write(root.join("demo/plugin.wasm"), b"broken")?;
+    assert!(editor
+        .plugin_package_loader()?
+        .installed(root, "demo")
+        .is_err());
+    assert!(picker.is_active());
+
     load(editor, root, "demo")?;
     assert!(!picker.is_active());
     Ok(())

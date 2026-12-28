@@ -521,25 +521,14 @@ mod tests {
 
     #[tokio::test]
     async fn search_queries_and_refreshes_keep_open_buffers_authoritative() -> anyhow::Result<()> {
-        use crate::{application::TestApplication, config::Config};
+        use crate::config::Config;
         use std::sync::Arc;
 
         let mut config = Config::default();
         config.editor.lsp.enable = false;
         config.editor.files.watch.enable = false;
         config.editor.files.reload.enable = false;
-        let mut app = TestApplication::new(
-            Default::default(),
-            config,
-            language::syntax::Loader::new(
-                language_config::Configuration {
-                    language: vec![],
-                    language_server: Default::default(),
-                },
-                Default::default(),
-            )?,
-            workspace::trust::WorkspaceTrust::fully_trusted(loader::workspace_trust_dir()),
-        )?;
+        let mut app = crate::application::test::with_config(config)?;
         let dir = tempfile::tempdir()?;
         let root = stdx::path::canonicalize(dir.path());
         let path = root.join("file.txt");

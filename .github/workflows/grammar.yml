@@ -50,6 +50,12 @@ jobs:
           cache-grammars: 'true'
           grammar-cache-version: ${{ env.GRAMMAR_CACHE_VERSION }}
 
+      - name: Validate languages.toml against the generated schema
+        run: |
+          cargo xtask config-schema "$RUNNER_TEMP/schemas"
+          pipx run --spec check-jsonschema==0.40.0 check-jsonschema \
+            --schemafile "$RUNNER_TEMP/schemas/languages.toml.json" languages.toml
+
       - name: Validate scope vocabulary
         if: always()
         run: cargo xtask scope-check

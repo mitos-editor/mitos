@@ -30,13 +30,8 @@ impl Default for BackgroundJobs {
 
 impl BackgroundJobs {
     /// Dropping the controllers cancels queued launches and stops running children.
-    pub(super) fn clear(&mut self) {
-        self.jobs.clear();
-    }
-
-    pub(super) fn remove_package(&mut self, id: &str) {
-        self.jobs
-            .retain(|name, _| !plugins::belongs_to_package(name, id));
+    pub(super) fn clear(&mut self, package: Option<&str>) {
+        super::clear_registrations(&mut self.jobs, package);
     }
 
     /// Replace the hook's previous batch. Check trust again after waiting for

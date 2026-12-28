@@ -2,6 +2,8 @@ use crate::compositor::DrawContext;
 use crate::keymap::component::{ComponentKeymaps, PickerAction, PickerItemAction};
 use ui_core::keymap::{Keymap, KeymapState, Lookup};
 mod file_updates;
+mod files;
+pub use files::{file_picker, FilePickerData};
 mod handlers;
 mod help;
 #[cfg(test)]

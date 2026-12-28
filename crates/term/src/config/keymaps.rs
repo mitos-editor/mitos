@@ -1,57 +1,13 @@
 //! Editor and component keymaps, including picker-specific inheritance.
 use crate::keymap::component::{
-    quicklist_picker_keymap, BlameAction, ComponentKeymaps, DiffAction, DirectoryAction,
-    MenuAction, PageAction, PickerAction, PickerItemAction, PopupAction, PromptAction,
-    SidebarAction,
+    BlameAction, ComponentKeymaps, DiffAction, DirectoryAction, MenuAction, PageAction,
+    PickerAction, PickerItemAction, PopupAction, PromptAction, SidebarAction,
 };
 use crate::keymap::{self, KeyTrie};
 use serde::{Deserialize, Deserializer};
 use std::collections::HashMap;
 use ui_core::keymap::Keymap;
 use view::document::Mode;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct BufferPickerAction(PickerAction);
-
-impl<'de> Deserialize<'de> for BufferPickerAction {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        use serde::de::IntoDeserializer;
-        let action = String::deserialize(deserializer)?;
-        let action = match action.as_str() {
-            "close_buffer" => PickerAction::Item(PickerItemAction::CloseBuffer),
-            action => PickerAction::deserialize(action.into_deserializer())?,
-        };
-        Ok(Self(action))
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct QuicklistPickerAction(PickerAction);
-
-impl<'de> Deserialize<'de> for QuicklistPickerAction {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        use serde::de::IntoDeserializer;
-        let action = String::deserialize(deserializer)?;
-        let action = match action.as_str() {
-            "remove_entry" => PickerAction::Item(PickerItemAction::RemoveQuicklistEntry),
-            action => PickerAction::deserialize(action.into_deserializer())?,
-        };
-        Ok(Self(action))
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct GitPickerAction(PickerAction);
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct StashPickerAction(PickerAction);
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct BranchPickerAction(PickerAction);
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct WorktreePickerAction(PickerAction);
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct HistoryPickerAction(PickerAction);
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct FileExplorerAction(PickerAction);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct SidebarBinding(SidebarAction);
@@ -82,6 +38,9 @@ impl<'de> Deserialize<'de> for SidebarBinding {
 
 macro_rules! picker_actions {
     ($schema:ident, {$($name:literal => $action:ident),* $(,)?}) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        struct $schema(PickerAction);
+
         impl<'de> Deserialize<'de> for $schema {
             fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
                 use serde::de::IntoDeserializer;
@@ -94,6 +53,8 @@ macro_rules! picker_actions {
         }
     };
 }
+picker_actions!(BufferPickerAction, { "close_buffer" => CloseBuffer });
+picker_actions!(QuicklistPickerAction, { "remove_entry" => RemoveQuicklistEntry });
 picker_actions!(GitPickerAction, { "stage" => Stage, "unstage" => Unstage, "stash" => Stash, "actions" => Actions, "stashes" => Stashes });
 picker_actions!(BranchPickerAction, {"create_branch" => CreateBranch, "delete_branch" => DeleteBranch});
 picker_actions!(WorktreePickerAction, {"create_worktree" => CreateWorktree, "remove_worktree" => RemoveWorktree, "lock_worktree" => LockWorktree, "unlock_worktree" => UnlockWorktree});
@@ -184,11 +145,7 @@ impl Keys {
         Ok(())
     }
 
-    fn apply(
-        self,
-        editor: &mut HashMap<Mode, KeyTrie>,
-        components: &mut ComponentKeymaps,
-    ) -> ([Keymap<PickerAction>; 8], [Keymap<SidebarAction>; 2]) {
+    fn apply(self, editor: &mut HashMap<Mode, KeyTrie>, components: &mut ComponentKeymaps) {
         for (mode, keys) in [
             (Mode::Normal, self.normal),
             (Mode::Insert, self.insert),
@@ -211,22 +168,25 @@ impl Keys {
         components.signature_help.merge(self.signature_help);
         components.blame.merge(self.blame);
         components.diff.merge(self.diff);
-        (
-            [
-                self.buffer_picker.map_actions(|action| action.0),
-                self.quicklist_picker.map_actions(|action| action.0),
-                self.git_picker.map_actions(|action| action.0),
-                self.stash_picker.map_actions(|action| action.0),
-                self.history_picker.map_actions(|action| action.0),
-                self.file_explorer.map_actions(|action| action.0),
-                self.branch_picker.map_actions(|action| action.0),
-                self.worktree_picker.map_actions(|action| action.0),
-            ],
-            [
-                self.sidebar.map_actions(|action| action.0),
-                self.sidebar_filter.map_actions(|action| action.0),
-            ],
-        )
+
+        // Strip the context-specific deserialization wrappers when merging.
+        macro_rules! merge_overrides {
+            ($field:ident) => {
+                components
+                    .$field
+                    .merge(self.$field.map_actions(|action| action.0))
+            };
+        }
+        merge_overrides!(buffer_picker);
+        merge_overrides!(quicklist_picker);
+        merge_overrides!(git_picker);
+        merge_overrides!(branch_picker);
+        merge_overrides!(worktree_picker);
+        merge_overrides!(stash_picker);
+        merge_overrides!(history_picker);
+        merge_overrides!(file_explorer);
+        merge_overrides!(sidebar);
+        merge_overrides!(sidebar_filter);
     }
 }
 
@@ -234,49 +194,10 @@ pub(super) fn resolve_keymaps(
     configured: impl IntoIterator<Item = Keys>,
 ) -> (HashMap<Mode, KeyTrie>, ComponentKeymaps) {
     let mut editor = keymap::default();
-    let mut components = ComponentKeymaps::default();
-    let [mut buffer_overrides, mut quicklist_overrides, mut git_overrides, mut stash_overrides, mut history_overrides, mut explorer_overrides, mut branch_overrides, mut worktree_overrides] =
-        std::array::from_fn(|_| Keymap::default());
-    let mut sidebar_overrides = Keymap::default();
-    let mut sidebar_filter_overrides = Keymap::default();
-    for keys in configured {
-        let (
-            [buffer, quicklist, git, stash, history, explorer, branch, worktree],
-            [sidebar, filter],
-        ) = keys.apply(&mut editor, &mut components);
-        sidebar_overrides.merge(sidebar);
-        sidebar_filter_overrides.merge(filter);
-        buffer_overrides.merge(buffer);
-        quicklist_overrides.merge(quicklist);
-        git_overrides.merge(git);
-        stash_overrides.merge(stash);
-        history_overrides.merge(history);
-        explorer_overrides.merge(explorer);
-        branch_overrides.merge(branch);
-        worktree_overrides.merge(worktree);
-    }
-    // Resolve inheritance after both configuration layers: picker-specific
-    // bindings take priority even over workspace changes to shared bindings.
-    components.buffer_picker = components.picker.clone();
-    components.buffer_picker.merge(buffer_overrides);
-    components.quicklist_picker = quicklist_picker_keymap(&components.picker);
-    components.plugin_picker = ComponentKeymaps::plugin_picker(components.picker.clone());
-    components.quicklist_picker.merge(quicklist_overrides);
-    components.git_picker = ComponentKeymaps::git_picker(components.picker.clone());
-    components.git_picker.merge(git_overrides);
-    components.branch_picker = ComponentKeymaps::branch_picker(components.picker.clone());
-    components.branch_picker.merge(branch_overrides);
-    components.worktree_picker = ComponentKeymaps::worktree_picker(components.picker.clone());
-    components.worktree_picker.merge(worktree_overrides);
-    components.stash_picker = ComponentKeymaps::stash_picker(components.picker.clone());
-    components.stash_picker.merge(stash_overrides);
-    components.history_picker = ComponentKeymaps::history_picker(components.picker.clone());
-    components.history_picker.merge(history_overrides);
-    components.file_explorer = ComponentKeymaps::file_explorer(components.picker.clone());
-    components.file_explorer.merge(explorer_overrides);
-    components.sidebar = ComponentKeymaps::sidebar(components.file_explorer.clone());
-    components.sidebar.merge(sidebar_overrides);
-    components.sidebar_filter = ComponentKeymaps::sidebar_filter(components.file_explorer.clone());
-    components.sidebar_filter.merge(sidebar_filter_overrides);
+    let components = ComponentKeymaps::with_overrides(|maps| {
+        for keys in configured {
+            keys.apply(&mut editor, maps);
+        }
+    });
     (editor, components)
 }

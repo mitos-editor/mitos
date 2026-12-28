@@ -78,7 +78,8 @@ where
 
     #[inline(always)]
     pub async fn handle_editor_event(&mut self, event: EditorEvent) -> bool {
-        log::debug!("received editor event: {:?}", event);
+        // Events can carry document text and full LSP or DAP messages.
+        log::trace!("received editor event: {event:?}");
 
         match event {
             EditorEvent::DocumentSaved(event) => {

@@ -112,7 +112,7 @@ impl Editor {
             return;
         }
         let owner = Arc::downgrade(&self.handlers.completions.shared);
-        let Some(doc) = self.documents.get_mut(&accepted.document) else {
+        let Some(doc) = self.document_mut(accepted.document) else {
             return;
         };
         let uri = doc.uri();

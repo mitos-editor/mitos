@@ -36,7 +36,7 @@ impl SmoothScroll {
                 .tree
                 .try_get(key.0)
                 .is_some_and(|view| view.document_id() == key.1);
-            let doc = editor.documents.get_mut(&key.1)?;
+            let doc = editor.document_mut(key.1)?;
             let shown = if bound && doc.version() == version {
                 let shown = shown(doc, key.0);
                 set_shown(doc, key.0, target);

@@ -1,4 +1,12 @@
 //! Editor-owned completion requests, previews, and acceptance. Frontends own their menus.
+//!
+//! A [`CompletionSession`] can survive typing because savepoints map edits back to
+//! the request snapshot. [`CommandTarget`](super::request::CommandTarget) checks
+//! that a queued command still has the same focused view, document revision and selection.
+//!
+//! [`Editor::completion_presentation`] exposes proposed text and rendering state
+//! through a read-only [`PresentedDocument`](crate::document::PresentedDocument).
+//! Previewing an item leaves the live buffer untouched.
 
 use crate::{
     callbacks::EditorCallbackSender,

@@ -178,7 +178,7 @@ impl FilePickerCache {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ui::picker::test::application;
+    use crate::application::test::with_polling as application;
     use std::cell::Cell;
     use view::file_watcher::{CanonicalPathBuf, Event};
     fn changed(editor: &mut Editor, path: &Path, ty: EventType) {

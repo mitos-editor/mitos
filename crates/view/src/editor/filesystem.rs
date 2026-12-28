@@ -132,7 +132,7 @@ impl Editor {
             .collect();
         for (id, path, saved) in documents {
             self.set_doc_path(id, &path);
-            self.documents.get_mut(&id).unwrap().breakpoint_saved_text = saved;
+            self.document_mut(id).unwrap().breakpoint_saved_text = saved;
         }
         self.sync_renamed_debugger_sources(breakpoint_paths);
     }

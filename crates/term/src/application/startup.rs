@@ -35,6 +35,7 @@ use std::{
 use view::{align_view, document::DocumentOpenError, graphics::Rect, tree::Layout, Align, Editor};
 
 /// The packages shared by the startup resource loaders and the editor.
+#[derive(Default)]
 pub struct StartupPlugins {
     discovered: plugins::Discovery,
 }
@@ -182,8 +183,29 @@ impl TestApplication {
         events: event::EventHub,
         setup: impl FnOnce(&mut view::handlers::Handlers, &editor_config::Config),
     ) -> Result<Self, Error> {
+        Self::with_startup_plugins(
+            args,
+            config,
+            lang_loader,
+            workspace_trust,
+            StartupPlugins::default(),
+            events,
+            setup,
+        )
+    }
+
+    /// Test applications start without installed plugins unless a fixture supplies them.
+    pub fn with_startup_plugins(
+        args: Args,
+        config: Config,
+        lang_loader: syntax::Loader,
+        workspace_trust: workspace::trust::WorkspaceTrust,
+        startup_plugins: StartupPlugins,
+        events: event::EventHub,
+        setup: impl FnOnce(&mut view::handlers::Handlers, &editor_config::Config),
+    ) -> Result<Self, Error> {
         setup_integration_logging();
-        Self::with_backend(
+        Self::build(
             TestBackend::new(120, 150),
             args,
             config,
@@ -191,6 +213,10 @@ impl TestApplication {
             workspace_trust,
             events,
             setup,
+            startup_plugins,
+            None,
+            None,
+            None,
         )
     }
 }
@@ -218,7 +244,7 @@ where
             workspace_trust,
             events,
             setup,
-            StartupPlugins::discover(),
+            StartupPlugins::default(),
             None,
             None,
             None,
@@ -226,7 +252,7 @@ where
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn build(
+    pub(super) fn build(
         backend: B,
         args: Args,
         config: Config,
@@ -308,90 +334,7 @@ where
             let path = loader::runtime_file(Path::new("tutor"));
             editor.open_scratch(&path, Action::VerticalSplit)?;
         } else if !args.files.is_empty() {
-            let mut files_it = args.files.into_iter().peekable();
-
-            // If the first file is a directory, skip it and open a picker
-            if let Some((first, _)) = files_it.next_if(|(p, _)| p.is_dir()) {
-                let picker = ui::file_picker(&editor, first);
-                compositor.push(Box::new(overlaid(picker)));
-            }
-
-            // If there are any more files specified, open them
-            if files_it.peek().is_some() {
-                let mut nr_of_files = 0;
-                let mut first_view = None;
-                for (file, selections) in files_it {
-                    nr_of_files += 1;
-                    if file.is_dir() {
-                        return Err(anyhow::anyhow!(
-                            "expected a path to file, but found a directory: {file:?}. (to open a directory pass it as first argument)"
-                        ));
-                    } else {
-                        // If the user passes in either `--vsplit` or
-                        // `--hsplit` as a command line argument, all the given
-                        // files will be opened according to the selected
-                        // option. If neither of those two arguments are passed
-                        // in, just load the files normally.
-                        let action = match args.split {
-                            _ if nr_of_files == 1 => Action::VerticalSplit,
-                            Some(Layout::Vertical) => Action::VerticalSplit,
-                            Some(Layout::Horizontal) => Action::HorizontalSplit,
-                            None => Action::Load,
-                        };
-                        let old_id = editor.document_id_by_path(&file);
-                        let doc_id = match editor.open(&file, action) {
-                            // Ignore irregular files during application init.
-                            Err(DocumentOpenError::IrregularFile) => {
-                                nr_of_files -= 1;
-                                continue;
-                            }
-                            Err(err) => return Err(anyhow::anyhow!(err)),
-                            // We can't open more than 1 buffer for 1 file, in this case we already have opened this file previously
-                            Ok(doc_id) if old_id == Some(doc_id) => {
-                                nr_of_files -= 1;
-                                doc_id
-                            }
-                            Ok(doc_id) => doc_id,
-                        };
-                        // with Action::Load all documents have the same view
-                        let view_id = current_ref!(editor).0.id;
-                        first_view.get_or_insert(view_id);
-                        let doc = doc_mut!(editor, &doc_id);
-                        if selections
-                            .iter()
-                            .any(|selection| *selection != FileSelection::Unspecified)
-                        {
-                            let text = doc.text().slice(..);
-                            let selection = selections
-                                .into_iter()
-                                .map(|selection| selection.into_range(text))
-                                .collect();
-                            doc.set_open_selection(view_id, selection);
-                        }
-                    }
-                }
-
-                if let Some(first_view) = first_view {
-                    editor.focus(first_view);
-                }
-
-                // if all files were invalid, replace with empty buffer
-                if nr_of_files == 0 {
-                    editor.new_file(Action::VerticalSplit);
-                } else {
-                    editor.set_status(format!(
-                        "Loaded {} file{}.",
-                        nr_of_files,
-                        if nr_of_files == 1 { "" } else { "s" } // avoid "Loaded 1 files." grammo
-                    ));
-                    // align the view to center after all files are loaded,
-                    // does not affect views without pos since it is at the top
-                    let (view, doc) = current!(editor);
-                    align_view(doc, view, Align::Center);
-                }
-            } else {
-                editor.new_file(Action::VerticalSplit);
-            }
+            open_files(&mut editor, &mut compositor, args)?;
         } else if stdin().is_terminal() || terminal_input.is_none() {
             let resumed = args.resume_session.is_some_and(|id| {
                 let directory = super::program_resume::directory(&loader::state_dir());
@@ -478,6 +421,69 @@ where
     }
 }
 
+fn open_files(editor: &mut Editor, compositor: &mut Compositor, args: Args) -> Result<(), Error> {
+    use view::editor::Action;
+
+    let mut files = args.files.into_iter().peekable();
+    if let Some((directory, _)) = files.next_if(|(path, _)| path.is_dir()) {
+        compositor.push(Box::new(overlaid(ui::file_picker(editor, directory))));
+    }
+
+    let mut loaded = 0;
+    let mut first_view = None;
+    for (file, selections) in files {
+        if file.is_dir() {
+            anyhow::bail!(
+                "expected a path to file, but found a directory: {file:?}. (to open a directory pass it as first argument)"
+            );
+        }
+        let action = match args.split {
+            _ if loaded == 0 => Action::VerticalSplit,
+            Some(Layout::Vertical) => Action::VerticalSplit,
+            Some(Layout::Horizontal) => Action::HorizontalSplit,
+            None => Action::Load,
+        };
+        let existing = editor.document_id_by_path(&file);
+        let id = match editor.open(&file, action) {
+            Err(DocumentOpenError::IrregularFile) => continue,
+            result => result?,
+        };
+        if existing != Some(id) {
+            loaded += 1;
+        }
+
+        // Without splits, loaded documents share the first view.
+        let view_id = current_ref!(editor).0.id;
+        first_view.get_or_insert(view_id);
+        if selections
+            .iter()
+            .any(|selection| *selection != FileSelection::Unspecified)
+        {
+            let doc = doc_mut!(editor, &id);
+            let text = doc.text().slice(..);
+            let selection = selections
+                .into_iter()
+                .map(|selection| selection.into_range(text))
+                .collect();
+            doc.set_open_selection(view_id, selection);
+        }
+    }
+
+    if let Some(first_view) = first_view {
+        editor.focus(first_view);
+    }
+    if loaded == 0 {
+        // A directory alone or a list of irregular files still needs a buffer.
+        editor.new_file(Action::VerticalSplit);
+    } else {
+        let suffix = if loaded == 1 { "" } else { "s" };
+        editor.set_status(format!("Loaded {loaded} file{suffix}."));
+        let (view, doc) = current!(editor);
+        align_view(doc, view, Align::Center);
+    }
+    Ok(())
+}
+
 fn setup_integration_logging() {
     let level = std::env::var("MITOS_LOG_LEVEL")
         .map(|lvl| lvl.parse().unwrap())
@@ -488,65 +494,16 @@ fn setup_integration_logging() {
 
 #[cfg(test)]
 mod tests {
-    use super::super::TerminalEvent;
     use super::*;
-    use editor_core::{Range, Transaction};
-    use std::{fs, path::Path};
-    use view::{editor::Action, tree::Dimension, view::ViewPosition};
 
-    async fn press(app: &mut TestApplication, keys: &str) -> anyhow::Result<()> {
-        for key in ui_core::input::parse_macro(keys)? {
-            let key = TerminalEvent::Key(tui::backend::native::adapt(key));
-            app.handle_terminal_events(Ok(key)).await;
-        }
-        Ok(())
-    }
-
-    fn workspace_app(
-        directory: &Path,
-        width: u16,
-        height: u16,
-        no_restore: bool,
-    ) -> anyhow::Result<TestApplication> {
-        let mut config = Config::default();
-        config.editor.restore_session = Some(true);
-        config.editor.lsp.enable = false;
-        config.editor.files.watch.enable = false;
-        config.editor.files.reload.poll.enable = false;
-        config.editor.scroll.padding = 0;
-        TestApplication::build(
-            TestBackend::new(width, height),
-            Args {
-                no_restore,
-                ..Args::default()
-            },
-            config,
-            syntax::Loader::new(
-                toml::from_str("language = []")?,
-                loader::syntax::Resources::default(),
-            )?,
-            workspace::WorkspaceTrust::fully_trusted(directory.join("trust")),
-            event::EventHub::default(),
-            |_, _| {},
-            StartupPlugins::discover(),
-            None,
-            Some(SessionStore::new(
-                &directory.join("state"),
-                &directory.join("workspace"),
-            )?),
-            None,
-        )
-    }
-
-    #[tokio::test]
-    async fn supplied_backend_controls_the_frame_without_process_input() -> anyhow::Result<()> {
+    fn headless_app(args: Args) -> anyhow::Result<TestApplication> {
         let mut config = Config::default();
         config.editor.lsp.enable = false;
         config.editor.files.watch.enable = false;
         config.editor.files.reload.poll.enable = false;
-        let app = App::with_backend(
+        App::with_backend(
             TestBackend::new(37, 9),
-            Args::default(),
+            args,
             config,
             syntax::Loader::new(
                 toml::from_str("language = []")?,
@@ -555,398 +512,34 @@ mod tests {
             workspace::trust::WorkspaceTrust::fully_trusted(loader::workspace_trust_dir()),
             event::EventHub::default(),
             |_, _| {},
-        )?;
+        )
+    }
+
+    #[tokio::test]
+    async fn directory_arguments_only_open_a_picker_in_first_position() -> anyhow::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let mut args = Args::default();
+        args.files.insert(directory.path().to_owned(), vec![]);
+        let mut app = headless_app(args)?;
+        assert_eq!(app.compositor.layer_count(), 2);
+        assert!(doc!(app.editor).path().is_none());
+        assert!(app.close().await.is_empty());
+
+        let mut args = Args::default();
+        args.files.insert(directory.path().join("new.txt"), vec![]);
+        args.files.insert(directory.path().to_owned(), vec![]);
+        let error = headless_app(args)
+            .err()
+            .expect("a later directory should fail");
+        assert!(error.to_string().contains("expected a path to file"));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn supplied_backend_controls_the_frame_without_process_input() -> anyhow::Result<()> {
+        let app = headless_app(Args::default())?;
         assert_eq!(app.terminal_backend().buffer().area, Rect::new(0, 0, 37, 9));
         assert!(app.terminal_input.is_none());
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn quitting_retains_the_checkpoint_if_the_session_save_fails() -> anyhow::Result<()> {
-        let directory = tempfile::tempdir()?;
-        let workspace = directory.path().join("workspace");
-        fs::create_dir(&workspace)?;
-        let path = workspace.join("notes.txt");
-        fs::write(&path, "notes\n")?;
-        let session = SessionStore::new(&directory.path().join("state"), &workspace)?;
-        let mut app = workspace_app(directory.path(), 80, 24, false)?;
-        app.editor.open(&path, Action::Replace)?;
-
-        let mut recovery = super::super::recovery::Recovery::new(&session, true, false)?;
-        recovery.checkpoint(&app.editor);
-        let recovery_root = session.recovery_directory();
-        let instance = fs::read_dir(&recovery_root)?.next().unwrap()?.path();
-        let checkpoint = session.checkpoint(instance.join("layout.json"));
-        assert!(checkpoint.load()?.is_some());
-
-        let session_path = recovery_root.with_extension("json");
-        // A directory at the destination makes atomic replacement fail on every platform.
-        fs::create_dir(&session_path)?;
-        app.recovery = Some(recovery);
-        app.editor.quit();
-        assert!(app.close().await.is_empty());
-        app.finish_workspace_recovery().await;
-        assert!(checkpoint.load()?.is_some());
-
-        fs::remove_dir(session_path)?;
-        let mut app = workspace_app(directory.path(), 80, 24, false)?;
-        app.editor.open(&path, Action::Replace)?;
-        let mut recovery = super::super::recovery::Recovery::new(&session, true, false)?;
-        recovery.checkpoint(&app.editor);
-        assert_eq!(fs::read_dir(&recovery_root)?.count(), 2);
-        app.recovery = Some(recovery);
-        app.editor.quit();
-        assert!(app.close().await.is_empty());
-        app.finish_workspace_recovery().await;
-        assert!(session.load()?.is_some());
-        assert_eq!(fs::read_dir(recovery_root)?.count(), 1);
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn workspace_restores_sidebar_without_taking_focus() -> anyhow::Result<()> {
-        let directory = tempfile::tempdir()?;
-        fs::create_dir(directory.path().join("workspace"))?;
-        let start = |width| workspace_app(directory.path(), width, 24, false);
-        let mut app = start(80)?;
-        press(&mut app, "<C-e>").await?;
-        app.editor.quit();
-        assert!(app.close().await.is_empty());
-
-        let mut app = start(30)?;
-        app.update_components();
-        assert!(!app.interaction.sidebar_visible);
-        app.editor.quit();
-        assert!(app.close().await.is_empty());
-
-        let mut app = start(80)?;
-        app.update_components();
-        assert!(app.interaction.sidebar_visible);
-        press(&mut app, "<C-e>q").await?;
-        assert!(!app.editor.sidebar_open);
-        app.editor.quit();
-        assert!(app.close().await.is_empty());
-
-        let mut app = start(80)?;
-        app.update_components();
-        assert!(!app.interaction.sidebar_visible);
-        assert!(app.close().await.is_empty());
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn quitting_an_empty_session_keeps_the_saved_layout() -> anyhow::Result<()> {
-        let directory = tempfile::tempdir()?;
-        let root = directory.path().join("workspace");
-        fs::create_dir(&root)?;
-        let path = stdx::path::canonicalize(root.canonicalize()?).join("notes.txt");
-        fs::write(&path, "notes\n")?;
-
-        let start = || workspace_app(directory.path(), 80, 24, false);
-        let mut app = start()?;
-        app.editor.open(&path, Action::Replace)?;
-        app.editor.quit();
-        assert!(app.close().await.is_empty());
-
-        fs::remove_file(&path)?;
-        let mut empty = start()?;
-        assert!(doc!(empty.editor).path().is_none());
-        empty.editor.quit();
-        assert!(empty.close().await.is_empty());
-
-        fs::write(&path, "notes\n")?;
-        let mut app = start()?;
-        assert_eq!(doc!(app.editor).path(), Some(path.as_path()));
-        assert!(app.close().await.is_empty());
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn workspace_restores_only_completed_macro_recordings() -> anyhow::Result<()> {
-        let directory = tempfile::tempdir()?;
-        fs::create_dir(directory.path().join("workspace"))?;
-        let start = || workspace_app(directory.path(), 80, 24, false);
-        let mut app = start()?;
-        press(&mut app, r#"Qiabc<esc>Q"aQhQ"bQjQ"cQkQ"dQj"#).await?;
-        app.editor.registers.write('b', vec!["yank".into()])?;
-        app.editor.registers.remove('c');
-        app.editor.quit();
-        assert!(app.close().await.is_empty());
-
-        let mut app = start()?;
-        press(&mut app, "q").await?;
-        assert!(doc!(app.editor).text().to_string().starts_with("abc"));
-        let registers = &mut app.editor.registers;
-        assert_eq!(registers.read('a').unwrap().next().unwrap(), "h");
-        for name in ['b', 'c', 'd'] {
-            assert!(registers.read(name).is_none());
-        }
-        registers.remove('@');
-        registers.remove('a');
-        app.editor.quit();
-        assert!(app.close().await.is_empty());
-
-        let mut app = start()?;
-        assert!(app.editor.registers.recorded_macros().next().is_none());
-        assert!(app.close().await.is_empty());
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn quicklist_survives_without_open_files_and_skips_unavailable_targets(
-    ) -> anyhow::Result<()> {
-        use view::quicklist::{QuicklistEntry, QuicklistPosition, QuicklistTarget};
-
-        let directory = tempfile::tempdir()?;
-        let root = directory.path().join("workspace");
-        fs::create_dir(&root)?;
-        let root = stdx::path::canonicalize(root.canonicalize()?);
-        let missing = root.join("missing.txt");
-        let kept = root.join("kept.txt");
-        let outside = directory.path().join("outside.txt");
-        for path in [&missing, &kept, &outside] {
-            fs::write(path, "example\n")?;
-        }
-        let entry = |path| QuicklistEntry {
-            target: QuicklistTarget::Path(path),
-            position: QuicklistPosition::Selection(Selection::single(5, 1)),
-        };
-        let start = || workspace_app(directory.path(), 80, 24, false);
-        let mut app = start()?;
-        app.editor.replace_quicklist(vec![
-            entry(missing.clone()),
-            entry(outside),
-            entry(kept.clone()),
-        ]);
-        app.editor.quicklist.set_current(Some(2));
-        app.editor.quit();
-        assert!(app.close().await.is_empty());
-
-        fs::remove_file(missing)?;
-        let mut app = start()?;
-        assert!(doc!(app.editor).path().is_none());
-        assert_eq!(app.editor.quicklist.entries(), &[entry(kept)]);
-        assert_eq!(app.editor.quicklist.current(), Some(0));
-        app.editor.replace_quicklist(Vec::new());
-        app.editor.quit();
-        assert!(app.close().await.is_empty());
-
-        let mut app = start()?;
-        assert!(app.editor.quicklist.entries().is_empty());
-        assert!(app.close().await.is_empty());
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn quit_restores_split_proportions_and_positions_in_a_smaller_terminal(
-    ) -> anyhow::Result<()> {
-        let directory = tempfile::tempdir()?;
-        let root = directory.path().join("workspace");
-        fs::create_dir(&root)?;
-        let root = stdx::path::canonicalize(root.canonicalize()?);
-        let start =
-            |width, height, no_restore| workspace_app(directory.path(), width, height, no_restore);
-        let shared = root.join("shared.txt");
-        let missing = root.join("missing.txt");
-        let hidden = root.join("hidden.txt");
-        let outside = directory.path().join("outside.txt");
-        let line = format!("{}\n", "abcdefghij".repeat(7));
-        fs::write(&shared, line.repeat(70))?;
-        fs::write(&missing, "")?;
-        fs::write(&hidden, "abcdef\n")?;
-        fs::write(&outside, "outside\n")?;
-
-        let mut app = start(100, 36, false)?;
-        let shared_id = app.editor.open(&shared, Action::Replace)?;
-        let left = app.editor.tree.focus();
-        app.editor.open(&shared, Action::VerticalSplit)?;
-        let right = app.editor.tree.focus();
-        app.editor.open(&missing, Action::HorizontalSplit)?;
-        let hidden_id = app.editor.open(&hidden, Action::Load)?;
-        app.editor.open(&outside, Action::Load)?;
-        app.editor.new_file(Action::Load);
-        app.editor.resize_view(Dimension::Width, -10);
-        app.editor.focus(right);
-        doc_mut!(app.editor, &hidden_id).set_selection(right, Selection::point(5));
-
-        let left_offset = ViewPosition {
-            anchor: 10 * line.len(),
-            horizontal_offset: 7,
-            ..ViewPosition::default()
-        };
-        let right_offset = ViewPosition {
-            anchor: 27 * line.len(),
-            horizontal_offset: 8,
-            ..ViewPosition::default()
-        };
-        let left_cursor = left_offset.anchor + line.len() + 14;
-        let right_cursor = right_offset.anchor + line.len() + 16;
-        let doc = doc_mut!(app.editor, &shared_id);
-        doc.set_view_offset(left, left_offset);
-        doc.set_selection(left, Selection::point(left_cursor));
-        doc.set_view_offset(right, right_offset);
-        doc.set_selection(right, Selection::point(right_cursor));
-        let original_left_width = app.editor.tree.get(left).area.width;
-        assert!(original_left_width > 50);
-
-        let events = ui_core::input::parse_macro(":qa<ret>")?
-            .into_iter()
-            .map(|key| Ok(TerminalEvent::Key(tui::backend::native::adapt(key))));
-        let mut events = futures_util::stream::iter(events);
-        assert!(!app.event_loop_until_idle(&mut events).await);
-        assert!(app.close().await.is_empty());
-
-        let mut clean = start(70, 20, true)?;
-        assert!(doc!(clean.editor).path().is_none());
-        clean.editor.quit();
-        assert!(clean.close().await.is_empty());
-
-        fs::write(&hidden, "ab\n")?;
-        for missing_exists in [true, false] {
-            let mut app = start(70, 20, false)?;
-            let paths: Vec<_> = app
-                .editor
-                .documents()
-                .filter_map(|doc| doc.path())
-                .collect();
-            let expected = if missing_exists {
-                vec![shared.as_path(), missing.as_path(), hidden.as_path()]
-            } else {
-                vec![shared.as_path(), hidden.as_path()]
-            };
-            assert_eq!(paths, expected);
-            assert_eq!(
-                app.editor.tree.views().count(),
-                if missing_exists { 3 } else { 2 }
-            );
-            let (right, doc) = current_ref!(app.editor);
-            let left = app
-                .editor
-                .tree
-                .views()
-                .find(|(view, _)| view.area.x == 0)
-                .unwrap()
-                .0;
-            assert_eq!(right.document_id(), left.document_id());
-            assert_eq!(doc.path(), Some(shared.as_path()));
-            let expected_width = (u32::from(original_left_width) * 70 / 100) as u16;
-            assert_eq!(left.area.width, expected_width);
-            if missing_exists {
-                let below = app
-                    .editor
-                    .tree
-                    .views()
-                    .find(|(view, _)| view.area.y > 0)
-                    .unwrap()
-                    .0;
-                assert_eq!(below.area.x, right.area.x);
-                assert_eq!(below.area.y, right.area.bottom());
-            } else {
-                assert_eq!(left.area.height, right.area.height);
-            }
-            let text = doc.text().slice(..);
-            assert_eq!(doc.selection(left.id).primary().cursor(text), left_cursor);
-            assert_eq!(doc.selection(right.id).primary().cursor(text), right_cursor);
-            assert_eq!(doc.view_offset(left.id), left_offset);
-            assert_eq!(doc.view_offset(right.id), right_offset);
-            let hidden_doc = app.editor.document_by_path(&hidden).unwrap();
-            assert_eq!(
-                hidden_doc
-                    .selection(right.id)
-                    .primary()
-                    .cursor(hidden_doc.text().slice(..)),
-                2
-            );
-            assert!(app.close().await.is_empty());
-            if missing_exists {
-                fs::remove_file(&missing)?;
-            }
-        }
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn workspace_restore_keeps_each_panes_jumplist_and_navigation_cursor(
-    ) -> anyhow::Result<()> {
-        fn cursor(editor: &Editor) -> usize {
-            let (view, doc) = current_ref!(editor);
-            doc.selection(view.id)
-                .primary()
-                .cursor(doc.text().slice(..))
-        }
-
-        let directory = tempfile::tempdir()?;
-        let root = directory.path().join("workspace");
-        fs::create_dir(&root)?;
-        let root = stdx::path::canonicalize(root.canonicalize()?);
-        let first = root.join("first.txt");
-        let missing = root.join("missing.txt");
-        let second = root.join("second.txt");
-        fs::write(&first, "abcdefghijklmnop\n")?;
-        fs::write(&missing, "missing\n")?;
-        fs::write(&second, "0123456789\n")?;
-
-        let start = || workspace_app(directory.path(), 80, 24, false);
-        let mut app = start()?;
-        let editor = &mut app.editor;
-        editor.open(&first, Action::Replace)?;
-        let left = editor.tree.focus();
-        doc_mut!(editor).set_selection(left, Selection::point(3));
-        editor.open(&missing, Action::Replace)?;
-        editor.open(&second, Action::Replace)?;
-        let selection = Selection::new(
-            [Range::new(1, 3), Range::new(8, 6)].into_iter().collect(),
-            1,
-        );
-        doc_mut!(editor).set_selection(left, selection.clone());
-        editor.open(&first, Action::Replace)?;
-        doc_mut!(editor).set_selection(left, Selection::point(13));
-        editor.jump_backward(left, 1);
-        assert_eq!(doc!(editor).selection(left), &selection);
-
-        editor.open(&first, Action::VerticalSplit)?;
-        let right = editor.tree.focus();
-        doc_mut!(editor).set_selection(right, Selection::point(1));
-        editor.open(&second, Action::Replace)?;
-        doc_mut!(editor).set_selection(right, Selection::point(2));
-        editor.quit();
-        assert!(app.close().await.is_empty());
-
-        fs::remove_file(missing)?;
-        fs::write(&first, "abcdefgh\n")?;
-        let mut app = start()?;
-        let left = app
-            .editor
-            .tree
-            .views()
-            .find(|(view, focused)| !focused && view.area.x == 0)
-            .unwrap()
-            .0
-            .id;
-
-        let hidden = app.editor.document_by_path(&first).unwrap();
-        let insert = Transaction::change(hidden.text(), [(0, 0, Some("+".into()))].into_iter());
-        app.editor
-            .apply_document_changes(hidden.id(), hidden.version(), insert.changes())?;
-
-        press(&mut app, "<C-o>").await?;
-        assert_eq!(doc!(app.editor).path(), Some(first.as_path()));
-        assert_eq!(cursor(&app.editor), 2);
-        press(&mut app, "<C-i>").await?;
-        assert_eq!(doc!(app.editor).path(), Some(second.as_path()));
-        assert_eq!(cursor(&app.editor), 2);
-
-        app.editor.focus(left);
-        press(&mut app, "<C-o>").await?;
-        assert_eq!(doc!(app.editor).path(), Some(first.as_path()));
-        assert_eq!(cursor(&app.editor), 4);
-        press(&mut app, "<C-i>").await?;
-        assert_eq!(doc!(app.editor).path(), Some(second.as_path()));
-        assert_eq!(doc!(app.editor).selection(left), &selection);
-        press(&mut app, "<C-i>").await?;
-        assert_eq!(doc!(app.editor).path(), Some(first.as_path()));
-        assert_eq!(cursor(&app.editor), 9);
-        assert!(app.close().await.is_empty());
         Ok(())
     }
 }

@@ -84,7 +84,7 @@ FLAGS:
     --inspect-plugin <name>        Check a plugin and show its active features
     --update-plugin <name>         Install the pinned or latest GitHub release
     --uninstall-plugin <name>      Remove an installed plugin
-    -v                             Increase logging verbosity each use for up to 3 times
+    -v                             Increase log detail. -vvv logs raw LSP and DAP traffic, which may contain secrets
     --log <file>                   Specify a file to use for logging
                                    (default file: mitos.log in the cache directory)
     -V, --version                  Print version information

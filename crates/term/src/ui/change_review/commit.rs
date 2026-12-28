@@ -5,7 +5,7 @@ use crate::{
     ui::picker::{scroll::PreviewScroll, PickerPreview, PreviewAction},
 };
 use event::TaskController;
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 use tokio::sync::oneshot;
 use tui::{
     buffer::Buffer,
@@ -211,23 +211,16 @@ impl PickerPreview<Arc<CommitEntry>> for CommitReviewPreview {
             let repository = self.repository.clone();
             let commit = commit.clone();
             let cancel = self.task.restart();
-            let redraw = cx.editor.redraw().clone();
-            let (tx, rx) = oneshot::channel();
-            self.details = Some(rx);
-            tokio::spawn(async move {
-                let work = async {
-                    tokio::time::sleep(Duration::from_millis(60)).await;
-                    let result = tokio::try_join!(
+            self.details = Some(super::delayed_preview(
+                cancel,
+                cx.editor.redraw().clone(),
+                async move {
+                    tokio::try_join!(
                         repository.commit_message(&commit.id),
                         repository.commit_files(&commit, 0)
-                    );
-                    if !cancel.is_canceled() {
-                        let _ = tx.send(result);
-                        redraw.request();
-                    }
-                };
-                event::cancelable_future(work, &cancel).await;
-            });
+                    )
+                },
+            ));
         }
         if let Some(pending) = &mut self.details {
             match pending.try_recv() {
@@ -331,7 +324,7 @@ impl PickerPreview<Arc<CommitEntry>> for CommitReviewPreview {
 mod tests {
     use super::*;
     use crate::{application::TestApplication, job::Jobs, ui::picker::test::application};
-    use std::path::Path;
+    use std::{path::Path, time::Duration};
 
     fn git(root: &Path, args: &[&str]) {
         let output = std::process::Command::new("git")

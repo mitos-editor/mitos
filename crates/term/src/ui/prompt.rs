@@ -1,3 +1,6 @@
+mod search;
+pub use search::{raw_regex_prompt, regex_prompt, search_prompt};
+
 use crate::compositor::DrawContext;
 use crate::compositor::{
     Component, Compositor, Context, Cursor, DeferredEvent, Event, EventResult,

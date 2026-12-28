@@ -758,9 +758,9 @@ pub(super) mod typed {
     fn reload_all_impl(cx: &mut compositor::Context, force: bool) -> anyhow::Result<()> {
         let documents: Vec<_> = cx
             .editor
-            .documents
-            .iter()
-            .filter_map(|(&id, doc)| (!doc.is_content_readonly()).then_some(id))
+            .documents()
+            .filter(|doc| !doc.is_content_readonly())
+            .map(|doc| doc.id())
             .collect();
         for id in documents {
             let result = if force {
