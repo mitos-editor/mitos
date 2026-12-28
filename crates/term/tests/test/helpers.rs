@@ -22,7 +22,7 @@ use term::{
 };
 use tokio_stream::wrappers::UnboundedReceiverStream;
 use ui_core::input::parse_macro;
-use view::{current_ref, doc, Editor};
+use view::{current_ref, Editor};
 use workspace::trust::WorkspaceTrust;
 
 #[cfg(windows)]
@@ -86,7 +86,7 @@ fn native_line_endings_preserve_existing_crlf() {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct TestCase {
     pub in_text: String,
     pub in_selection: Selection,
@@ -220,44 +220,6 @@ pub async fn test_key_sequences(
     Ok(())
 }
 
-pub async fn test_key_sequence_with_input_text<T: Into<TestCase>>(
-    app: Option<TestApplication>,
-    test_case: T,
-    test_fn: &dyn Fn(&TestApplication),
-    should_exit: bool,
-) -> anyhow::Result<()> {
-    let test_case = test_case.into();
-
-    let mut app = match app {
-        Some(app) => app,
-        None => TestApplication::new(
-            Args::default(),
-            test_config(),
-            test_syntax_loader(None),
-            WorkspaceTrust::fully_trusted(loader::workspace_trust_dir()),
-        )?,
-    };
-
-    let (view, doc) = view::current!(app.editor);
-    let sel = doc.selection(view.id).clone();
-
-    // replace the initial text with the input text
-    let transaction = Transaction::change_by_selection(doc.text(), &sel, |_| {
-        (0, doc.text().len_chars(), Some((&test_case.in_text).into()))
-    })
-    .with_selection(test_case.in_selection.clone());
-
-    view::editing::apply(doc, &transaction, view.id).unwrap();
-
-    test_key_sequence(
-        &mut app,
-        Some(&test_case.in_keys),
-        Some(test_fn),
-        should_exit,
-    )
-    .await
-}
-
 /// Generates language config loader that merge in overrides, like a user language
 /// config. The argument string must be a raw TOML document.
 pub fn test_syntax_loader(overrides: Option<String>) -> language::syntax::Loader {
@@ -282,22 +244,21 @@ pub async fn test_with_config<T: Into<TestCase>>(
     app_builder: AppBuilder,
     test_case: T,
 ) -> anyhow::Result<()> {
-    let test_case = test_case.into();
-    let app = app_builder.build()?;
-
-    test_key_sequence_with_input_text(
-        Some(app),
-        test_case.clone(),
-        &|app| {
-            let doc = doc!(app.editor);
-            assert_eq!(&test_case.out_text, doc.text());
-
-            let mut selections: Vec<_> = doc.selections().cloned().collect();
-            assert_eq!(1, selections.len());
-
-            let sel = selections.pop().unwrap();
-            assert_eq!(test_case.out_selection, sel);
-        },
+    let case = test_case.into();
+    let mut app = AppBuilder {
+        input: Some((case.in_text, case.in_selection)),
+        ..app_builder
+    }
+    .build()?;
+    test_key_sequence(
+        &mut app,
+        Some(&case.in_keys),
+        Some(&|app| {
+            let (view, doc) = current_ref!(app.editor);
+            assert_eq!(&case.out_text, doc.text());
+            assert_eq!(doc.selections().len(), 1);
+            assert_eq!(&case.out_selection, doc.selection(view.id));
+        }),
         false,
     )
     .await
@@ -423,8 +384,6 @@ impl AppBuilder {
         self
     }
 
-    // Remove this attribute once `with_config` is used in a test:
-    #[allow(dead_code)]
     pub fn with_config(mut self, mut config: Config) -> Self {
         let keys = replace(&mut config.keys, term::keymap::default());
         merge_keys(&mut config.keys, keys);

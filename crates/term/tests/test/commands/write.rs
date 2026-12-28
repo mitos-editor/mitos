@@ -417,23 +417,20 @@ async fn test_write_scratch_to_new_path_force_creates_file() -> anyhow::Result<(
 
 #[tokio::test(flavor = "multi_thread")]
 async fn test_write_scratch_no_path_fails() -> anyhow::Result<()> {
-    helpers::test_key_sequence_with_input_text(
-        None,
-        ("#[\n|]#", "ihello<esc>:w<ret>", "hello#[\n|]#"),
-        &|app| {
+    let mut app = AppBuilder::new()
+        .with_input_text(LineFeedHandling::Native.apply("#[\n|]#"))
+        .build()?;
+    test_key_sequence(
+        &mut app,
+        Some("ihello<esc>:w<ret>"),
+        Some(&|app| {
             assert!(app.editor.is_err());
-
-            let mut docs: Vec<_> = app.editor.documents().collect();
-            assert_eq!(1, docs.len());
-
-            let doc = docs.pop().unwrap();
-            assert_eq!(None, doc.path());
-        },
+            assert_eq!(app.editor.documents().count(), 1);
+            assert_eq!(doc!(app.editor).path(), None);
+        }),
         false,
     )
-    .await?;
-
-    Ok(())
+    .await
 }
 
 #[tokio::test(flavor = "multi_thread")]
