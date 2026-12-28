@@ -442,6 +442,18 @@ impl Editor {
             view.sync_changes(doc);
             view.ensure_cursor_in_view(doc, scroll_padding);
         }
+        if interactive && let Some(entries) = output.quicklist {
+            use crate::quicklist::{QuicklistEntry, QuicklistPosition, QuicklistTarget};
+            self.replace_quicklist(
+                entries
+                    .into_iter()
+                    .map(|(path, start)| QuicklistEntry {
+                        target: QuicklistTarget::Path(path),
+                        position: QuicklistPosition::LineRange { start, end: start },
+                    })
+                    .collect(),
+            );
+        }
         if let Some(label) = output.statusline
             && let Some((package, _)) = target.name.split_once('.')
         {
