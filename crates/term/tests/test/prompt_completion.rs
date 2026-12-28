@@ -227,13 +227,16 @@ async fn immediate_completion_is_not_blocked_by_obsolete_io() -> anyhow::Result<
     let mut fixture = Fixture::new()?;
     let gate = Gate::default();
     let task_gate = gate.clone();
+    let (started, started_rx) = mpsc::channel();
     let mut prompt = Prompt::new(
         ":".into(),
         None,
         move |_, input| {
-            if input == "slow" {
+            if input.starts_with("slow") {
                 let gate = task_gate.clone();
+                let started = started.clone();
                 CompletionResult::Deferred(Box::new(move |_| {
+                    let _ = started.send(());
                     gate.wait();
                     vec![(0.., Span::raw("obsolete result"))]
                 }))
@@ -243,7 +246,10 @@ async fn immediate_completion_is_not_blocked_by_obsolete_io() -> anyhow::Result<
         },
         |_, _, _| {},
     );
-    prompt.set_line("slow".into(), &fixture.app.editor);
+    prompt.set_line("slow A".into(), &fixture.app.editor);
+    started_rx.recv_timeout(Duration::from_secs(10))?;
+    prompt.set_line("slow B".into(), &fixture.app.editor);
+    assert!(prompt.has_pending_render());
     prompt.set_line("immediate".into(), &fixture.app.editor);
     let actual = selected(&mut prompt);
     let pending = prompt.has_pending_render();
@@ -258,6 +264,40 @@ async fn immediate_completion_is_not_blocked_by_obsolete_io() -> anyhow::Result<
     .await?;
     prompt.update(view::graphics::Rect::default(), &mut fixture.context());
     assert_eq!(selected(&mut prompt), "immediate result");
+    assert!(!prompt.has_pending_render());
+    assert!(started_rx.try_recv().is_err(), "slow B must never start");
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn failed_worker_clears_stale_suggestions_and_releases_queued_enter() -> anyhow::Result<()> {
+    use term::{compositor::Event, ui::PromptEvent};
+    let mut app = AppBuilder::new().build()?;
+    app.job_sender()
+        .send(|compositor, cx| {
+            let prompt = Prompt::new(
+                ":".into(),
+                None,
+                |_, input| match input {
+                    "ab" => CompletionResult::Deferred(Box::new(|_| panic!("worker failed"))),
+                    _ => CompletionResult::Immediate(vec![(0.., Span::raw("obsolete"))]),
+                },
+                |cx, line, event| {
+                    if event == PromptEvent::Validate {
+                        cx.editor.registers.write('b', vec![line.into()]).unwrap();
+                    }
+                },
+            );
+            compositor.push(Box::new(prompt));
+            // Queue Enter before any update can notice the disconnected worker.
+            for key in ui_core::input::parse_macro("ab<tab><ret>").unwrap() {
+                compositor.handle_event(&Event::Key(key), cx);
+            }
+        })
+        .await;
+    tokio::time::timeout(Duration::from_secs(10), run_event_loop_until_idle(&mut app)).await?;
+    assert_eq!(app.editor.first_register_value('b').as_deref(), Some("ab"));
+    assert!(app.close().await.is_empty());
     Ok(())
 }
 
@@ -350,32 +390,39 @@ async fn worker_redraw_delivers_completions_without_input() -> anyhow::Result<()
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn cancel_remains_available_while_tab_waits_for_io() -> anyhow::Result<()> {
-    let mut app = AppBuilder::new().build()?;
-    let gate = Gate::default();
-    let worker_gate = gate.clone();
-    app.job_sender()
-        .send(move |compositor, _| {
-            let prompt = Prompt::new(
-                ":".into(),
-                None,
-                move |_, _| {
-                    let gate = worker_gate.clone();
-                    CompletionResult::Deferred(Box::new(move |_| {
-                        gate.wait();
-                        Vec::new()
-                    }))
-                },
-                |_, _, _| {},
-            );
-            compositor.push(Box::new(prompt));
-        })
-        .await;
-    // Escape must close the prompt before the worker is released.
-    let result = keys(&mut app, "a<tab><esc>iX<esc>").await;
-    gate.release();
-    result?;
-    assert_eq!(view::doc!(app.editor).text().to_string().trim(), "X");
+async fn enter_and_cancel_can_close_a_prompt_with_blocked_io() -> anyhow::Result<()> {
+    for (input, accepted) in [("a<tab><esc>iX<esc>", None), ("a<ret>iX<esc>", Some("a"))] {
+        let mut app = AppBuilder::new().build()?;
+        let gate = Gate::default();
+        let worker_gate = gate.clone();
+        app.job_sender()
+            .send(move |compositor, _| {
+                let prompt = Prompt::new(
+                    ":".into(),
+                    None,
+                    move |_, _| {
+                        let gate = worker_gate.clone();
+                        CompletionResult::Deferred(Box::new(move |_| {
+                            gate.wait();
+                            Vec::new()
+                        }))
+                    },
+                    |cx, line, event| {
+                        if event == term::ui::PromptEvent::Validate {
+                            cx.editor.registers.write('b', vec![line.into()]).unwrap();
+                        }
+                    },
+                );
+                compositor.push(Box::new(prompt));
+            })
+            .await;
+        // Both actions must close the prompt before the worker is released.
+        let result = keys(&mut app, input).await;
+        gate.release();
+        result?;
+        assert_eq!(view::doc!(app.editor).text().to_string().trim(), "X");
+        assert_eq!(app.editor.first_register_value('b').as_deref(), accepted);
+    }
     Ok(())
 }
 
