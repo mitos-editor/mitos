@@ -23,7 +23,7 @@ use super::helpers::test_config;
 struct Fixture {
     app: TestApplication,
     callbacks: mpsc::UnboundedReceiver<(bool, EditorCallback)>,
-    completion_callbacks: mpsc::UnboundedReceiver<(bool, EditorCallback)>,
+    completion_callbacks: mpsc::UnboundedReceiver<EditorCallback>,
     resolve_gate: Gate,
 }
 
@@ -69,8 +69,7 @@ h = "move_char_left"
         )?;
         config.editor.inline_completion.auto_trigger = true;
         config.editor.inline_completion.trigger_delay = Duration::from_millis(5);
-        let (completion_sender, completion_callbacks) =
-            super::helpers::callbacks::unbounded(|blocking, callback| (blocking, callback));
+        let (completion_sender, completion_callbacks) = super::helpers::callbacks::channel();
         let (mut app, callbacks) = lsp::feature_app_with_servers(
             dir,
             text,
@@ -97,7 +96,7 @@ h = "move_char_left"
     }
 
     async fn completion_callback(&mut self) -> anyhow::Result<()> {
-        let (_, callback) =
+        let callback =
             tokio::time::timeout(Duration::from_secs(5), self.completion_callbacks.recv())
                 .await?
                 .context("completion callback destination closed")?;
@@ -147,13 +146,13 @@ h = "move_char_left"
     fn trigger(&mut self) {
         inline_completion::trigger(&mut self.app.editor, InlineCompletionTriggerKind::Invoked);
     }
-    async fn next(&mut self) -> anyhow::Result<(bool, EditorCallback)> {
-        tokio::time::timeout(Duration::from_secs(5), self.callbacks.recv())
-            .await?
-            .context("inline callback destination closed")
-    }
-    async fn response(&mut self) -> anyhow::Result<EditorCallback> {
-        super::helpers::callbacks::response(&mut self.app, &mut self.callbacks).await
+    async fn next(&mut self) -> anyhow::Result<EditorCallback> {
+        let (blocking, callback) =
+            tokio::time::timeout(Duration::from_secs(5), self.callbacks.recv())
+                .await?
+                .context("inline callback destination closed")?;
+        assert!(!blocking);
+        Ok(callback)
     }
     fn preview(&self) -> Option<&view::document::InlineCompletion> {
         let (view, doc) = current_ref!(self.app.editor);
@@ -166,7 +165,7 @@ async fn inline_completion_previews_cycles_and_accepts_utf16_replacements() -> a
     let dir = tempfile::tempdir()?;
     let mut f = Fixture::new(dir.path(), false, "🙂 pr!\nnext\n").await?;
     f.trigger();
-    f.response().await?(&mut f.app.editor);
+    f.next().await?(&mut f.app.editor);
     assert_eq!(f.preview().unwrap().lines, ["int(界)", "\treturn 1!"]);
     let (view, doc) = current_ref!(f.app.editor);
     assert_eq!(doc.text().to_string(), "🙂 pr!\nnext\n");
@@ -236,19 +235,19 @@ async fn inline_completion_rejects_queued_results_after_cursor_move_or_dismissal
     let dir = tempfile::tempdir()?;
     let mut f = Fixture::new(dir.path(), true, "🙂 pr!\nnext\n").await?;
     f.trigger();
-    let response = f.response().await?;
+    let response = f.next().await?;
     let (view, doc) = current!(f.app.editor);
     doc.set_selection(view.id, Selection::point(3));
     doc.set_selection(view.id, Selection::point(4));
     response(&mut f.app.editor);
     assert!(f.preview().is_none());
     f.trigger();
-    let response = f.response().await?;
+    let response = f.next().await?;
     inline_completion::dismiss(&mut f.app.editor);
     response(&mut f.app.editor);
     assert!(f.preview().is_none());
     f.trigger();
-    f.response().await?(&mut f.app.editor);
+    f.next().await?(&mut f.app.editor);
     assert!(f.preview().is_some());
     f.app.editor.enter_normal_mode();
     assert!(f.preview().is_none());
@@ -262,7 +261,9 @@ async fn inline_completion_automatic_requests_and_queued_triggers_respect_dismis
     let dir = tempfile::tempdir()?;
     let mut f = Fixture::new(dir.path(), false, "🙂 pr!\nnext\n").await?;
     f.key(" ").await?;
-    f.response().await?(&mut f.app.editor);
+    // The timer schedules the request. The server reply publishes the preview.
+    f.next().await?(&mut f.app.editor);
+    f.next().await?(&mut f.app.editor);
     assert!(f.preview().is_some());
     let request: serde_json::Value = serde_json::from_str(
         std::fs::read_to_string(lsp::log_path(dir.path(), "inline"))?
@@ -272,8 +273,7 @@ async fn inline_completion_automatic_requests_and_queued_triggers_respect_dismis
     )?;
     assert_eq!(request["context"]["triggerKind"], 2);
     f.key(" ").await?;
-    let (scheduling, callback) = f.next().await?;
-    assert!(scheduling);
+    let callback = f.next().await?;
     inline_completion::dismiss(&mut f.app.editor);
     callback(&mut f.app.editor);
     assert!(f.preview().is_none());
@@ -286,7 +286,7 @@ async fn inline_completion_renders_at_eof_without_a_final_newline() -> anyhow::R
     let dir = tempfile::tempdir()?;
     let mut f = Fixture::new(dir.path(), false, "🙂 pr").await?;
     f.trigger();
-    f.response().await?(&mut f.app.editor);
+    f.next().await?(&mut f.app.editor);
     assert_eq!(f.preview().unwrap().lines, ["int(界)", "\treturn 1"]);
     f.app.editor.reset_idle_timer();
     tokio::time::timeout(
@@ -317,7 +317,7 @@ async fn inline_completion_acceptance_repeats_the_edit_without_waiting_for_the_s
     let (view, doc) = current!(f.app.editor);
     doc.set_selection(view.id, Selection::point(3));
     f.key("a<C-g>").await?;
-    f.response().await?(&mut f.app.editor);
+    f.next().await?(&mut f.app.editor);
     f.key("<C-y><esc>").await?;
     assert_eq!(
         current_ref!(f.app.editor).1.text().to_string(),
@@ -342,8 +342,7 @@ async fn cursor_movement_cancels_a_debounced_inline_request() -> anyhow::Result<
     let dir = tempfile::tempdir()?;
     let mut f = Fixture::new(dir.path(), false, "🙂 pr!\nnext\n").await?;
     f.key("x").await?;
-    let (scheduling, callback) = f.next().await?;
-    assert!(scheduling);
+    let callback = f.next().await?;
     f.key("<left>").await?;
     callback(&mut f.app.editor);
     assert!(f.preview().is_none());
@@ -363,7 +362,7 @@ async fn inline_completion_preserves_a_soft_wrapped_document_suffix() -> anyhow:
     f.app
         .apply_config_update(term::config::ConfigEvent::UpdateEditor(Box::new(config)));
     f.key("<C-g>").await?;
-    f.response().await?(&mut f.app.editor);
+    f.next().await?(&mut f.app.editor);
     f.app.editor.reset_idle_timer();
     tokio::time::timeout(
         Duration::from_secs(5),
@@ -414,7 +413,7 @@ async fn inline_requests_extend_the_selected_completion_using_live_utf16_ranges(
         } else {
             f.key("<C-n>").await?;
         }
-        let old = f.response().await?;
+        let old = f.next().await?;
         let first: serde_json::Value = serde_json::from_str(
             std::fs::read_to_string(lsp::log_path(dir.path(), "inline"))?
                 .lines()
@@ -433,7 +432,7 @@ async fn inline_requests_extend_the_selected_completion_using_live_utf16_ranges(
         }
         old(&mut f.app.editor);
         assert!(f.preview().is_none());
-        f.response().await?(&mut f.app.editor);
+        f.next().await?(&mut f.app.editor);
         let last: serde_json::Value = serde_json::from_str(
             std::fs::read_to_string(lsp::log_path(dir.path(), "inline"))?
                 .lines()
@@ -464,7 +463,7 @@ async fn inline_requests_extend_the_selected_completion_using_live_utf16_ranges(
         assert!(f.preview().is_none());
         assert!(view::features::completion::is_shown(&f.app.editor));
         f.key("<C-g>").await?;
-        f.response().await?(&mut f.app.editor);
+        f.next().await?(&mut f.app.editor);
         f.key(if preview { "g<C-n>" } else { "<C-y>" }).await?;
         assert_eq!(
             current_ref!(f.app.editor).1.text().to_string(),
@@ -494,7 +493,7 @@ async fn assert_follow_up_after_completion_acceptance(extension: bool) -> anyhow
         Fixture::with_options(dir.path(), false, "🙂 pr!\nnext\n", &["--no-resolve"]).await?;
     f.open_menu().await?;
     f.key("<C-n>").await?;
-    let selected = f.response().await?;
+    let selected = f.next().await?;
     if extension {
         selected(&mut f.app.editor);
         assert!(f.preview().is_some());
@@ -511,7 +510,8 @@ async fn assert_follow_up_after_completion_acceptance(extension: bool) -> anyhow
     )
     .await?;
     assert!(!completion::is_shown(&f.app.editor));
-    f.response().await?(&mut f.app.editor);
+    f.next().await?(&mut f.app.editor);
+    f.next().await?(&mut f.app.editor);
     let requests = lsp::read_log(&lsp::log_path(dir.path(), "inline"))?;
     let follow_up = requests
         .last()
@@ -535,7 +535,7 @@ async fn dismissing_the_completion_menu_cancels_its_queued_inline_result() -> an
         Fixture::with_options(dir.path(), false, "🙂 pr!\nnext\n", &["--no-resolve"]).await?;
     f.open_menu().await?;
     f.key("<C-n>").await?;
-    let selected = f.response().await?;
+    let selected = f.next().await?;
     f.key("<C-c>").await?;
     selected(&mut f.app.editor);
     assert!(f.preview().is_none());
@@ -563,7 +563,7 @@ async fn ordinary_insert_prefixes_still_accept_the_selected_menu_item() -> anyho
         )
         .await?;
         f.resolve_selection("<C-n>").await?;
-        f.response().await?(&mut f.app.editor);
+        f.next().await?(&mut f.app.editor);
         let request: serde_json::Value = serde_json::from_str(
             std::fs::read_to_string(lsp::log_path(dir.path(), "inline"))?
                 .lines()
@@ -669,7 +669,7 @@ async fn removing_a_view_cancels_its_queued_inline_completion() -> anyhow::Resul
     let dir = tempfile::tempdir()?;
     let mut f = Fixture::new(dir.path(), false, "🙂 pr!\nnext\n").await?;
     f.trigger();
-    let response = f.response().await?;
+    let response = f.next().await?;
     let (view, doc) = current!(f.app.editor);
     let view_id = view.id;
     doc.remove_view(view_id);
@@ -678,5 +678,54 @@ async fn removing_a_view_cancels_its_queued_inline_completion() -> anyhow::Resul
     // Restore the still-visible fixture view before the application's normal shutdown.
     current!(f.app.editor).1.ensure_view_init(view_id);
     assert!(f.app.close().await.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn automatic_inline_completion_replaces_a_blocked_trigger() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (tx, mut rx) = mpsc::channel::<EditorCallback>(1);
+    tx.try_send(Box::new(|_| ().into())).unwrap();
+    let (attempts, mut started) = mpsc::unbounded_channel();
+    let sender = super::helpers::callbacks::bounded_sender(&tx, move |blocking, callback| {
+        attempts.send(blocking).unwrap();
+        callback
+    });
+    let mut config = test_config();
+    config.editor.inline_completion.auto_trigger = true;
+    config.editor.completion.auto_trigger = false;
+    config.editor.inline_completion.trigger_delay = Duration::ZERO;
+    let (mut app, _) = lsp::feature_app_with_servers(
+        dir.path(),
+        "🙂 pr!\n",
+        "inline-test",
+        &["inline"],
+        config,
+        &ServerConfig::feature("inline", "--inline-completion", dir.path()).toml(),
+        move |handlers, _, _| handlers.inline_completions = InlineCompletionHandler::new(sender),
+    )?;
+    lsp::initialize(&mut app, 1).await?;
+    app.editor.set_mode(Mode::Insert);
+    tokio::time::timeout(Duration::from_secs(5), async {
+        let (view, doc) = current!(app.editor);
+        doc.set_selection(view.id, Selection::point(4));
+        // Start the second edit while the first trigger is waiting for space.
+        for _ in 0..2 {
+            super::helpers::keys(&mut app, " ").await?;
+            assert_eq!(started.recv().await, Some(false));
+        }
+        drop(rx.recv().await.unwrap());
+        rx.recv().await.context("missing inline trigger")?(&mut app.editor);
+        rx.recv().await.context("missing inline response")?(&mut app.editor);
+        anyhow::Ok(())
+    })
+    .await
+    .context("inline request did not complete after the queue drained")??;
+    let requests = std::fs::read_to_string(lsp::log_path(dir.path(), "inline"))?;
+    let request: serde_json::Value = serde_json::from_str(&requests)?;
+    // The cursor starts at UTF-16 offset five, just before the exclamation mark.
+    assert_eq!(request["position"]["character"], 7);
+    assert_eq!(request["context"]["triggerKind"], 2);
+    assert!(app.close().await.is_empty());
     Ok(())
 }

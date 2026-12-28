@@ -4,10 +4,9 @@ use std::{sync::Arc, time::Duration};
 use stdx::rope::RopeExt as _;
 
 use editor_core::{movement::Direction, Range, Selection, Transaction};
-use event::{cancelable_future, register_hook, send_blocking, AsyncHook, TaskController};
+use event::{cancelable_future, register_hook, Latest, TaskController};
 use language_config::LanguageServerFeature;
 use lsp_client::{lsp, util::lsp_range_to_range, LanguageServerId, OffsetEncoding};
-use tokio::{sync::mpsc::Sender, time::Instant};
 
 use crate::features::request::SelectionRequest;
 use crate::{
@@ -36,7 +35,7 @@ struct InlineCompletionSession {
 
 #[derive(Clone)]
 pub(crate) struct InlineCompletionTrigger {
-    events: Sender<Option<AutomaticRequest>>,
+    requests: Arc<Latest<Option<AutomaticRequest>>>,
     session: Arc<Mutex<InlineCompletionSession>>,
 }
 
@@ -49,23 +48,20 @@ impl InlineCompletionTrigger {
     }
     fn schedule(&self, doc: DocumentId, view: ViewId, cursor: usize, timeout: Duration) {
         let cancel = self.start(doc, view, cursor);
-        send_blocking(
-            &self.events,
-            Some(AutomaticRequest {
-                doc,
-                view,
-                cursor,
-                timeout,
-                cancel,
-            }),
-        );
+        self.requests.send(Some(AutomaticRequest {
+            doc,
+            view,
+            cursor,
+            timeout,
+            cancel,
+        }));
     }
     fn cancel(&self) {
         let mut session = self.session.lock();
         session.controller.cancel();
         session.target = None;
         drop(session);
-        send_blocking(&self.events, None);
+        self.requests.send(None);
     }
     fn cancel_document(&self, doc: DocumentId) {
         if self
@@ -104,13 +100,10 @@ pub struct InlineCompletionHandler {
 
 impl InlineCompletionHandler {
     pub fn new(callbacks: EditorCallbackSender) -> Self {
+        let sender = callbacks.clone();
         Self {
             trigger: InlineCompletionTrigger {
-                events: Debounce {
-                    callbacks: callbacks.clone(),
-                    target: None,
-                }
-                .spawn(),
+                requests: Latest::spawn(move |request| deliver(sender.clone(), request)),
                 session: Arc::new(Mutex::new(InlineCompletionSession::default())),
             },
             callbacks,
@@ -121,41 +114,29 @@ impl InlineCompletionHandler {
     }
 }
 
-struct Debounce {
-    callbacks: EditorCallbackSender,
-    target: Option<AutomaticRequest>,
-}
-
-impl AsyncHook for Debounce {
-    type Event = Option<AutomaticRequest>;
-    fn handle_event(&mut self, target: Self::Event, _: Option<Instant>) -> Option<Instant> {
-        self.target = target;
-        self.target
-            .as_ref()
-            .map(|target| Instant::now() + target.timeout)
-    }
-    fn finish_debounce(&mut self) {
-        if let Some(target) = self.target.take() {
-            self.callbacks.send_blocking(move |editor| {
-                if !target.cancel.is_canceled()
-                    && editor.config().inline_completion.auto_trigger
-                    && editor.tree.focus() == target.view
-                    && editor
-                        .tree
-                        .try_get(target.view)
-                        .is_some_and(|v| v.doc == target.doc)
-                    && editor.document(target.doc).is_some_and(|doc| {
-                        doc.selection(target.view)
-                            .primary()
-                            .cursor(doc.text().slice(..))
-                            == target.cursor
-                    })
-                {
-                    trigger(editor, lsp::InlineCompletionTriggerKind::Automatic);
-                }
-            });
-        }
-    }
+async fn deliver(callbacks: EditorCallbackSender, target: Option<AutomaticRequest>) {
+    let Some(target) = target else { return };
+    tokio::time::sleep(target.timeout).await;
+    callbacks
+        .send(move |editor| {
+            if !target.cancel.is_canceled()
+                && editor.config().inline_completion.auto_trigger
+                && editor.tree.focus() == target.view
+                && editor
+                    .tree
+                    .try_get(target.view)
+                    .is_some_and(|v| v.doc == target.doc)
+                && editor.document(target.doc).is_some_and(|doc| {
+                    doc.selection(target.view)
+                        .primary()
+                        .cursor(doc.text().slice(..))
+                        == target.cursor
+                })
+            {
+                trigger(editor, lsp::InlineCompletionTriggerKind::Automatic);
+            }
+        })
+        .await;
 }
 
 pub fn trigger(editor: &mut Editor, kind: lsp::InlineCompletionTriggerKind) {
