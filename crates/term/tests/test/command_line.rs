@@ -1,5 +1,6 @@
 use super::*;
 use stdx::rope::RopeExt as _;
+use term::application::StartupPlugins;
 
 use ::diagnostics::Severity;
 use editor_config::{CustomCommand, CustomCommands};
@@ -98,6 +99,21 @@ async fn wait_for_plugin_text(
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn test_applications_ignore_installed_plugins_by_default() -> anyhow::Result<()> {
+    let Some(_) = isolation::workspace(
+        "test::command_line::test_applications_ignore_installed_plugins_by_default",
+    )?
+    else {
+        return Ok(());
+    };
+    install_text_tools(&loader::config_dir().join("plugins"), "demo")?;
+    let mut app = AppBuilder::new().build()?;
+    run_event_loop_until_idle(&mut app).await;
+    assert!(!app.editor.plugin_commands().contains_key("demo.wrap"));
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn installed_plugin_picker_handles_empty_and_asset_only_installs() -> anyhow::Result<()> {
     let Some(_) = isolation::workspace(
         "test::command_line::installed_plugin_picker_handles_empty_and_asset_only_installs",
@@ -166,7 +182,9 @@ async fn installed_plugin_picker_inspects_and_reloads_one_package() -> anyhow::R
     fs::write(broken.join("plugin.toml"), "manifest-version = 1")?;
     fs::write(broken.join("plugin.wasm"), "bad component")?;
 
-    let mut app = AppBuilder::new().build()?;
+    let mut app = AppBuilder::new()
+        .with_startup_plugins(StartupPlugins::discover())
+        .build()?;
     run_event_loop_until_idle(&mut app).await;
     keys(&mut app, ":plugins<ret>").await?;
     keys(&mut app, "lang").await?;
@@ -372,6 +390,7 @@ async fn wasm_commands_complete_map_edit_undo_and_reload() -> anyhow::Result<()>
         .unwrap()
         .keys;
     let mut app = AppBuilder::new()
+        .with_startup_plugins(StartupPlugins::discover())
         .with_config(config)
         .with_input_text("#[界|]# #(|a)#\n")
         .build()?;
@@ -1513,7 +1532,7 @@ config.settings = "package"
 config.settings = "user"
 "#,
     )?;
-    let startup = term::application::StartupPlugins::discover();
+    let startup = StartupPlugins::discover();
     let resources = startup.language_resources();
     assert_eq!(
         resources.query_file("contributed-json", "highlights.scm")?,
@@ -1530,6 +1549,7 @@ config.settings = "user"
     let mut config = test_config();
     config.editor.lsp.enable = false;
     let app = AppBuilder::new()
+        .with_startup_plugins(startup)
         .with_config(config)
         .with_lang_loader(syntax)
         .with_file(file, None)
@@ -1564,7 +1584,10 @@ async fn wasm_document_hooks_run_on_open_and_save() -> anyhow::Result<()> {
     std::fs::write(broken.join("plugin.wasm"), "invalid component")?;
     let file = root.join("workspace/startup.json");
     std::fs::write(&file, "{}\n")?;
-    let mut app = AppBuilder::new().with_file(&file, None).build()?;
+    let mut app = AppBuilder::new()
+        .with_startup_plugins(StartupPlugins::discover())
+        .with_file(&file, None)
+        .build()?;
     assert_eq!(view::doc!(app.editor).language_name(), Some("json"));
     assert!(!app.editor.plugin_commands().contains_key("demo.check-json"));
     assert!(app.editor.plugin_work_pending());
@@ -1614,7 +1637,9 @@ async fn wasm_fixed_picker_filters_locally_and_opens_a_workspace_location() -> a
         return Ok(());
     };
     install_text_tools(&loader::config_dir().join("plugins"), "demo")?;
-    let mut app = AppBuilder::new().build()?;
+    let mut app = AppBuilder::new()
+        .with_startup_plugins(StartupPlugins::discover())
+        .build()?;
     run_event_loop_until_idle(&mut app).await;
     std::fs::write(root.join("workspace/target.txt"), "one\ntwo\n")?;
     keys(&mut app, ":demo.choose tar<tab>").await?;
@@ -1708,7 +1733,9 @@ async fn wasm_workspace_hook_starts_a_process_after_trust() -> anyhow::Result<()
         include_bytes!("../../../plugins/tests/fixtures/workspace-tools.wasm"),
     )?;
 
-    let mut app = AppBuilder::new().build()?;
+    let mut app = AppBuilder::new()
+        .with_startup_plugins(StartupPlugins::discover())
+        .build()?;
     app.editor
         .workspace_trust
         .set_config(workspace::trust::Config::default());

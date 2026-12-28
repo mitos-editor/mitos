@@ -35,6 +35,7 @@ use std::{
 use view::{align_view, document::DocumentOpenError, graphics::Rect, tree::Layout, Align, Editor};
 
 /// The packages shared by the startup resource loaders and the editor.
+#[derive(Default)]
 pub struct StartupPlugins {
     discovered: plugins::Discovery,
 }
@@ -182,8 +183,29 @@ impl TestApplication {
         events: event::EventHub,
         setup: impl FnOnce(&mut view::handlers::Handlers, &editor_config::Config),
     ) -> Result<Self, Error> {
+        Self::with_startup_plugins(
+            args,
+            config,
+            lang_loader,
+            workspace_trust,
+            StartupPlugins::default(),
+            events,
+            setup,
+        )
+    }
+
+    /// Test applications start without installed plugins unless a fixture supplies them.
+    pub fn with_startup_plugins(
+        args: Args,
+        config: Config,
+        lang_loader: syntax::Loader,
+        workspace_trust: workspace::trust::WorkspaceTrust,
+        startup_plugins: StartupPlugins,
+        events: event::EventHub,
+        setup: impl FnOnce(&mut view::handlers::Handlers, &editor_config::Config),
+    ) -> Result<Self, Error> {
         setup_integration_logging();
-        Self::with_backend(
+        Self::build(
             TestBackend::new(120, 150),
             args,
             config,
@@ -191,6 +213,10 @@ impl TestApplication {
             workspace_trust,
             events,
             setup,
+            startup_plugins,
+            None,
+            None,
+            None,
         )
     }
 }
@@ -218,7 +244,7 @@ where
             workspace_trust,
             events,
             setup,
-            StartupPlugins::discover(),
+            StartupPlugins::default(),
             None,
             None,
             None,
@@ -528,7 +554,7 @@ mod tests {
             workspace::WorkspaceTrust::fully_trusted(directory.join("trust")),
             event::EventHub::default(),
             |_, _| {},
-            StartupPlugins::discover(),
+            StartupPlugins::default(),
             None,
             Some(SessionStore::new(
                 &directory.join("state"),
