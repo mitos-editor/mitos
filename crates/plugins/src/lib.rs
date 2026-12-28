@@ -297,6 +297,14 @@ pub fn is_package_name(name: &str) -> bool {
     valid_identifier(name)
 }
 
+fn validate_document_kind(kind: &str) -> Result<()> {
+    anyhow::ensure!(
+        kind.len() <= 128 && valid_identifier(kind),
+        "invalid document kind"
+    );
+    Ok(())
+}
+
 fn valid_identifier(name: &str) -> bool {
     name.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
         && name

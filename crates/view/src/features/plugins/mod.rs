@@ -97,6 +97,7 @@ impl crate::Document {
     ) -> plugins::DocumentContext {
         let path = self.path();
         plugins::DocumentContext {
+            data: None,
             text: text.clone(),
             selection,
             mode: None,

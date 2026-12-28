@@ -76,6 +76,11 @@ impl<C> Document<'_, C> {
 }
 
 impl Document<'_, CommandContext> {
+    /// Read the data attached by this plugin. Fails if the document has no such data.
+    pub fn data<T: serde::de::DeserializeOwned>(&self) -> Result<T> {
+        serde_json::from_str(&editor::document_data()?).map_err(|error| error.to_string())
+    }
+
     /// Read the line containing the primary cursor, without the line ending.
     pub fn line_at_cursor(&self) -> Result<String> {
         self.line(self.position(editor::cursor()?)?.line)

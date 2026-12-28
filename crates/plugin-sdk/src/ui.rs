@@ -18,6 +18,10 @@ pub use ui::DocumentSpec;
 impl Default for DocumentSpec {
     fn default() -> Self {
         Self {
+            kind: None,
+            key: None,
+            data: None,
+            read_only: false,
             title: "Draft".into(),
             text: String::new(),
             language: None,
@@ -29,6 +33,30 @@ impl DocumentSpec {
     /// Start with an empty, editable draft.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Group documents that share the same actions.
+    pub fn kind(mut self, kind: impl Into<String>) -> Self {
+        self.kind = Some(kind.into());
+        self
+    }
+
+    /// Reopen one draft or refresh one read-only result in this workspace.
+    pub fn key(mut self, key: impl Into<String>) -> Self {
+        self.key = Some(key.into());
+        self
+    }
+
+    /// Attach up to 16 KiB of JSON for this plugin's commands.
+    pub fn data(mut self, value: &(impl serde::Serialize + ?Sized)) -> Result<Self> {
+        self.data = Some(serde_json::to_string(value).map_err(|error| error.to_string())?);
+        Ok(self)
+    }
+
+    /// Display results the user can search and copy.
+    pub fn read_only(mut self) -> Self {
+        self.read_only = true;
+        self
     }
 
     /// Set a display label. This never selects a file to overwrite.
@@ -62,7 +90,7 @@ impl<'a> Ui<'a> {
         Self { _command: command }
     }
 
-    /// Open a new document when this command succeeds.
+    /// Open or revisit a document when this command succeeds.
     pub fn open_document(&self, spec: DocumentSpec) -> Result {
         ui::open_document(&spec)
     }

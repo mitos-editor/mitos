@@ -274,6 +274,39 @@ The user can undo the initial text or save it with `:write notes.md`. The title
 is a label, never a file path. Each draft opens in the workspace that created
 it. A command can open one document, picker or prompt. Text can be up to 256 KiB.
 
+### Reopen a draft or refresh a result
+
+Use a key to return to the same document. For example, give each pull
+request its own key and attach its destination as JSON.
+
+```rust,ignore
+ctx.ui().open_document(
+    DocumentSpec::new()
+        .kind("pr-description")
+        .key(format!("{repo}#{number}"))
+        .title(format!("Edit {repo}#{number}"))
+        .language("markdown")
+        .text(description)
+        .data(&(repo, number))?,
+)?;
+```
+
+Reopening a draft keeps its edits, undo history and original data. Only
+your plugin's commands can read that data with `ctx.document().data()?`.
+The data can be up to 16 KiB. Saving the draft as a file removes its
+plugin data and identity. Closing the document releases the key.
+
+Use `.read_only()` for output the user can search and copy. Opening it
+again replaces the contents. A key belongs to one plugin, workspace and
+document kind. Use a separate key for a draft and its read-only preview.
+
+```rust,ignore
+ctx.ui().open_document(
+    DocumentSpec::new().key("response").title("Response")
+        .language("json").text(body).read_only(),
+)?;
+```
+
 ## Inspect syntax
 
 `ctx.syntax()` returns `Some(syntax)` when the snapshot has a syntax tree.

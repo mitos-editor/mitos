@@ -20,6 +20,7 @@ fn context(text: &str) -> ExecutionContext {
     ExecutionContext {
         settings: None,
         document: Some(DocumentContext {
+            data: None,
             mode: None,
             selection: Some(Selection::single(0, text.len_chars())),
             text,
@@ -805,6 +806,56 @@ fn preview_mode_checks_the_language_and_enables_the_pane() -> anyhow::Result<()>
     let output = command.finish();
     assert!(output.picker.unwrap().preview);
     assert!(matches!(output.preview_mode, Some(Preview::Syntax(_))));
+    Ok(())
+}
+
+#[test]
+fn plugin_documents_validate_data_and_share_the_prompt_slot() -> anyhow::Result<()> {
+    use crate::{context::Execution, DocumentSpec, PromptRequest};
+
+    let spec = DocumentSpec {
+        title: "PR".into(),
+        text: String::new(),
+        kind: Some("pr-description".into()),
+        key: Some("owner/repo#42".into()),
+        language: None,
+        data: Some("42".into()),
+        read_only: false,
+    };
+    let mut command = Execution::new(context(""), Callback::Command);
+    for invalid in [
+        DocumentSpec {
+            kind: Some("bad kind".into()),
+            ..spec.clone()
+        },
+        DocumentSpec {
+            key: Some(" ".into()),
+            ..spec.clone()
+        },
+        DocumentSpec {
+            data: Some("invalid".into()),
+            ..spec.clone()
+        },
+        DocumentSpec {
+            data: Some("1".repeat(16 * 1024 + 1)),
+            ..spec.clone()
+        },
+    ] {
+        assert!(command.open_document(invalid).is_err());
+    }
+    let prompt = PromptRequest {
+        label: "Test".into(),
+        handler: 0,
+        value: None,
+    };
+    command.open_document(spec.clone())?;
+    assert!(command.request_prompt(prompt.clone()).is_err());
+    let mut command = Execution::new(context(""), Callback::Command);
+    command.request_prompt(prompt)?;
+    assert!(command.open_document(spec.clone()).is_err());
+    assert!(Execution::new(context(""), Callback::Query)
+        .open_document(spec)
+        .is_err());
     Ok(())
 }
 
