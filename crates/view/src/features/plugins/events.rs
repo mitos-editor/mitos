@@ -35,8 +35,7 @@ pub(crate) fn register_hooks(events: &event::EventHub) -> Changes {
     let changes = Changes::default();
     let pending = changes.clone();
     event::register_hook!(events => move |event: &mut DocumentDidChange<'_>| {
-        event.doc.plugin_decorations.clear();
-        event.doc.plugin_features.clear();
+        event.doc.clear_plugin_content(None);
         pending.push(event.doc.id(), PluginEvent::DocumentChange);
         Ok(())
     });
@@ -140,8 +139,10 @@ impl PendingEvents {
         self.queue.is_empty()
     }
 
-    pub(super) fn clear(&mut self) {
-        self.queue.clear();
+    pub(super) fn clear(&mut self, package: Option<&str>) {
+        self.queue.retain(|pending| {
+            package.is_some_and(|id| !plugins::belongs_to_package(&pending.name, id))
+        });
     }
 
     /// Invalidate queued and in-flight workspace hooks by replacing their shared identity.
@@ -149,11 +150,6 @@ impl PendingEvents {
         self.workspace = Arc::default();
         self.queue
             .retain(|pending| pending.origin.document().is_some());
-    }
-
-    pub(super) fn remove_package(&mut self, id: &str) {
-        self.queue
-            .retain(|pending| !plugins::belongs_to_package(&pending.name, id));
     }
 
     fn push(&mut self, pending: Pending) {

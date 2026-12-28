@@ -76,7 +76,37 @@ impl Job {
     }
 }
 
+/// Registration names include a package prefix. No package means a full reload.
+fn clear_registrations<T>(entries: &mut BTreeMap<String, T>, package: Option<&str>) {
+    if let Some(id) = package {
+        entries.retain(|name, _| !plugins::belongs_to_package(name, id));
+    } else {
+        entries.clear();
+    }
+}
+
+impl crate::Document {
+    fn clear_plugin_content(&mut self, package: Option<&str>) {
+        clear_registrations(&mut self.plugin_decorations, package);
+        self.plugin_features.clear(package);
+    }
+}
+
 impl State {
+    fn invalidate(&mut self, package: Option<&str>) {
+        self.events.clear(package);
+        self.background.clear(package);
+        clear_registrations(&mut self.jobs, package);
+
+        // These are keyed by package ID, without the registration name.
+        let keep = |owner: &str| package.is_some_and(|id| owner != id);
+        self.statusline.retain(|owner, _| keep(owner));
+        self.load_errors.retain(|owner, _| keep(owner));
+        if self.picker.as_ref().is_some_and(|(owner, _)| !keep(owner)) {
+            self.picker = None;
+        }
+    }
+
     fn refresh_trust(&mut self, trust: &WorkspaceTrust) {
         for job in self.jobs.values_mut() {
             job.refresh_trust(trust);
@@ -177,30 +207,18 @@ impl Editor {
         Ok(())
     }
 
+    fn invalidate_plugins(&mut self, package: Option<&str>) {
+        self.plugins.invalidate(package);
+        self.clear_plugin_diagnostics(package);
+        for doc in self.documents_mut() {
+            doc.clear_plugin_content(package);
+        }
+    }
+
     /// Replace a validated package, clearing its old jobs and findings before queueing workspace hooks.
     pub fn set_plugin_package(&mut self, package: plugins::PreparedPackage) {
         let id = package.id().to_owned();
-        self.plugins.statusline.remove(&id);
-        self.plugins.load_errors.remove(&id);
-        self.plugins.events.remove_package(&id);
-        self.plugins.background.remove_package(&id);
-        if self
-            .plugins
-            .picker
-            .as_ref()
-            .is_some_and(|(owner, _)| owner == &id)
-        {
-            self.plugins.picker = None;
-        }
-        self.plugins
-            .jobs
-            .retain(|name, _| !plugins::belongs_to_package(name, &id));
-        self.clear_plugin_diagnostics(Some(package.id()));
-        for doc in self.documents_mut() {
-            doc.plugin_decorations
-                .retain(|name, _| !plugins::belongs_to_package(name, &id));
-            doc.plugin_features.remove(&id);
-        }
+        self.invalidate_plugins(Some(&id));
         self.plugins.registry.replace_package(package);
         self.queue_workspace_plugin_hooks(Some(&id));
         self.queue_open_documents(Some(&id));
@@ -209,17 +227,7 @@ impl Editor {
     /// Replace the live catalog and reset plugin work. Theme and language loaders
     /// use the resources selected at startup.
     pub fn set_plugins(&mut self, plugins: plugins::PreparedPlugins) {
-        self.plugins.load_errors.clear();
-        self.plugins.events.clear();
-        self.plugins.background.clear();
-        self.plugins.picker = None;
-        self.plugins.jobs.clear();
-        self.plugins.statusline.clear();
-        self.clear_plugin_diagnostics(None);
-        for doc in self.documents_mut() {
-            doc.plugin_decorations.clear();
-            doc.plugin_features.clear();
-        }
+        self.invalidate_plugins(None);
         self.plugins.registry.replace_with(plugins);
         self.queue_workspace_plugin_hooks(None);
         self.queue_open_documents(None);
@@ -229,7 +237,7 @@ impl Editor {
     /// Queue fresh hooks under the current workspace and trust policy.
     fn restart_workspace_plugin_hooks(&mut self, previous: Option<PathBuf>) {
         self.plugins.events.reset_workspace();
-        self.plugins.background.clear();
+        self.plugins.background.clear(None);
         self.plugins.picker = None;
         self.plugins.statusline.clear();
         if let Some(previous) = previous {
