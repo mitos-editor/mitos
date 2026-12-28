@@ -127,6 +127,22 @@ the PR triggers normal CI without GitHub Actions token approval requirements.
 
 ## Unit Tests/Documentation Tests
 
+Start with the package you changed. These commands work before fetching any
+grammars. The first runs just the movement tests, the second checks the snippet
+parser, and the last checks the generated query configuration without building
+the editor or the plugin runtime.
+
+```sh
+cargo test --locked -p core --lib movement::
+cargo test --locked -p snippets --lib
+cargo run --locked -p xtask --no-default-features -- generate-ts-query-config --check
+```
+
+You can use the same `--no-default-features` command for grammar updates and
+query checks. Checks that parse source still need the corresponding grammar.
+Use the usual `cargo xtask` commands for doc generation, configuration schemas
+and plugin packaging.
+
 `cargo test -p term --lib` runs the terminal unit tests without compiled runtime
 grammars. Tests that assert syntax highlighting are marked ignored unless the
 `runtime-grammars` feature is enabled.
