@@ -21,6 +21,7 @@ fn serve(mut input: impl BufRead, mut output: impl Write) -> anyhow::Result<()> 
     let mut stack_count = 1;
     let mut adapter_source = false;
     let mut source_path = Value::Null;
+    let mut source_line = 1;
     let mut nested_value = "nested value";
     loop {
         let mut header = String::new();
@@ -68,6 +69,7 @@ fn serve(mut input: impl BufRead, mut output: impl Write) -> anyhow::Result<()> 
             hold_variables = message["arguments"]["holdVariables"] == true;
             fail_variables = message["arguments"]["failVariables"] == true;
             source_path = message["arguments"]["sourcePath"].clone();
+            source_line = message["arguments"]["sourceLine"].as_u64().unwrap_or(1);
         }
         if hold_variables && command == "variables" {
             hold_variables = false;
@@ -99,7 +101,7 @@ fn serve(mut input: impl BufRead, mut output: impl Write) -> anyhow::Result<()> 
                 let levels = message["arguments"]["levels"]
                     .as_u64()
                     .unwrap_or(stack_count as u64) as usize;
-                json!({"stackFrames":(start..stack_count.min(start.saturating_add(levels))).map(|i| json!({"id":i+1,"name":format!("frame{i}"),"line":1,"column":1,"source":if adapter_source {json!({"name":"generated.rs","sourceReference":7})} else if !source_path.is_null() {json!({"path":source_path})} else {Value::Null}})).collect::<Vec<_>>(),"totalFrames":stack_count})
+                json!({"stackFrames":(start..stack_count.min(start.saturating_add(levels))).map(|i| json!({"id":i+1,"name":format!("frame{i}"),"line":source_line,"column":1,"source":if adapter_source {json!({"name":"generated.rs","sourceReference":7})} else if !source_path.is_null() {json!({"path":source_path})} else {Value::Null}})).collect::<Vec<_>>(),"totalFrames":stack_count})
             }
             "setBreakpoints" => adapter_fixture::default_response(&message),
             "source" => json!({"content":"adapter content\n"}),

@@ -385,7 +385,7 @@ impl PaneRenderer {
         }
 
         // Set DAP highlights, if needed.
-        if let Some(frame) = editor.debugger_frame_in_document(doc.source())
+        if let Some(frame) = doc.debugger_frame(editor)
             && let Some(dap_line) = view::debugger::source::line_index(frame.line)
         {
             let style = theme.get("ui.highlight.frameline");

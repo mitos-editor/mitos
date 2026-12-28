@@ -60,10 +60,11 @@ pub(super) fn add<'a>(
         ));
     }
     if config.inline_blame.show != editor_config::InlineBlameShow::Never
-        && matches!(doc.source().file_blame(), Some(Ok(_)))
+        && let Some(live) = doc.live_source()
+        && matches!(live.file_blame(), Some(Ok(_)))
     {
         decorations.add_decoration(text_decorations::blame::InlineBlame::new(
-            doc,
+            live,
             view.id,
             &config.inline_blame,
             theme
@@ -77,8 +78,8 @@ pub(super) fn add<'a>(
     } else {
         None
     };
-    let debug_values: &[view::debugger::DebuggerInlineValue] = editor
-        .debugger_frame_in_document(doc.source())
+    let debug_values: &[view::debugger::DebuggerInlineValue] = doc
+        .debugger_frame(editor)
         .map_or(&[], |_| editor.debugger_inline_values(view.id));
     if !debug_values.is_empty() {
         decorations.add_decoration(text_decorations::debug_values::DebugValues::new(

@@ -7,6 +7,8 @@ use std::{
 
 use serde_json::{json, Value};
 
+mod inline_values;
+
 fn respond(output: &mut impl Write, message: Value) -> anyhow::Result<()> {
     let body = serde_json::to_vec(&message)?;
     write!(output, "Content-Length: {}\r\n\r\n", body.len())?;
@@ -1067,15 +1069,7 @@ pub fn run() -> anyhow::Result<()> {
                 }
                 json!(edits)
             }
-            "initialize" if inline_values => json!({"capabilities": {
-                "positionEncoding": "utf-16", "textDocumentSync": 1, "inlineValueProvider": {}
-            }}),
-            "textDocument/inlineValue" if inline_values => json!([
-                {"range": range(3, 9), "text": "runtime"},
-                {"range": range(3, 9), "caseSensitiveLookup": true},
-                {"range": range(3, 9), "variableName": "ANSWER", "caseSensitiveLookup": false},
-                {"range": range(3, 9), "expression": "answer + 1"}
-            ]),
+            _ if inline_values => inline_values::response(method, &args),
             "initialize" if linked_editing => json!({"capabilities": {
                 "positionEncoding":"utf-16", "textDocumentSync":1,
                 "linkedEditingRangeProvider": !args.iter().any(|arg| arg == "--unsupported"),

@@ -65,6 +65,13 @@ impl<'a> PresentedDocument<'a> {
     pub fn is_live(self) -> bool {
         self.presentation.is_none()
     }
+    /// Annotations without a preview mapping can only use positions in live text.
+    pub fn live_source(self) -> Option<&'a Document> {
+        self.is_live().then_some(self.source)
+    }
+    pub fn debugger_frame(self, editor: &crate::Editor) -> Option<&dap::StackFrame> {
+        editor.debugger_frame_in_document(self.live_source()?)
+    }
     pub fn text(self) -> &'a Rope {
         self.presentation
             .map_or_else(|| self.source.text(), |p| p.buffer.text())
@@ -182,17 +189,13 @@ impl<'a> PresentedDocument<'a> {
         }
     }
     pub fn inline_completion(self, view: ViewId) -> Option<&'a super::InlineCompletion> {
-        self.is_live()
-            .then(|| self.source.inline_completion(view))
-            .flatten()
+        self.live_source()?.inline_completion(view)
     }
     pub fn search_highlight(
         self,
         view: ViewId,
     ) -> Option<&'a crate::features::buffer_search::Highlight> {
-        self.is_live()
-            .then(|| self.source.search_highlight(view))
-            .flatten()
+        self.live_source()?.search_highlight(view)
     }
     pub fn supports_language_server(self, server: lsp_client::LanguageServerId) -> bool {
         self.is_live() && self.source.supports_language_server(server)
