@@ -1,6 +1,7 @@
 use std::{
     io::{Read, Seek, Write},
     ops::RangeInclusive,
+    path::Path,
 };
 
 use ::diagnostics::Severity;
@@ -8,6 +9,8 @@ use stdx::path;
 use view::doc;
 
 use super::*;
+
+mod links;
 
 #[tokio::test(flavor = "multi_thread")]
 async fn test_exit_w_buffer_w_path() -> anyhow::Result<()> {
@@ -106,29 +109,26 @@ async fn test_exit_w_buffer_wo_file() -> anyhow::Result<()> {
 #[tokio::test(flavor = "multi_thread")]
 async fn test_write_quit_fail() -> anyhow::Result<()> {
     let file = helpers::new_readonly_tempfile()?;
-    let mut app = helpers::AppBuilder::new()
-        .with_file(file.path(), None)
-        .build()?;
+    assert_write_quit_fails(file.path()).await
+}
 
+async fn assert_write_quit_fails(path: &Path) -> anyhow::Result<()> {
+    let mut app = helpers::AppBuilder::new().with_file(path, None).build()?;
     test_key_sequence(
         &mut app,
         Some("ihello<esc>:wq<ret>"),
         Some(&|app| {
-            let mut docs: Vec<_> = app.editor.documents().collect();
-            assert_eq!(1, docs.len());
-
-            let doc = docs.pop().unwrap();
-            assert_eq!(
-                Some(path::normalize(file.path())),
-                doc.path().map(ToOwned::to_owned)
-            );
+            let mut docs = app.editor.documents();
+            let doc = docs
+                .next()
+                .expect("failed write must leave the buffer open");
+            assert!(docs.next().is_none());
+            assert_eq!(doc.path(), Some(path::normalize(path).as_path()));
             assert_eq!(&Severity::Error, app.editor.get_status().unwrap().1);
         }),
         false,
     )
-    .await?;
-
-    Ok(())
+    .await
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -215,11 +215,12 @@ async fn test_buffer_close_concurrent() -> anyhow::Result<()> {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn test_write() -> anyhow::Result<()> {
-    let mut file = tempfile::NamedTempFile::new()?;
-    let mut app = helpers::AppBuilder::new()
-        .with_file(file.path(), None)
-        .build()?;
+    let file = tempfile::NamedTempFile::new()?;
+    assert_write(file.path(), file.path()).await
+}
 
+async fn assert_write(path: &Path, target: &Path) -> anyhow::Result<()> {
+    let mut app = helpers::AppBuilder::new().with_file(path, None).build()?;
     test_key_sequence(
         &mut app,
         Some("ithe gostak distims the doshes<ret><esc>:w<ret>"),
@@ -227,16 +228,10 @@ async fn test_write() -> anyhow::Result<()> {
         false,
     )
     .await?;
-
-    reload_file(&mut file).unwrap();
-    let mut file_content = String::new();
-    file.as_file_mut().read_to_string(&mut file_content)?;
-
     assert_eq!(
-        LineFeedHandling::Native.apply("the gostak distims the doshes"),
-        file_content
+        std::fs::read_to_string(target)?,
+        LineFeedHandling::Native.apply("the gostak distims the doshes")
     );
-
     Ok(())
 }
 
@@ -817,164 +812,6 @@ async fn test_write_all_insert_final_newline_do_not_add_if_unmodified() -> anyho
     test_key_sequence(&mut app, Some(":wa<ret>"), None, false).await?;
 
     helpers::assert_file_has_content(&mut file, "i lost on Jeopardy!")?;
-
-    Ok(())
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn test_symlink_write() -> anyhow::Result<()> {
-    #[cfg(unix)]
-    use std::os::unix::fs::symlink;
-    #[cfg(not(unix))]
-    use std::os::windows::fs::symlink_file as symlink;
-
-    let dir = tempfile::tempdir()?;
-
-    let mut file = tempfile::NamedTempFile::new_in(&dir)?;
-    let symlink_path = dir.path().join("linked");
-    symlink(file.path(), &symlink_path)?;
-
-    let mut app = helpers::AppBuilder::new()
-        .with_file(&symlink_path, None)
-        .build()?;
-
-    test_key_sequence(
-        &mut app,
-        Some("ithe gostak distims the doshes<ret><esc>:w<ret>"),
-        None,
-        false,
-    )
-    .await?;
-
-    reload_file(&mut file).unwrap();
-    let mut file_content = String::new();
-    file.as_file_mut().read_to_string(&mut file_content)?;
-
-    assert_eq!(
-        LineFeedHandling::Native.apply("the gostak distims the doshes"),
-        file_content
-    );
-    assert!(symlink_path.is_symlink());
-
-    Ok(())
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn test_symlink_write_fail() -> anyhow::Result<()> {
-    #[cfg(unix)]
-    use std::os::unix::fs::symlink;
-    #[cfg(not(unix))]
-    use std::os::windows::fs::symlink_file as symlink;
-
-    let dir = tempfile::tempdir()?;
-
-    let file = helpers::new_readonly_tempfile_in_dir(&dir)?;
-    let symlink_path = dir.path().join("linked");
-    symlink(file.path(), &symlink_path)?;
-
-    let mut app = helpers::AppBuilder::new()
-        .with_file(&symlink_path, None)
-        .build()?;
-
-    test_key_sequence(
-        &mut app,
-        Some("ihello<esc>:wq<ret>"),
-        Some(&|app| {
-            let mut docs: Vec<_> = app.editor.documents().collect();
-            assert_eq!(1, docs.len());
-
-            let doc = docs.pop().unwrap();
-            assert_eq!(
-                Some(path::normalize(&symlink_path)),
-                doc.path().map(ToOwned::to_owned)
-            );
-            assert_eq!(&Severity::Error, app.editor.get_status().unwrap().1);
-        }),
-        false,
-    )
-    .await?;
-
-    assert!(symlink_path.is_symlink());
-
-    Ok(())
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn test_symlink_write_relative() -> anyhow::Result<()> {
-    #[cfg(unix)]
-    use std::os::unix::fs::symlink;
-    #[cfg(not(unix))]
-    use std::os::windows::fs::symlink_file as symlink;
-
-    // tempdir
-    // |- - b
-    // |  |- file
-    // |- linked (symlink to file)
-    let dir = tempfile::tempdir()?;
-    let inner_dir = dir.path().join("b");
-    std::fs::create_dir(&inner_dir)?;
-
-    let mut file = tempfile::NamedTempFile::new_in(&inner_dir)?;
-    let symlink_path = dir.path().join("linked");
-    let relative_path = std::path::PathBuf::from("b").join(file.path().file_name().unwrap());
-    symlink(relative_path, &symlink_path)?;
-
-    let mut app = helpers::AppBuilder::new()
-        .with_file(&symlink_path, None)
-        .build()?;
-
-    test_key_sequence(
-        &mut app,
-        Some("ithe gostak distims the doshes<ret><esc>:w<ret>"),
-        None,
-        false,
-    )
-    .await?;
-
-    reload_file(&mut file).unwrap();
-    let mut file_content = String::new();
-    file.as_file_mut().read_to_string(&mut file_content)?;
-
-    assert_eq!(
-        LineFeedHandling::Native.apply("the gostak distims the doshes"),
-        file_content
-    );
-    assert!(symlink_path.is_symlink());
-
-    Ok(())
-}
-
-#[tokio::test(flavor = "multi_thread")]
-#[cfg(not(target_os = "android"))]
-async fn test_hardlink_write() -> anyhow::Result<()> {
-    let dir = tempfile::tempdir()?;
-
-    let mut file = tempfile::NamedTempFile::new_in(&dir)?;
-    let hardlink_path = dir.path().join("linked");
-    std::fs::hard_link(file.path(), &hardlink_path)?;
-
-    let mut app = helpers::AppBuilder::new()
-        .with_file(&hardlink_path, None)
-        .build()?;
-
-    test_key_sequence(
-        &mut app,
-        Some("ithe gostak distims the doshes<ret><esc>:w<ret>"),
-        None,
-        false,
-    )
-    .await?;
-
-    reload_file(&mut file).unwrap();
-    let mut file_content = String::new();
-    file.as_file_mut().read_to_string(&mut file_content)?;
-
-    assert_eq!(
-        LineFeedHandling::Native.apply("the gostak distims the doshes"),
-        file_content
-    );
-    assert!(stdx::faccess::hardlink_count(&hardlink_path)? > 1);
-    assert!(same_file::is_same_file(file.path(), &hardlink_path)?);
 
     Ok(())
 }
