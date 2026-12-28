@@ -1033,9 +1033,9 @@
   },
   "nasm": {
     "git": "https://github.com/naclsn/tree-sitter-nasm",
-    "rev": "55d89723f787be90ed185ac1a8a6ac26fa56670e",
-    "url": "https://github.com/naclsn/tree-sitter-nasm/archive/55d89723f787be90ed185ac1a8a6ac26fa56670e.tar.gz",
-    "hash": "sha256-pDYBRvKNKerd8dKjDtLf1Y0HfiUMOT2qYVjo56tjGSA="
+    "rev": "d1b3638d017f2a8585e26dcfc66fe1df94185e30",
+    "url": "https://github.com/naclsn/tree-sitter-nasm/archive/d1b3638d017f2a8585e26dcfc66fe1df94185e30.tar.gz",
+    "hash": "sha256-JsA4QZq/c0XC/OQB5pa4fh1KPo746aF6Y68rE53Mx0U="
   },
   "nearley": {
     "git": "https://github.com/mi2ebi/tree-sitter-nearley",
