@@ -255,22 +255,14 @@ impl Editor {
     }
 
     pub(super) fn refresh_scheduled_review(&mut self, id: DocumentId) {
-        let Some(state) = self.document(id).and_then(Document::review) else {
-            return;
-        };
-        if let Request::Historical(request) = &state.request {
-            let mut updated = request.clone();
-            updated.refresh_context(self);
-            if request.same_context(&updated) {
-                return;
-            }
-        }
         self.refresh_review_document(id, false);
     }
 
     fn refresh_review_document(&mut self, id: DocumentId, force: bool) {
-        let state = self.document(id).and_then(Document::review).unwrap();
-        let observed = (!force).then(|| state.observed.clone()).flatten();
+        let Some(state) = self.document(id).and_then(Document::review) else {
+            return;
+        };
+        let observed = if force { None } else { state.observed.clone() };
         let request = match &state.request {
             Request::Live(request) => Request::Live(
                 ReviewRequest::new(self, &request.status, state.comparison(), state.workspace())
@@ -278,9 +270,12 @@ impl Editor {
             ),
             // A refresh retries the exact captured objects and buffer snapshot.
             Request::Historical(request) => {
-                let mut request = request.clone();
-                request.refresh_context(self);
-                Request::Historical(request)
+                let mut updated = request.clone();
+                updated.refresh_context(self);
+                if !force && request.same_context(&updated) {
+                    return;
+                }
+                Request::Historical(updated)
             }
         };
         self.document_mut(id).unwrap().review_mut().unwrap().request = request.clone();
