@@ -25,9 +25,31 @@ use std::{env, error::Error};
 
 type DynError = Box<dyn Error>;
 
+/// Validate every requested name before running a check. Keep corpus order and
+/// all files for a language, even when the caller names it more than once.
+fn select_targets<T>(
+    requested: impl IntoIterator<Item = String>,
+    entries: impl IntoIterator<Item = T>,
+    name: impl Fn(&T) -> &str,
+) -> Result<Vec<T>, DynError> {
+    let names: std::collections::BTreeSet<_> = requested.into_iter().collect();
+    let entries = entries.into_iter();
+    if names.is_empty() {
+        return Ok(entries.collect());
+    }
+    let selected: Vec<_> = entries
+        .filter(|entry| names.contains(name(entry)))
+        .collect();
+    for target in &names {
+        if !selected.iter().any(|entry| name(entry) == target) {
+            return Err(format!("Unknown check target '{target}'").into());
+        }
+    }
+    Ok(selected)
+}
+
 pub mod tasks {
     use crate::DynError;
-    use std::collections::HashSet;
 
     #[cfg(feature = "editor")]
     pub fn docgen() -> Result<(), DynError> {
@@ -45,16 +67,12 @@ pub mod tasks {
     }
 
     pub fn querycheck(languages: impl Iterator<Item = String>) -> Result<(), DynError> {
-        let languages_to_check: HashSet<_> = languages.collect();
         let loader = language::loader::default_lang_loader(loader::syntax::Resources::new(vec![
             crate::path::runtime(),
         ]));
-        for (language, lang_data) in loader.languages() {
-            if !languages_to_check.is_empty()
-                && !languages_to_check.contains(&lang_data.config().language_id)
-            {
-                continue;
-            }
+        for (language, _) in crate::select_targets(languages, loader.languages(), |(_, d)| {
+            &d.config().language_id
+        })? {
             loader.validate_queries(language)?;
         }
 
@@ -66,17 +84,11 @@ pub mod tasks {
     pub fn themecheck(themes: impl Iterator<Item = String>) -> Result<(), DynError> {
         use theme::Loader;
 
-        let themes_to_check: HashSet<_> = themes.collect();
-
         let loader = Loader::new(loader::theme::Resources::new(vec![crate::path::runtime()]));
         let theme_names = loader.resources().names();
         let mut errors_present = false;
 
-        for name in theme_names {
-            if !themes_to_check.is_empty() && !themes_to_check.contains(&name) {
-                continue;
-            }
-
+        for name in crate::select_targets(themes, theme_names, String::as_str)? {
             let (_, warnings) = loader.load_with_warnings(&name)?;
 
             if !warnings.is_empty() {
@@ -181,4 +193,41 @@ fn main() -> Result<(), DynError> {
         Some(invalid) => return Err(format!("Invalid task name: {invalid}").into()),
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod requested_targets {
+    const UNKNOWN: &str = "no-such-review-fixture";
+
+    #[test]
+    fn keeps_fixture_order_and_checks_each_file_once() {
+        let files = ["rust", "go", "rust", "c"];
+        let select = |names: &[&str]| {
+            super::select_targets(names.iter().map(|name| name.to_string()), files, |name| {
+                *name
+            })
+            .unwrap()
+        };
+        assert_eq!(select(&[]), files);
+        assert_eq!(select(&["go", "rust", "go"]), ["rust", "go", "rust"]);
+    }
+
+    #[test]
+    fn query_check_rejects_an_unknown_language() {
+        let result = super::tasks::querycheck(std::iter::once(UNKNOWN.to_string()));
+        assert!(result.unwrap_err().to_string().contains(UNKNOWN));
+    }
+
+    #[test]
+    fn theme_check_rejects_a_typo_alongside_a_valid_theme() {
+        let result =
+            super::tasks::themecheck(["acme".to_string(), UNKNOWN.to_string()].into_iter());
+        assert!(result.unwrap_err().to_string().contains(UNKNOWN));
+    }
+
+    #[test]
+    fn highlight_check_rejects_an_unknown_corpus() {
+        let result = super::highlight::check(std::iter::once(UNKNOWN.to_string()));
+        assert!(result.unwrap_err().to_string().contains(UNKNOWN));
+    }
 }
