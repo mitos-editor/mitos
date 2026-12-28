@@ -5,10 +5,10 @@ use gix::{
     bstr::{BString, ByteSlice},
     refs::transaction::{PreviousValue, RefEdit},
 };
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    sync::atomic::AtomicBool,
-};
+use std::collections::{BTreeMap, BTreeSet};
+
+mod files;
+use files::CheckoutFiles;
 
 type Entries = BTreeMap<BString, (gix::ObjectId, gix::index::entry::Mode)>;
 
@@ -227,30 +227,13 @@ impl PreparedOperation {
                 );
             }
         }
-        let removed: BTreeSet<_> = changed
-            .iter()
-            .filter(|path| staged.contains_key(*path))
-            .cloned()
-            .collect();
-        let snapshots = removed
-            .iter()
-            .map(|path| {
-                let relative = gix::path::from_bstr(path)?;
-                Ok((
-                    path.clone(),
-                    fingerprint(&self.repository.root.join(relative), repo.object_hash())?,
-                ))
-            })
-            .collect::<Result<BTreeMap<_, _>>>()?;
-        for path in &changed {
-            if after.contains_key(path) {
-                validate_destination(
-                    &self.repository.root,
-                    Path::new(&*gix::path::from_bstr(path)?),
-                    &removed,
-                )?;
-            }
-        }
+        let files = CheckoutFiles::plan(
+            &self.repository.root,
+            repo.object_hash(),
+            &changed,
+            &staged,
+            &after,
+        )?;
         self.ensure_current()?;
         let lock = self.lock_index(&repo)?;
         let fail = gix::lock::acquire::Fail::Immediately;
@@ -264,59 +247,7 @@ impl PreparedOperation {
         } else {
             branch::ensure_branch_unused(&repo, refname.as_ref())?;
         }
-        let scratch = tempfile::Builder::new()
-            .prefix(".mitos-checkout-")
-            .tempdir_in(&self.repository.root)?;
-        let prepared = scratch.path().join("new");
-        let backup = scratch.path().join("old");
-        std::fs::create_dir(&prepared)?;
-        std::fs::create_dir(&backup)?;
-        // Keep all target .gitattributes entries so checkout uses the destination's filters.
-        target.remove_entries(|_, path, _| {
-            !changed.contains(path)
-                && path.rsplit(|byte| *byte == b'/').next() != Some(b".gitattributes")
-        });
-        // Removing every unchanged entry leaves path storage in the index. Gix
-        // cannot check out that empty entry list; refs and the index still need
-        // to be committed below when switching between identical trees.
-        if !target.entries().is_empty() {
-            let mut options =
-                repo.checkout_options(gix::worktree::stack::state::attributes::Source::IdMapping)?;
-            options.destination_is_initially_empty = true;
-            let outcome = gix::worktree::state::checkout(
-                &mut target,
-                &prepared,
-                repo.objects.clone().into_arc()?,
-                &gix::progress::Discard,
-                &gix::progress::Discard,
-                &AtomicBool::new(false),
-                options,
-            )?;
-            ensure!(
-                outcome.errors.is_empty() && outcome.collisions.is_empty(),
-                "Checkout reported errors or path collisions"
-            );
-        }
-        for (path, expected) in &snapshots {
-            ensure!(
-                &fingerprint(
-                    &self.repository.root.join(gix::path::from_bstr(path)?),
-                    repo.object_hash()
-                )? == expected,
-                "Working-tree file changed during checkout preparation: {path}"
-            );
-        }
-        // Filters may take time or run helpers. Recheck destinations before moving
-        // originals, so files created while filtering are kept in place.
-        for path in &changed {
-            if after.contains_key(path) {
-                validate_destination(
-                    &self.repository.root,
-                    &gix::path::from_bstr(path)?,
-                    &removed,
-                )?;
-            }
-        }
+        let scratch = files.prepare(&repo, &mut target, &changed)?;
         let mut next = (*original).clone();
         next.remove_entries(|_, path, _| changed.contains(path));
         for path in &changed {
@@ -344,51 +275,14 @@ impl PreparedOperation {
             // The first checkout in an unborn repository may have no index yet.
             ensure!(!index_path.try_exists()?, "Index appeared during checkout");
         }
-        let result = (|| -> Result<()> {
-            for path in &removed {
-                let relative = gix::path::from_bstr(path)?;
-                let destination = backup.join(&relative);
-                std::fs::create_dir_all(destination.parent().unwrap())?;
-                std::fs::rename(self.repository.root.join(&relative), &destination)?;
-                ensure!(
-                    fingerprint(&destination, repo.object_hash())? == snapshots[path],
-                    "Working-tree file changed during checkout: {path}"
-                );
-            }
-            for path in &changed {
-                if !after.contains_key(path) {
-                    continue;
-                }
-                let relative = gix::path::from_bstr(path)?;
-                let destination = self.repository.root.join(&relative);
-                validate_destination(&self.repository.root, &relative, &BTreeSet::new())?;
-                if destination.is_dir() {
-                    remove_empty_directories(&destination)?;
-                }
-                std::fs::create_dir_all(destination.parent().unwrap())?;
-                let source = prepared.join(&relative);
-                if std::fs::symlink_metadata(&source)?.is_symlink() {
-                    gix_fs::symlink::create(&std::fs::read_link(&source)?, &destination)?;
-                } else {
-                    let mut file = std::fs::OpenOptions::new()
-                        .write(true)
-                        .create_new(true)
-                        .open(&destination)?;
-                    std::io::copy(&mut std::fs::File::open(&source)?, &mut file)?;
-                    file.set_permissions(std::fs::metadata(source)?.permissions())?;
-                }
-            }
+        let committer = repo.committer().transpose()?;
+
+        // From the first worktree move onward, errors must never fall back to Git.
+        files.install(scratch, || {
             lock.commit()?;
-            transaction.commit(repo.committer().transpose()?)?;
+            transaction.commit(committer)?;
             Ok(())
-        })();
-        if let Err(error) = result {
-            let recovery = scratch.keep();
-            bail!(
-                "Checkout could not finish: {error}. Recovery files are saved at {}",
-                recovery.display()
-            );
-        }
+        })?;
         Ok(NativeOutcome::Applied(()))
     }
 }
@@ -401,83 +295,4 @@ fn overlaps(left: &gix::bstr::BStr, right: &gix::bstr::BStr) -> bool {
         || right
             .strip_prefix(left.as_bytes())
             .is_some_and(|rest| rest.starts_with(b"/"))
-}
-
-fn validate_destination(root: &Path, relative: &Path, removed: &BTreeSet<BString>) -> Result<()> {
-    for ancestor in relative
-        .ancestors()
-        .take_while(|path| !path.as_os_str().is_empty())
-    {
-        let path = root.join(ancestor);
-        match std::fs::symlink_metadata(&path) {
-            Ok(metadata) if !metadata.is_dir() => {
-                let key = gix::path::to_unix_separators_on_windows(gix::path::into_bstr(ancestor)?);
-                ensure!(
-                    removed.contains(key.as_ref()),
-                    "Checkout would overwrite an untracked or ignored path: {}",
-                    path.display()
-                );
-            }
-            Ok(_) if ancestor == relative => validate_directory_contents(root, &path, removed)?,
-            Ok(_) => {}
-            Err(error)
-                if error.kind() == std::io::ErrorKind::NotFound
-                    || error.kind() == std::io::ErrorKind::NotADirectory => {}
-            Err(error) => return Err(error.into()),
-        }
-    }
-    Ok(())
-}
-
-fn validate_directory_contents(
-    root: &Path,
-    directory: &Path,
-    removed: &BTreeSet<BString>,
-) -> Result<()> {
-    for entry in std::fs::read_dir(directory)? {
-        let entry = entry?;
-        if entry.file_type()?.is_dir() {
-            validate_directory_contents(root, &entry.path(), removed)?;
-        } else {
-            let key = gix::path::to_unix_separators_on_windows(gix::path::into_bstr(
-                entry.path().strip_prefix(root)?,
-            )?)
-            .into_owned();
-            ensure!(
-                removed.contains(&key),
-                "Checkout would overwrite an untracked or ignored path: {}",
-                entry.path().display()
-            );
-        }
-    }
-    Ok(())
-}
-
-fn remove_empty_directories(directory: &Path) -> Result<()> {
-    for entry in std::fs::read_dir(directory)? {
-        let entry = entry?;
-        if entry.file_type()?.is_dir() {
-            remove_empty_directories(&entry.path())?;
-        }
-    }
-    std::fs::remove_dir(directory)?;
-    Ok(())
-}
-
-fn fingerprint(
-    path: &Path,
-    hash: gix::hash::Kind,
-) -> Result<(gix::ObjectId, std::fs::Permissions)> {
-    let metadata = std::fs::symlink_metadata(path)?;
-    let bytes = if metadata.is_symlink() {
-        gix::path::into_bstr(std::fs::read_link(path)?)?
-            .into_owned()
-            .into()
-    } else {
-        std::fs::read(path)?
-    };
-    Ok((
-        gix::objs::compute_hash(hash, gix::objs::Kind::Blob, &bytes)?,
-        metadata.permissions(),
-    ))
 }
