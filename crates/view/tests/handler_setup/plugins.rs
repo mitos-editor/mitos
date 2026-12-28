@@ -122,11 +122,11 @@ async fn targeted_reload_only_cancels_the_owning_picker() -> anyhow::Result<()> 
         .prepare_plugin_command("demo.browse".into(), vec![])?
         .run()
         .await;
-    let picker = editor
-        .finish_plugin_command(result)?
-        .unwrap()
-        .picker
-        .unwrap();
+    let Some(view::features::plugins::PluginOutcome::Picker(picker)) =
+        editor.finish_plugin_command(result)?
+    else {
+        anyhow::bail!("expected a picker");
+    };
     load(editor, root, "other")?;
     assert!(picker.is_active());
     assert_eq!(

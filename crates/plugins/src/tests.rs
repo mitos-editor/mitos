@@ -616,6 +616,52 @@ fn tool_command_requests_a_process_at_runtime() -> anyhow::Result<()> {
 }
 
 #[test]
+fn commands_keep_the_first_interaction_and_can_also_update_the_quicklist() -> anyhow::Result<()> {
+    use crate::{context::Execution, runtime::ui, Interaction};
+
+    let prompt = || ui::PromptRequest {
+        label: "Project".into(),
+        handler: 1,
+        value: None,
+    };
+    let picker = || ui::PickerSpec {
+        title: "Projects".into(),
+        columns: vec![],
+        preview: None,
+        source: ui::PickerSource::Items(vec![]),
+        select: None,
+        actions: vec![],
+    };
+    let expected = "a command can open one picker or prompt";
+    let root = tempfile::tempdir()?;
+    let mut ctx = context("");
+    ctx.workspace = Some(root.path().to_str().unwrap().into());
+    ctx.workspace_trusted = true;
+    let mut command = Execution::new(ctx, Callback::Command);
+    command.request_prompt(prompt())?;
+    command.set_quicklist(vec![])?;
+    assert_eq!(
+        command.open_picker(picker()).unwrap_err().to_string(),
+        expected
+    );
+    let output = command.finish();
+    assert!(matches!(output.interaction, Some(Interaction::Prompt(_))));
+    assert_eq!(output.quicklist, Some(vec![]));
+
+    let mut command = Execution::new(context(""), Callback::Command);
+    command.open_picker(picker())?;
+    assert_eq!(
+        command.request_prompt(prompt()).unwrap_err().to_string(),
+        expected
+    );
+    assert!(matches!(
+        command.finish().interaction,
+        Some(Interaction::Picker(_))
+    ));
+    Ok(())
+}
+
+#[test]
 fn quicklist_checks_the_whole_batch_before_replacing_it() -> anyhow::Result<()> {
     use crate::{context::Execution, runtime::ui::FileTarget};
     let root = tempfile::tempdir()?;
@@ -719,7 +765,10 @@ fn file_previews_check_workspace_and_keep_the_original_action() -> anyhow::Resul
         assert!(command.open_picker(picker("link.rs")).is_err());
     }
     command.open_picker(picker("source.rs"))?;
-    let PickerSource::Items(rows) = command.finish().picker.unwrap().source else {
+    let Some(crate::Interaction::Picker(picker)) = command.finish().interaction else {
+        panic!("expected a picker")
+    };
+    let PickerSource::Items(rows) = picker.source else {
         panic!()
     };
     assert!(Path::new(&rows[0].item.location.as_ref().unwrap().path).is_absolute());
@@ -738,7 +787,11 @@ fn fixed_rows_with_text_open_a_plain_preview() -> anyhow::Result<()> {
     let plugins = load(dir.path())?;
     let completed = plugins.prepare("demo.actions", vec![])?.run(context(""));
     let mut output = plugins.finish(completed).unwrap()?;
-    let picker = plugins.take_picker("demo.actions", &mut output).unwrap();
+    let Some(crate::Interaction::Picker(picker)) =
+        plugins.take_interaction("demo.actions", &mut output)
+    else {
+        panic!("expected a picker")
+    };
     assert!(matches!(picker.preview(), Some(crate::PreviewMode::Text)));
     assert_eq!(
         picker.items().unwrap()[0].preview.as_deref(),
@@ -761,7 +814,11 @@ fn lazy_previews_load_one_selected_row_through_wasm() -> anyhow::Result<()> {
             let plugins = load(dir.path())?;
             let completed = plugins.prepare("demo.details", vec![])?.run(context(""));
             let mut output = plugins.finish(completed).unwrap()?;
-            let session = plugins.take_picker("demo.details", &mut output).unwrap();
+            let Some(crate::Interaction::Picker(session)) =
+                plugins.take_interaction("demo.details", &mut output)
+            else {
+                panic!("expected a picker")
+            };
             let (rows, _) = session.search(String::new(), 0, context("")).await?;
             assert_eq!(rows[0].preview.as_deref(), Some("Body 0"));
             assert_eq!(
@@ -797,7 +854,9 @@ fn rejected_picker_actions_leave_the_command_free_to_open_another_picker() -> an
     };
     assert!(command.open_picker(invalid).is_err());
     command.open_picker(picker())?;
-    let spec = command.finish().picker.unwrap();
+    let Some(crate::Interaction::Picker(spec)) = command.finish().interaction else {
+        panic!("expected a picker")
+    };
     assert!(spec.preview.is_none());
     assert!(spec.select.is_none());
     assert!(spec.actions.is_empty());
@@ -823,10 +882,10 @@ fn preview_mode_checks_the_language_and_enables_the_pane() -> anyhow::Result<()>
         .open_picker(picker(Preview::Syntax("bad\nname".into())))
         .is_err());
     command.open_picker(picker(Preview::Syntax("markdown".into())))?;
-    assert!(matches!(
-        command.finish().picker.unwrap().preview,
-        Some(Preview::Syntax(_))
-    ));
+    let Some(crate::Interaction::Picker(spec)) = command.finish().interaction else {
+        panic!("expected a picker")
+    };
+    assert!(matches!(spec.preview, Some(Preview::Syntax(_))));
     Ok(())
 }
 

@@ -9,8 +9,8 @@ use crate::{
     runtime::editor_bindings::{self as api, Diagnostic, Location},
     tool::validate_process,
     BackgroundProcess, BufferFinding, CommandOutput, DiagnosticUpdate, DocumentEffect, FileFinding,
-    PluginEvent, ProcessOptions, ProcessOutput, RunProcess, SyntaxNode, SyntaxTag, MAX_SELECTIONS,
-    MAX_STATUS_BYTES, MAX_TEXT_BYTES,
+    Interaction, PluginEvent, ProcessOptions, ProcessOutput, RunProcess, SyntaxNode, SyntaxTag,
+    MAX_SELECTIONS, MAX_STATUS_BYTES, MAX_TEXT_BYTES,
 };
 
 pub use api::{Decoration, DecorationKind};
@@ -801,12 +801,17 @@ impl Execution {
         Ok(())
     }
 
-    pub fn request_prompt(&mut self, request: crate::PromptRequest) -> Result<()> {
-        ensure!(self.is_command(), "only commands can open prompts");
+    fn ensure_no_interaction(&self) -> Result<()> {
         ensure!(
-            self.output.prompt.is_none() && self.output.picker.is_none(),
+            self.output.interaction.is_none(),
             "a command can open one picker or prompt"
         );
+        Ok(())
+    }
+
+    pub fn request_prompt(&mut self, request: crate::PromptRequest) -> Result<()> {
+        ensure!(self.is_command(), "only commands can open prompts");
+        self.ensure_no_interaction()?;
         ensure!(
             !request.label.trim().is_empty()
                 && request.label.len() <= MAX_STATUS_BYTES
@@ -820,7 +825,7 @@ impl Execution {
                 .is_none_or(|s| s.len() <= MAX_TEXT_BYTES),
             "prompt value too long"
         );
-        self.output.prompt = Some(request);
+        self.output.interaction = Some(Interaction::Prompt(request));
         Ok(())
     }
 
@@ -829,10 +834,7 @@ impl Execution {
             self.is_command(),
             "a picker can only be opened by a command"
         );
-        ensure!(
-            self.output.picker.is_none() && self.output.prompt.is_none(),
-            "a command can open one picker or prompt"
-        );
+        self.ensure_no_interaction()?;
         validate_spec(&spec)?;
         if matches!(spec.preview, Some(crate::PreviewMode::Files)) {
             ensure!(
@@ -851,7 +853,7 @@ impl Execution {
                 }
             }
         }
-        self.output.picker = Some(spec);
+        self.output.interaction = Some(Interaction::Picker(spec));
         Ok(())
     }
 
