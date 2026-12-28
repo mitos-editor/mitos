@@ -322,6 +322,31 @@ async fn workspace_symbol_picker_refreshes_edited_buffers_and_keeps_its_query() 
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn resuming_the_symbol_picker_reissues_its_query_and_streams_new_rows() -> anyhow::Result<()>
+{
+    let dir = tempfile::tempdir()?;
+    let mut app = fixture(dir.path(), &["--stream-symbols", "--symbol-second-batch"]).await?;
+    super::helpers::keys(&mut app, "<space>Skeep").await?;
+    assert!(screen(&app).contains("symbols:keep:second"));
+    let first = wait_picker_requests(&mut app, dir.path(), "workspace/symbol", 1).await?;
+
+    super::helpers::keys(&mut app, "<esc><space>'").await?;
+    let resumed =
+        wait_picker_requests(&mut app, dir.path(), "workspace/symbol", first.len() + 1).await?;
+    assert_eq!(resumed.last().unwrap()["params"]["query"], "keep");
+    super::helpers::keys(&mut app, "").await?;
+    let current = screen(&app);
+    assert_eq!(
+        current.matches("symbols:keep:second").count(),
+        1,
+        "{current}"
+    );
+    super::helpers::keys(&mut app, "<esc>").await?;
+    assert!(app.close().await.is_empty());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn revisiting_a_picker_query_restarts_its_canceled_request() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
     let mut app = fixture(dir.path(), &["--hold-symbols"]).await?;

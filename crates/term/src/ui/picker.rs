@@ -77,11 +77,7 @@ pub use self::preview::{
     CachedPreview, FileLocation, ImagePreview, PathOrId, Preview, MAX_FILE_SIZE_FOR_PREVIEW,
 };
 pub(crate) use replacement::{ReplacementStep, ReplacementTask};
-#[cfg(feature = "git")]
-pub(crate) use updates::Update;
-pub(crate) use updates::UpdateContext;
-#[cfg(any(feature = "git", test))]
-pub(crate) use updates::{PickerSource, SourceInput};
+pub(crate) use updates::{Invalidation, PickerSource, SourceInput, Update, UpdateContext};
 
 type FileCallback<T> = Box<dyn for<'a> Fn(&'a Editor, &'a T) -> Option<FileLocation<'a>>>;
 type OpenTargetFn<T> = for<'a> fn(&'a Editor, &'a T) -> Option<PathOrId<'a>>;
@@ -638,7 +634,7 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
     }
 
     pub fn with_dynamic_query(
-        mut self,
+        self,
         callback: DynQueryCallback<T, D>,
         debounce_ms: Option<u64>,
         jobs: &crate::job::Jobs,
@@ -648,8 +644,28 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
             debounce_ms,
             jobs.sender(),
             self.results.version.clone(),
-        )
-        .spawn();
+        );
+        self.debounce_query(handler)
+    }
+
+    /// Drive source-owned queries through the same debounce and cancellation
+    /// path as injector-based providers.
+    pub(crate) fn with_dynamic_source(
+        self,
+        source: impl PickerSource<T, D> + 'static,
+        jobs: &crate::job::Jobs,
+    ) -> Self
+    where
+        T: PartialEq,
+    {
+        let handler =
+            DynamicQueryHandler::for_source(None, jobs.sender(), self.results.version.clone());
+        self.with_updates(source, updates::SourceKind::Dynamic)
+            .debounce_query(handler)
+    }
+
+    fn debounce_query(mut self, handler: DynamicQueryHandler<T, D>) -> Self {
+        let handler = handler.spawn();
         self.dynamic_query = Some(DynamicQuery::new(handler, self.primary_query()));
         self
     }
@@ -981,6 +997,7 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
             && updates.kind != updates::SourceKind::Files
         {
             updates.task.cancel();
+            updates.source.invalidate(updates::Invalidation::Query);
         }
         let query = self.primary_query();
         if let Some(dynamic_query) = &mut self.dynamic_query {
@@ -1413,7 +1430,11 @@ impl<I: 'static + Send + Sync, D: 'static + Send + Sync> Component for Picker<I,
         let render_preview = self.preview_visible(area);
 
         let poll = &cx.editor.config().files.reload.poll;
-        if (render_preview || self.has_file_source() || self.query_updates.is_some()) && poll.enable
+        if (render_preview
+            || self.has_file_source()
+            || self.query_updates.is_some()
+            || self.has_dynamic_source())
+            && poll.enable
         {
             let interval = std::time::Duration::from_millis(poll.interval.max(100));
             if self

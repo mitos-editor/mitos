@@ -1,102 +1,40 @@
 //! Lazy workspace locations for previews, navigation, and explicit quicklist export.
 
 use super::*;
-use crate::ui::picker::{Injector, UpdateContext};
-use std::sync::{Arc, Mutex};
+use crate::ui::picker::UpdateContext;
+use std::sync::Arc;
 use tokio::sync::oneshot;
 use view::features::workspace_symbols::{WorkspaceSymbol, WorkspaceSymbolResolution};
 
-type Item = Arc<WorkspaceSymbol>;
+mod source;
 
-#[derive(Default)]
-pub(super) struct PublishedSymbols {
-    generation: u64,
-    revision: u64,
-    query: String,
-    items: Vec<Item>,
-    pending: bool,
-    failed: bool,
-}
+type Item = Arc<WorkspaceSymbol>;
 
 pub(super) fn picker(cx: &mut Context) {
     let document = doc!(cx.editor).id();
-    let session = match cx.editor.workspace_symbols(document) {
-        Ok(session) => session,
+    let source = match source::Symbols::new(cx.editor, document) {
+        Ok(source) => source,
         Err(error) => {
             cx.editor.set_error(|| error.to_string());
             return;
         }
     };
-    let published: Arc<Mutex<PublishedSymbols>> = Default::default();
-    let rows = published.clone();
-    let get_symbols = |pattern: &str,
-                       editor: &mut Editor,
-                       data: Arc<WorkspaceSymbolPickerData>,
-                       _injector: &Injector<_, _>| {
-        let request = data.symbols.load().query(editor, pattern.to_owned());
-        let published = data.published.clone();
-        let redraw = editor.redraw().clone();
-        let generation = {
-            let mut rows = published.lock().unwrap();
-            rows.generation += 1;
-            rows.revision += 1;
-            rows.query = pattern.into();
-            rows.items.clear();
-            rows.pending = request.is_ok();
-            rows.failed = request.is_err();
-            rows.generation
-        };
-        async move {
-            let mut task = request?;
-            while let Some(response) = task.next_batch().await {
-                let mut rows = published.lock().unwrap();
-                if rows.generation != generation {
-                    return Ok(());
-                }
-                match response {
-                    Ok(items) => rows.items.extend(items),
-                    Err(error) => {
-                        rows.failed = true;
-                        log::error!("Error requesting workspace symbols: {error}");
-                    }
-                }
-                rows.revision += 1;
-                drop(rows);
-                redraw.request();
-            }
-            let mut rows = published.lock().unwrap();
-            if rows.generation == generation {
-                rows.pending = false;
-                rows.revision += 1;
-                redraw.request();
-            }
-            Ok(())
-        }
-        .boxed()
-    };
-    let session = Arc::new(arc_swap::ArcSwap::from_pointee(session));
-    type Column = ui::PickerColumn<Item, WorkspaceSymbolPickerData>;
+    type Column = ui::PickerColumn<Item, SymbolPickerData>;
     let columns = [
-        Column::new("kind", |item, data| data.style.kind_cell(item.kind))
-            .with_prefix(|item, data| data.style.kind_icon(item.kind)),
+        Column::new("kind", |item, data| data.kind_cell(item.kind))
+            .with_prefix(|item, data| data.kind_icon(item.kind)),
         Column::new("name", |item, data| {
-            data.style.name_span(&item.name, item.kind).into()
+            data.name_span(&item.name, item.kind).into()
         })
         .without_filtering(),
         Column::new("container", |item, data| {
-            data.style.container_cell(item.container_name.as_deref())
+            data.container_cell(item.container_name.as_deref())
         }),
-        Column::new("path", |item, data| {
-            symbol_path_cell(&item.uri, &data.style)
-        }),
+        Column::new("path", |item, data| symbol_path_cell(&item.uri, data)),
     ];
-    let picker_data = WorkspaceSymbolPickerData {
-        style: SymbolPickerData {
-            show_icons: cx.editor.config().icons,
-            theme: cx.editor.theme.clone(),
-        },
-        symbols: session.clone(),
-        published,
+    let picker_data = SymbolPickerData {
+        show_icons: cx.editor.config().icons,
+        theme: cx.editor.theme.clone(),
     };
     let picker = Picker::new(
         cx.editor.redraw().clone(),
@@ -105,7 +43,7 @@ pub(super) fn picker(cx: &mut Context) {
         [],
         picker_data,
         move |cx, item: &Item, action| {
-            if !session.load().is_current(cx.editor) {
+            if !item.is_current(cx.editor) {
                 return;
             }
             if let Some(location) = item.location(cx.editor) {
@@ -194,9 +132,8 @@ pub(super) fn picker(cx: &mut Context) {
             }))
         });
     })
-    .with_editor_updates(resolve_selected(rows))
     .with_title("Workspace Symbols")
-    .with_dynamic_query(get_symbols, None, cx.jobs)
+    .with_dynamic_source(source, cx.jobs)
     .with_item_key(|item| {
         (
             item.provider(),
@@ -209,51 +146,29 @@ pub(super) fn picker(cx: &mut Context) {
             item.container_name.clone(),
         )
     })
-    .with_query_updates(symbol_updates::workspace_updates(cx.editor, document))
     .truncate_start(false);
     cx.push_layer(Box::new(overlaid(picker)));
 }
 
-fn resolve_selected(
-    rows: Arc<Mutex<PublishedSymbols>>,
-) -> impl FnMut(UpdateContext<'_, Item>) -> Option<Vec<Item>> {
-    let mut selected: Option<Item> = None;
-    let mut query = String::new();
-    let mut preview_visible = false;
-    let mut pending: Option<oneshot::Receiver<anyhow::Result<Option<WorkspaceSymbolResolution>>>> =
-        None;
-    let mut revision = 0;
-    move |cx| {
-        let replacement = {
-            let mut rows = rows.lock().unwrap();
-            if rows.query == cx.source_query && rows.revision != revision {
-                revision = rows.revision;
-                rows.items.retain(|item| item.is_current(cx.editor));
-                *cx.incomplete = rows.pending;
-                *cx.status = if rows.pending {
-                    Some("Searching symbols…".into())
-                } else if rows.failed {
-                    Some("Some symbol providers failed".into())
-                } else {
-                    None
-                };
-                Some(rows.items.clone())
-            } else {
-                None
-            }
-        };
-        let changed = query != cx.query
-            || preview_visible != cx.preview_visible
-            || selected
-                .as_ref()
-                .zip(cx.selected)
-                .is_none_or(|(old, new)| !Arc::ptr_eq(old, new));
+#[derive(Default)]
+struct SelectedPreview {
+    selected: Option<Item>,
+    query: String,
+    visible: bool,
+    pending: Option<oneshot::Receiver<anyhow::Result<Option<WorkspaceSymbolResolution>>>>,
+}
+
+impl SelectedPreview {
+    fn update(&mut self, cx: &mut UpdateContext<'_, Item>) {
+        let changed = self.query != cx.query
+            || self.visible != cx.preview_visible
+            || self.selected.as_ref() != cx.selected;
         if changed || cx.resumed {
             cx.task.cancel();
-            pending = None;
-            selected = cx.selected.cloned();
-            query = cx.query.into();
-            preview_visible = cx.preview_visible;
+            self.pending = None;
+            self.selected = cx.selected.cloned();
+            self.query = cx.query.into();
+            self.visible = cx.preview_visible;
             if let Some(item) = cx.selected.filter(|_| cx.preview_visible)
                 && item.query() == cx.source_query
                 && item.location(cx.editor).is_none()
@@ -262,7 +177,7 @@ fn resolve_selected(
                 let cancel = cx.task.restart();
                 let redraw = cx.editor.redraw().on_drop();
                 let (tx, rx) = oneshot::channel();
-                pending = Some(rx);
+                self.pending = Some(rx);
                 tokio::spawn(async move {
                     let _redraw = redraw;
                     if let Some(result) = event::cancelable_future(request.run(), cancel).await {
@@ -271,22 +186,21 @@ fn resolve_selected(
                 });
             }
         }
-        if let Some(rx) = &mut pending {
+        if let Some(rx) = &mut self.pending {
             match rx.try_recv() {
                 Ok(Ok(Some(update))) => {
                     update.publish(cx.editor);
-                    pending = None;
+                    self.pending = None;
                 }
                 Ok(Err(error)) => {
                     log::info!("Workspace symbol preview unavailable: {error}");
-                    pending = None;
+                    self.pending = None;
                 }
                 Ok(Ok(None)) | Err(oneshot::error::TryRecvError::Closed) => {
-                    pending = None;
+                    self.pending = None;
                 }
                 Err(oneshot::error::TryRecvError::Empty) => {}
             }
         }
-        replacement
     }
 }

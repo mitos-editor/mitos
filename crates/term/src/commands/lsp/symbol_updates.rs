@@ -1,6 +1,6 @@
 //! Refresh symbol providers when their source changes, without resetting picker input.
 
-use std::{path::PathBuf, sync::Arc};
+use std::path::PathBuf;
 
 use editor_core::Uri;
 use lsp_client::LanguageServerId;
@@ -11,12 +11,16 @@ use super::*;
 use crate::ui::picker::UpdateContext;
 
 #[derive(PartialEq)]
-struct SourceState {
+pub(super) struct SourceState {
     documents: Vec<(DocumentId, i32, Option<Uri>)>,
     providers: Vec<(LanguageServerId, usize)>,
 }
 
-fn source_state(editor: &Editor, document: DocumentId, workspace: bool) -> Option<SourceState> {
+pub(super) fn source_state(
+    editor: &Editor,
+    document: DocumentId,
+    workspace: bool,
+) -> Option<SourceState> {
     let doc = editor.document(document)?;
     if !editor.config().lsp.enable {
         return None;
@@ -135,46 +139,5 @@ pub(super) fn document_updates(
             let _ = sender.send(update);
         });
         None
-    }
-}
-
-pub(super) fn workspace_updates(
-    editor: &Editor,
-    document: DocumentId,
-) -> impl FnMut(&mut Editor, &WorkspaceSymbolPickerData) -> bool + use<> {
-    let mut requested = source_state(editor, document, true);
-    let mut events = editor.file_watcher.subscribe();
-    move |editor, data| {
-        use tokio::sync::broadcast::error::TryRecvError;
-        let mut files_changed = false;
-        loop {
-            match events.try_recv() {
-                Ok(events) => {
-                    files_changed |= events.iter().any(|event| {
-                        event.ty != view::file_watcher::EventType::Tempfile
-                            && !editor.file_watcher.is_vcs_path(event.path.as_std_path())
-                    })
-                }
-                Err(TryRecvError::Lagged(_)) => files_changed = true,
-                Err(TryRecvError::Closed) => {
-                    events = editor.file_watcher.subscribe();
-                    files_changed = true;
-                    break;
-                }
-                Err(TryRecvError::Empty) => break,
-            }
-        }
-        let state = source_state(editor, document, true);
-        if requested == state && (state.is_none() || data.symbols.load().is_current(editor)) {
-            return files_changed && state.is_some();
-        }
-        requested = state;
-        if requested.is_some() {
-            match editor.workspace_symbols(document) {
-                Ok(session) => data.symbols.store(Arc::new(session)),
-                Err(error) => log::info!("Cannot refresh workspace symbols: {error}"),
-            }
-        }
-        true
     }
 }
