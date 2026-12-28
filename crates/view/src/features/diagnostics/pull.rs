@@ -110,6 +110,31 @@ impl PullDiagnosticsHandler {
             inter_file,
         }
     }
+
+    fn document_changed(&self, doc: &crate::Document) {
+        send_blocking(&self.documents, doc.id());
+        let servers: HashSet<_> = doc
+            .language_servers_with_feature(LanguageServerFeature::PullDiagnostics)
+            .filter(|server| {
+                server
+                    .capabilities()
+                    .diagnostic_provider
+                    .as_ref()
+                    .is_some_and(|provider| match provider {
+                        lsp::DiagnosticServerCapabilities::Options(options) => {
+                            options.inter_file_dependencies
+                        }
+                        lsp::DiagnosticServerCapabilities::RegistrationOptions(options) => {
+                            options.diagnostic_options.inter_file_dependencies
+                        }
+                    })
+            })
+            .map(|server| server.id())
+            .collect();
+        if !servers.is_empty() {
+            send_blocking(&self.inter_file, servers);
+        }
+    }
 }
 
 struct InterFileDebounce {
@@ -328,36 +353,7 @@ pub(crate) fn register_hooks(events: &event::EventHub, hooks: crate::handlers::D
         if event.doc.is_content_readonly() {
             return Ok(());
         }
-        let Some(services) = hooks.upgrade() else {
-            return Ok(());
-        };
-        let Some(services) = services.get() else {
-            return Ok(());
-        };
-        let handler = &services.pull_diagnostics;
-        send_blocking(&handler.documents, event.doc.id());
-        let servers: HashSet<_> = event
-            .doc
-            .language_servers_with_feature(LanguageServerFeature::PullDiagnostics)
-            .filter(|server| {
-                server
-                    .capabilities()
-                    .diagnostic_provider
-                    .as_ref()
-                    .is_some_and(|provider| match provider {
-                        lsp::DiagnosticServerCapabilities::Options(options) => {
-                            options.inter_file_dependencies
-                        }
-                        lsp::DiagnosticServerCapabilities::RegistrationOptions(options) => {
-                            options.diagnostic_options.inter_file_dependencies
-                        }
-                    })
-            })
-            .map(|server| server.id())
-            .collect();
-        if !servers.is_empty() {
-            send_blocking(&handler.inter_file, servers);
-        }
+        hooks.with_services(|services| services.pull_diagnostics.document_changed(event.doc));
         Ok(())
     });
     register_hook!(events => move |event: &mut DocumentDidOpen<'_>| {

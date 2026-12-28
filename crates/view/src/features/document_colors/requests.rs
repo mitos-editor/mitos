@@ -162,12 +162,10 @@ pub(crate) fn register_hooks(events: &event::EventHub, hooks: crate::handlers::D
     register_hook!(events => move |event: &mut DocumentDidChange<'_>| {
         // Cancel the ongoing request, if present.
         event.doc.document_colors.request.cancel();
-        if !event.doc.is_content_readonly()
-            && let Some(services) = hooks.upgrade()
-            && let Some(services) = services.get()
-        {
-            let handler = &services.document_colors;
-            event::send_blocking(&handler.events, event.doc.id());
+        if !event.doc.is_content_readonly() {
+            hooks.with_services(|services| {
+                event::send_blocking(&services.document_colors.events, event.doc.id());
+            });
         }
 
         Ok(())

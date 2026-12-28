@@ -24,7 +24,18 @@ mod snippet;
 
 /// Document hooks retain their registration order while services may still be
 /// replaced before editor construction. The hub holds only a weak binding.
-pub(crate) type DocumentHooks = Weak<OnceLock<DocumentServices>>;
+#[derive(Clone)]
+pub(crate) struct DocumentHooks(Weak<OnceLock<DocumentServices>>);
+
+impl DocumentHooks {
+    pub(crate) fn with_services(&self, run: impl FnOnce(&DocumentServices)) {
+        if let Some(binding) = self.0.upgrade()
+            && let Some(services) = binding.get()
+        {
+            run(services);
+        }
+    }
+}
 
 pub(crate) struct DocumentServices {
     pub document_colors: document_colors::DocumentColorsHandler,
@@ -114,7 +125,7 @@ impl Handlers {
         events: event::EventHub,
     ) -> Self {
         let document_hooks = Arc::new(OnceLock::new());
-        register_hooks(&events, Arc::downgrade(&document_hooks));
+        register_hooks(&events, DocumentHooks(Arc::downgrade(&document_hooks)));
         let plugin_changes = crate::features::plugins::register_hooks(&events);
         let presentations = crate::presentation::Inbox::default();
         let (status, status_messages) = event::status::StatusSender::channel();
