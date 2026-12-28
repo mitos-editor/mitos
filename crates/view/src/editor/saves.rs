@@ -52,14 +52,8 @@ impl Editor {
         let paths = doc
             .path()
             .into_iter()
-            .map(ToOwned::to_owned)
-            .chain(save_path.iter().cloned())
-            .flat_map(|path| {
-                [
-                    stdx::path::canonicalize(&path),
-                    stdx::path::canonicalize_existing(&path),
-                ]
-            })
+            .chain(save_path.as_deref())
+            .flat_map(save::WriteQueue::path_aliases)
             .collect();
         let created = save_path.as_ref().is_some_and(|path| !path.exists());
         let doc_save_future = doc.save(path, force)?;
