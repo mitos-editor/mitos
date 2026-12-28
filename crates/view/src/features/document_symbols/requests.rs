@@ -99,19 +99,15 @@ pub(crate) fn register_hooks(events: &event::EventHub, hooks: crate::handlers::D
         // Cancel the ongoing request, if present.
         event.doc.document_symbols.request.cancel();
         event.doc.document_symbols.picker.cancel();
-        if !event.doc.breadcrumb_enabled() {
+        if !event.doc.breadcrumb_enabled() || event.doc.is_content_readonly() {
             return Ok(());
         }
         let view_id = event.view;
         let doc_id = event.doc.id();
         // PERF: Enabled breadcrumbs request fresh LSP symbols after every real edit for live
         // feedback. If insert-mode latency regresses, debounce this request path.
-        if !event.doc.is_content_readonly()
-            && let Some(services) = hooks.upgrade()
-            && let Some(services) = services.get()
-        {
-            let handler = &services.document_symbols;
-            handler.callbacks.send_blocking(move |editor| {
+        hooks.with_services(|services| {
+            services.document_symbols.callbacks.send_blocking(move |editor| {
                 request_document_symbols(editor, doc_id);
                 if let Some(view_id) = view_id
                     && let Some(doc) = editor.document_mut(doc_id)
@@ -119,7 +115,7 @@ pub(crate) fn register_hooks(events: &event::EventHub, hooks: crate::handlers::D
                     doc.update_breadcrumbs_for_view(view_id);
                 }
             });
-        }
+        });
 
         Ok(())
     });

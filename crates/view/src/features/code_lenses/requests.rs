@@ -399,12 +399,10 @@ pub(crate) fn register_hooks(events: &event::EventHub, hooks: crate::handlers::D
         Ok(())
     });
     register_hook!(events => move |event: &mut DocumentDidChange<'_>| {
-        if !event.doc.is_content_readonly()
-            && let Some(services) = hooks.upgrade()
-            && let Some(services) = services.get()
-        {
-            let handler = &services.code_lenses;
-            event::send_blocking(&handler.events, event.doc.id());
+        if !event.doc.is_content_readonly() {
+            hooks.with_services(|services| {
+                event::send_blocking(&services.code_lenses.events, event.doc.id());
+            });
         }
         Ok(())
     });

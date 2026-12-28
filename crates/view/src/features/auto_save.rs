@@ -171,12 +171,10 @@ pub fn focus_lost(editor: &mut Editor) {
 pub(crate) fn register_hooks(events: &event::EventHub, hooks: crate::handlers::DocumentHooks) {
     register_hook!(events => move |event: &mut DocumentDidChange<'_>| {
         let config = event.doc.config.load();
-        if config.files.auto_save.after_delay.enable
-            && !event.doc.is_content_readonly()
-            && let Some(services) = hooks.upgrade()
-            && let Some(services) = services.get()
-        {
-            services.auto_save.changed(config.files.auto_save.after_delay.timeout);
+        if config.files.auto_save.after_delay.enable && !event.doc.is_content_readonly() {
+            hooks.with_services(|services| {
+                services.auto_save.changed(config.files.auto_save.after_delay.timeout);
+            });
         }
         Ok(())
     });

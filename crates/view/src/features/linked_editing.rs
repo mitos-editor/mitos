@@ -410,10 +410,7 @@ pub(crate) fn mode_changed(editor: &mut Editor, old: Mode) {
 
 pub(crate) fn register_hooks(events: &event::EventHub, hooks: crate::handlers::DocumentHooks) {
     register_hook!(events => move |event: &mut SelectionDidChange<'_>| {
-        if let Some(handler) = hooks.upgrade().and_then(|services|
-            services.get().map(|services| services.linked_editing.clone())) {
-            discover(event.doc, event.view, &handler);
-        }
+        hooks.with_services(|services| discover(event.doc, event.view, &services.linked_editing));
         Ok(())
     });
     register_hook!(events => move |event: &mut DocumentDidChange<'_>| {

@@ -42,12 +42,10 @@ impl CodeActionHintHandler {
 fn schedule(doc: &mut Document, view: ViewId, hooks: &crate::handlers::DocumentHooks) {
     // Invalidate immediately: an old response may already be queued for publication.
     doc.clear_code_action_hints(view);
-    if doc.config.load().code_action_hint()
-        && !doc.is_content_readonly()
-        && let Some(services) = hooks.upgrade()
-        && let Some(services) = services.get()
-    {
-        send_blocking(&services.code_action_hint.events, (doc.id(), view));
+    if doc.config.load().code_action_hint() && !doc.is_content_readonly() {
+        hooks.with_services(|services| {
+            send_blocking(&services.code_action_hint.events, (doc.id(), view));
+        });
     }
 }
 
