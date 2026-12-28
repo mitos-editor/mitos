@@ -296,7 +296,8 @@ impl Editor {
         let (view, doc) = current_ref!(self);
         let mut task = self.prepare_plugin_task(name, invocation, doc.id(), Some(view.id))?;
         if let Some(context) = &mut task.document {
-            context.open_files = self.open_plugin_files(&task.target.workspace);
+            context.open_files =
+                self.open_plugin_files(&task.target.workspace, &mut task.target.open_files);
         }
         Ok(task)
     }
@@ -304,6 +305,7 @@ impl Editor {
     fn open_plugin_files(
         &self,
         root: &Path,
+        versions: &mut std::collections::BTreeMap<String, (DocumentId, i32)>,
     ) -> std::collections::BTreeMap<String, plugins::OpenFileSnapshot> {
         self.documents()
             .filter_map(|doc| {
@@ -311,6 +313,7 @@ impl Editor {
                 if doc.is_binary() || doc.is_virtual() || doc.workspace_root() != root {
                     return None;
                 }
+                versions.insert(path.to_owned(), (doc.id(), doc.version()));
                 Some((
                     path.to_owned(),
                     plugins::OpenFileSnapshot {
@@ -383,6 +386,35 @@ impl Editor {
             .map(|outcome| outcome.is_some())
     }
 
+    fn apply_plugin_file_edits(
+        &mut self,
+        target: &ToolTarget,
+        changes: std::collections::BTreeMap<String, editor_core::Transaction>,
+    ) -> Result<()> {
+        anyhow::ensure!(target.is_trusted(), "workspace is no longer trusted");
+        // Validate the entire batch before touching the first document.
+        let mut prepared = Vec::with_capacity(changes.len());
+        for (path, transaction) in changes {
+            let &(id, version) = target
+                .open_files
+                .get(&path)
+                .context("unknown workspace file")?;
+            let doc = self.document(id).context("workspace file was closed")?;
+            anyhow::ensure!(
+                doc.path() == Some(target.workspace.join(&path).as_path())
+                    && doc.workspace_root() == target.workspace
+                    && doc.version() == version,
+                "workspace file changed: {path}"
+            );
+            doc.validate_changes(transaction.changes())?;
+            prepared.push((id, version, transaction));
+        }
+        for (id, version, transaction) in prepared {
+            self.apply_document_changes(id, version, transaction.changes())?;
+        }
+        Ok(())
+    }
+
     fn finish_plugin_task(
         &mut self,
         finished: FinishedPlugin,
@@ -447,6 +479,10 @@ impl Editor {
             Some(DocumentEffect::SetSelection(selection)) => {
                 let (view, doc) = current!(self);
                 doc.set_selection(view.id, selection);
+                true
+            }
+            Some(DocumentEffect::EditFiles(changes)) => {
+                self.apply_plugin_file_edits(&target, changes)?;
                 true
             }
             Some(DocumentEffect::Edit(transaction)) => {

@@ -738,6 +738,25 @@ open-file-text: func(path: string) -> result<string, string>;
 <details class="plugin-api-entry">
 <summary>
 
+### `editor.edit-files` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Edit up to 32 open text files together. Never writes to disk.
+
+```wit
+edit-files: func(files: list<file-edit>) -> result<_, string>;
+```
+
+See [`editor.file-edit`](#editorfile-edit).
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `editor.search-workspace` {.plugin-api-symbol}
 
 </summary>
@@ -1162,6 +1181,28 @@ record open-file {
   modified: bool,
 }
 ```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `editor.file-edit` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Edits use character offsets in the original snapshot, in ascending order.
+
+```wit
+record file-edit {
+  path: string,
+  edits: list<text-edit>,
+}
+```
+
+See [`editor.text-edit`](#editortext-edit).
 
 </div>
 </details>

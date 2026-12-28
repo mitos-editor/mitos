@@ -276,6 +276,21 @@ This excludes scratch buffers, files outside the workspace and files
 without a path on disk. Mitos returns an error above 256 open files or
 256 KiB of text per read.
 
+Use `ctx.workspace().edit_files` for changes across open files. Group the edits for
+each path and order them by character offset in the original text.
+
+```rust,ignore
+ctx.workspace().edit_files(&[
+    FileEdit::new("one.txt", [TextEdit::new(0..0, "One ")]),
+    FileEdit::new("two.txt", [TextEdit::new(0..0, "Two ")]),
+])?;
+```
+
+Mitos checks every file before applying any edits. If a file changed,
+closed or became read-only, run the command again. Each buffer gets one
+undo step. You choose when to save. A command can edit up to 32 files
+with 1,024 edits and 256 KiB of new text in total.
+
 ## Search the workspace
 
 Use `ctx.workspace().search("deprecated")?` to find literal text. The search uses
