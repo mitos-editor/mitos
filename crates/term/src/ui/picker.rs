@@ -367,6 +367,29 @@ impl Drop for PollTask {
     }
 }
 
+impl PickerAction {
+    fn open_action(self, default: Action) -> Action {
+        match self {
+            Self::AcceptHorizontalSplit => Action::HorizontalSplit,
+            Self::AcceptVerticalSplit => Action::VerticalSplit,
+            _ => default,
+        }
+    }
+
+    pub(super) fn needs_current_rows(self) -> bool {
+        matches!(
+            self,
+            Self::Accept
+                | Self::AcceptKeepOpen
+                | Self::AcceptHorizontalSplit
+                | Self::AcceptVerticalSplit
+                | Self::OpenAll
+                | Self::Item(_)
+                | Self::PopulateQuicklist
+        )
+    }
+}
+
 impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
     pub fn new<C, O, F>(
         redraw: event::Redraw,
@@ -1155,12 +1178,7 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
             | PickerAction::AcceptVerticalSplit
                 if preview.open_on_accept(item?) =>
             {
-                let open = match action {
-                    PickerAction::AcceptHorizontalSplit => Action::HorizontalSplit,
-                    PickerAction::AcceptVerticalSplit => Action::VerticalSplit,
-                    _ => self.default_action,
-                };
-                PreviewAction::Open(open)
+                PreviewAction::Open(action.open_action(self.default_action))
             }
             _ => return None,
         };
@@ -1173,6 +1191,21 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
             return Some(EventResult::Consumed(Some(self.close_callback(callback))));
         }
         Some(result)
+    }
+
+    fn accept_history(&mut self, editor: &Editor) -> bool {
+        if !self.prompt.line().is_empty() {
+            return false;
+        }
+        let Some(completion) = self.prompt.first_history_completion(editor) else {
+            return false;
+        };
+        // Query syntax treats a percent sign specially. Pasting from history quotes it.
+        self.prompt.set_line(completion.replace('%', "\\%"), editor);
+        if self.handle_prompt_change(true) {
+            self.refresh_query_options(editor, false);
+        }
+        true
     }
 
     fn execute_actions(&mut self, actions: &[PickerAction], ctx: &mut Context) -> EventResult {
@@ -1226,16 +1259,7 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
                 || self.query_options.pending.is_some()
                 || self.results.is_refreshing()
                 || self.updates.as_ref().is_some_and(|updates| updates.resumed))
-                && matches!(
-                    action,
-                    PickerAction::Accept
-                        | PickerAction::AcceptKeepOpen
-                        | PickerAction::AcceptHorizontalSplit
-                        | PickerAction::AcceptVerticalSplit
-                        | PickerAction::OpenAll
-                        | PickerAction::Item(_)
-                        | PickerAction::PopulateQuicklist
-                )
+                && action.needs_current_rows()
             {
                 return EventResult::Consumed(None);
             }
@@ -1306,66 +1330,28 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
                     self.replace_matches(ctx, false);
                     return EventResult::Consumed(None);
                 }
-                PickerAction::Accept => {
-                    // If the prompt has a history completion and is empty, use enter to accept
-                    // that completion
-                    if let Some(completion) = self
-                        .prompt
-                        .first_history_completion(ctx.editor)
-                        .filter(|_| self.prompt.line().is_empty())
-                    {
-                        // The percent character is used by the query language and needs to be
-                        // escaped with a backslash.
-                        let completion = if completion.contains('%') {
-                            completion.replace('%', "\\%")
-                        } else {
-                            completion.into_owned()
-                        };
-                        self.prompt.set_line(completion, ctx.editor);
-
-                        // Inserting from the history register is a paste.
-                        if self.handle_prompt_change(true) {
-                            self.refresh_query_options(ctx.editor, false);
-                        }
-                    } else {
-                        let callback_result =
-                            self.selection()
-                                .map_or(PickerCallbackResult::Close, |option| {
-                                    (self.callback_fn)(
-                                        ctx,
-                                        option,
-                                        &self.results.editor_data,
-                                        self.default_action,
-                                    )
-                                });
-                        if let Some(history_register) = self.prompt.history_register()
-                            && let Err(err) = ctx
-                                .editor
-                                .registers
-                                .push(history_register, self.primary_query().to_string())
-                        {
-                            ctx.editor.set_error(|| err.to_string());
-                        }
-                        match self.apply_callback_result(callback_result, ctx.editor) {
-                            PickerClose::Close(callback) => return close_fn(self, callback),
-                            PickerClose::KeepOpen(Some(callback)) => {
-                                return EventResult::Consumed(Some(callback))
-                            }
-                            PickerClose::KeepOpen(None) => {}
-                        }
+                PickerAction::Accept
+                | PickerAction::AcceptHorizontalSplit
+                | PickerAction::AcceptVerticalSplit => {
+                    if action == PickerAction::Accept && self.accept_history(ctx.editor) {
+                        continue;
                     }
-                }
-                PickerAction::AcceptHorizontalSplit | PickerAction::AcceptVerticalSplit => {
-                    let action = match action {
-                        PickerAction::AcceptHorizontalSplit => Action::HorizontalSplit,
-                        _ => Action::VerticalSplit,
-                    };
-                    let callback_result = self
+                    let open = action.open_action(self.default_action);
+                    let result = self
                         .selection()
                         .map_or(PickerCallbackResult::Close, |option| {
-                            (self.callback_fn)(ctx, option, &self.results.editor_data, action)
+                            (self.callback_fn)(ctx, option, &self.results.editor_data, open)
                         });
-                    match self.apply_callback_result(callback_result, ctx.editor) {
+                    if action == PickerAction::Accept
+                        && let Some(history_register) = self.prompt.history_register()
+                        && let Err(err) = ctx
+                            .editor
+                            .registers
+                            .push(history_register, self.primary_query().to_string())
+                    {
+                        ctx.editor.set_error(|| err.to_string());
+                    }
+                    match self.apply_callback_result(result, ctx.editor) {
                         PickerClose::Close(callback) => return close_fn(self, callback),
                         PickerClose::KeepOpen(Some(callback)) => {
                             return EventResult::Consumed(Some(callback))

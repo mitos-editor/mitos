@@ -331,12 +331,9 @@ impl Prompt {
         self.history_register
     }
 
-    pub(crate) fn first_history_completion<'a>(
-        &'a self,
-        editor: &'a Editor,
-    ) -> Option<Cow<'a, str>> {
+    pub(crate) fn first_history_completion(&self, editor: &Editor) -> Option<&str> {
         self.first_history_entry(editor)
-            .map(|entry| Cow::Borrowed(entry.text.as_str()))
+            .map(|entry| entry.text.as_str())
     }
 
     pub fn recalculate_completion(&mut self, editor: &Editor) {
@@ -801,7 +798,7 @@ impl Prompt {
                 surface.set_string(
                     self.line_area.x,
                     self.line_area.y,
-                    &suggestion,
+                    suggestion,
                     suggestion_color,
                 );
             }
