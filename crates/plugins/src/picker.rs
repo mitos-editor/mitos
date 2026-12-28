@@ -164,10 +164,34 @@ impl PickerSession {
             query.len() <= MAX_STATUS_BYTES,
             "plugin picker query is too long"
         );
-        let page = self
+        let workspace = if matches!(self.preview_mode, Some(crate::PreviewMode::Files)) {
+            ensure!(
+                context.workspace_trusted,
+                "file previews require a trusted workspace"
+            );
+            Some(
+                context
+                    .workspace
+                    .clone()
+                    .context("missing preview workspace")?,
+            )
+        } else {
+            None
+        };
+        let mut page = self
             .run(move |runtime, spec| runtime.search_picker(spec, &query, page, context))
             .await?;
         validate_rows(page.items.iter())?;
+        if let Some(workspace) = workspace {
+            page.items = tokio::task::spawn_blocking(move || -> Result<_> {
+                let root = std::fs::canonicalize(workspace)?;
+                for item in &mut page.items {
+                    resolve_preview(&root, item)?;
+                }
+                Ok(page.items)
+            })
+            .await??;
+        }
         let more = page.has_more && !page.items.is_empty();
         Ok((page.items, more))
     }
@@ -215,6 +239,24 @@ impl PickerSession {
         })
         .await?
     }
+}
+
+/// Row metadata is validated before this worker resolves paths. Never forward a
+/// relative preview path to the terminal, which can have a different working directory.
+pub(super) fn resolve_preview(root: &std::path::Path, item: &mut PickerItem) -> Result<()> {
+    let Some(file) = &mut item.location else {
+        return Ok(());
+    };
+    let path = root.join(&file.path).canonicalize()?;
+    ensure!(
+        path.starts_with(root) && path.is_file(),
+        "expected a file in the current workspace"
+    );
+    file.path = path
+        .into_os_string()
+        .into_string()
+        .map_err(|_| anyhow::anyhow!("preview path is not UTF-8"))?;
+    Ok(())
 }
 
 pub(super) fn validate_spec(spec: &PickerSpec) -> Result<()> {
