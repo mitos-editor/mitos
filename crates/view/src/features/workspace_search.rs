@@ -1,6 +1,6 @@
 //! Workspace text requests own compiled patterns, buffer snapshots, and worker execution.
 //! Frontends own display paths and result publication; the editor owns replacements.
-use crate::Editor;
+use crate::{Document, Editor};
 use anyhow::Context;
 use editor_core::Rope;
 use std::{collections::HashMap, ops::ControlFlow, path::PathBuf, sync::Arc};
@@ -19,6 +19,14 @@ pub struct Request {
     config: Arc<WorkspaceSearch>,
 }
 
+/// Resolve paths at the time of each scan or validation. Aliases can change
+/// between planning a replacement and applying it.
+pub(crate) fn open_files(editor: &Editor) -> impl Iterator<Item = (PathBuf, &Document)> {
+    editor
+        .documents()
+        .filter_map(|doc| Some((stdx::path::canonicalize_existing(doc.path()?), doc)))
+}
+
 impl Request {
     pub fn new(
         query: &str,
@@ -35,9 +43,7 @@ impl Request {
         let search = ::search::Search::new(query, config.smart_case)
             .context("Invalid regular expression")?;
         let mut documents = HashMap::new();
-        for doc in editor.documents() {
-            let Some(path) = doc.path() else { continue };
-            let path = stdx::path::canonicalize_existing(path);
+        for (path, doc) in open_files(editor) {
             anyhow::ensure!(
                 documents.insert(path.clone(), doc.text().clone()).is_none(),
                 "Multiple buffers are open for {}",
