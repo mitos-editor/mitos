@@ -1,6 +1,28 @@
 use super::*;
 
 #[tokio::test(flavor = "multi_thread")]
+async fn word_commands_distinguish_movement_from_extension() -> anyhow::Result<()> {
+    for keys in ["2w", "ww"] {
+        test(("#[|o]#ne two three", keys, "one #[two |]#three")).await?;
+    }
+    test((
+        "#[o|]#ne two three\n#(f|)#our five six",
+        "v2w",
+        "#[one two |]#three\n#(four five |)#six",
+    ))
+    .await?;
+
+    let mut config = test_config();
+    let keys = "[keys.normal]\nF2 = 'move_next_sub_word_start'".to_owned();
+    config.keys = Config::load(Ok(&keys), Ok(String::new())).unwrap().keys;
+    test_with_config(
+        AppBuilder::new().with_config(config),
+        ("#[é|]#clairNoir", "<F2>", "#[éclair|]#Noir"),
+    )
+    .await
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn insert_mode_cursor_position() -> anyhow::Result<()> {
     test(TestCase {
         in_text: String::new(),

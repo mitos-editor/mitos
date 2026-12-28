@@ -156,56 +156,8 @@ pub(super) fn goto_window_bottom(cx: &mut Context) {
     goto_window(cx, Align::Bottom)
 }
 
-fn move_word_impl(cx: &mut Context, motion: WordMotionTarget) {
-    text_motion(cx, TextMotion::Word(motion), Movement::Move);
-}
-
-pub(super) fn move_next_word_start(cx: &mut Context) {
-    move_word_impl(cx, WordMotionTarget::NextWordStart)
-}
-
-pub(super) fn move_prev_word_start(cx: &mut Context) {
-    move_word_impl(cx, WordMotionTarget::PrevWordStart)
-}
-
-pub(super) fn move_prev_word_end(cx: &mut Context) {
-    move_word_impl(cx, WordMotionTarget::PrevWordEnd)
-}
-
-pub(super) fn move_next_word_end(cx: &mut Context) {
-    move_word_impl(cx, WordMotionTarget::NextWordEnd)
-}
-
-pub(super) fn move_next_long_word_start(cx: &mut Context) {
-    move_word_impl(cx, WordMotionTarget::NextLongWordStart)
-}
-
-pub(super) fn move_prev_long_word_start(cx: &mut Context) {
-    move_word_impl(cx, WordMotionTarget::PrevLongWordStart)
-}
-
-pub(super) fn move_prev_long_word_end(cx: &mut Context) {
-    move_word_impl(cx, WordMotionTarget::PrevLongWordEnd)
-}
-
-pub(super) fn move_next_long_word_end(cx: &mut Context) {
-    move_word_impl(cx, WordMotionTarget::NextLongWordEnd)
-}
-
-pub(super) fn move_next_sub_word_start(cx: &mut Context) {
-    move_word_impl(cx, WordMotionTarget::NextSubWordStart)
-}
-
-pub(super) fn move_prev_sub_word_start(cx: &mut Context) {
-    move_word_impl(cx, WordMotionTarget::PrevSubWordStart)
-}
-
-pub(super) fn move_prev_sub_word_end(cx: &mut Context) {
-    move_word_impl(cx, WordMotionTarget::PrevSubWordEnd)
-}
-
-pub(super) fn move_next_sub_word_end(cx: &mut Context) {
-    move_word_impl(cx, WordMotionTarget::NextSubWordEnd)
+pub(super) fn word(cx: &mut Context, target: WordMotionTarget, behaviour: Movement) {
+    text_motion(cx, TextMotion::Word(target), behaviour);
 }
 
 fn goto_para_impl(cx: &mut Context, direction: Direction) {
@@ -233,58 +185,6 @@ pub(super) fn goto_prev_paragraph(cx: &mut Context) {
 
 pub(super) fn goto_next_paragraph(cx: &mut Context) {
     goto_para_impl(cx, Direction::Forward)
-}
-
-fn extend_word_impl(cx: &mut Context, motion: WordMotionTarget) {
-    text_motion(cx, TextMotion::Word(motion), Movement::Extend);
-}
-
-pub(super) fn extend_next_word_start(cx: &mut Context) {
-    extend_word_impl(cx, WordMotionTarget::NextWordStart)
-}
-
-pub(super) fn extend_prev_word_start(cx: &mut Context) {
-    extend_word_impl(cx, WordMotionTarget::PrevWordStart)
-}
-
-pub(super) fn extend_next_word_end(cx: &mut Context) {
-    extend_word_impl(cx, WordMotionTarget::NextWordEnd)
-}
-
-pub(super) fn extend_prev_word_end(cx: &mut Context) {
-    extend_word_impl(cx, WordMotionTarget::PrevWordEnd)
-}
-
-pub(super) fn extend_next_long_word_start(cx: &mut Context) {
-    extend_word_impl(cx, WordMotionTarget::NextLongWordStart)
-}
-
-pub(super) fn extend_prev_long_word_start(cx: &mut Context) {
-    extend_word_impl(cx, WordMotionTarget::PrevLongWordStart)
-}
-
-pub(super) fn extend_prev_long_word_end(cx: &mut Context) {
-    extend_word_impl(cx, WordMotionTarget::PrevLongWordEnd)
-}
-
-pub(super) fn extend_next_long_word_end(cx: &mut Context) {
-    extend_word_impl(cx, WordMotionTarget::NextLongWordEnd)
-}
-
-pub(super) fn extend_next_sub_word_start(cx: &mut Context) {
-    extend_word_impl(cx, WordMotionTarget::NextSubWordStart)
-}
-
-pub(super) fn extend_prev_sub_word_start(cx: &mut Context) {
-    extend_word_impl(cx, WordMotionTarget::PrevSubWordStart)
-}
-
-pub(super) fn extend_prev_sub_word_end(cx: &mut Context) {
-    extend_word_impl(cx, WordMotionTarget::PrevSubWordEnd)
-}
-
-pub(super) fn extend_next_sub_word_end(cx: &mut Context) {
-    extend_word_impl(cx, WordMotionTarget::NextSubWordEnd)
 }
 
 fn find_char(cx: &mut Context, direction: Direction, inclusive: bool, extend: bool) {
