@@ -6,10 +6,7 @@ use event::register_hook;
 use language_config::LanguageServerFeature;
 use lsp_client::LanguageServerId;
 
-use crate::{
-    callbacks::EditorCallbackSender,
-    events::{ConfigDidChange, LanguageServerExited},
-};
+use crate::{callbacks::EditorCallbackSender, events::LanguageServerExited};
 
 mod requests;
 mod state;
@@ -54,16 +51,6 @@ pub(crate) fn register_hooks(events: &event::EventHub) {
     register_hook!(events => move |event: &mut LanguageServerExited<'_>| {
         for doc in event.editor.documents_mut() {
             if doc.supports_language_server(event.server_id) {
-                doc.reset_all_inlay_hints();
-            }
-        }
-        Ok(())
-    });
-    register_hook!(events => move |event: &mut ConfigDidChange<'_>| {
-        if event.old.lsp.inlay_hints != event.new.lsp.inlay_hints
-            || event.old.lsp.enable != event.new.lsp.enable
-        {
-            for doc in event.editor.documents_mut() {
                 doc.reset_all_inlay_hints();
             }
         }

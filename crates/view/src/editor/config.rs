@@ -92,7 +92,15 @@ impl Editor {
         }
         self.tree.set_split_strategy(config.splits.strategy);
         self.reset_idle_timer();
-        self._refresh();
+        // Old hints affect wrapping. Clear them before placing cursors with the new settings.
+        if old_config.lsp.inlay_hints != config.lsp.inlay_hints
+            || old_config.lsp.enable != config.lsp.enable
+        {
+            for doc in self.documents_mut() {
+                doc.reset_all_inlay_hints();
+            }
+        }
+        self.refresh_views();
         self.events()
             .clone()
             .dispatch(ConfigDidChange {
