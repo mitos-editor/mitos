@@ -524,11 +524,23 @@ interface callbacks {
         /// Up to 512 actions from this plugin.
         code-actions(list<code-action>),
     }
-    /// Hover and completion providers receive the cursor position. Other providers read the document.
-    /// Debug providers receive the original cursor position and return targets when
-    /// target is absent, or launch arguments for the selected ID. They may run
-    /// tools in trusted workspaces. No other provider may run tools.
-    provide: func(slot: u32, at: option<position>, target: option<string>) -> result<contribution, string>;
+    /// Resolve a target selected from the list for this cursor position.
+    record debug-launch { at: position, id: string }
+
+    variant provider-request {
+        /// Read the document snapshot.
+        document,
+        /// Hover or complete at the cursor.
+        at(position),
+        /// Discover targets at the cursor in a trusted workspace.
+        debug-targets(position),
+        /// Return launch arguments for the selected target.
+        debug-launch(debug-launch),
+    }
+
+    /// Only debug requests may run tools. Return the contribution matching the
+    /// registered provider and the requested operation.
+    provide: func(slot: u32, request: provider-request) -> result<contribution, string>;
 
     /// Register the same commands and hooks each time. Mitos checks these registrations
     /// when you package, install, and load the plugin. Wait until a command or hook

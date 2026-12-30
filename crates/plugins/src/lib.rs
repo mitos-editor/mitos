@@ -35,7 +35,9 @@ pub use assets::Assets;
 pub use context::{Decoration, DecorationKind, DocumentContext, ExecutionContext, SyntaxProvider};
 pub use development::{DevelopmentBuild, BUILD_OUTPUT_LIMIT};
 pub use diagnostics::{BufferFinding, FileFinding};
-pub use language::{DocumentFeatures, Provider, ProviderKind, ProviderOutput, ProviderRequest};
+pub use language::{
+    DocumentFeatures, Provider, ProviderInput, ProviderKind, ProviderOutput, ProviderRequest,
+};
 pub use manifest::{discover, installed_names, Discovery, InstalledComponent};
 use package::Package;
 pub use package::{PackageLoader, PreparedPackage, PreparedPlugins};
