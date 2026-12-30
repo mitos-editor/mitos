@@ -7,18 +7,44 @@ use std::sync::Arc;
 
 #[derive(Default)]
 pub(crate) struct Languages {
+    symbol_revision: u64,
     pending: BTreeMap<String, event::TaskController>,
     providers: BTreeMap<String, DocumentFeatures>,
 }
 
 impl Languages {
+    fn invalidate_symbols(&mut self, package: Option<&str>) {
+        if self.providers.iter().any(|(name, result)| {
+            matches!(result, DocumentFeatures::Symbols(_))
+                && package.is_none_or(|id| plugins::belongs_to_package(name, id))
+        }) {
+            self.symbol_revision = self.symbol_revision.wrapping_add(1);
+        }
+    }
+
     pub fn clear(&mut self, package: Option<&str>) {
+        self.invalidate_symbols(package);
         super::clear_registrations(&mut self.pending, package);
         super::clear_registrations(&mut self.providers, package);
     }
 }
 
 impl Document {
+    pub fn plugin_symbol_revision(&self) -> u64 {
+        self.plugin_features.symbol_revision
+    }
+
+    pub fn plugin_symbols(&self) -> impl Iterator<Item = &plugins::SyntaxTag> {
+        self.plugin_features
+            .providers
+            .values()
+            .filter_map(|items| match items {
+                DocumentFeatures::Symbols(symbols) => Some(symbols),
+                _ => None,
+            })
+            .flatten()
+    }
+
     /// Commands are qualified by the plugin that provided the lens.
     pub fn plugin_code_lenses(&self) -> impl Iterator<Item = &plugins::CodeLens> {
         self.plugin_features
@@ -169,7 +195,12 @@ impl Editor {
         let requests = self.language_requests(
             doc,
             doc.text(),
-            |kind| matches!(kind, Kind::Links | Kind::TextObjects | Kind::CodeLenses),
+            |kind| {
+                matches!(
+                    kind,
+                    Kind::Links | Kind::TextObjects | Kind::CodeLenses | Kind::Symbols(_)
+                )
+            },
             None,
             package,
         );
@@ -209,6 +240,10 @@ impl Editor {
                         }
                         match result {
                             Ok(Output::Document(items)) => {
+                                if matches!(items, DocumentFeatures::Symbols(_)) {
+                                    doc.plugin_features.symbol_revision =
+                                        doc.plugin_features.symbol_revision.wrapping_add(1);
+                                }
                                 doc.plugin_features.providers.insert(name, items);
                                 CallbackOutcome::Redraw
                             }

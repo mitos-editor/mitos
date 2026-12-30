@@ -357,6 +357,25 @@ editor.code_lenses("go", |ctx| {
 });
 ```
 
+Use `editor.symbols` to add entries to the document symbol picker
+(`Space s`). Each entry has a kind, a name and a character range to
+select. The range must be nonempty.
+
+```rust,ignore
+editor.symbols("markdown", |ctx| {
+    let line = ctx.document().line(0)?;
+    let end = line.chars().count() as u32;
+    Ok(if line.starts_with("# ") {
+        vec![SyntaxTag::new("section", line, 0..end)]
+    } else {
+        vec![]
+    })
+});
+```
+
+Use kinds such as `section`, `function` or `class`. Mitos includes your
+entries alongside symbols from the language server or syntax tree.
+
 With `editor.text_object`, choose an unused key and return the inner and
 outer ranges. For example, `TextObject::new(1..4, 0..5)` describes `(abc)`.
 With the key `q`, use

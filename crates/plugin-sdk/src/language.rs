@@ -73,6 +73,30 @@ impl TextObject {
     }
 }
 
+/// New document providers use private callbacks so adding one does not change
+/// the return type of the original WIT provider function.
+pub(crate) struct Query {
+    language: String,
+    handler: crate::Response,
+    register: fn(u32, &str, u32),
+}
+
+impl Query {
+    pub fn register(&self, slot: u32) {
+        (self.register)(slot, &self.language, self.handler.0);
+    }
+}
+
+impl crate::SyntaxTag {
+    pub fn new(kind: &str, name: impl Into<String>, range: impl Into<Range>) -> Self {
+        Self {
+            kind: kind.into(),
+            name: name.into(),
+            range: range.into(),
+        }
+    }
+}
+
 pub(crate) struct Provider {
     pub language: String,
     pub kind: ProviderKind,
@@ -80,6 +104,32 @@ pub(crate) struct Provider {
 }
 
 impl Plugin {
+    fn query(
+        &mut self,
+        language: &str,
+        register: fn(u32, &str, u32),
+        mut provide: impl FnMut(&ProviderContext) -> Result + 'static,
+    ) {
+        let handler = self.response(move |_, _| provide(&ProviderContext));
+        self.queries.push(Query {
+            language: language.into(),
+            handler,
+            register,
+        });
+    }
+
+    /// Add entries to the native symbol picker for this document.
+    pub fn symbols(
+        &mut self,
+        language: &str,
+        mut provide: impl FnMut(&ProviderContext) -> Result<Vec<crate::SyntaxTag>> + 'static,
+    ) {
+        use crate::__private::bindings::mitos::plugin::{registry, syntax};
+        self.query(language, registry::register_symbols, move |ctx| {
+            syntax::publish_symbols(&provide(ctx)?)
+        });
+    }
+
     fn provider(
         &mut self,
         language: &str,

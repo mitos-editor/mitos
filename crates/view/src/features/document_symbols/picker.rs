@@ -76,6 +76,42 @@ impl DocumentSymbolsUpdate {
                 Err(error) => log::error!("Error requesting document symbols: {error}"),
             }
         }
+        let (_, doc) = self.request.get(editor)?;
+        if let Some(uri) = doc.uri() {
+            for item in doc.plugin_symbols() {
+                let range =
+                    editor_core::Range::new(item.range.start as usize, item.range.end as usize);
+                let offset_encoding = OffsetEncoding::Utf8;
+                let kind = match item.kind.as_str() {
+                    "class" => lsp::SymbolKind::CLASS,
+                    "constant" => lsp::SymbolKind::CONSTANT,
+                    "enum" => lsp::SymbolKind::ENUM,
+                    "field" => lsp::SymbolKind::FIELD,
+                    "function" | "macro" => lsp::SymbolKind::FUNCTION,
+                    "interface" => lsp::SymbolKind::INTERFACE,
+                    "module" => lsp::SymbolKind::MODULE,
+                    "struct" | "type" => lsp::SymbolKind::STRUCT,
+                    _ => lsp::SymbolKind::STRING,
+                };
+                symbols.push(DocumentSymbol {
+                    symbol: Symbol {
+                        name: item.name.clone(),
+                        kind,
+                        container_name: None,
+                        location: Location {
+                            uri: uri.clone(),
+                            range: lsp_client::util::range_to_lsp_range(
+                                doc.text(),
+                                range,
+                                offset_encoding,
+                            ),
+                            offset_encoding,
+                        },
+                    },
+                    children: vec![],
+                });
+            }
+        }
         Some(symbols)
     }
 }

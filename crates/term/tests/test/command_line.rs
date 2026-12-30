@@ -1916,6 +1916,34 @@ async fn wasm_completions_use_the_native_menu_preview_and_acceptance() -> anyhow
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn wasm_symbols_join_the_document_picker_and_select_their_range() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("guide.md");
+    std::fs::write(&path, "# Héllo\n")?;
+    let packages = root.path().join("plugins");
+    install_plugin(
+        &packages,
+        "demo",
+        include_bytes!("../../../plugins/tests/fixtures/providers.wasm"),
+    )?;
+    let mut app = AppBuilder::new().with_file(&path, None).build()?;
+    load_plugins(&mut app, &packages).await?;
+    keys(&mut app, "<space>s").await?;
+    wait_for_plugin_text(&mut app, "Plugin entry").await?;
+    keys(&mut app, "Plugin<ret>").await?;
+    let (view, doc) = view::current_ref!(app.editor);
+    assert_eq!(doc.selection(view.id).primary().to(), 7);
+    keys(&mut app, "cother<esc>").await?;
+    run_event_loop_until_idle(&mut app).await;
+    assert!(view::current_ref!(app.editor)
+        .1
+        .plugin_symbols()
+        .next()
+        .is_none());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn wasm_providers_use_native_links_hover_and_text_objects() -> anyhow::Result<()> {
     let root = tempfile::tempdir()?;
     install_plugin(

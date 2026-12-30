@@ -16,7 +16,10 @@ pub(super) fn lsp_or_syntax_symbol_picker(cx: &mut Context) {
         .is_some()
     {
         lsp::symbol_picker(cx);
-    } else if doc.syntax().is_some() || doc.is_syntax_pending() {
+    } else if doc.syntax().is_some()
+        || doc.is_syntax_pending()
+        || doc.plugin_symbols().next().is_some()
+    {
         syntax_symbol_picker(cx);
     } else {
         cx.editor.set_error(|| {

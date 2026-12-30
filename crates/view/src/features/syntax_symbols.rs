@@ -19,7 +19,7 @@ use std::{
     ops::ControlFlow,
     path::{Path, PathBuf},
 };
-use stdx::{path, rope};
+use stdx::{path, rope, rope::RopeExt as _};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Target {
@@ -72,7 +72,8 @@ pub fn document_symbols(editor: &Editor, document: DocumentId) -> Vec<Symbol> {
         return Vec::new();
     };
     let loader = editor.syn_loader.load();
-    doc.syntax()
+    let mut symbols: Vec<Symbol> = doc
+        .syntax()
         .map(|syntax| {
             tags_iter(
                 syntax,
@@ -83,7 +84,24 @@ pub fn document_symbols(editor: &Editor, document: DocumentId) -> Vec<Symbol> {
             )
             .collect()
         })
-        .unwrap_or_default()
+        .unwrap_or_default();
+    let text = doc.text().slice(..);
+    symbols.extend(doc.plugin_symbols().map(|symbol| {
+        let start = symbol.range.start as usize;
+        let end = symbol.range.end as usize;
+        Symbol {
+            target: Target::Document(document),
+            tag: Tag {
+                kind: TagKind::from_name(&symbol.kind).unwrap_or(TagKind::Section),
+                name: symbol.name.clone(),
+                start,
+                end,
+                start_line: text.char_to_line_idx(start),
+                end_line: text.char_to_line_idx(end.saturating_sub(1)),
+            },
+        }
+    }));
+    symbols
 }
 
 pub struct WorkspaceSymbols {

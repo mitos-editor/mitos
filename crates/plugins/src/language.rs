@@ -4,9 +4,51 @@ use super::{
     runtime::{editor_bindings as api, Contribution},
     ExecutionContext, Package, Plugins, Runner, MAX_TEXT_BYTES,
 };
-pub use crate::runtime::catalog_bindings::ProviderKind;
+use crate::runtime::catalog_bindings::ProviderKind as RegisteredKind;
+
 use anyhow::{ensure, Result};
 use std::sync::Arc;
+
+/// Keep the released WIT enum intact when adding private document queries.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ProviderKind {
+    Formatter,
+    Hover,
+    Completions,
+    Links,
+    TextObjects,
+    CodeLenses,
+    Symbols(u32),
+}
+
+impl From<RegisteredKind> for ProviderKind {
+    fn from(kind: RegisteredKind) -> Self {
+        match kind {
+            RegisteredKind::Formatter => Self::Formatter,
+            RegisteredKind::Hover => Self::Hover,
+            RegisteredKind::Completions => Self::Completions,
+            RegisteredKind::Links => Self::Links,
+            RegisteredKind::TextObjects => Self::TextObjects,
+            RegisteredKind::CodeLenses => Self::CodeLenses,
+        }
+    }
+}
+
+impl ProviderKind {
+    pub(super) fn query_handler(self) -> Option<u32> {
+        match self {
+            Self::Symbols(id) => Some(id),
+            _ => None,
+        }
+    }
+
+    pub(super) fn accepts(self, features: &DocumentFeatures) -> bool {
+        matches!(
+            (self, features),
+            (Self::Symbols(_), DocumentFeatures::Symbols(_))
+        )
+    }
+}
 
 pub struct Provider {
     pub(crate) slot: u32,
@@ -23,6 +65,7 @@ impl std::fmt::Display for Provider {
             ProviderKind::Links => "Document links",
             ProviderKind::TextObjects => "Text objects",
             ProviderKind::CodeLenses => "Code lenses",
+            ProviderKind::Symbols(_) => "Document symbols",
         };
         write!(f, "{feature} ({})", self.language)
     }
@@ -30,6 +73,7 @@ impl std::fmt::Display for Provider {
 
 /// Only document-wide features go into the editor's revision cache.
 pub enum DocumentFeatures {
+    Symbols(Vec<crate::SyntaxTag>),
     Lenses(Vec<crate::CodeLens>),
     Links(Vec<(api::Range, stdx::Url)>),
     TextObjects(char, Vec<(api::Range, api::Range)>),
@@ -111,6 +155,24 @@ impl ProviderRequest {
 }
 
 impl Execution {
+    pub(super) fn symbols(&mut self, items: Vec<crate::SyntaxTag>) -> Result<()> {
+        ensure!(items.len() <= 1024, "too many plugin symbols");
+        let text = self.document_text()?;
+        let mut bytes = 0;
+        for item in &items {
+            bytes += item.name.len() + item.kind.len();
+            ensure!(
+                bytes <= MAX_TEXT_BYTES
+                    && valid_range(text, &item.range)
+                    && !item.name.trim().is_empty()
+                    && !item.name.contains(char::is_control)
+                    && crate::valid_identifier(&item.kind),
+                "invalid document symbol"
+            );
+        }
+        self.publish_query(DocumentFeatures::Symbols(items))
+    }
+
     pub(super) fn validate_provider(
         &self,
         kind: ProviderKind,
