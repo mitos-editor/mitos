@@ -925,6 +925,46 @@ fn command_rules_apply_before_acquiring_a_worker() -> anyhow::Result<()> {
 }
 
 #[test]
+fn sdk_distinguishes_drafts_results_and_live_logs() -> anyhow::Result<()> {
+    use crate::{JobHost, StreamEvent};
+
+    let root = tempfile::tempdir()?;
+    stage(root.path(), "demo")?;
+    fs::write(
+        root.path().join("demo/plugin.wasm"),
+        include_bytes!("../tests/fixtures/interactions.wasm"),
+    )?;
+    let plugins = load(root.path())?;
+    let draft = plugins.prepare("demo.draft", vec![])?.run(context(""));
+    let draft = plugins.finish(draft).unwrap()?.open_document.unwrap();
+    assert!(!draft.read_only);
+    assert_eq!(draft.key.as_deref(), Some("42"));
+    assert_eq!(draft.kind.as_deref(), Some("issue"));
+    assert_eq!(draft.data.as_deref(), Some("42"));
+
+    let result = plugins.prepare("demo.output", vec![])?.run(context(""));
+    let result = plugins.finish(result).unwrap()?.open_document.unwrap();
+    assert!(result.read_only);
+    assert_eq!(result.key.as_deref(), Some("result"));
+    assert_eq!(result.language.as_deref(), Some("json"));
+    assert_eq!(result.text, "{}");
+
+    let (writer, events) = std::sync::mpsc::channel();
+    let mut ctx = context("");
+    ctx.jobs = Some(JobHost {
+        stream: Box::new(move |event| writer.send(event).unwrap()),
+        progress: Box::new(|_| panic!("unexpected progress")),
+        start: Box::new(|_, _| panic!("unexpected tool")),
+    });
+    let log = plugins.prepare("demo.log", vec![])?.run(ctx);
+    assert!(plugins.finish(log).unwrap()?.open_document.is_none());
+    assert!(matches!(events.try_recv()?, StreamEvent::Open(spec)
+        if spec.read_only && spec.key.is_none() && spec.title == "Build"));
+    assert!(matches!(events.try_recv()?, StreamEvent::Append(text) if text == "done"));
+    Ok(())
+}
+
+#[test]
 fn streaming_logs_are_fresh_read_only_and_bounded() -> anyhow::Result<()> {
     use crate::{context::Execution, DocumentSpec, JobHost, StreamEvent};
     let mut ctx = context("");

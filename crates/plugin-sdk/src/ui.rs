@@ -1,66 +1,64 @@
-//! Prompts and pickers belong to the invoking command.
+//! Documents, prompts and pickers opened by a command.
 use crate::{__private::bindings::mitos::plugin::ui, CommandContext, Picker, PickerItem, Result};
 
-pub use ui::DocumentSpec;
+/// Initial content for a draft, read-only result or live log.
+/// A plain title is enough to start an empty document.
+///
+/// ```
+/// use mitos_plugin::{CommandContext, DocumentSpec, Result};
+/// fn show(ctx: &CommandContext, body: &str) -> Result {
+///     let content = DocumentSpec::new("Response").language("json").text(body);
+///     ctx.ui().open_output(content, Some("response"))
+/// }
+/// ```
+pub struct DocumentSpec(ui::DocumentSpec);
 
-impl Default for DocumentSpec {
-    fn default() -> Self {
-        Self {
+impl DocumentSpec {
+    /// Set a display label. This never selects a file to overwrite.
+    pub fn new(title: impl Into<String>) -> Self {
+        Self(ui::DocumentSpec {
             kind: None,
             key: None,
             data: None,
             read_only: false,
-            title: "Draft".into(),
+            title: title.into(),
             text: String::new(),
             language: None,
-        }
-    }
-}
-
-impl DocumentSpec {
-    /// Start with an empty, editable draft.
-    pub fn new() -> Self {
-        Self::default()
+        })
     }
 
     /// Group documents that share the same actions.
     pub fn kind(mut self, kind: impl Into<String>) -> Self {
-        self.kind = Some(kind.into());
-        self
-    }
-
-    /// Reopen one draft or refresh one read-only result in this workspace.
-    pub fn key(mut self, key: impl Into<String>) -> Self {
-        self.key = Some(key.into());
+        self.0.kind = Some(kind.into());
         self
     }
 
     /// Attach up to 16 KiB of JSON for this plugin's commands.
     pub fn data(mut self, value: &(impl serde::Serialize + ?Sized)) -> Result<Self> {
-        self.data = Some(serde_json::to_string(value).map_err(|error| error.to_string())?);
+        self.0.data = Some(serde_json::to_string(value).map_err(|error| error.to_string())?);
         Ok(self)
     }
 
-    /// Display results the user can search and copy.
-    pub fn read_only(mut self) -> Self {
-        self.read_only = true;
-        self
-    }
-
-    /// Set a display label. This never selects a file to overwrite.
-    pub fn title(mut self, title: impl Into<String>) -> Self {
-        self.title = title.into();
-        self
-    }
-
     pub fn text(mut self, text: impl Into<String>) -> Self {
-        self.text = text.into();
+        self.0.text = text.into();
         self
     }
 
     pub fn language(mut self, name: impl Into<String>) -> Self {
-        self.language = Some(name.into());
+        self.0.language = Some(name.into());
         self
+    }
+
+    fn into_spec(mut self, key: Option<&str>, read_only: bool) -> ui::DocumentSpec {
+        self.0.key = key.map(str::to_owned);
+        self.0.read_only = read_only;
+        self.0
+    }
+}
+
+impl<T: Into<String>> From<T> for DocumentSpec {
+    fn from(title: T) -> Self {
+        Self::new(title)
     }
 }
 
@@ -80,7 +78,7 @@ impl OutputStream<'_> {
 pub struct Response(pub(crate) u32);
 pub(crate) type Respond = Box<dyn FnMut(&CommandContext, &str) -> Result>;
 
-/// Operations which may open a user interface after a successful command.
+/// User interface operations for the invoking command.
 pub struct Ui<'a> {
     _command: &'a CommandContext,
 }
@@ -89,14 +87,38 @@ impl<'a> Ui<'a> {
         Self { _command: command }
     }
 
-    /// Open or revisit a document when this command succeeds.
-    pub fn open_document(&self, spec: DocumentSpec) -> Result {
-        ui::open_document(&spec)
+    /// Open an editable draft after success. Reusing its key preserves edits,
+    /// undo history and attached data. Pass `None` to always open a new draft.
+    ///
+    /// ```
+    /// use mitos_plugin::{CommandContext, DocumentSpec, Result};
+    /// fn edit_issue(ctx: &CommandContext, key: &str) -> Result {
+    ///     let draft = DocumentSpec::new("Issue").kind("issue").data(&key)?;
+    ///     ctx.ui().open_draft(draft, Some(key))
+    /// }
+    /// ```
+    pub fn open_draft(&self, content: impl Into<DocumentSpec>, key: Option<&str>) -> Result {
+        ui::open_document(&content.into().into_spec(key, false))
     }
 
-    /// Open a live log in a split without moving focus away from the caller.
-    pub fn stream(&self, content: DocumentSpec) -> Result<OutputStream<'a>> {
-        ui::open_stream(&content)?;
+    /// Show read-only output after success. Reusing its key replaces the contents.
+    /// Pass `None` to always open a new result.
+    pub fn open_output(&self, content: impl Into<DocumentSpec>, key: Option<&str>) -> Result {
+        ui::open_document(&content.into().into_spec(key, true))
+    }
+
+    /// Immediately open a fresh read-only log without moving focus.
+    /// The log stays open if this command fails.
+    ///
+    /// ```
+    /// use mitos_plugin::{CommandContext, Result};
+    /// fn start(ctx: &CommandContext) -> Result {
+    ///     let log = ctx.ui().stream("Build log")?;
+    ///     log.append("Starting build…\n")
+    /// }
+    /// ```
+    pub fn stream(&self, content: impl Into<DocumentSpec>) -> Result<OutputStream<'a>> {
+        ui::open_stream(&content.into().into_spec(None, true))?;
         Ok(OutputStream {
             _command: self._command,
         })

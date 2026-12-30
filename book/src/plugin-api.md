@@ -216,16 +216,23 @@ limit for selected text or replacement text is 256 KiB in total.
 
 ## Open a document
 
-Open a draft when the user needs to edit several lines. For example, start
-with a template for an issue description.
+Choose how the document should behave when you open it. Each method accepts
+a title or a `DocumentSpec` with initial text, language and optional data.
+
+| Method | When it opens | What happens when you reuse a key |
+| --- | --- | --- |
+| `ctx.ui().open_draft(content, key)` | After the command succeeds | Reopens the editable draft and keeps the user's changes |
+| `ctx.ui().open_output(content, key)` | After the command succeeds | Replaces the read-only result |
+| `ctx.ui().stream(content)` | Immediately | Always creates a fresh read-only log and takes no key |
+
+Pass `None` for a new draft or result. For example, start an issue
+description with a template.
 
 ```rust,ignore
-ctx.ui().open_document(
-    DocumentSpec::new()
-        .title("New issue")
-        .language("markdown")
-        .text("## What happened?\n\n## Steps to reproduce\n"),
-)?;
+let issue = DocumentSpec::new("New issue")
+    .language("markdown")
+    .text("## What happened?\n\n## Steps to reproduce\n");
+ctx.ui().open_draft(issue, None)?;
 ```
 
 The user can undo the initial text or save it with `:write notes.md`. The title
@@ -238,15 +245,13 @@ Use a key to return to the same document. For example, give each pull
 request its own key and attach its destination as JSON.
 
 ```rust,ignore
-ctx.ui().open_document(
-    DocumentSpec::new()
-        .kind("pr-description")
-        .key(format!("{repo}#{number}"))
-        .title(format!("Edit {repo}#{number}"))
-        .language("markdown")
-        .text(description)
-        .data(&(repo, number))?,
-)?;
+let key = format!("{repo}#{number}");
+let draft = DocumentSpec::new(format!("Edit {key}"))
+    .kind("pr-description")
+    .language("markdown")
+    .text(description)
+    .data(&(repo, number))?;
+ctx.ui().open_draft(draft, Some(&key))?;
 ```
 
 Reopening a draft keeps its edits, undo history and original data. Only
@@ -254,15 +259,13 @@ your plugin's commands can read that data with `ctx.document().data()?`.
 The data can be up to 16 KiB. Saving the draft as a file removes its
 plugin data and identity. Closing the document releases the key.
 
-Use `.read_only()` for output the user can search and copy. Opening it
+Use `open_output` for results the user can search and copy. Opening one
 again replaces the contents. A key belongs to one plugin, workspace and
 document kind. Use a separate key for a draft and its read-only preview.
 
 ```rust,ignore
-ctx.ui().open_document(
-    DocumentSpec::new().key("response").title("Response")
-        .language("json").text(body).read_only(),
-)?;
+let result = DocumentSpec::new("Response").language("json").text(body);
+ctx.ui().open_output(result, Some("response"))?;
 ```
 
 ## Inspect syntax
@@ -572,11 +575,11 @@ Open a log when a command produces output over time. Mitos shows it in
 a read-only split and keeps the original document focused.
 
 ```rust,ignore
-let log = ctx.ui().stream(DocumentSpec::new().title("Build log"))?;
+let log = ctx.ui().stream("Build log")?;
 log.append("Starting build…\n")?;
 ```
 
-Each run opens a fresh log, so leave the key unset. You can append up to
+Each run opens a fresh log. You can append up to
 2,048 chunks, with a total of 512 KiB including the initial text. Closing
 the log stops updates to it. If the command fails, the log stays available.
 

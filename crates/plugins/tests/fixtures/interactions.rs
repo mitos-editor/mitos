@@ -10,6 +10,22 @@ fn setup(editor: &mut Plugin) {
         ctx.ui().input("Project", review)
     });
 
+    editor.command("draft", "Edit an issue", |ctx, _| {
+        let draft = mitos_plugin::DocumentSpec::new("Issue")
+            .kind("issue")
+            .data(&42)?;
+        ctx.ui().open_draft(draft, Some("42"))
+    });
+    editor.command("output", "Show the response", |ctx, _| {
+        let output = mitos_plugin::DocumentSpec::new("Response")
+            .text("{}")
+            .language("json");
+        ctx.ui().open_output(output, Some("result"))
+    });
+    editor.command("log", "Stream the build", |ctx, _| {
+        ctx.ui().stream("Build")?.append("done")
+    });
+
     let owners = editor.completer("owners", |_, input| Ok(vec![format!("{input}-team")]));
     editor
         .command("owner", "Choose an owner", |ctx, args| {
