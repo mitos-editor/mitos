@@ -33,6 +33,25 @@ See [`registry.command`](#registrycommand).
 <details class="plugin-api-entry">
 <summary>
 
+### `registry.register-document-command` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Only offer the command on documents this plugin opened with the given kind.
+
+```wit
+register-document-command: func(spec: command, kind: string);
+```
+
+See [`registry.command`](#registrycommand).
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `registry.register-provider` {.plugin-api-symbol}
 
 </summary>
@@ -657,6 +676,23 @@ Read the JSON attached by this plugin to the active document.
 
 ```wit
 document-data: func() -> result<string, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `editor.mark-submitted` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Mark this plugin's editable draft clean if the command succeeds and the draft is unchanged.
+
+```wit
+mark-submitted: func() -> result<_, string>;
 ```
 
 </div>

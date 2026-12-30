@@ -175,6 +175,13 @@ impl Editor {
     pub fn plugin_command_available(&self, command: &plugins::Command) -> bool {
         let (view, doc) = current_ref!(self);
         let rules = &command.rules;
+        if let Some((owner, kind)) = &rules.document_kind
+            && !doc
+                .plugin_document()
+                .is_some_and(|doc| &doc.package == owner && doc.kind.as_ref() == Some(kind))
+        {
+            return false;
+        }
         rules
             .language
             .as_deref()
@@ -408,6 +415,19 @@ impl Editor {
             }
             None => false,
             Some(_) if !interactive => false,
+            Some(DocumentEffect::MarkSubmitted) => {
+                let (_, doc) = current!(self);
+                anyhow::ensure!(
+                    doc.plugin_document().is_some_and(|draft| {
+                        !draft.read_only
+                            && plugins::belongs_to_package(&target.name, &draft.package)
+                    }),
+                    "a plugin can only submit its own editable document"
+                );
+                doc.commit_changes();
+                doc.reset_modified();
+                false
+            }
             Some(DocumentEffect::ReplaceSelections(replacements)) => {
                 let (view, doc) = current!(self);
                 editing::replace_selection_contents(doc, view.id, &replacements, 1)?

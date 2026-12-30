@@ -307,6 +307,42 @@ ctx.ui().open_document(
 )?;
 ```
 
+### Add a command to a document
+
+Use `.for_document("pr-description")` to offer a command only in your
+plugin's PR drafts. Two open drafts can use the same command. Each one
+keeps its own repository and PR number.
+
+```rust,ignore
+editor.command("submit", "Update PR description", |ctx, _| {
+    let (repo, number): (String, u64) = ctx.document().data()?;
+    let body = ctx.document().contents()?;
+    let result = ctx.process().run_with(
+        &["gh", "pr", "edit", &number.to_string(), "--repo", &repo, "--body-file", "-"],
+        ProcessOptions {
+            directory: WorkingDirectory::Workspace,
+            stdin: Some(body),
+            ..Default::default()
+        },
+    )?;
+    if !result.success() {
+        return Err(result.stderr);
+    }
+    ctx.document().mark_submitted()
+})
+.for_document("pr-description")
+.code_action("Update PR description")
+.confirm("Publish this description?");
+```
+
+The command sends the draft through standard input in the trusted
+workspace. Call `mark_submitted()` only after the update succeeds. The
+draft stays open and can be closed without a save prompt. If the command
+fails or the text changes while it runs, your edits stay unsaved.
+
+You can also suggest a normal mode key with `.default_key("R")`.
+Existing bindings take priority.
+
 ## Inspect syntax
 
 `ctx.syntax()` returns `Some(syntax)` when the snapshot has a syntax tree.

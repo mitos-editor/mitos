@@ -433,6 +433,13 @@ impl Execution {
         bounded_text(range.slice(text))
     }
 
+    pub fn mark_submitted(&mut self) -> Result<()> {
+        ensure!(self.is_command(), "only commands can submit a draft");
+        self.check_document_effect()?;
+        self.output.document = Some(DocumentEffect::MarkSubmitted);
+        Ok(())
+    }
+
     pub fn document_data(&self) -> Result<String> {
         ensure!(self.is_command(), "only commands can read document data");
         self.command_document()?

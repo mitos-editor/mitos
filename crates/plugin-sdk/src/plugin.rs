@@ -76,6 +76,7 @@ impl Plugin {
     ) -> &mut Command {
         self.commands.push((
             Command {
+                document_kind: None,
                 spec: registry::Command {
                     name: name.into(),
                     description: description.into(),
@@ -269,7 +270,11 @@ impl Plugin {
             registry::register_provider(slot as u32, &provider.language, provider.kind);
         }
         for (command, _) in &self.commands {
-            registry::register_command(&command.spec);
+            if let Some(kind) = &command.document_kind {
+                registry::register_document_command(&command.spec, kind);
+            } else {
+                registry::register_command(&command.spec);
+            }
         }
 
         self.assign_hook_names();
