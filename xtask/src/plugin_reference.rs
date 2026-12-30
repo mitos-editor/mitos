@@ -2,7 +2,9 @@
 
 use std::{collections::HashMap, fmt::Write as _};
 use wit_component::WitPrinter;
-use wit_parser::{Docs, Function, Resolve, TypeDefKind, TypeOwner, WorldKey};
+use wit_parser::{
+    Docs, Function, Resolve, Type, TypeDef, TypeDefKind, TypeId, TypeIdVisitor, TypeOwner, WorldKey,
+};
 
 use crate::{path, DynError};
 
@@ -39,17 +41,15 @@ pub fn generate() -> Result<String, DynError> {
                 start_entry(&mut page, name, &function.name)?;
                 write_docs(&mut page, &function.docs)?;
                 writeln!(page, "```wit\n{}\n```\n", signature(&resolve, function)?)?;
-                writeln!(page, "</div>\n</details>\n")?;
+                let mut links = TypeLinks::default();
+                links.visit_func(&resolve, function);
+                links.finish_entry(&mut page)?;
             }
         }
 
         for (type_name, &type_id) in &interface.types {
             let item = &resolve.types[type_id];
-            // Document imported types at their defining interface.
-            if item.owner != TypeOwner::Interface(id)
-                || matches!(&item.kind, TypeDefKind::Type(wit_parser::Type::Id(other))
-                    if resolve.types[*other].owner != TypeOwner::None && resolve.types[*other].owner != item.owner)
-            {
+            if item.owner != TypeOwner::Interface(id) || imported_type(&resolve, item) {
                 continue;
             }
 
@@ -90,7 +90,9 @@ pub fn generate() -> Result<String, DynError> {
                 )?,
                 _ => (),
             }
-            writeln!(page, "</div>\n</details>\n")?;
+            let mut links = TypeLinks::default();
+            links.visit_type_def(&resolve, item);
+            links.finish_entry(&mut page)?;
         }
     }
 
@@ -104,6 +106,42 @@ fn start_entry(page: &mut String, interface: &str, name: &str) -> std::fmt::Resu
         page,
         "<details class=\"plugin-api-entry\">\n<summary>\n\n### `{interface}.{name}` {{.plugin-api-symbol}}\n\n</summary>\n<div class=\"plugin-api-description\">\n"
     )
+}
+
+fn imported_type(resolve: &Resolve, item: &TypeDef) -> bool {
+    matches!(&item.kind, TypeDefKind::Type(Type::Id(other))
+        if resolve.types[*other].owner != TypeOwner::None && resolve.types[*other].owner != item.owner)
+}
+
+#[derive(Default)]
+struct TypeLinks(Vec<String>);
+
+impl TypeIdVisitor for TypeLinks {
+    fn visit_type_id(&mut self, resolve: &Resolve, id: TypeId) {
+        let item = &resolve.types[id];
+        // Follow containers and imports, but stop at the first documented type.
+        if let (Some(name), TypeOwner::Interface(owner)) = (&item.name, item.owner)
+            && let Some(interface) = &resolve.interfaces[owner].name
+            && !imported_type(resolve, item)
+        {
+            // mdBook strips the dot from the heading ID.
+            let link = format!("[`{interface}.{name}`](#{interface}{name})");
+            if !self.0.contains(&link) {
+                self.0.push(link);
+            }
+        } else {
+            self.visit_type_def(resolve, item);
+        }
+    }
+}
+
+impl TypeLinks {
+    fn finish_entry(&self, page: &mut String) -> std::fmt::Result {
+        if !self.0.is_empty() {
+            writeln!(page, "See {}.\n", self.0.join(", "))?;
+        }
+        writeln!(page, "</div>\n</details>\n")
+    }
 }
 
 fn world_items<'a>(
@@ -172,4 +210,32 @@ fn write_members<'a>(
         writeln!(page)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn signatures_link_to_the_defining_interface() -> Result<(), DynError> {
+        let page = generate()?;
+        let entry = |name| {
+            let (_, rest) = page.split_once(name).unwrap();
+            rest.split_once("</details>").unwrap().0
+        };
+
+        let nodes = entry("### `syntax.nodes`");
+        assert!(nodes.contains("[`editor.range`](#editorrange)"));
+        assert!(nodes.contains("[`syntax.syntax-node`](#syntaxsyntax-node)"));
+
+        let command = entry("### `registry.command`");
+        assert_eq!(
+            command
+                .matches("[`registry.argument`](#registryargument)")
+                .count(),
+            1
+        );
+        assert!(!command.contains("#registrycompletion"));
+        Ok(())
+    }
 }

@@ -25,6 +25,8 @@ Register commands and hooks during `setup`.
 register-command: func(spec: command);
 ```
 
+See [`registry.command`](#registrycommand).
+
 </div>
 </details>
 
@@ -40,6 +42,8 @@ register-command: func(spec: command);
 register-provider: func(slot: u32, language: string, kind: provider-kind);
 ```
 
+See [`registry.provider-kind`](#registryprovider-kind).
+
 </div>
 </details>
 
@@ -54,6 +58,8 @@ register-provider: func(slot: u32, language: string, kind: provider-kind);
 ```wit
 register-hook: func(spec: hook);
 ```
+
+See [`registry.hook`](#registryhook).
 
 </div>
 </details>
@@ -97,6 +103,8 @@ record argument {
   completion: completion,
 }
 ```
+
+See [`registry.completion`](#registrycompletion).
 
 </div>
 </details>
@@ -148,6 +156,8 @@ record command {
   confirm: bool,
 }
 ```
+
+See [`registry.argument`](#registryargument), [`registry.flag`](#registryflag).
 
 </div>
 </details>
@@ -233,6 +243,8 @@ record hook {
 | `language` | Only deliver document events for this language. Omit for all languages. |
 | `files` | Required only for files-changed. A workspace-relative glob. |
 
+See [`registry.event`](#registryevent).
+
 </div>
 </details>
 
@@ -272,6 +284,8 @@ Read a value owned by this plugin. Missing keys return none.
 storage-get: func(scope: storage-scope, key: string) -> result<option<string>, string>;
 ```
 
+See [`editor.storage-scope`](#editorstorage-scope).
+
 </div>
 </details>
 
@@ -290,6 +304,8 @@ Language providers and argument completers can only read values.
 storage-set: func(scope: storage-scope, key: string, value: option<string>) -> result<_, string>;
 ```
 
+See [`editor.storage-scope`](#editorstorage-scope).
+
 </div>
 </details>
 
@@ -306,6 +322,8 @@ Replace one of this plugin's 16 decoration layers. An empty list clears the laye
 ```wit
 set-decorations: func(layer: u8, items: list<decoration>) -> result<_, string>;
 ```
+
+See [`editor.decoration`](#editordecoration).
 
 </div>
 </details>
@@ -342,6 +360,8 @@ Read the original selection, including empty cursors.
 get-selection: func() -> result<selection, string>;
 ```
 
+See [`editor.selection`](#editorselection).
+
 </div>
 </details>
 
@@ -377,6 +397,8 @@ boundaries. Block cursors cover the next grapheme when one exists.
 set-selection: func(value: selection) -> result<_, string>;
 ```
 
+See [`editor.selection`](#editorselection).
+
 </div>
 </details>
 
@@ -395,6 +417,8 @@ or report diagnostics once. Choose one of these operations.
 ```wit
 edit: func(edits: list<text-edit>) -> result<_, string>;
 ```
+
+See [`editor.text-edit`](#editortext-edit).
 
 </div>
 </details>
@@ -449,6 +473,8 @@ Read the path and modification state along with the language and filename.
 document-metadata: func() -> option<document-info>;
 ```
 
+See [`editor.document-info`](#editordocument-info).
+
 </div>
 </details>
 
@@ -465,6 +491,8 @@ Read part of the document without copying the whole buffer.
 ```wit
 text: func(span: range) -> result<string, string>;
 ```
+
+See [`editor.range`](#editorrange).
 
 </div>
 </details>
@@ -517,6 +545,8 @@ Convert a character offset to its line and column.
 position-at: func(offset: u32) -> result<position, string>;
 ```
 
+See [`editor.position`](#editorposition).
+
 </div>
 </details>
 
@@ -533,6 +563,8 @@ Convert a line and column to a character offset.
 ```wit
 offset-at: func(pos: position) -> result<u32, string>;
 ```
+
+See [`editor.position`](#editorposition).
 
 </div>
 </details>
@@ -679,6 +711,8 @@ the versions the tool ran against.
 set-diagnostics: func(findings: list<diagnostic>) -> result<_, string>;
 ```
 
+See [`editor.diagnostic`](#editordiagnostic).
+
 </div>
 </details>
 
@@ -696,6 +730,8 @@ Groups 0 through 15 belong to this plugin. The same limits as set-diagnostics ap
 ```wit
 set-group-diagnostics: func(group: u8, findings: list<diagnostic>) -> result<_, string>;
 ```
+
+See [`editor.diagnostic`](#editordiagnostic).
 
 </div>
 </details>
@@ -817,6 +853,8 @@ record decoration {
 }
 ```
 
+See [`editor.decoration-kind`](#editordecoration-kind), [`editor.range`](#editorrange).
+
 </div>
 </details>
 
@@ -869,6 +907,8 @@ variant location {
 | `document` | A range in the document as it was when the command or hook started. |
 | `file` | A position in a saved file after running a tool. |
 
+See [`editor.range`](#editorrange), [`editor.file-position`](#editorfile-position).
+
 </div>
 </details>
 
@@ -895,6 +935,8 @@ record diagnostic {
 | `location` | Where Mitos should show the finding. |
 | `severity` | The importance of the finding. |
 | `message` | The message to show. Supply a nonempty string. |
+
+See [`editor.location`](#editorlocation), [`editor.severity`](#editorseverity).
 
 </div>
 </details>
@@ -937,6 +979,8 @@ record selection {
 }
 ```
 
+See [`editor.selection-range`](#editorselection-range).
+
 </div>
 </details>
 
@@ -956,6 +1000,8 @@ record text-edit {
   text: string,
 }
 ```
+
+See [`editor.range`](#editorrange).
 
 </div>
 </details>
@@ -1036,6 +1082,8 @@ Wait on the worker for another chunk or process exit.
 ```wit
 read-job: func() -> result<job-event, string>;
 ```
+
+See [`process.job-event`](#processjob-event).
 
 </div>
 </details>
@@ -1142,6 +1190,8 @@ must be trusted. Mitos captures up to 512 KiB per stream and returns an error on
 run: func(argv: list<string>) -> result<process-output, string>;
 ```
 
+See [`process.process-output`](#processprocess-output).
+
 </div>
 </details>
 
@@ -1159,6 +1209,8 @@ The workspace, time, and capture limits are the same as for `run`.
 ```wit
 run-with-options: func(argv: list<string>, options: process-options) -> result<process-output, string>;
 ```
+
+See [`process.process-options`](#processprocess-options), [`process.process-output`](#processprocess-output).
 
 </div>
 </details>
@@ -1295,6 +1347,8 @@ record process-options {
 }
 ```
 
+See [`process.working-directory`](#processworking-directory), [`process.output-mode`](#processoutput-mode).
+
 </div>
 </details>
 
@@ -1317,6 +1371,8 @@ such as `function` and a regular expression for its name. Returns none if unavai
 tag-at-cursor: func(kind: string, name-pattern: string) -> result<option<syntax-tag>, string>;
 ```
 
+See [`syntax.syntax-tag`](#syntaxsyntax-tag).
+
 </div>
 </details>
 
@@ -1335,6 +1391,8 @@ without a syntax tree. Available during a command.
 syntax-path: func(offset: u32) -> result<list<syntax-node>, string>;
 ```
 
+See [`syntax.syntax-node`](#syntaxsyntax-node).
+
 </div>
 </details>
 
@@ -1351,6 +1409,8 @@ Find named nodes of one kind contained in a character range. Up to 1024 matches.
 ```wit
 nodes: func(kind: string, span: range) -> result<list<syntax-node>, string>;
 ```
+
+See [`editor.range`](#editorrange), [`syntax.syntax-node`](#syntaxsyntax-node).
 
 </div>
 </details>
@@ -1373,6 +1433,8 @@ record syntax-tag {
 }
 ```
 
+See [`editor.range`](#editorrange).
+
 </div>
 </details>
 
@@ -1393,6 +1455,8 @@ record syntax-node {
 }
 ```
 
+See [`editor.range`](#editorrange).
+
 </div>
 </details>
 
@@ -1412,6 +1476,8 @@ Open a picker after a command succeeds.
 request-prompt: func(request: prompt-request) -> result<_, string>;
 ```
 
+See [`ui.prompt-request`](#uiprompt-request).
+
 </div>
 </details>
 
@@ -1430,6 +1496,8 @@ Pass an empty list to clear it. A command in a trusted workspace can do this onc
 set-quicklist: func(files: list<file-target>) -> result<_, string>;
 ```
 
+See [`ui.file-target`](#uifile-target).
+
 </div>
 </details>
 
@@ -1446,6 +1514,8 @@ Open a searchable picker. Call this at most once from a command callback.
 ```wit
 open-picker: func(spec: picker-spec) -> result<_, string>;
 ```
+
+See [`ui.picker-spec`](#uipicker-spec).
 
 </div>
 </details>
@@ -1512,6 +1582,8 @@ record picker-detail {
 }
 ```
 
+See [`ui.picker-tone`](#uipicker-tone).
+
 </div>
 </details>
 
@@ -1561,6 +1633,8 @@ variant picker-action {
 | `open-file` | Open an existing file in the current workspace, respecting the chosen split. |
 | `copy` | Copy a single line to the system clipboard when the user chooses the action. |
 
+See [`ui.file-target`](#uifile-target).
+
 </div>
 </details>
 
@@ -1592,6 +1666,8 @@ record picker-item {
 | `label` | The primary text displayed in the row. |
 | `details` | Up to six secondary labels, displayed in order. Pass an empty list to omit them. |
 
+See [`ui.picker-detail`](#uipicker-detail), [`ui.picker-action`](#uipicker-action), [`ui.file-target`](#uifile-target).
+
 </div>
 </details>
 
@@ -1612,6 +1688,8 @@ record page {
 }
 ```
 
+See [`ui.picker-item`](#uipicker-item).
+
 </div>
 </details>
 
@@ -1631,6 +1709,8 @@ record choice {
   action: picker-action,
 }
 ```
+
+See [`ui.picker-item`](#uipicker-item), [`ui.picker-action`](#uipicker-action).
 
 </div>
 </details>
@@ -1672,6 +1752,8 @@ variant picker-source {
 }
 ```
 
+See [`ui.choice`](#uichoice), [`ui.provider`](#uiprovider).
+
 </div>
 </details>
 
@@ -1694,6 +1776,8 @@ record picker-spec {
 }
 ```
 
+See [`ui.picker-source`](#uipicker-source).
+
 </div>
 </details>
 
@@ -1714,6 +1798,8 @@ Hover and completion providers receive the cursor position. Other providers read
 ```wit
 provide: func(slot: u32, at: option<position>) -> result<contribution, string>;
 ```
+
+See [`editor.position`](#editorposition), [`callbacks.contribution`](#callbackscontribution).
 
 </div>
 </details>
@@ -1752,6 +1838,8 @@ and options. Return an error to discard any pending changes.
 run-command: func(name: string, args: list<string>, options: command-options) -> result<_, string>;
 ```
 
+See [`callbacks.command-options`](#callbackscommand-options).
+
 </div>
 </details>
 
@@ -1770,6 +1858,8 @@ If the same event happens several times, Mitos may deliver only the latest one.
 ```wit
 handle-event: func(name: string, event: event) -> result<_, string>;
 ```
+
+See [`registry.event`](#registryevent).
 
 </div>
 </details>
@@ -1824,6 +1914,8 @@ In a trusted workspace you can run tools from the workspace root.
 search-picker: func(provider: string, args: list<string>, query: string, page-index: u32) -> result<page, string>;
 ```
 
+See [`ui.page`](#uipage).
+
 </div>
 </details>
 
@@ -1841,6 +1933,8 @@ The callback has the same workspace context as `search-picker`.
 ```wit
 accept-picker: func(provider: string, args: list<string>, id: string) -> result<option<picker-action>, string>;
 ```
+
+See [`ui.picker-action`](#uipicker-action).
 
 </div>
 </details>
@@ -1883,6 +1977,8 @@ record document-link {
 }
 ```
 
+See [`editor.range`](#editorrange).
+
 </div>
 </details>
 
@@ -1923,6 +2019,8 @@ record text-object {
 }
 ```
 
+See [`editor.range`](#editorrange).
+
 </div>
 </details>
 
@@ -1946,6 +2044,8 @@ variant contribution {
   objects(tuple<char, list<text-object>>),
 }
 ```
+
+See [`callbacks.completion-item`](#callbackscompletion-item), [`callbacks.document-link`](#callbacksdocument-link), [`callbacks.code-lens`](#callbackscode-lens), [`callbacks.text-object`](#callbackstext-object).
 
 </div>
 </details>
