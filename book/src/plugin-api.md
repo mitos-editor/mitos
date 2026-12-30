@@ -218,6 +218,8 @@ call `ctx.ui().message`. Only the last message appears.
 | --- | --- |
 | `ctx.document().info()` | Language, file name, path when available, and whether the document has unsaved edits |
 | `ctx.document().contents()?` | The whole document, up to 256 KiB |
+| `ctx.document().range()?` | The whole character range, including line endings, even for documents over 256 KiB |
+| `ctx.document().line_range(0)?` | First line’s character range, excluding its line ending |
 | `ctx.document().text(2..8)?` | Just the characters in that range, even in a large file |
 | `ctx.document().line(0)?`, `ctx.document().line_count()?` | First line without its line ending, or the number of lines |
 | `ctx.document().line_at_cursor()?`, `ctx.document().word_at_cursor()?` | Current line or inner word at the primary cursor |
@@ -380,8 +382,8 @@ command called `test` in the same plugin.
 
 ```rust,ignore
 editor.language("go").code_lenses(|ctx| {
-    let end = ctx.document().contents()?.chars().count() as u32;
-    Ok(ctx.syntax().nodes("function_declaration", 0..end)?
+    let range = ctx.document().range()?;
+    Ok(ctx.syntax().nodes("function_declaration", range)?
         .into_iter()
         .map(|node| CodeLens::new(node.range.start, "Run tests", "test"))
         .collect())
@@ -395,9 +397,8 @@ select. The range must be nonempty.
 ```rust,ignore
 editor.language("markdown").symbols(|ctx| {
     let line = ctx.document().line(0)?;
-    let end = line.chars().count() as u32;
     Ok(if line.starts_with("# ") {
-        vec![SyntaxTag::new("section", line, 0..end)]
+        vec![SyntaxTag::new("section", line, ctx.document().line_range(0)?)]
     } else {
         vec![]
     })

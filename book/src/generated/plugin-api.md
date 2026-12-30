@@ -503,6 +503,44 @@ See [`editor.range`](#editorrange).
 <details class="plugin-api-entry">
 <summary>
 
+### `editor.document-range` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+The entire character range including line endings, without copying text.
+
+```wit
+document-range: func() -> result<range, string>;
+```
+
+See [`editor.range`](#editorrange).
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `editor.line-range` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+The character range of a zero-based line, excluding its line ending.
+
+```wit
+line-range: func(index: u32) -> result<range, string>;
+```
+
+See [`editor.range`](#editorrange).
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `editor.line-count` {.plugin-api-symbol}
 
 </summary>

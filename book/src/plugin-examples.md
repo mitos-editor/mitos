@@ -48,7 +48,7 @@ use mitos_plugin::{Plugin, TextEdit};
 
 fn setup(editor: &mut Plugin) {
     editor.command("notes", "Add a heading and footer", |ctx, _| {
-        let end = ctx.document().contents()?.chars().count() as u32;
+        let end = ctx.document().range()?.end;
         ctx.document().edit(&[
             TextEdit::new(0..0, "# Notes\n\n"),
             TextEdit::new(end..end, "\n---\n"),
@@ -59,9 +59,9 @@ fn setup(editor: &mut Plugin) {
 mitos_plugin::export!(setup);
 ```
 
-Count characters with `chars().count()`. Rust's `str::len()` counts bytes.
-Both positions refer to the original text, so the second insertion doesn't
-need to account for the length of the heading.
+`range()?.end` gives the character offset just past the last character
+without copying the document. Both edits refer to the original text, so
+the footer position stays the same when you add the heading.
 
 ## Check a file on open and save
 

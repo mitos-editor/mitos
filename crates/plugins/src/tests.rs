@@ -817,7 +817,15 @@ fn snapshot_reads_are_bounded_and_use_character_offsets() -> anyhow::Result<()> 
     let mut snapshot = context("aé\r\n猫猫\n");
     snapshot.document.as_mut().unwrap().selection = Some(Selection::point(4));
     let execution = Execution::new(snapshot, Callback::Command);
+    let full = execution.document_range()?;
+    assert_eq!((full.start, full.end), (0, 7));
     assert_eq!(execution.line_count()?, 3);
+    for (line, expected) in [(0, (0, 2)), (1, (4, 6)), (2, (7, 7))] {
+        let span = execution.line_range(line)?;
+        assert_eq!((span.start, span.end), expected);
+        assert_eq!(execution.text(span)?, execution.line(line)?);
+    }
+    assert!(execution.line_range(3).is_err());
     assert_eq!(execution.line(0)?, "aé");
     assert_eq!(execution.line(2)?, "");
     assert_eq!(execution.text(Range { start: 1, end: 5 })?, "é\r\n猫");
@@ -835,6 +843,9 @@ fn snapshot_reads_are_bounded_and_use_character_offsets() -> anyhow::Result<()> 
         Callback::Command,
     );
     assert!(large.line(0).is_err());
+    let end = (super::MAX_TEXT_BYTES + 1) as u32;
+    assert_eq!(large.document_range()?.end, end);
+    assert_eq!(large.line_range(0)?.end, end);
     assert_eq!(large.text(Range { start: 0, end: 3 })?, "aaa");
     Ok(())
 }

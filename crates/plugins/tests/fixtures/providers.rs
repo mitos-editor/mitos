@@ -27,9 +27,12 @@ fn setup(editor: &mut Plugin) {
 
     markdown.symbols(|ctx| {
         let line = ctx.document().line(0)?;
-        let end = line.chars().count() as u32;
         Ok(if line.starts_with("# ") {
-            vec![SyntaxTag::new("section", "Plugin entry", 0..end)]
+            vec![SyntaxTag::new(
+                "section",
+                "Plugin entry",
+                ctx.document().line_range(0)?,
+            )]
         } else {
             vec![]
         })

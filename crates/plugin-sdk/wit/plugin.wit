@@ -205,6 +205,10 @@ interface editor {
     document-metadata: func() -> option<document-info>;
     /// Read part of the document without copying the whole buffer.
     text: func(span: range) -> result<string, string>;
+    /// The entire character range including line endings, without copying text.
+    document-range: func() -> result<range, string>;
+    /// The character range of a zero-based line, excluding its line ending.
+    line-range: func(index: u32) -> result<range, string>;
     /// Number of lines, including a final empty line after a newline.
     line-count: func() -> result<u32, string>;
     /// Read one line without its line ending.

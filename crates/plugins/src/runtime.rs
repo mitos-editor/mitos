@@ -181,6 +181,14 @@ impl editor_bindings::Host for PluginState {
         self.executing()?.line(index).map_err(host_error)
     }
 
+    fn document_range(&mut self) -> Result<TextRange, String> {
+        self.executing()?.document_range().map_err(host_error)
+    }
+
+    fn line_range(&mut self, index: u32) -> Result<TextRange, String> {
+        self.executing()?.line_range(index).map_err(host_error)
+    }
+
     fn line_count(&mut self) -> Result<u32, String> {
         self.executing()?.line_count().map_err(host_error)
     }
