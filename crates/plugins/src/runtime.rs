@@ -2,7 +2,7 @@
 
 use anyhow::{Context as _, Result};
 use wasmtime::{
-    component::{Component, HasSelf, Linker},
+    component::{Component, HasSelf, Instance, Linker},
     Config, Engine, Store, StoreLimits, StoreLimitsBuilder,
 };
 
@@ -14,17 +14,20 @@ use crate::{
 
 wasmtime::component::bindgen!({
     path: "../plugin-sdk/wit",
-    world: "plugin",
+    world: "motion-plugin",
     imports: {
         "mitos:plugin/registry.register-command": trappable,
         "mitos:plugin/registry.register-provider": trappable,
         "mitos:plugin/registry.register-hook": trappable,
+        "mitos:plugin/registry.register-motion": trappable,
     },
 });
 
+pub(super) use callbacks::Contribution;
+pub use callbacks::{CodeAction, CodeLens, CommandOptions, CompletionItem};
 pub use editor_bindings::{Range as TextRange, Severity};
-pub(super) use exports::mitos::plugin::callbacks::Contribution;
-pub use exports::mitos::plugin::callbacks::{CodeAction, CodeLens, CommandOptions, CompletionItem};
+use exports::mitos::plugin::{callbacks, motions};
+pub use motions::{Edge, Key, LineMotion, Outcome, Viewport};
 pub use syntax::{SyntaxNode, SyntaxTag};
 
 pub(super) use mitos::plugin::editor as editor_bindings;
@@ -47,7 +50,8 @@ pub(crate) fn engine() -> Result<Engine> {
 /// A reusable Wasmtime instance whose editor context is set for each call.
 pub(crate) struct Runtime {
     store: Store<PluginState>,
-    plugin: Plugin,
+    callbacks: callbacks::Guest,
+    motions: Option<motions::Guest>,
 }
 
 struct PluginState {
@@ -99,6 +103,12 @@ impl catalog_bindings::Host for PluginState {
     fn register_command(&mut self, spec: catalog_bindings::Command) -> wasmtime::Result<()> {
         self.registering()?
             .register(spec)
+            .map_err(|error| wasmtime::format_err!("{error:#}"))
+    }
+
+    fn register_motion(&mut self, spec: catalog_bindings::Motion) -> wasmtime::Result<()> {
+        self.registering()?
+            .register_motion(spec)
             .map_err(|error| wasmtime::format_err!("{error:#}"))
     }
 
@@ -427,9 +437,7 @@ impl Runtime {
         store.limiter(|state| &mut state.limits);
         store.set_fuel(FUEL)?;
 
-        let mut linker = Linker::new(engine);
-        Plugin::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| state)?;
-        let plugin = Plugin::instantiate(&mut store, component, &linker)
+        let (instance, callbacks) = Self::instantiate(&mut store, component)
             .map_err(anyhow::Error::from)
             .with_context(|| {
                 format!(
@@ -437,25 +445,67 @@ impl Runtime {
                      Check the plugin's bindings and rebuild with the matching SDK or WIT file."
                 )
             })?;
-        let mut runtime = Self { store, plugin };
-        let registrations = runtime.setup()?;
-        Ok((runtime, registrations))
-    }
-
-    fn setup(&mut self) -> Result<Registrations> {
-        self.store.set_fuel(FUEL)?;
-        self.store.data_mut().phase = Phase::Registering(Registrations::default());
-        let result = self
-            .plugin
-            .mitos_plugin_callbacks()
-            .call_setup(&mut self.store);
-        let Phase::Registering(pending) = std::mem::take(&mut self.store.data_mut().phase) else {
+        store.set_fuel(FUEL)?;
+        store.data_mut().phase = Phase::Registering(Registrations::default());
+        let result = callbacks.call_setup(&mut store);
+        let Phase::Registering(pending) = std::mem::take(&mut store.data_mut().phase) else {
             unreachable!("registration is active during setup");
         };
         result
             .map_err(anyhow::Error::from)
-            .context("setting up plugin commands and hooks")?;
-        pending.finish()
+            .context("setting up plugin")?;
+        let registrations = pending.finish()?;
+
+        // Components without interactive motions only need the base callbacks.
+        let motions = if registrations
+            .commands
+            .values()
+            .any(|command| command.motion.is_some())
+        {
+            Some(
+                motions::GuestIndices::new(&instance.instance_pre(&store))
+                    .and_then(|indices| indices.load(&mut store, &instance))
+                    .map_err(anyhow::Error::from)
+                    .context("missing or invalid motions export")?,
+            )
+        } else {
+            None
+        };
+        Ok((
+            Self {
+                store,
+                callbacks,
+                motions,
+            },
+            registrations,
+        ))
+    }
+
+    fn instantiate(
+        store: &mut Store<PluginState>,
+        component: &Component,
+    ) -> wasmtime::Result<(Instance, callbacks::Guest)> {
+        let mut linker = Linker::new(store.engine());
+        MotionPlugin::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| state)?;
+        let pre = linker.instantiate_pre(component)?;
+        let instance = pre.instantiate(&mut *store)?;
+        let callbacks = callbacks::GuestIndices::new(&pre)?.load(store, &instance)?;
+        Ok((instance, callbacks))
+    }
+
+    pub(crate) fn step(
+        &mut self,
+        name: &str,
+        view: &Viewport,
+        query: &str,
+        key: Key,
+    ) -> wasmtime::Result<Result<Outcome, String>> {
+        self.store.set_fuel(FUEL)?;
+        let motions = self
+            .motions
+            .as_ref()
+            .ok_or_else(|| wasmtime::format_err!("plugin has no motions"))?;
+        motions.call_step(&mut self.store, name, view, query, key)
     }
 
     /// Return staged editor effects only when the command or hook succeeds.
@@ -470,8 +520,7 @@ impl Runtime {
         let (result, execution) = self.invoke(
             context,
             event.map_or(Callback::Command, Callback::Hook),
-            |plugin, store| {
-                let callbacks = plugin.mitos_plugin_callbacks();
+            |callbacks, store| {
                 if let Some(event) = event {
                     callbacks.call_handle_event(store, name, event)
                 } else {
@@ -495,10 +544,8 @@ impl Runtime {
             Ok(pos) => pos,
             Err(error) => return Ok(Err(host_error(error))),
         };
-        let (result, execution) = self.invoke(context, Callback::Query, |plugin, store| {
-            plugin
-                .mitos_plugin_callbacks()
-                .call_provide(store, provider.slot, at)
+        let (result, execution) = self.invoke(context, Callback::Query, |callbacks, store| {
+            callbacks.call_provide(store, provider.slot, at)
         })?;
         Ok(result.and_then(|data| {
             execution
@@ -513,10 +560,8 @@ impl Runtime {
         value: &str,
         context: ExecutionContext,
     ) -> wasmtime::Result<Result<CommandOutput, String>> {
-        let (result, execution) = self.invoke(context, Callback::Command, |plugin, store| {
-            plugin
-                .mitos_plugin_callbacks()
-                .call_respond(store, handler, value)
+        let (result, execution) = self.invoke(context, Callback::Command, |callbacks, store| {
+            callbacks.call_respond(store, handler, value)
         })?;
         Ok(result.map(|()| execution.finish()))
     }
@@ -527,10 +572,8 @@ impl Runtime {
         input: &str,
         context: ExecutionContext,
     ) -> wasmtime::Result<Result<Vec<String>, String>> {
-        self.invoke(context, Callback::Query, |plugin, store| {
-            plugin
-                .mitos_plugin_callbacks()
-                .call_complete(store, provider, input)
+        self.invoke(context, Callback::Query, |callbacks, store| {
+            callbacks.call_complete(store, provider, input)
         })
         .map(|(values, _)| values)
     }
@@ -542,10 +585,8 @@ impl Runtime {
         id: &str,
         context: ExecutionContext,
     ) -> wasmtime::Result<Result<String, String>> {
-        let (result, execution) = self.invoke(context, Callback::Preview, |plugin, store| {
-            plugin
-                .mitos_plugin_callbacks()
-                .call_respond(store, handler, id)
+        let (result, execution) = self.invoke(context, Callback::Preview, |callbacks, store| {
+            callbacks.call_respond(store, handler, id)
         })?;
         Ok(result.and_then(|()| {
             execution
@@ -561,10 +602,8 @@ impl Runtime {
         page: u32,
         context: ExecutionContext,
     ) -> wasmtime::Result<Result<ui::Page, String>> {
-        self.invoke(context, Callback::Picker, |plugin, store| {
-            plugin
-                .mitos_plugin_callbacks()
-                .call_search_picker(store, &spec.name, &spec.args, query, page)
+        self.invoke(context, Callback::Picker, |callbacks, store| {
+            callbacks.call_search_picker(store, &spec.name, &spec.args, query, page)
         })
         .map(|(result, _)| result)
     }
@@ -575,10 +614,8 @@ impl Runtime {
         id: &str,
         context: ExecutionContext,
     ) -> wasmtime::Result<Result<Option<ui::PickerAction>, String>> {
-        self.invoke(context, Callback::Picker, |plugin, store| {
-            plugin
-                .mitos_plugin_callbacks()
-                .call_accept_picker(store, &spec.name, &spec.args, id)
+        self.invoke(context, Callback::Picker, |callbacks, store| {
+            callbacks.call_accept_picker(store, &spec.name, &spec.args, id)
         })
         .map(|(result, _)| result)
     }
@@ -588,11 +625,11 @@ impl Runtime {
         &mut self,
         context: ExecutionContext,
         callback: Callback,
-        run: impl FnOnce(&Plugin, &mut Store<PluginState>) -> wasmtime::Result<T>,
+        run: impl FnOnce(&callbacks::Guest, &mut Store<PluginState>) -> wasmtime::Result<T>,
     ) -> wasmtime::Result<(T, Execution)> {
         self.store.set_fuel(FUEL)?;
         self.store.data_mut().phase = Phase::Executing(Execution::new(context, callback));
-        let result = run(&self.plugin, &mut self.store);
+        let result = run(&self.callbacks, &mut self.store);
         let Phase::Executing(execution) = std::mem::take(&mut self.store.data_mut().phase) else {
             unreachable!("editor context is active while a handler runs");
         };

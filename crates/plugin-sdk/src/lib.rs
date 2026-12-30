@@ -26,6 +26,7 @@
 //! | Register language features | [`Plugin::language`] | [`ProviderContext`] |
 //! | React to an edit or save | [`Plugin::on`] | [`DocumentContext`] and the triggering [`Event`] |
 //! | Start a watcher in a trusted workspace | [`Plugin::on_workspace_open`] | [`WorkspaceOpenContext`] |
+//! | Jump to a visible target | [`Plugin::motion`] | The [`motion::Viewport`], search text and next [`motion::Key`] |
 //! | React to files changing on disk | [`Plugin::on_files_changed`] | [`WorkspaceContext`] |
 //! | Suggest command arguments | [`Plugin::completer`] | [`CompletionContext`] and the partial argument |
 //! | Search a list and handle a choice | [`Plugin::picker`] | [`PickerContext`] and the query or selected row ID |
@@ -69,6 +70,7 @@ mod diagnostics;
 mod document;
 mod event;
 mod language;
+pub mod motion;
 mod picker;
 mod plugin;
 mod process;
