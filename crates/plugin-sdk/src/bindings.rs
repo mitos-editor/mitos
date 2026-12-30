@@ -41,6 +41,10 @@ impl<T: Setup> callbacks::Guest for Component<T> {
         REGISTRY.with_borrow_mut(|editor| editor.provide(slot, at))
     }
 
+    fn tick(handler: u32) -> Result {
+        REGISTRY.with_borrow_mut(|editor| editor.tick(handler))
+    }
+
     fn respond(handler: u32, value: String) -> Result {
         REGISTRY.with_borrow_mut(|editor| editor.respond(handler, &value))
     }

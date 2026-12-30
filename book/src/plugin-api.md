@@ -322,6 +322,7 @@ editor.every("refresh", std::time::Duration::from_secs(60), |ctx| {
 });
 ```
 
+The callback receives a `WorkspaceContext` on each tick.
 Timers run in the current workspace and restart on workspace changes
 or plugin reload. They have no active document and cannot run programs.
 Mitos combines pending ticks when a plugin is busy. A plugin can register

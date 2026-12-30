@@ -9,7 +9,7 @@ use wasmtime::{
 use crate::{
     context::{Callback, Execution},
     registrations::Registrations,
-    CommandOutput, ExecutionContext, PluginEvent, API_VERSION,
+    CommandOutput, ExecutionContext, InvocationKind, API_VERSION,
 };
 
 wasmtime::component::bindgen!({
@@ -470,27 +470,31 @@ impl Runtime {
         pending.finish()
     }
 
-    /// Return staged editor effects only when the command or hook succeeds.
-    pub(crate) fn execute(
+    /// Return staged editor effects only when the callback succeeds.
+    pub(super) fn execute(
         &mut self,
         name: &str,
-        args: &[String],
-        options: &CommandOptions,
-        event: Option<PluginEvent>,
+        kind: &InvocationKind,
         context: ExecutionContext,
     ) -> wasmtime::Result<Result<CommandOutput, String>> {
-        let (result, execution) = self.invoke(
-            context,
-            event.map_or(Callback::Command, Callback::Hook),
-            |plugin, store| {
-                let callbacks = plugin.mitos_plugin_callbacks();
-                if let Some(event) = event {
-                    callbacks.call_handle_event(store, name, event)
-                } else {
+        let callback = match kind {
+            InvocationKind::Command(..) | InvocationKind::Response(..) => Callback::Command,
+            InvocationKind::Hook(event) => Callback::Hook(*event),
+            InvocationKind::Timer(_) => Callback::Timer,
+        };
+        let (result, execution) = self.invoke(context, callback, |plugin, store| {
+            let callbacks = plugin.mitos_plugin_callbacks();
+            match kind {
+                InvocationKind::Command(args, options) => {
                     callbacks.call_run_command(store, name, args, options)
                 }
-            },
-        )?;
+                InvocationKind::Hook(event) => callbacks.call_handle_event(store, name, *event),
+                InvocationKind::Response(handler, value) => {
+                    callbacks.call_respond(store, *handler, value)
+                }
+                InvocationKind::Timer(handler) => callbacks.call_tick(store, *handler),
+            }
+        })?;
         Ok(result.map(|()| execution.finish()))
     }
 
@@ -517,21 +521,6 @@ impl Runtime {
                 .validate_provider(provider.kind, data)
                 .map_err(host_error)
         }))
-    }
-
-    pub fn respond(
-        &mut self,
-        handler: u32,
-        value: &str,
-        context: ExecutionContext,
-        callback: Callback,
-    ) -> wasmtime::Result<Result<CommandOutput, String>> {
-        let (result, execution) = self.invoke(context, callback, |plugin, store| {
-            plugin
-                .mitos_plugin_callbacks()
-                .call_respond(store, handler, value)
-        })?;
-        Ok(result.map(|()| execution.finish()))
     }
 
     pub fn complete(

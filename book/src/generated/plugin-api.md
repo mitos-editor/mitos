@@ -2038,6 +2038,23 @@ See [`registry.event`](#registryevent).
 <details class="plugin-api-entry">
 <summary>
 
+### `callbacks.tick` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Run a registered timer in the current workspace. Busy timers skip missed ticks.
+
+```wit
+tick: func(handler: u32) -> result<_, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `callbacks.respond` {.plugin-api-symbol}
 
 </summary>

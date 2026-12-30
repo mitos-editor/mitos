@@ -9,6 +9,7 @@ use crate::{
 use crate::{Args, Command, Completer, CompletionContext, Event, Events, Hook};
 
 type CommandHandler = Box<dyn FnMut(&CommandContext, &Args<'_>) -> Result>;
+type TimerHandler = Box<dyn FnMut(&WorkspaceContext) -> Result>;
 type HookHandler = Box<dyn FnMut(registry::Event) -> Result>;
 
 /// Register commands, hooks, and picker callbacks in your plugin's setup function.
@@ -20,7 +21,7 @@ pub struct Plugin {
     responses: Vec<crate::ui::Respond>,
     commands: Vec<(Command, CommandHandler)>,
     hooks: Vec<(Hook, HookHandler)>,
-    timers: Vec<(String, u32, crate::Response)>,
+    timers: Vec<(String, u32, TimerHandler)>,
     completers: BTreeMap<String, crate::command::Suggest>,
     pickers: BTreeMap<String, PickerCallbacks>,
 }
@@ -128,11 +129,18 @@ impl Plugin {
         &mut self,
         name: &str,
         interval: std::time::Duration,
-        mut tick: impl FnMut(&WorkspaceContext) -> Result + 'static,
+        tick: impl FnMut(&WorkspaceContext) -> Result + 'static,
     ) {
-        let handler = self.response(move |_, _| tick(&WorkspaceContext));
         let millis = interval.as_millis().try_into().unwrap_or(u32::MAX);
-        self.timers.push((name.into(), millis, handler));
+        self.timers.push((name.into(), millis, Box::new(tick)));
+    }
+
+    pub(crate) fn tick(&mut self, handler: u32) -> Result {
+        let (_, _, tick) = self
+            .timers
+            .get_mut(handler as usize)
+            .ok_or("unknown timer callback")?;
+        tick(&WorkspaceContext)
     }
 
     /// Register a named callback for workspace activation and execution trust changes.
@@ -286,8 +294,8 @@ impl Plugin {
             registry::register_command(&command.spec);
         }
 
-        for (name, interval, handler) in &self.timers {
-            registry::register_timer(name, *interval, handler.0);
+        for (slot, (name, interval, _)) in self.timers.iter().enumerate() {
+            registry::register_timer(name, *interval, slot as u32);
         }
 
         self.assign_hook_names();

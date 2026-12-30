@@ -220,19 +220,18 @@ pub enum DiagnosticUpdate {
     },
 }
 
-enum Response {
-    Command(u32, String),
+enum InvocationKind {
+    Command(Vec<String>, CommandOptions),
+    Hook(PluginEvent),
+    Response(u32, String),
     Timer(u32),
 }
 
 /// A callback bound to a package instance with its worker slots reserved.
 pub struct Invocation {
-    response: Option<Response>,
     package: Arc<Package>,
     name: String,
-    args: Vec<String>,
-    options: CommandOptions,
-    event: Option<PluginEvent>,
+    kind: InvocationKind,
     permits: Permits,
 }
 
@@ -431,16 +430,15 @@ impl Plugins {
                 "invalid flags for '{name}'"
             );
         }
-        self.prepare_invocation(name, args, options, None)
+        check_strings(&args, MAX_ARGUMENTS, "command arguments")?;
+        self.prepare_invocation(name, InvocationKind::Command(args, options))
     }
 
     /// Re-enter the original command's package, without looking up a public helper command.
     pub fn prepare_response(&self, name: &str, handler: u32, value: String) -> Result<Invocation> {
         ensure!(self.commands.contains_key(name), "unknown plugin command");
         ensure!(value.len() <= MAX_TEXT_BYTES, "prompt answer too long");
-        let mut call = self.prepare_invocation(name, Vec::new(), CommandOptions::EMPTY, None)?;
-        call.response = Some(Response::Command(handler, value));
-        Ok(call)
+        self.prepare_invocation(name, InvocationKind::Response(handler, value))
     }
 
     pub fn prepare_timer(&self, name: &str) -> Result<Invocation> {
@@ -449,9 +447,7 @@ impl Plugins {
             .get(name)
             .and_then(|hook| hook.timer)
             .context("unknown plugin timer")?;
-        let mut call = self.prepare_invocation(name, Vec::new(), CommandOptions::EMPTY, None)?;
-        call.response = Some(Response::Timer(handler));
-        Ok(call)
+        self.prepare_invocation(name, InvocationKind::Timer(handler))
     }
 
     pub fn prepare_hook(&self, name: &str, event: PluginEvent) -> Result<Invocation> {
@@ -460,17 +456,10 @@ impl Plugins {
             hook.events.contains(&event),
             "plugin hook does not subscribe to this event"
         );
-        self.prepare_invocation(name, Vec::new(), CommandOptions::EMPTY, Some(event))
+        self.prepare_invocation(name, InvocationKind::Hook(event))
     }
 
-    fn prepare_invocation(
-        &self,
-        name: &str,
-        args: Vec<String>,
-        options: CommandOptions,
-        event: Option<PluginEvent>,
-    ) -> Result<Invocation> {
-        check_strings(&args, MAX_ARGUMENTS, "command arguments")?;
+    fn prepare_invocation(&self, name: &str, kind: InvocationKind) -> Result<Invocation> {
         let (package, handler) = name.split_once('.').context("invalid plugin name")?;
         let package = self
             .packages
@@ -488,12 +477,9 @@ impl Plugins {
             .try_acquire_owned()
             .context("the plugin workers are busy")?;
         Ok(Invocation {
-            response: None,
             package: package.clone(),
             name: handler.to_owned(),
-            args,
-            options,
-            event,
+            kind,
             permits: Permits {
                 _editor: editor_permit,
                 _package: package_permit,
@@ -542,15 +528,9 @@ impl Plugins {
 impl Invocation {
     /// Run the callback on a blocking worker.
     pub fn run(self, context: ExecutionContext) -> Completion {
-        let output = self.package.call(|runtime| match &self.response {
-            Some(Response::Command(handler, value)) => {
-                runtime.respond(*handler, value, context, context::Callback::Command)
-            }
-            Some(Response::Timer(handler)) => {
-                runtime.respond(*handler, "", context, context::Callback::Timer)
-            }
-            None => runtime.execute(&self.name, &self.args, &self.options, self.event, context),
-        });
+        let output = self
+            .package
+            .call(|runtime| runtime.execute(&self.name, &self.kind, context));
         self.complete(output)
     }
 

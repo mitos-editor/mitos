@@ -545,6 +545,9 @@ interface callbacks {
     /// If the same event happens several times, Mitos may deliver only the latest one.
     handle-event: func(name: string, event: event) -> result<_, string>;
 
+    /// Run a registered timer in the current workspace. Busy timers skip missed ticks.
+    tick: func(handler: u32) -> result<_, string>;
+
     /// Resume the callback chosen by this plugin. A cancelled prompt has no response.
     respond: func(handler: u32, value: string) -> result<_, string>;
 
