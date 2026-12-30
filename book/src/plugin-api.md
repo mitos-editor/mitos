@@ -539,6 +539,12 @@ For example, `ctx.ui().with_preview(Preview::code("markdown")).open_picker(&issu
 highlights the body supplied by each row's `.preview(body)`. This also works
 with `.pick`. Text appears immediately while Mitos loads the grammar.
 
+For a native file preview, use `ctx.ui().with_preview(Preview::Files)`
+and give each row a `.location(path, Some(line))`. Fixed choices with an
+open-file action already have a location. Use one-based lines and paths
+relative to a trusted workspace. The preview includes unsaved changes in
+open documents.
+
 Press Alt-a for row actions. Use `.location(path, line)` to attach a file location
 to a search result. Use Alt-m to mark file locations and Ctrl-q
 to send them to the quicklist. With no marks, Ctrl-q exports all matching

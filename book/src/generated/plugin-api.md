@@ -1872,12 +1872,14 @@ How to preview the selected result.
 ```wit
 variant preview {
   syntax(string),
+  files,
 }
 ```
 
 | Case | Description |
 | --- | --- |
 | `syntax` | Highlight the row's preview text using an editor language name. |
+| `files` | Preview the file and optional line from the row's workspace location. |
 
 </div>
 </details>

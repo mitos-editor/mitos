@@ -263,9 +263,11 @@ pub(in crate::commands) fn open(
     }
     columns.push(PickerColumn::new("detail", details_cell).without_filtering());
     let preview = picker.preview();
-    let language = picker
-        .preview_mode()
-        .map(|plugins::PreviewMode::Syntax(name)| name.clone());
+    let files = matches!(picker.preview_mode(), Some(plugins::PreviewMode::Files));
+    let language = match picker.preview_mode() {
+        Some(plugins::PreviewMode::Syntax(name)) => Some(name.clone()),
+        _ => None,
+    };
     let marks = Arc::new(Mutex::new(HashSet::new()));
     let export = picker.clone();
     let title = picker.title().to_owned();
@@ -332,7 +334,16 @@ pub(in crate::commands) fn open(
     .truncate_start(false)
     .preserve_selection_colors()
     .with_item_key(|row| row.id.clone());
-    let picker = if preview {
+    let picker = if files {
+        picker.with_preview(|_, row| {
+            let target = row.location.as_ref()?;
+            let line = target.line.map(|line| line as usize - 1);
+            Some((
+                std::path::Path::new(&target.path).into(),
+                line.map(|line| (line, line)),
+            ))
+        })
+    } else if preview {
         picker.with_custom_preview(Preview {
             language,
             ..Default::default()

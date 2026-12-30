@@ -678,6 +678,55 @@ fn background_processes_require_workspace_open_and_trust() -> anyhow::Result<()>
 }
 
 #[test]
+fn file_previews_check_workspace_and_keep_the_original_action() -> anyhow::Result<()> {
+    use crate::{context::Execution, runtime::ui::*};
+    let root = tempfile::tempdir()?;
+    fs::write(root.path().join("source.rs"), "source")?;
+    let picker = |path: &str| PickerSpec {
+        title: "Files".into(),
+        columns: vec![],
+        preview: false,
+        source: PickerSource::Items(vec![Choice {
+            item: PickerItem {
+                id: "1".into(),
+                label: "Source".into(),
+                details: vec![],
+                cells: vec![],
+                preview: None,
+                actions: vec![],
+                location: None,
+            },
+            action: PickerAction::OpenFile(FileTarget {
+                path: path.into(),
+                line: Some(1),
+            }),
+        }]),
+    };
+    let mut ctx = context("");
+    ctx.workspace = Some(root.path().to_str().unwrap().into());
+    ctx.workspace_trusted = true;
+    let mut command = Execution::new(ctx, Callback::Command);
+    assert!(command
+        .open_preview_picker(picker("../source.rs"), Preview::Files)
+        .is_err());
+    #[cfg(unix)]
+    {
+        let outside = tempfile::NamedTempFile::new()?;
+        std::os::unix::fs::symlink(outside.path(), root.path().join("link.rs"))?;
+        assert!(command
+            .open_preview_picker(picker("link.rs"), Preview::Files)
+            .is_err());
+    }
+    command.open_preview_picker(picker("source.rs"), Preview::Files)?;
+    let PickerSource::Items(rows) = command.finish().picker.unwrap().source else {
+        panic!()
+    };
+    assert!(Path::new(&rows[0].item.location.as_ref().unwrap().path).is_absolute());
+    assert!(matches!(&rows[0].action,PickerAction::OpenFile(f) if f.path=="source.rs"));
+    Ok(())
+}
+
+#[test]
 fn preview_mode_checks_the_language_and_enables_the_pane() -> anyhow::Result<()> {
     use crate::{
         context::Execution,
