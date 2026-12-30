@@ -754,6 +754,33 @@ fn lazy_previews_load_one_selected_row_through_wasm() -> anyhow::Result<()> {
 }
 
 #[test]
+fn rejected_picker_actions_leave_the_command_free_to_open_another_picker() -> anyhow::Result<()> {
+    use crate::{
+        context::Execution,
+        runtime::ui::{PickerOptions, PickerSource, PickerSpec, Preview},
+    };
+    let mut command = Execution::new(context(""), Callback::Command);
+    let picker = || PickerSpec {
+        title: "Issues".into(),
+        columns: vec![],
+        preview: false,
+        source: PickerSource::Items(vec![]),
+    };
+    let options = PickerOptions {
+        preview: Some(Preview::Syntax("markdown".into())),
+        select: Some(1),
+        actions: vec![("Reply".into(), 2), ("Reply".into(), 3)],
+    };
+    assert!(command.open_picker_with_options(picker(), options).is_err());
+    command.open_picker(picker())?;
+    let output = command.finish();
+    assert!(output.preview_mode.is_none());
+    assert!(output.picker_callbacks.select.is_none());
+    assert!(output.picker_callbacks.actions.is_empty());
+    Ok(())
+}
+
+#[test]
 fn preview_mode_checks_the_language_and_enables_the_pane() -> anyhow::Result<()> {
     use crate::{
         context::Execution,

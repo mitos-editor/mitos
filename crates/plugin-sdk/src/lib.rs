@@ -88,7 +88,9 @@ pub use event::{Event, Events, Hook};
 pub use language::{
     CodeAction, CodeLens, CompletionItem, DocumentLink, Language, ProviderContext, TextObject,
 };
-pub use picker::{FileTarget, Page, Picker, PickerAction, PickerDetail, PickerItem, PickerTone};
+pub use picker::{
+    FileTarget, Page, Picker, PickerAction, PickerDetail, PickerItem, PickerOptions, PickerTone,
+};
 pub use plugin::Plugin;
 pub use process::{
     JobEvent, OutputMode, Process, ProcessOptions, ProcessOutput, TemporaryFile, WorkingDirectory,

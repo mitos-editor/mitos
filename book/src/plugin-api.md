@@ -535,11 +535,20 @@ Ok(Page::new([issue]).has_more(has_next_page))
 ```
 
 To highlight preview text, choose the language when you open the picker.
-For example, `ctx.ui().with_preview(Preview::code("markdown")).open_picker(&issues, "Issues", &[])?`
-highlights the body supplied by each row's `.preview(body)`. This also works
-with `.pick`. Text appears immediately while Mitos loads the grammar.
+Pass a title for the defaults, or use `PickerOptions` in its place to
+configure a preview or callbacks for this picker. Both `ctx.ui().pick`
+and `ctx.ui().open_picker` accept the same options. Mitos checks the
+whole request before opening the picker.
 
-For a native file preview, use `ctx.ui().with_preview(Preview::Files)`
+```rust,ignore
+let options = PickerOptions::new("Issues").preview(Preview::code("markdown"));
+ctx.ui().open_picker(&issues, options, &[])?;
+```
+
+This highlights the body supplied by each row's `.preview(body)`. Text
+appears immediately while Mitos loads the grammar.
+
+For a native file preview, use `PickerOptions::new("Files").preview(Preview::Files)`
 and give each row a `.location(path, Some(line))`. Fixed choices with an
 open-file action already have a location. Use one-based lines and paths
 relative to a trusted workspace. The preview includes unsaved changes in
@@ -552,7 +561,8 @@ outdated requests and shows the row's own preview while it waits.
 ```rust,ignore
 let details = editor.preview(Some("markdown"), |ctx, id| load_body(ctx, id));
 editor.command("browse", "Browse issues", move |ctx, _| {
-    ctx.ui().with_preview(details.clone()).open_picker(&issues, "Issues", &[])
+    let options = PickerOptions::new("Issues").preview(details.clone());
+    ctx.ui().open_picker(&issues, options, &[])
 });
 ```
 
@@ -571,7 +581,8 @@ normal editing operations.
 ```rust,ignore
 let reply = editor.response(|ctx, id| reply_to_issue(ctx, id));
 editor.command("browse", "Browse issues", move |ctx, _| {
-    ctx.ui().picker_action("Reply", reply).open_picker(&issues, "Issues", &[])
+    let options = PickerOptions::new("Issues").action("Reply", reply);
+    ctx.ui().open_picker(&issues, options, &[])
 });
 ```
 

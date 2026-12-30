@@ -453,10 +453,6 @@ interface ui {
     /// Open a searchable picker. Call this at most once from a command callback.
     open-picker: func(spec: picker-spec) -> result<_, string>;
 
-    /// Attach a private handler to the last picker. Omit the title for Enter.
-    /// The handler receives the selected row ID. Split keys keep their normal action.
-    picker-callback: func(title: option<string>, handler: u32) -> result<_, string>;
-
     /// A private response handler receives the selected row ID.
     record preview-provider {
         handler: u32,
@@ -474,8 +470,16 @@ interface ui {
         /// Request text only when the selection settles.
         lazy(preview-provider),
     }
-    /// Open a picker with an explicit preview for fixed choices or live results.
-    open-preview-picker: func(spec: picker-spec, mode: preview) -> result<_, string>;
+    /// Optional behavior for one picker. Callbacks receive the selected row ID.
+    record picker-options {
+        preview: option<preview>,
+        /// Handle Enter. Split keys keep their normal action.
+        select: option<u32>,
+        /// Up to eight menu actions with distinct titles.
+        actions: list<tuple<string, u32>>,
+    }
+    /// Validate the preview and callbacks together before queuing the picker.
+    open-picker-with-options: func(spec: picker-spec, options: picker-options) -> result<_, string>;
 }
 
 /// Functions Mitos calls to set up your plugin and run commands, hooks, and pickers.

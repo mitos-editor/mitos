@@ -93,7 +93,7 @@ pub(super) struct Execution {
     selections: Option<Vec<String>>,
     tool_directory: Option<crate::WorkingDirectory>,
     temporary_files: Vec<tempfile::NamedTempFile>,
-    pub(super) output: CommandOutput,
+    output: CommandOutput,
 }
 
 impl Execution {
@@ -839,6 +839,24 @@ impl Execution {
             "invalid preview text"
         );
         self.preview_text = Some(text);
+        Ok(())
+    }
+
+    pub fn open_picker_with_options(
+        &mut self,
+        spec: PickerSpec,
+        options: crate::runtime::ui::PickerOptions,
+    ) -> Result<()> {
+        let callbacks = crate::PickerCallbacks {
+            select: options.select,
+            actions: options.actions,
+        };
+        callbacks.validate()?;
+        match options.preview {
+            Some(mode) => self.open_preview_picker(spec, mode)?,
+            None => self.open_picker(spec)?,
+        }
+        self.output.picker_callbacks = callbacks;
         Ok(())
     }
 
