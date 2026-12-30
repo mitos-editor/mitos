@@ -61,11 +61,9 @@ impl<'a> Ui<'a> {
             .into_iter()
             .map(|(item, action)| ui::Choice { item, action })
             .collect();
-        options.into().show(
-            Vec::new(),
-            items.iter().any(|row| row.item.preview.is_some()),
-            ui::PickerSource::Items(items),
-        )
+        options
+            .into()
+            .show(Vec::new(), ui::PickerSource::Items(items))
     }
 
     /// Open a dynamic picker with a title or [PickerOptions] after the command succeeds.
@@ -77,7 +75,6 @@ impl<'a> Ui<'a> {
     ) -> Result {
         options.into().show(
             picker.columns.clone(),
-            picker.preview,
             ui::PickerSource::Dynamic(ui::Provider {
                 name: picker.provider.clone(),
                 args: args.to_vec(),

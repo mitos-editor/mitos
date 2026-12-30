@@ -232,7 +232,6 @@ impl Plugin {
         Picker {
             provider: name.to_owned(),
             columns: vec![],
-            preview: false,
         }
     }
 

@@ -273,8 +273,7 @@ fn item_action(
                 .map(|(label, action)| (label, RowAction::Builtin(action)))
                 .chain(
                     picker
-                        .callbacks()
-                        .actions
+                        .action_handlers()
                         .iter()
                         .cloned()
                         .map(|(label, handler)| (label, RowAction::Callback(handler))),
@@ -340,14 +339,15 @@ pub(in crate::commands) fn open(
     }
     columns.push(PickerColumn::new("detail", details_cell).without_filtering());
     let preview = picker.preview();
-    let files = matches!(picker.preview_mode(), Some(plugins::PreviewMode::Files));
-    let language = match picker.preview_mode() {
-        Some(plugins::PreviewMode::Syntax(name)) => Some(name.clone()),
-        Some(plugins::PreviewMode::Lazy(provider)) => provider.language.clone(),
-        _ => None,
+    let files = matches!(preview, Some(plugins::PreviewMode::Files));
+    let (language, provider) = match preview {
+        Some(plugins::PreviewMode::Syntax(name)) => (Some(name.clone()), None),
+        Some(plugins::PreviewMode::Lazy(provider)) => {
+            (provider.language.clone(), Some(picker.clone()))
+        }
+        _ => (None, None),
     };
-    let provider = matches!(picker.preview_mode(), Some(plugins::PreviewMode::Lazy(_)))
-        .then(|| picker.clone());
+    let show_preview = preview.is_some();
     let marks = Arc::new(Mutex::new(HashSet::new()));
     let export = picker.clone();
     let title = picker.title().to_owned();
@@ -371,7 +371,7 @@ pub(in crate::commands) fn open(
             jobs: cx.jobs.sender(),
             colors,
         },
-        move |cx, row, action| match (action, selection.callbacks().select) {
+        move |cx, row, action| match (action, selection.select_handler()) {
             (Action::Replace, Some(handler)) => respond(cx, &selection, handler, row.id.clone()),
             _ => accept(cx.jobs, selection.clone(), row.id.clone(), action),
         },
@@ -426,7 +426,7 @@ pub(in crate::commands) fn open(
                 line.map(|line| (line, line)),
             ))
         })
-    } else if preview {
+    } else if show_preview {
         picker.with_custom_preview(Preview {
             provider,
             language,

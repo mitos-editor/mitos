@@ -109,8 +109,7 @@ fn setup(editor: &mut Plugin) {
             },
             |_, _, id| Ok(Some(PickerAction::Message(format!("Issue {id} selected")))),
         )
-        .columns(["author"])
-        .preview();
+        .columns(["author"]);
     let select = editor.response(|ctx, id| ctx.ui().message(&format!("Selected {id}")));
     let reply = editor.response(|ctx, id| ctx.ui().message(&format!("Reply to {id}")));
     editor.command("actions", "Pick a question", move |ctx, _| {
@@ -120,7 +119,7 @@ fn setup(editor: &mut Plugin) {
         ctx.ui().pick(
             options,
             [(
-                PickerItem::new("42", "Answer"),
+                PickerItem::new("42", "Answer").preview("Details"),
                 PickerAction::Message("Default action".into()),
             )],
         )

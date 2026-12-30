@@ -54,32 +54,6 @@ fn validate_details(options: &PickerItem) -> Result<usize> {
     Ok(bytes)
 }
 
-/// Private responses available while this picker is active.
-#[derive(Clone, Default)]
-pub struct PickerCallbacks {
-    pub select: Option<u32>,
-    pub actions: Vec<(String, u32)>,
-}
-
-impl PickerCallbacks {
-    pub(super) fn validate(&self) -> Result<()> {
-        ensure!(self.actions.len() <= 8, "too many picker callbacks");
-        for (index, (title, _)) in self.actions.iter().enumerate() {
-            ensure!(
-                valid_field(title) && !title.trim().is_empty(),
-                "invalid action title"
-            );
-            ensure!(
-                !self.actions[..index]
-                    .iter()
-                    .any(|(label, _)| label == title),
-                "duplicate action title"
-            );
-        }
-        Ok(())
-    }
-}
-
 /// A provider bound to the package instance and arguments that opened the picker.
 /// The frontend owns cancellation and decides whether a result is still current.
 #[derive(Clone)]
@@ -87,8 +61,6 @@ pub struct PickerSession {
     package: Arc<Package>,
     runner: Arc<Runner>,
     spec: Arc<PickerSpec>,
-    preview_mode: Option<crate::PreviewMode>,
-    callbacks: PickerCallbacks,
 }
 
 impl crate::Plugins {
@@ -127,24 +99,20 @@ impl crate::Plugins {
 }
 
 impl PickerSession {
-    pub(super) fn new(
-        package: Arc<Package>,
-        runner: Arc<Runner>,
-        spec: PickerSpec,
-        preview_mode: Option<crate::PreviewMode>,
-        callbacks: PickerCallbacks,
-    ) -> Self {
+    pub(super) fn new(package: Arc<Package>, runner: Arc<Runner>, spec: PickerSpec) -> Self {
         Self {
             package,
             runner,
             spec: Arc::new(spec),
-            preview_mode,
-            callbacks,
         }
     }
 
-    pub fn callbacks(&self) -> &PickerCallbacks {
-        &self.callbacks
+    pub fn select_handler(&self) -> Option<u32> {
+        self.spec.select
+    }
+
+    pub fn action_handlers(&self) -> &[(String, u32)] {
+        &self.spec.actions
     }
 
     pub fn package_id(&self) -> &str {
@@ -159,13 +127,10 @@ impl PickerSession {
     pub fn columns(&self) -> &[String] {
         &self.spec.columns
     }
-    pub fn preview_mode(&self) -> Option<&crate::PreviewMode> {
-        self.preview_mode.as_ref()
+    pub fn preview(&self) -> Option<&crate::PreviewMode> {
+        self.spec.preview.as_ref()
     }
 
-    pub fn preview(&self) -> bool {
-        self.spec.preview
-    }
     pub fn items(&self) -> Option<Vec<PickerRow>> {
         match &self.spec.source {
             PickerSource::Items(choices) => Some(
@@ -197,7 +162,7 @@ impl PickerSession {
             query.len() <= MAX_STATUS_BYTES,
             "plugin picker query is too long"
         );
-        let workspace = if matches!(self.preview_mode, Some(crate::PreviewMode::Files)) {
+        let workspace = if matches!(self.spec.preview, Some(crate::PreviewMode::Files)) {
             ensure!(
                 context.workspace_trusted,
                 "file previews require a trusted workspace"
@@ -268,7 +233,7 @@ impl PickerSession {
     }
 
     pub async fn load_preview(&self, id: String, context: ExecutionContext) -> Result<String> {
-        let Some(crate::PreviewMode::Lazy(provider)) = &self.preview_mode else {
+        let Some(crate::PreviewMode::Lazy(provider)) = &self.spec.preview else {
             anyhow::bail!("missing preview provider");
         };
         let handler = provider.handler;
@@ -315,6 +280,35 @@ pub(super) fn resolve_preview(root: &std::path::Path, item: &mut PickerItem) -> 
 
 pub(super) fn validate_spec(spec: &PickerSpec) -> Result<()> {
     validate_layout(&spec.columns)?;
+    if let Some(
+        crate::PreviewMode::Syntax(language)
+        | crate::PreviewMode::Lazy(crate::runtime::ui::PreviewProvider {
+            language: Some(language),
+            ..
+        }),
+    ) = &spec.preview
+    {
+        ensure!(
+            !language.trim().is_empty()
+                && language.len() <= 128
+                && !language.contains(char::is_control),
+            "invalid preview language"
+        );
+    }
+    ensure!(spec.actions.len() <= 8, "too many picker callbacks");
+    for (index, (title, _)) in spec.actions.iter().enumerate() {
+        ensure!(
+            valid_field(title) && !title.trim().is_empty(),
+            "invalid action title"
+        );
+        ensure!(
+            !spec.actions[..index]
+                .iter()
+                .any(|(label, _)| label == title),
+            "duplicate action title"
+        );
+    }
+
     ensure!(valid_field(&spec.title), "invalid plugin picker title");
     match &spec.source {
         PickerSource::Dynamic(provider) => {

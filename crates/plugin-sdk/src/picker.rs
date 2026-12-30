@@ -57,7 +57,6 @@ impl PickerAction {
 #[derive(Clone)]
 pub struct Picker {
     pub(crate) columns: Vec<String>,
-    pub(crate) preview: bool,
     pub(crate) provider: String,
 }
 
@@ -97,10 +96,6 @@ impl Picker {
         self.columns = names.into_iter().map(Into::into).collect();
         self
     }
-    pub fn preview(mut self) -> Self {
-        self.preview = true;
-        self
-    }
 }
 
 /// A title and optional behavior for a single fixed or dynamic picker.
@@ -119,7 +114,9 @@ impl Picker {
 /// ```
 pub struct PickerOptions {
     title: String,
-    options: ui::PickerOptions,
+    preview: Option<Preview>,
+    select: Option<u32>,
+    actions: Vec<(String, u32)>,
 }
 
 impl<T: Into<String>> From<T> for PickerOptions {
@@ -132,44 +129,44 @@ impl PickerOptions {
     pub fn new(title: impl Into<String>) -> Self {
         Self {
             title: title.into(),
-            options: ui::PickerOptions {
-                preview: None,
-                select: None,
-                actions: vec![],
-            },
+            preview: None,
+            select: None,
+            actions: vec![],
         }
     }
 
     /// Choose how to preview the selected row.
     pub fn preview(mut self, preview: Preview) -> Self {
-        self.options.preview = Some(preview);
+        self.preview = Some(preview);
         self
     }
 
     /// Handle Enter with the row ID. Split keys still use the row's original action.
     pub fn on_select(mut self, handler: Response) -> Self {
-        self.options.select = Some(handler.0);
+        self.select = Some(handler.0);
         self
     }
 
     /// Add a menu action to every row. Each of the eight possible actions needs a unique title.
     pub fn action(mut self, title: impl Into<String>, handler: Response) -> Self {
-        self.options.actions.push((title.into(), handler.0));
+        self.actions.push((title.into(), handler.0));
         self
     }
 
-    pub(crate) fn show(
-        self,
-        columns: Vec<String>,
-        preview: bool,
-        source: ui::PickerSource,
-    ) -> crate::Result {
-        let spec = ui::PickerSpec {
+    pub(crate) fn show(self, columns: Vec<String>, source: ui::PickerSource) -> crate::Result {
+        let preview = self.preview.or_else(|| match &source {
+            ui::PickerSource::Items(rows) if rows.iter().any(|row| row.item.preview.is_some()) => {
+                Some(Preview::Text)
+            }
+            _ => None,
+        });
+        ui::open_picker(&ui::PickerSpec {
             title: self.title,
+            source,
             columns,
             preview,
-            source,
-        };
-        ui::open_picker_with_options(&spec, &self.options)
+            select: self.select,
+            actions: self.actions,
+        })
     }
 }

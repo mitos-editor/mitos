@@ -79,8 +79,12 @@ impl PluginPicker {
             .then_some(&self.command)
     }
 
-    pub fn callbacks(&self) -> &plugins::PickerCallbacks {
-        self.session.callbacks()
+    pub fn select_handler(&self) -> Option<u32> {
+        self.session.select_handler()
+    }
+
+    pub fn action_handlers(&self) -> &[(String, u32)] {
+        self.session.action_handlers()
     }
 
     pub fn title(&self) -> &str {
@@ -90,13 +94,10 @@ impl PluginPicker {
     pub fn columns(&self) -> &[String] {
         self.session.columns()
     }
-    pub fn preview_mode(&self) -> Option<&plugins::PreviewMode> {
-        self.session.preview_mode()
-    }
-
-    pub fn preview(&self) -> bool {
+    pub fn preview(&self) -> Option<&plugins::PreviewMode> {
         self.session.preview()
     }
+
     pub fn items(&self) -> Option<Vec<PickerRow>> {
         self.session.items()
     }
