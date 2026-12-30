@@ -57,5 +57,5 @@ pub use palette::command_palette;
 pub(crate) use registers::{
     paste, paste_bracketed_value, replace_selections_with_register, yank_main_selection_to_register,
 };
-pub(crate) use vcs::open_commit;
+pub(crate) use vcs::blame_commit_files;
 pub use view::save::{WriteAllOptions, WriteOptions};

@@ -82,6 +82,24 @@ pub struct CommitEntry {
     pub file: Option<HistoryFile>,
 }
 
+impl CommitEntry {
+    fn from_commit(commit: &gix::Commit<'_>, file: Option<HistoryFile>) -> Result<Self> {
+        let time = commit.committer()?.time.parse::<gix::date::Time>()?;
+        Ok(Self {
+            id: RevisionId::parse(&commit.id.to_string())?,
+            parents: commit
+                .parent_ids()
+                .map(|id| RevisionId::parse(&id.to_string()))
+                .collect::<Result<_>>()?,
+            author: literal(commit.author()?.name.as_ref()),
+            date: gix::date::Time::new(time.seconds, 0)
+                .format(gix::date::time::format::ISO8601_STRICT)?,
+            subject: literal(commit.message()?.summary().as_ref()),
+            file,
+        })
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct HistoryCursor {
     source: std::sync::Arc<walk::Source>,
@@ -139,6 +157,7 @@ impl GitRepository {
             }),
         })
     }
+
     /// Load a commit directly by its full ID, including commits outside HEAD history.
     pub async fn commit_entry(&self, revision: &RevisionId) -> Result<CommitEntry> {
         let repository = self.clone();
@@ -149,23 +168,7 @@ impl GitRepository {
                 let repo = repository.open_read(false)?;
                 let commit =
                     repo.find_commit(gix::ObjectId::from_hex(revision.as_str().as_bytes())?)?;
-                let parents = commit
-                    .parent_ids()
-                    .map(|id| RevisionId::parse(&id.to_string()))
-                    .collect::<Result<Vec<_>>>()?;
-                let author = literal(commit.author()?.name.as_ref());
-                let time = commit.committer()?.time.parse::<gix::date::Time>()?;
-                let date = gix::date::Time::new(time.seconds, 0)
-                    .format(gix::date::time::format::ISO8601_STRICT)?;
-                let subject = literal(commit.message()?.summary().as_ref());
-                Ok(CommitEntry {
-                    id: revision,
-                    parents,
-                    author,
-                    date,
-                    subject,
-                    file: None,
-                })
+                CommitEntry::from_commit(&commit, None)
             }),
         )
         .await

@@ -5,7 +5,7 @@ use crate::{
     ui::{overlay::overlaid, picker::PickerCallbackResult, Picker, PickerColumn},
 };
 use anyhow::Result;
-use std::{cell::RefCell, path::PathBuf, rc::Rc, sync::Arc};
+use std::{cell::Cell, path::PathBuf, sync::Arc};
 use tui::text::Span;
 use vcs::operations::{
     history::{CommitEntry, HistoryFile, RevisionFile, RevisionId},
@@ -22,6 +22,17 @@ struct Data {
     buffer: Option<DocumentId>,
     theme: Arc<theme::Theme>,
     paths: Arc<crate::commands::picker::PathStyleConfig>,
+}
+
+impl Data {
+    fn new(editor: &Editor, repo: GitRepository, buffer: Option<DocumentId>) -> Self {
+        Self {
+            repo,
+            buffer,
+            theme: Arc::new(editor.theme.clone()),
+            paths: Arc::new(crate::commands::picker::PathStyleConfig::new(editor)),
+        }
+    }
 }
 
 pub(super) fn file_history(editor: &Editor) -> Result<Box<dyn Component>> {
@@ -67,12 +78,7 @@ fn browser(
     } else {
         "Git history · Enter files"
     };
-    let data = Data {
-        repo: repo.clone(),
-        buffer,
-        theme: Arc::new(editor.theme.clone()),
-        paths: Arc::new(crate::commands::picker::PathStyleConfig::new(editor)),
-    };
+    let data = Data::new(editor, repo.clone(), buffer);
     let preview_repo = data.repo.clone();
     let pager = crate::ui::picker::paged::Paged::new(
         cursor,
@@ -129,7 +135,7 @@ fn browser(
                 let commit = commit.clone();
                 PickerCallbackResult::CloseWithCallback(Box::new(move |compositor, cx| {
                     let parent = compositor.last_picker.take();
-                    compositor.push(Box::new(overlaid(files_picker(
+                    compositor.push(Box::new(overlaid(history_files_picker(
                         cx.editor, data, commit, 0, None, parent,
                     ))));
                 }))
@@ -179,34 +185,41 @@ fn browser(
     Ok(picker)
 }
 
-pub(super) fn commit_files(
-    editor: &Editor,
-    repo: GitRepository,
-    revision: RevisionId,
+pub(crate) fn blame_commit_files(
+    editor: &mut Editor,
+    path: PathBuf,
+    id: String,
+    popup: Box<dyn Component>,
 ) -> Box<dyn Component> {
-    let worker = repo.clone();
     Box::new(crate::ui::Pending::new(
         "commit-files",
         "Loading commit…",
         editor.redraw().clone(),
-        async move { worker.commit_entry(&revision).await },
+        async move {
+            let path = stdx::path::canonicalize_existing(&path);
+            let repo = GitRepository::discover(&path)?;
+            let relative = path.strip_prefix(repo.root())?;
+            let commit = repo.commit_entry(&RevisionId::parse(&id)?).await?;
+            let files = repo.commit_files(&commit, 0).await?;
+            let cursor = files
+                .iter()
+                .position(|file| file.path() == relative)
+                .unwrap_or_default();
+            Ok::<_, anyhow::Error>((repo, commit, files, cursor))
+        },
         move |compositor, cx, result| {
-            let commit = match result {
-                Ok(commit) => Arc::new(commit),
+            let (repo, commit, files, cursor) = match result {
+                Ok(result) => result,
                 Err(error) => {
+                    compositor.push(popup);
                     cx.editor.set_error(|| error.to_string());
                     return false;
                 }
             };
-            let data = Data {
-                repo,
-                buffer: None,
-                theme: Arc::new(cx.editor.theme.clone()),
-                paths: Arc::new(crate::commands::picker::PathStyleConfig::new(cx.editor)),
-            };
-            compositor.push(Box::new(overlaid(files_picker(
-                cx.editor, data, commit, 0, None, None,
-            ))));
+            let data = Data::new(cx.editor, repo, None);
+            let picker = files_picker(cx.editor, data, Arc::new(commit), 0, files, Some(popup))
+                .with_initial_cursor(cursor as u32);
+            compositor.push(Box::new(overlaid(picker)));
             true
         },
     ))
@@ -385,7 +398,7 @@ fn action_picker(
                         if files && let ChoiceKind::Review(parent) = kind {
                             let path = commit.file.as_ref().map(|file| file.path().to_owned());
                             let browser = compositor.last_picker.take();
-                            compositor.push(Box::new(overlaid(files_picker(
+                            compositor.push(Box::new(overlaid(history_files_picker(
                                 cx.editor, data, commit, parent, path, browser,
                             ))));
                         }
@@ -402,9 +415,9 @@ struct Files {
     data: Data,
     commit: Arc<CommitEntry>,
     parent: usize,
-    path: Option<PathBuf>,
 }
-fn files_picker(
+
+fn history_files_picker(
     editor: &Editor,
     data: Data,
     commit: Arc<CommitEntry>,
@@ -412,22 +425,44 @@ fn files_picker(
     path: Option<PathBuf>,
     browser: Option<Box<dyn Component>>,
 ) -> Picker<HistoryFile, Files> {
-    let browser = Rc::new(RefCell::new(browser));
+    let repo = data.repo.clone();
+    files_picker(editor, data, commit.clone(), parent, Vec::new(), browser).with_initial_options(
+        move |cancel| {
+            let repo = repo.clone();
+            let commit = commit.clone();
+            let path = path.clone();
+            Box::pin(async move {
+                let mut files =
+                    event::cancelable_future(repo.commit_files(&commit, parent), cancel)
+                        .await
+                        .ok_or_else(|| anyhow::anyhow!("History file browser closed"))??;
+                if let Some(path) = path {
+                    files.retain(|file| {
+                        file.after.as_ref() == Some(&path) || file.before.as_ref() == Some(&path)
+                    });
+                }
+                Ok(files)
+            })
+        },
+    )
+}
+
+fn files_picker(
+    editor: &Editor,
+    data: Data,
+    commit: Arc<CommitEntry>,
+    parent: usize,
+    files: Vec<HistoryFile>,
+    browser: Option<Box<dyn Component>>,
+) -> Picker<HistoryFile, Files> {
+    let browser = Cell::new(browser);
     let title = format!(
-        "{} · {} · {} · parent {} · Enter version",
+        "{} · parent {} · Enter version",
         commit.id.short(),
-        commit.author,
-        commit.date.get(..10).unwrap_or(&commit.date),
         parent + 1
     );
     let preview_repo = data.repo.clone();
     let preview_commit = commit.clone();
-    let load = Files {
-        data: data.clone(),
-        commit: commit.clone(),
-        parent,
-        path: path.clone(),
-    };
     Picker::new_with_callback_result(
         editor.redraw().clone(),
         [
@@ -446,12 +481,11 @@ fn files_picker(
             }),
         ],
         1,
-        [],
+        files,
         Files {
             data,
             commit,
             parent,
-            path,
         },
         |cx, file, data, action| match open_file(
             cx.editor,
@@ -474,28 +508,26 @@ fn files_picker(
     ))
     .with_title(title)
     .with_help(|maps| {
-        let mut hints = super::actions::help(&maps.history_picker);
-        hints.push(format!(
-            "{} back",
-            crate::keymap::component::action_hint(
-                &maps.history_picker,
-                &crate::keymap::component::PickerAction::Item(PickerItemAction::HistoryBack)
-            )
-        ));
-        hints
+        use crate::keymap::component::PickerAction::Item;
+        super::actions::action_hints(
+            &maps.history_picker,
+            &[
+                (Item(PickerItemAction::Actions), "actions"),
+                (Item(PickerItemAction::HistoryBack), "back"),
+            ],
+        )
     })
     .with_item_data_actions(
         |maps| &maps.history_picker,
         move |_, file, data, action| {
             if action == PickerItemAction::HistoryBack {
-                if browser.borrow().is_none() {
+                let Some(parent) = browser.take() else {
                     return PickerCallbackResult::KeepOpen;
-                }
-                let browser = browser.clone();
+                };
                 return PickerCallbackResult::CloseWithCallback(Box::new(move |compositor, _| {
-                    if let Some(parent) = browser.borrow_mut().take() {
-                        compositor.push(parent);
-                    }
+                    // The file list no longer has a parent to return to.
+                    compositor.last_picker = None;
+                    compositor.push(parent);
                 }));
             }
             if action != PickerItemAction::Actions {
@@ -520,23 +552,4 @@ fn files_picker(
             }))
         },
     )
-    .with_initial_options(move |cancel| {
-        let data = load.clone();
-        Box::pin(async move {
-            let files = event::cancelable_future(
-                data.data.repo.commit_files(&data.commit, data.parent),
-                cancel,
-            )
-            .await
-            .ok_or_else(|| anyhow::anyhow!("History file browser closed"))??;
-            Ok(files
-                .into_iter()
-                .filter(|file| {
-                    data.path.as_ref().is_none_or(|path| {
-                        file.after.as_ref() == Some(path) || file.before.as_ref() == Some(path)
-                    })
-                })
-                .collect())
-        })
-    })
 }

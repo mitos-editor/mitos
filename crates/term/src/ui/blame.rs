@@ -1,4 +1,6 @@
-//! Commit details and copy actions for the primary cursor's blame.
+//! Commit details and actions for the primary cursor's blame.
+
+use std::path::PathBuf;
 
 use crate::compositor::DrawContext;
 use theme::Theme;
@@ -19,6 +21,7 @@ use crate::{
 
 pub struct BlameDetails {
     keys: KeymapState,
+    path: PathBuf,
     commit_id: String,
     author: String,
     date: String,
@@ -30,7 +33,7 @@ pub struct BlameDetails {
 impl BlameDetails {
     pub const ID: &'static str = "blame-details";
 
-    fn new(blame: LineBlame) -> Self {
+    fn new(path: PathBuf, blame: LineBlame) -> Self {
         let title = blame.commit_title.unwrap_or_default();
         let body = blame.commit_body.filter(|body| !body.is_empty());
         let mut message = title.clone();
@@ -46,6 +49,7 @@ impl BlameDetails {
         };
         Self {
             keys: KeymapState::default(),
+            path,
             commit_id: blame.commit_id,
             author,
             date: blame.commit_date.unwrap_or_else(|| "Unknown date".into()),
@@ -93,17 +97,17 @@ impl BlameDetails {
         Text::from(lines)
     }
 
-    fn open_commit(&self, cx: &mut Context) -> EventResult {
-        let picker = match crate::commands::open_commit(cx.editor, &self.commit_id) {
-            Ok(picker) => picker,
-            Err(error) => {
-                cx.editor.set_error(|| error.to_string());
-                return EventResult::Consumed(None);
-            }
-        };
-        EventResult::Consumed(Some(Box::new(move |compositor, _| {
-            compositor.remove(BlameDetails::ID);
-            compositor.push(picker);
+    fn open_commit(&self) -> EventResult {
+        let path = self.path.clone();
+        let id = self.commit_id.clone();
+        EventResult::Consumed(Some(Box::new(move |compositor, cx| {
+            let Some(popup) = compositor.remove(BlameDetails::ID) else {
+                return;
+            };
+            cx.editor.clear_status();
+            compositor.push(crate::commands::blame_commit_files(
+                cx.editor, path, id, popup,
+            ));
         })))
     }
 }
@@ -119,7 +123,10 @@ pub fn show(
     };
     match result {
         Ok(blame) => {
-            let popup = Popup::new(BlameDetails::ID, BlameDetails::new(blame))
+            let Some(path) = view::current_ref!(editor).1.path() else {
+                return;
+            };
+            let popup = Popup::new(BlameDetails::ID, BlameDetails::new(path.to_owned(), blame))
                 .with_border(panel::PopupBorder::InlineBlame)
                 .auto_close(true);
             compositor.replace_or_push(BlameDetails::ID, popup);
@@ -156,7 +163,7 @@ impl Component for BlameDetails {
                     let (text, label) = match action {
                         BlameAction::CopyCommitId => (&self.commit_id, "commit ID"),
                         BlameAction::CopyMessage => (&self.message, "commit message"),
-                        BlameAction::OpenCommit => return self.open_commit(cx),
+                        BlameAction::OpenCommit => return self.open_commit(),
                     };
                     match cx.editor.registers.write('+', vec![text.clone()]) {
                         Ok(()) => cx.editor.set_status(format!("Copied {label}")),
@@ -190,9 +197,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn copy_hints_follow_remapped_keys_and_sequences() {
-        let source = "[keys.blame]\ny = 'unbound'\nY = 'unbound'\n[keys.blame.g]\nc = 'copy_commit_id'\nm = 'copy_message'".to_owned();
+    fn hints_follow_remapped_keys_and_sequences() {
+        let source = r#"
+            [keys.blame]
+            ret = "unbound"
+            y = "unbound"
+            Y = "unbound"
+
+            [keys.blame.g]
+            o = "open_commit"
+            c = "copy_commit_id"
+            m = "copy_message"
+        "#
+        .to_owned();
         let config = crate::config::Config::load(Ok(&source), Ok(String::new())).unwrap();
+        assert_eq!(
+            action_hint(&config.component_keys.blame, &BlameAction::OpenCommit),
+            "go"
+        );
         assert_eq!(
             action_hint(&config.component_keys.blame, &BlameAction::CopyCommitId),
             "gc"
