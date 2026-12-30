@@ -61,18 +61,10 @@ impl Registrations {
         Ok(())
     }
 
-    pub fn register(&mut self, spec: bindings::Command) -> Result<()> {
-        self.register_scoped(spec, None)
-    }
-
-    pub fn register_scoped(
-        &mut self,
-        spec: bindings::Command,
-        document_kind: Option<(String, String)>,
-    ) -> Result<()> {
+    pub fn register(&mut self, spec: bindings::Command, package: &str) -> Result<()> {
         let command = Command {
             rules: crate::CommandRules {
-                document_kind,
+                document_kind: spec.document_kind.map(|kind| (package.to_owned(), kind)),
                 action: spec.action,
                 prompt: spec.prompt,
                 confirm: spec.confirm,
