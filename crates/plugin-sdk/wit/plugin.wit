@@ -113,9 +113,14 @@ interface editor {
         end: u32,
     }
 
+    /// Current uses the saved file's directory, or the workspace for a picker or workspace hook.
+    enum working-directory { current, workspace }
+
     /// A position in a saved file used by a tool.
     record file-position {
-        /// The name of a saved file in the tool's working directory.
+        /// The directory used by the reporting tool in this callback.
+        directory: working-directory,
+        /// A file name in that directory, such as "main.rs" or "./main.rs".
         file: string,
         /// One-based line number.
         line: u32,
@@ -270,9 +275,9 @@ interface editor {
     /// Available once per command or document hook. Cannot be combined with edits or a selection change.
     /// Replace the findings from this command or hook after the callback succeeds. Pass an empty
     /// list to clear its findings. Mitos accepts up to 256 findings, all using document ranges or
-    /// all using file positions. For file positions, first get output from `process.run`
-    /// or `process.run-with-options`. Mitos checks that the saved files still match
-    /// the versions the tool ran against.
+    /// all using file positions from one working directory. Use the directory returned
+    /// by the tool, or `current` for a streaming job. Mitos checks that the saved
+    /// files still match the versions the tool ran against.
     set-diagnostics: func(findings: list<diagnostic>) -> result<_, string>;
 
     /// Replace a shared diagnostic group instead of the current command's findings.
@@ -282,6 +287,8 @@ interface editor {
 
 /// Run tools through Mitos in workspaces trusted for plugin processes.
 interface process {
+    use editor.{working-directory};
+
     /// A chunk of output bytes or the final exit code. Chunks may split a line or UTF-8 character.
     variant job-event { stdout(list<u8>), stderr(list<u8>), exited(option<s32>) }
     /// Start one streaming process in the current command.
@@ -295,6 +302,8 @@ interface process {
 
     /// Captured output and exit information from a completed tool.
     record process-output {
+        /// Use this directory for file diagnostics from this tool.
+        directory: working-directory,
         /// A nonzero exit code is returned as part of the result, such as when a test fails.
         /// The exit code can be absent, for example when a signal stops the process.
         exit-code: option<s32>,
@@ -311,9 +320,6 @@ interface process {
         /// Discard the stream and return an empty string for it.
         discard,
     }
-
-    /// Current uses the saved file's directory, or the workspace for a picker or workspace hook.
-    enum working-directory { current, workspace }
 
     /// Input is limited to 256 KiB. Only an explicit input allows unsaved edits.
     record process-options {
