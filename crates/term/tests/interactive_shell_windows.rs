@@ -186,11 +186,11 @@ shell = {}
         ));
         let mut environment: Vec<_> = std::env::vars_os()
             .filter(|(name, _)| {
-                !name.eq_ignore_ascii_case(OsStr::new("MITOS_CONFIG"))
+                !name.eq_ignore_ascii_case(OsStr::new("MITOS_CONFIG_DIR"))
                     && !name.eq_ignore_ascii_case(OsStr::new("MITOS_RUNTIME"))
             })
             .collect();
-        environment.push(("MITOS_CONFIG".into(), dir.path().as_os_str().to_owned()));
+        environment.push(("MITOS_CONFIG_DIR".into(), dir.path().as_os_str().to_owned()));
         environment.push((
             "MITOS_RUNTIME".into(),
             Path::new(env!("CARGO_MANIFEST_DIR"))

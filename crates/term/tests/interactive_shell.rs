@@ -120,7 +120,7 @@ shell = {shell}
             .env("TERM", "xterm-256color")
             .env("FZF_DEFAULT_OPTS", "")
             .env_remove("FZF_DEFAULT_OPTS_FILE")
-            .env("MITOS_CONFIG", dir.path())
+            .env("MITOS_CONFIG_DIR", dir.path())
             .env(
                 "MITOS_RUNTIME",
                 concat!(env!("CARGO_MANIFEST_DIR"), "/../../runtime"),
