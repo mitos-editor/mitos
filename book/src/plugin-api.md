@@ -60,7 +60,8 @@ a callback. Import the types you use from `mitos_plugin`, for example
 | `editor.picker` | `&PickerContext` | Run tools, return matching rows, or choose an action |
 | `editor.preview` | `&PreviewContext` | Read saved values or run trusted tools to preview a row |
 
-All contexts can call `ctx.workspace_root()?`. Run `cargo doc --open` in your
+Use `ctx.workspace().root()?` in any callback to get the workspace root.
+This replaces `ctx.workspace_root()?` in the Rust SDK. Run `cargo doc --open` in your
 Rust project to browse the SDK.
 
 Give each command a unique name. Mitos names document hooks automatically.
@@ -262,9 +263,10 @@ A command in a trusted workspace can list its open text files and read
 their unsaved changes. Paths are relative to the workspace root.
 
 ```rust,ignore
-for file in ctx.open_files()? {
+let workspace = ctx.workspace();
+for file in workspace.open_files()? {
     if file.modified {
-        let text = ctx.open_file_text(&file.path)?;
+        let text = workspace.read_open_file(&file.path)?;
         // Use the text as it was when the command started.
     }
 }
@@ -276,12 +278,12 @@ without a path on disk. Mitos returns an error above 256 open files or
 
 ## Search the workspace
 
-Use `ctx.search("deprecated")?` to find literal text. The search uses
+Use `ctx.workspace().search("deprecated")?` to find literal text. The search uses
 Mitos's ignore and smart case settings, skips symlinks and includes
 unsaved edits in open files.
 
 ```rust,ignore
-let results = ctx.search("deprecated")?;
+let results = ctx.workspace().search("deprecated")?;
 if let Some(hit) = results.matches.first() {
     ctx.ui().message(&format!("{} on line {}", hit.path, hit.line))?;
 }
@@ -289,7 +291,8 @@ if let Some(hit) = results.matches.first() {
 
 A command can search once in a trusted workspace. The result gives
 the first match on each matching line. Paths are workspace-relative.
-Lines and columns start at one. Check `results.truncated` before treating
+Lines and character columns start at one. Subtract one from each before
+constructing a document `Position`. Check `results.truncated` before treating
 the list as complete. Mitos stops after 256 results or five seconds.
 
 ## Inspect syntax
