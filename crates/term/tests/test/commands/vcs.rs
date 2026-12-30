@@ -515,6 +515,50 @@ async fn blame_popup_copies_the_full_id_and_message_from_both_command_surfaces(
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn blame_popup_browses_the_displayed_commit_and_returns_to_details() -> anyhow::Result<()> {
+    let (dir, path) = committed_file()?;
+    let initial = git_output(dir.path(), &["rev-parse", "HEAD"]);
+    assert!(initial.status.success());
+    let id = std::str::from_utf8(&initial.stdout)?.trim();
+    std::fs::write(&path, "committed\nlater\n")?;
+    git(dir.path(), &["commit", "-am", "second line"]);
+
+    let mut app = AppBuilder::new().with_file(&path, None).build()?;
+    press_keys(&mut app, "<space>gb").await?;
+    repository_status(&mut app, "Blame:").await?;
+
+    // The popup stays pinned to the first commit even if the cursor moves.
+    let (view, doc) = current!(app.editor);
+    let second_line = doc.text().line_to_char_idx(1);
+    doc.set_selection(view.id, editor_core::Selection::point(second_line));
+    press_keys(&mut app, "<ret>").await?;
+    let heading = format!("{} · parent 1 · Enter version", &id[..12]);
+    wait_for_review_screen(&mut app, &heading, ".gitattributes").await?;
+    assert!(review_screen(&app).contains("<A-h> back"));
+
+    press_keys(&mut app, "<A-h>").await?;
+    wait_for_review_screen(&mut app, id, "Full message").await?;
+    press_keys(&mut app, "<ret>").await?;
+    wait_for_review_screen(&mut app, &heading, ".gitattributes").await?;
+
+    // Keep every path, but open file.txt even though .gitattributes sorts first.
+    press_keys(&mut app, "<ret>").await?;
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while current_ref!(app.editor).1.text() != "committed\n" {
+            run_event_loop_until_idle(&mut app).await;
+        }
+    })
+    .await?;
+    let (_, doc) = current_ref!(app.editor);
+    assert!(doc.review().is_none() && doc.is_content_readonly());
+
+    press_keys(&mut app, "<space>'<A-o>").await?;
+    wait_for_review_buffer(&mut app, "committed").await?;
+    assert!(app.close().await.is_empty());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn restore_change_restores_only_the_buffer_and_is_undoable() -> anyhow::Result<()> {
     let (_dir, path) = committed_file()?;
     let mut app = AppBuilder::new().with_file(&path, None).build()?;

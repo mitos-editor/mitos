@@ -184,17 +184,10 @@ impl Walk<'_> {
                 },
             };
             let commit = self.repo.find_commit(id)?;
-            let parents = commit
-                .parent_ids()
-                .map(|id| RevisionId::parse(&id.to_string()))
-                .collect::<Result<Vec<_>>>()?;
             let file = if let Some(path) = &self.path {
                 let after = commit.tree()?;
-                let before = match parents.first() {
-                    Some(parent) => self
-                        .repo
-                        .find_commit(gix::ObjectId::from_hex(parent.as_str().as_bytes())?)?
-                        .tree()?,
+                let before = match commit.parent_ids().next() {
+                    Some(parent) => self.repo.find_commit(parent.detach())?.tree()?,
                     None => self.repo.empty_tree(),
                 };
                 let entry = |tree: &gix::Tree<'_>| -> Result<_> {
@@ -237,19 +230,7 @@ impl Walk<'_> {
             } else {
                 None
             };
-            let author = literal(commit.author()?.name.as_ref());
-            let time = commit.committer()?.time.parse::<gix::date::Time>()?;
-            let date = gix::date::Time::new(time.seconds, 0)
-                .format(gix::date::time::format::ISO8601_STRICT)?;
-            let subject = literal(commit.message()?.summary().as_ref());
-            let row = CommitEntry {
-                id: RevisionId::parse(&id.to_string())?,
-                parents,
-                author,
-                date,
-                subject,
-                file,
-            };
+            let row = CommitEntry::from_commit(&commit, file)?;
             // Resuming a suspended worker replays the pinned prefix. Earlier
             // pages have their own budgets and must not consume this page's.
             if self.rows.len() >= offset {

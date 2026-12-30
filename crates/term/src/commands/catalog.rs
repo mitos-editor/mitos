@@ -1525,7 +1525,7 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
     TypableCommand {
         name: "vcs-blame",
         aliases: &[],
-        doc: "Show commit details for the current line, with actions to copy the commit ID or message.",
+        doc: "Show commit details for the current line, browse changed files, or copy the commit ID or message.",
         action: CommandAction::Committed(super::vcs::typed::blame),
         args: CommandArgs::new(&[], &[]),
     },

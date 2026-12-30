@@ -226,6 +226,7 @@ pub enum PageAction {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BlameAction {
+    OpenCommit,
     CopyCommitId,
     CopyMessage,
 }
@@ -548,6 +549,7 @@ impl ComponentKeymaps {
                 ("r", DiffAction::Restore),
             ]),
             blame: bindings(&[
+                ("ret", BlameAction::OpenCommit),
                 ("y", BlameAction::CopyCommitId),
                 ("Y", BlameAction::CopyMessage),
             ]),

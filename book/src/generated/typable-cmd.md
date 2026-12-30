@@ -115,7 +115,7 @@
 | `:vcs-conflict-next` | Move to the next conflict; pass previous to move backwards. |
 | `:vcs-conflict-resolve` | Resolve the conflict at the cursor by keeping its current side, incoming side, base, both sides, or the section under the cursor. |
 | `:vcs-conflict-source` | Open the base, current, or incoming version of a conflicted file in a read-only split. |
-| `:vcs-blame` | Show commit details for the current line, with actions to copy the commit ID or message. |
+| `:vcs-blame` | Show commit details for the current line, browse changed files, or copy the commit ID or message. |
 | `:vcs-branches` | Browse local branches. Press Enter to switch to the selected branch. |
 | `:vcs-branch-create` | Create a local branch at the current commit without switching to it. |
 | `:vcs-branch-switch` | Switch to an existing local branch. Save edited files first; Git refuses to overwrite changes. |

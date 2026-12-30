@@ -45,6 +45,20 @@ pub(super) fn git_file_history(cx: &mut Context) {
         .set_error(|| "No Git support included in this build");
 }
 
+#[cfg(feature = "git")]
+pub(crate) use history::blame_commit_files;
+
+#[cfg(not(feature = "git"))]
+pub(crate) fn blame_commit_files(
+    editor: &mut Editor,
+    _path: std::path::PathBuf,
+    _id: String,
+    popup: Box<dyn crate::compositor::Component>,
+) -> Box<dyn crate::compositor::Component> {
+    editor.set_error(|| "No Git support included in this build");
+    popup
+}
+
 pub(super) fn git_stash_picker(cx: &mut Context) {
     #[cfg(feature = "git")]
     {

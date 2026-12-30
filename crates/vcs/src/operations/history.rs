@@ -82,6 +82,24 @@ pub struct CommitEntry {
     pub file: Option<HistoryFile>,
 }
 
+impl CommitEntry {
+    fn from_commit(commit: &gix::Commit<'_>, file: Option<HistoryFile>) -> Result<Self> {
+        let time = commit.committer()?.time.parse::<gix::date::Time>()?;
+        Ok(Self {
+            id: RevisionId::parse(&commit.id.to_string())?,
+            parents: commit
+                .parent_ids()
+                .map(|id| RevisionId::parse(&id.to_string()))
+                .collect::<Result<_>>()?,
+            author: literal(commit.author()?.name.as_ref()),
+            date: gix::date::Time::new(time.seconds, 0)
+                .format(gix::date::time::format::ISO8601_STRICT)?,
+            subject: literal(commit.message()?.summary().as_ref()),
+            file,
+        })
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct HistoryCursor {
     source: std::sync::Arc<walk::Source>,
@@ -138,6 +156,24 @@ impl GitRepository {
                 offset,
             }),
         })
+    }
+
+    /// Load a commit directly by its full ID, including commits outside HEAD history.
+    pub async fn commit_entry(&self, revision: &RevisionId) -> Result<CommitEntry> {
+        let repository = self.clone();
+        let revision = revision.clone();
+        tokio::time::timeout(
+            std::time::Duration::from_secs(15),
+            tokio::task::spawn_blocking(move || {
+                let repo = repository.open_read(false)?;
+                let commit =
+                    repo.find_commit(gix::ObjectId::from_hex(revision.as_str().as_bytes())?)?;
+                CommitEntry::from_commit(&commit, None)
+            }),
+        )
+        .await
+        .context("Git commit query timed out")?
+        .context("History commit worker stopped")?
     }
 
     /// Load the selected commit's full message without retaining bodies in history pages.

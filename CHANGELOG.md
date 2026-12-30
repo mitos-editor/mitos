@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- Press `Enter` in the `Space g b` blame popup to browse the files changed by that commit.
+
 ## [0.4.0](https://github.com/mitos-editor/mitos/compare/v0.3.0...v0.4.0) - 2026-12-27
 
 ### Session persistence

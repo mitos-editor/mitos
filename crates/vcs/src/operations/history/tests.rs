@@ -7,17 +7,7 @@ fn commit(root: &Path, text: &str) {
 fn current(repo: &GitRepository) -> CommitEntry {
     let git = repo.open(false).unwrap();
     let commit = git.head_commit().unwrap();
-    CommitEntry {
-        id: RevisionId::parse(&commit.id.to_string()).unwrap(),
-        parents: commit
-            .parent_ids()
-            .map(|id| RevisionId::parse(&id.to_string()).unwrap())
-            .collect(),
-        author: String::new(),
-        date: String::new(),
-        subject: String::new(),
-        file: None,
-    }
+    CommitEntry::from_commit(&commit, None).unwrap()
 }
 
 #[tokio::test]
@@ -31,10 +21,15 @@ async fn full_commit_messages_are_loaded_from_the_pinned_revision() -> Result<()
     std::fs::write(dir.path().join("history.txt"), "initial\n")?;
     commit(dir.path(), &message);
     let repo = GitRepository::discover(dir.path())?;
-    let selected = current(&repo).id;
+    let selected = repo
+        .history_page(repo.history_cursor(None)?.unwrap())
+        .await?
+        .commits
+        .remove(0);
     std::fs::write(dir.path().join("history.txt"), "later\n")?;
     commit(dir.path(), "Later commit");
-    assert_eq!(repo.commit_message(&selected).await?.trim_end(), message);
+    assert_eq!(repo.commit_entry(&selected.id).await?, *selected);
+    assert_eq!(repo.commit_message(&selected.id).await?.trim_end(), message);
     assert!(repo
         .commit_message(&RevisionId::parse(&"0".repeat(40))?)
         .await

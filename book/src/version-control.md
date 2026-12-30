@@ -449,13 +449,18 @@ name and email, date, and commit message. Lines with uncommitted changes report
 
 | Key | Action |
 | --- | --- |
+| `Enter` | Browse the files changed by this commit |
 | `y` | Copy the full commit ID to the clipboard |
 | `Y` | Copy the commit message to the clipboard |
 | `Ctrl-d`, `Page Down` | Scroll down |
 | `Ctrl-u`, `Page Up` | Scroll up |
 | `Esc` | Close |
 
-Copy actions use `[keys.blame]` with `copy_commit_id` and `copy_message`.
+The [commit file browser](#repository-history) selects the current file if its
+path appears in the commit. Press `Enter` to open the saved version, `Alt-o` to
+open its diff, or `Alt-h` to return to the blame popup.
+
+Remap `open_commit`, `copy_commit_id`, and `copy_message` under `[keys.blame]`.
 Scrolling and closing use `[keys.popup]`.
 
 ### Ignored revisions

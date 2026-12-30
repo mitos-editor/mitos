@@ -418,6 +418,7 @@
 | --- | --- |
 | `` y `` | `` copy_commit_id `` |
 | `` Y `` | `` copy_message `` |
+| `` <ret> `` | `` open_commit `` |
 
 ## Diff popup
 
