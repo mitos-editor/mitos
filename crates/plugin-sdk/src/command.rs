@@ -85,6 +85,7 @@ impl<'a> Args<'a> {
             options,
         }
     }
+    /// Look up a positional argument that may have been omitted.
     pub fn get(&self, name: &str) -> Option<&'a str> {
         let index = self
             .spec
@@ -94,6 +95,14 @@ impl<'a> Args<'a> {
             .position(|arg| arg.name == name)?;
         self.values.get(index).map(String::as_str)
     }
+
+    /// Read a required or prompted positional argument by name.
+    /// A missing value returns a callback error, including the argument's name.
+    pub fn require(&self, name: &str) -> Result<&'a str> {
+        self.get(name)
+            .ok_or_else(|| format!("missing argument '{name}'"))
+    }
+
     pub fn integer(&self, name: &str) -> Result<Option<i64>> {
         self.get(name)
             .map(|s| {
@@ -130,11 +139,21 @@ impl Command {
         self
     }
 
-    /// Ask for the last argument when omitted. Declare that argument as optional.
-    pub fn prompt(&mut self, label: &str) -> &mut Self {
+    /// Add a positional argument and ask for it when omitted.
+    /// A prompted command can have required arguments before this one, but
+    /// cannot take other optional arguments or a variadic tail.
+    ///
+    /// ```
+    /// use mitos_plugin::Plugin;
+    /// let mut editor = Plugin::default();
+    /// editor.command("greet", "Greet someone", |ctx, args| {
+    ///     ctx.ui().message(&format!("Hello {}", args.require("name")?))
+    /// }).prompt("name", "Name");
+    /// ```
+    pub fn prompt(&mut self, argument: impl Into<Arg>, label: &str) -> &mut Self {
         self.spec.prompt = Some(label.to_owned());
         self.spec.confirm = false;
-        self
+        self.optional(argument)
     }
 
     /// Ask for confirmation before the command runs.
@@ -202,5 +221,39 @@ impl Command {
     pub fn flag(&mut self, flag: impl Into<Flag>) -> &mut Self {
         self.spec.flags.push(flag.into().0);
         self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{CommandContext, Plugin};
+
+    #[test]
+    fn prompted_argument_follows_required_arguments() {
+        let mut editor = Plugin::default();
+        let command = editor
+            .command("assign", "Assign an issue", |_, args| {
+                assert_eq!(args.require("issue")?, "42");
+                assert_eq!(args.require("owner")?, "ada");
+                assert_eq!(args.get("unknown"), None);
+                Ok(())
+            })
+            .required("issue")
+            .prompt("owner", "Assign to");
+        assert_eq!(command.spec.prompt.as_deref(), Some("Assign to"));
+        assert_eq!(command.spec.optional.len(), 1);
+        let ctx = CommandContext(CommandOptions {
+            flags: vec![],
+            count: None,
+            register: None,
+        });
+        editor
+            .run("assign", &ctx, &["42".into(), "ada".into()])
+            .unwrap();
+        assert_eq!(
+            editor.run("assign", &ctx, &["42".into()]),
+            Err("missing argument 'owner'".into())
+        );
     }
 }

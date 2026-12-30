@@ -117,13 +117,16 @@ secrets.
 | --- | --- |
 | `.required("name")` | Require one positional argument |
 | `.optional("name")` | Accept another argument after the required ones |
+| `.prompt("name", "New name")` | Ask for this argument when omitted |
 | `.required(Arg::new("path").completion(Completion::File))` | Complete file paths for this argument |
 | `.flag("verbose")` | Accept `--verbose` and expose it through `args.flag("verbose")` |
 | `ctx.count()`, `ctx.register()` | Read the count or register supplied with a keybinding, or `None` if omitted |
 
 Commands take no arguments by default. Call `.variadic()` to accept extra
-values. Use `args.get("name")` for one value, `args.integer("limit")?` for
-a number or `args.positionals()` for all positional arguments in order.
+values. Read required and prompted arguments with `args.require("name")?`.
+If the name is wrong, Mitos displays an error. Use `args.get("name")`
+for an optional value, `args.integer("limit")?` for a number or
+`args.positionals()` for all positional arguments in order.
 
 Use `.alias("check")` to give a command a second name. To limit where a
 command is available, use `.language("go")`, `.filename("*_test.go")` or
@@ -133,7 +136,7 @@ A `.default_key("F6")` works in normal mode only when the key is unbound.
 ```rust,ignore
 editor.command("list", "List items", |ctx, args| {
     let owner = args.flag_value("owner").unwrap_or("me");
-    ctx.ui().message(&format!("{} for {owner}", args.get("state").unwrap()))
+    ctx.ui().message(&format!("{} for {owner}", args.require("state")?))
 })
 .required(Arg::new("state").choices(["open", "closed"]))
 .optional(Arg::new("limit").integer())
@@ -152,7 +155,7 @@ let repos = editor.completer("repositories", |ctx, _input| {
     Ok(ctx.storage().user().get("recent")?.unwrap_or_default())
 });
 editor.command("browse", "Browse a repository", |ctx, args| {
-    ctx.ui().message(&args.positionals()[0])
+    ctx.ui().message(args.require("repository")?)
 }).required(Arg::new("repository").complete(&repos));
 ```
 
@@ -163,9 +166,13 @@ example asks for a branch name and displays it without changing any files.
 
 ```rust,ignore
 editor.command("rename", "Rename the branch", |ctx, args| {
-    ctx.ui().message(&format!("New name: {}", args.positionals()[0]))
-}).optional("name").prompt("New name").code_action("Rename branch");
+    ctx.ui().message(&format!("New name: {}", args.require("name")?))
+}).prompt("name", "New name").code_action("Rename branch");
 ```
+
+The prompt declares its argument. Replace `.optional("name").prompt("New name")`
+with `.prompt("name", "New name")`. Required arguments can come first. A prompted
+command cannot take another optional argument or a variadic tail.
 
 If you pass a name on the command line, Mitos skips the prompt. Press Escape
 to cancel. Use `.confirm("Delete branch?")` instead to require a yes before

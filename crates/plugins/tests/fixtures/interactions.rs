@@ -15,7 +15,7 @@ fn setup(editor: &mut Plugin) {
         .command("owner", "Choose an owner", |ctx, args| {
             ctx.ui().message(&format!(
                 "Owner {} {}",
-                args.positionals()[0],
+                args.require("owner")?,
                 args.flag_value("limit").unwrap_or("all")
             ))
         })
@@ -141,11 +141,10 @@ fn setup(editor: &mut Plugin) {
     editor
         .command("greet", "Greet someone", |ctx, args| {
             ctx.ui()
-                .message(&format!("Hello {}", args.positionals()[0]))
+                .message(&format!("Hello {}", args.require("name")?))
         })
-        .optional("name")
+        .prompt("name", "Name")
         .alias("hello")
-        .prompt("Name")
         .code_action("Greet someone");
     editor
         .command("approve", "Confirm a change", |ctx, _| {
