@@ -79,6 +79,7 @@ pub(super) enum Callback {
     Hook(PluginEvent),
     Picker,
     Preview,
+    Debug,
     Query,
 }
 
@@ -118,7 +119,10 @@ impl Execution {
 
     pub(super) fn check_write(&self) -> Result<()> {
         ensure!(
-            !matches!(self.callback, Callback::Query | Callback::Preview),
+            !matches!(
+                self.callback,
+                Callback::Query | Callback::Preview | Callback::Debug
+            ),
             "this callback is read-only"
         );
         Ok(())

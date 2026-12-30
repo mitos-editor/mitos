@@ -343,6 +343,7 @@ pub struct Picker<T: 'static + Send + Sync, D: 'static> {
     /// Given an item in the picker, return the file path and line number to display.
     file_fn: Option<FileCallback<T>>,
     quicklist: QuicklistExport<T>,
+    source_task: Option<event::TaskController>,
     replacement: Option<Replacement<T, D>>,
     case_sensitive: Option<CaseSensitiveToggle<D>>,
     dynamic_query: Option<DynamicQuery>,
@@ -485,6 +486,7 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
             custom_preview: None,
             file_fn: None,
             quicklist: QuicklistExport::File,
+            source_task: None,
             replacement: None,
             case_sensitive: None,
             dynamic_query: None,
@@ -496,6 +498,11 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
             matching: true,
             search_started: None,
         }
+    }
+
+    /// Stop a one-shot background source when the picker closes or is suspended.
+    pub(crate) fn start_source_task(&mut self) -> event::TaskHandle {
+        self.source_task.get_or_insert_default().restart()
     }
 
     pub fn injector(&self) -> Injector<T, D> {
@@ -534,6 +541,7 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
     /// Stop background source activity while retaining published rows and selection.
     /// Restoring the picker resumes its sources through their existing update path.
     pub(crate) fn suspend(&mut self) {
+        self.source_task = None;
         self.rendered_results = None;
         self.quicklist.cancel();
         self.query_options.needs_refresh |= self.query_options.pending.is_some()

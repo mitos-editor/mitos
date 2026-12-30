@@ -49,6 +49,11 @@ Project-local configuration in `.mitos/languages.toml` is subject to
 5. When execution pauses, step through the code or inspect variables using
    the commands below.
 
+In a trusted workspace, [plugins](./plugin-api.md#debug-targets) can add
+launch targets for the current language to the same picker. The source
+column shows which plugin supplied each target. Selecting a target lets
+the plugin prepare launch arguments for your configured adapter.
+
 Press the keys in sequence. `Space x` runs one debug command. To keep the
 debug menu active, enter it with `Space X`, then use suffix keys such as `n`
 or `c` directly. Press `Esc` to leave the sticky menu.

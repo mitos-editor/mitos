@@ -39,7 +39,7 @@ interface registry {
     /// Each provider has a private slot within this plugin.
     enum provider-kind {
         formatter, hover, links, text-objects, code-lenses, completions,
-        symbols, highlights, code-actions,
+        symbols, highlights, code-actions, debug-targets,
     }
     register-provider: func(slot: u32, language: string, kind: provider-kind);
 
@@ -503,8 +503,14 @@ interface callbacks {
     /// Offer a registered command when the primary cursor is inside the range.
     record code-action { span: range, title: string, command: string }
 
+    /// A provider-local opaque ID and a single-line picker label.
+    record debug-target { id: string, label: string }
+
     /// Return the variant matching the registered provider kind.
     variant contribution {
+        targets(list<debug-target>),
+        /// JSON object containing DAP launch arguments for the configured adapter.
+        launch(string),
         formatted(string),
         hover(option<string>),
         completions(list<completion-item>),
@@ -519,7 +525,10 @@ interface callbacks {
         code-actions(list<code-action>),
     }
     /// Hover and completion providers receive the cursor position. Other providers read the document.
-    provide: func(slot: u32, at: option<position>) -> result<contribution, string>;
+    /// Debug providers receive the original cursor position and return targets when
+    /// target is absent, or launch arguments for the selected ID. They may run
+    /// tools in trusted workspaces. No other provider may run tools.
+    provide: func(slot: u32, at: option<position>, target: option<string>) -> result<contribution, string>;
 
     /// Register the same commands and hooks each time. Mitos checks these registrations
     /// when you package, install, and load the plugin. Wait until a command or hook

@@ -37,8 +37,12 @@ impl<T: Setup> callbacks::Guest for Component<T> {
         REGISTRY.with_borrow_mut(|editor| editor.handle(&name, event))
     }
 
-    fn provide(slot: u32, at: Option<crate::Position>) -> Result<callbacks::Contribution> {
-        REGISTRY.with_borrow_mut(|editor| editor.provide(slot, at))
+    fn provide(
+        slot: u32,
+        at: Option<crate::Position>,
+        target: Option<String>,
+    ) -> Result<callbacks::Contribution> {
+        REGISTRY.with_borrow_mut(|editor| editor.provide(slot, at, target.as_deref()))
     }
 
     fn respond(handler: u32, value: String) -> Result {

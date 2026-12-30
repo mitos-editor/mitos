@@ -87,6 +87,7 @@ impl CanRun for crate::CommandContext {}
 impl CanRun for crate::PickerContext {}
 
 impl CanRun for crate::PreviewContext {}
+impl CanRun for crate::DebugContext {}
 impl CanRun for WorkspaceOpenContext {}
 
 /// A tool output file that Mitos removes when the current callback ends.

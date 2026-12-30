@@ -183,6 +183,7 @@ enum provider-kind {
   symbols,
   highlights,
   code-actions,
+  debug-targets,
 }
 ```
 
@@ -1947,9 +1948,12 @@ Functions Mitos calls to set up your plugin and run commands, hooks, and pickers
 <div class="plugin-api-description">
 
 Hover and completion providers receive the cursor position. Other providers read the document.
+Debug providers receive the original cursor position and return targets when
+target is absent, or launch arguments for the selected ID. They may run
+tools in trusted workspaces. No other provider may run tools.
 
 ```wit
-provide: func(slot: u32, at: option<position>) -> result<contribution, string>;
+provide: func(slot: u32, at: option<position>, target: option<string>) -> result<contribution, string>;
 ```
 
 See [`editor.position`](#editorposition), [`callbacks.contribution`](#callbackscontribution).
@@ -2203,6 +2207,26 @@ See [`editor.range`](#editorrange).
 <details class="plugin-api-entry">
 <summary>
 
+### `callbacks.debug-target` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+A provider-local opaque ID and a single-line picker label.
+
+```wit
+record debug-target {
+  id: string,
+  label: string,
+}
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `callbacks.contribution` {.plugin-api-symbol}
 
 </summary>
@@ -2212,6 +2236,8 @@ Return the variant matching the registered provider kind.
 
 ```wit
 variant contribution {
+  targets(list<debug-target>),
+  launch(string),
   formatted(string),
   hover(option<string>),
   completions(list<completion-item>),
@@ -2226,11 +2252,12 @@ variant contribution {
 
 | Case | Description |
 | --- | --- |
+| `launch` | JSON object containing DAP launch arguments for the configured adapter. |
 | `symbols` | Up to 1024 named ranges for the symbol picker. |
 | `highlights` | Only highlight decorations are accepted. |
 | `code-actions` | Up to 512 actions from this plugin. |
 
-See [`callbacks.completion-item`](#callbackscompletion-item), [`callbacks.document-link`](#callbacksdocument-link), [`callbacks.code-lens`](#callbackscode-lens), [`callbacks.text-object`](#callbackstext-object), [`syntax.syntax-tag`](#syntaxsyntax-tag), [`editor.decoration`](#editordecoration), [`callbacks.code-action`](#callbackscode-action).
+See [`callbacks.debug-target`](#callbacksdebug-target), [`callbacks.completion-item`](#callbackscompletion-item), [`callbacks.document-link`](#callbacksdocument-link), [`callbacks.code-lens`](#callbackscode-lens), [`callbacks.text-object`](#callbackstext-object), [`syntax.syntax-tag`](#syntaxsyntax-tag), [`editor.decoration`](#editordecoration), [`callbacks.code-action`](#callbackscode-action).
 
 </div>
 </details>

@@ -359,6 +359,49 @@ It uses your normal completion settings for previews and word replacement.
 The callback receives a read-only document and the primary cursor position.
 Return up to 256 single-line suggestions per request.
 
+## Debug targets
+
+Register a provider for the document language in `setup`. In a trusted
+workspace, opening [the launch picker](./debugging.md#start-a-session)
+asks each matching provider for targets. Mitos shows the plugin name
+beside its targets and keeps the configured templates available.
+
+For example, offer to debug the current Go test package with Delve.
+Add `serde_json = "1"` to your plugin dependencies for this example.
+
+```rust,ignore
+use mitos_plugin::DebugTarget;
+
+editor.language("go").debug_targets(
+    |ctx, _position| {
+        let Some(path) = ctx.document().info().and_then(|info| info.path) else {
+            return Ok(vec![]);
+        };
+        if !path.ends_with("_test.go") {
+            return Ok(vec![]);
+        }
+        let dir = std::path::Path::new(&path).parent()
+            .and_then(|p| p.to_str()).ok_or("Missing package directory")?;
+        Ok(vec![DebugTarget::new(dir, "Debug package tests")])
+    },
+    |_, _position, dir| {
+        Ok(serde_json::json!({ "mode": "test", "program": dir }))
+    },
+);
+```
+
+Return up to 256 targets with unique, nonempty IDs (up to 4096 bytes)
+and single-line labels (up to 512 bytes). Mitos passes the selected ID
+and original cursor position to the second callback. Return a JSON object
+of DAP launch arguments (up to 256 KiB) for the configured adapter. Use
+absolute paths. Mitos sends these arguments directly without expanding
+template placeholders.
+
+Both callbacks can [run tools](#external-programs) and read the document.
+Keep discovery cheap and defer any build to selection. Closing the picker
+cancels pending discovery. Reopen it after editing the document or
+reloading the plugin.
+
 ## Language features
 
 Register related features together with `editor.language(name)`. Mitos
@@ -610,7 +653,7 @@ the existing list stays in place.
 ## External programs
 
 [Trust the workspace](./workspace-trust.md) before running a program. Use
-`ctx.process().run` in commands and pickers. In a document hook, check
+`ctx.process().run` in commands, pickers and debug providers. In a document hook, check
 `if let Some(process) = ctx.process()` first. A closing document cannot
 start a program. Mitos captures
 up to 512 KiB each from standard output and standard error. Exceeding either

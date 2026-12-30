@@ -112,14 +112,14 @@ impl_context!(CommandContext, DocumentContext => {
     }
 });
 
-impl_context!(CommandContext, DocumentContext, crate::ProviderContext => {
+impl_context!(CommandContext, DocumentContext, crate::ProviderContext, crate::DebugContext => {
     /// Read the original text or queue edits in a command.
     pub fn document(&self) -> Document<'_, Self> {
         Document { _context: self }
     }
 });
 
-impl_context!(CommandContext, PickerContext, PreviewContext, WorkspaceOpenContext => {
+impl_context!(CommandContext, PickerContext, PreviewContext, WorkspaceOpenContext, crate::DebugContext => {
     /// Run external programs in a trusted workspace.
     pub fn process(&self) -> Process<'_, Self> {
         Process { _context: self }
@@ -138,7 +138,7 @@ impl DocumentContext {
         (!matches!(self.0, Event::DocumentClose)).then_some(Process { _context: self })
     }
 }
-impl_context!(CommandContext, DocumentContext, WorkspaceContext, WorkspaceOpenContext, CompletionContext, PickerContext, PreviewContext, crate::ProviderContext => {
+impl_context!(CommandContext, DocumentContext, WorkspaceContext, WorkspaceOpenContext, CompletionContext, PickerContext, PreviewContext, crate::ProviderContext, crate::DebugContext => {
     /// Access private session, workspace or user values.
     pub fn storage(&self) -> Storage<'_, Self> {
         Storage { context: self }
