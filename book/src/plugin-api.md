@@ -178,6 +178,10 @@ handler. Cancelling either prompt skips the handler.
 
 ## Text and selections
 
+For a binary document, `ctx.document().info()` still returns metadata.
+Reading text, converting positions, inspecting syntax and reporting
+diagnostics at document ranges require a text document.
+
 Each command reads the text and selections as they were when it started.
 Choose one operation per command. You can edit text, change selections,
 or report diagnostics. A second operation returns an error. Use `?` to

@@ -809,6 +809,32 @@ fn invalid_edit_batches_stage_nothing() {
 }
 
 #[test]
+fn binary_snapshots_have_metadata_but_no_text_coordinates() {
+    use crate::{
+        context::Execution,
+        runtime::editor_bindings::{Diagnostic, Location, Position, Range},
+        Severity,
+    };
+
+    let mut snapshot = context("");
+    snapshot.document.as_mut().unwrap().binary = true;
+    let mut command = Execution::new(snapshot, Callback::Command);
+    assert!(command.document_metadata().is_some());
+    assert!(!command.has_selection());
+    assert!(command.position_at(0).is_err());
+    assert!(command.offset_at(Position { line: 0, column: 0 }).is_err());
+    assert!(command.syntax_path(0).is_err());
+    assert!(command.nodes("name", Range { start: 0, end: 0 }).is_err());
+    let finding = Diagnostic {
+        location: Location::Document(Range { start: 0, end: 0 }),
+        severity: Severity::Warning,
+        message: "no text here".into(),
+    };
+    assert!(command.set_diagnostics(None, vec![finding]).is_err());
+    assert!(command.finish().document.is_none());
+}
+
+#[test]
 fn snapshot_reads_are_bounded_and_use_character_offsets() -> anyhow::Result<()> {
     use crate::{
         context::Execution,
