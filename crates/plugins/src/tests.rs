@@ -67,6 +67,14 @@ fn manifest_format_is_independent_of_the_component_api() -> anyhow::Result<()> {
     fs::write(&manifest, "api-version = 1")?;
     assert!(read()?.is_some());
 
+    fs::write(&manifest, format!("{MANIFEST}version = '7.4.3-rc.1+build'"))?;
+    assert!(read()?.is_some());
+    for version in ["latest", "v1.2.0"] {
+        fs::write(&manifest, format!("{MANIFEST}version = '{version}'"))?;
+        let error = read().err().unwrap().to_string();
+        assert!(error.contains("invalid plugin version"), "{error}");
+    }
+
     fs::write(&manifest, "manifest-version = 2")?;
     let error = read().err().unwrap().to_string();
     assert!(error.contains("manifest version 2"), "{error}");

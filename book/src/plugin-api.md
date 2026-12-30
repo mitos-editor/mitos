@@ -22,6 +22,11 @@ return its matching `contribution` from `provide`. For example, a symbols
 provider returns `symbols` even when its list is empty.
 
 Leave `manifest-version = 1` in `plugin.toml`. It describes the file format.
+You can add `version = "1.2.0"` to label the plugin release. Use a
+[semantic version](https://semver.org/) without a leading `v`. Mitos checks
+compatibility using the API version in `plugin.wasm`. To [pin a release in
+`config.toml`](./plugins.md#keep-your-plugin-list-in-configtoml), use the
+exact GitHub tag, including any leading `v`.
 
 In Rust, move the language name to `editor.language(name)`. For example,
 `editor.hover("go", handler)` becomes `editor.language("go").hover(handler)`.

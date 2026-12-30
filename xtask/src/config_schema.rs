@@ -147,6 +147,13 @@ mod tests {
         let plugin = read("plugin.toml.json")?;
         assert_eq!(plugin["properties"]["manifest-version"]["const"], 1);
         assert_eq!(plugin["properties"]["api-version"]["deprecated"], true);
+        let version = &plugin["properties"]["version"];
+        assert!(version["anyOf"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|variant| variant["$ref"] == "#/$defs/SemVer"));
+        assert!(plugin["$defs"]["SemVer"]["pattern"].is_string());
         assert_eq!(plugin["additionalProperties"], false);
         let assets = &plugin["$defs"]["Contributions"];
         assert_eq!(assets["additionalProperties"], false);
