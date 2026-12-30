@@ -99,8 +99,8 @@ fn setup(editor: &mut Plugin) {
     let issues = editor
         .picker(
             "issues",
-            |ctx, _, _| {
-                let page = ctx.page();
+            |_, _, query| {
+                let page = query.page;
                 let item = PickerItem::new(page.to_string(), format!("Issue {page}"))
                     .column("alice")
                     .preview(format!("Body {page}"))
@@ -125,8 +125,10 @@ fn setup(editor: &mut Plugin) {
             )],
         )
     });
-    let detail = editor.preview(Some("markdown"), |_, id| {
-        Ok(format!("Full description for {id}"))
+    let detail = editor.preview(Some("markdown"), |ctx, id| {
+        let title: Option<String> = ctx.storage().session().get("preview-title")?;
+        let title = title.as_deref().unwrap_or("Full description");
+        Ok(format!("{title} for {id}"))
     });
     let summaries = issues.clone();
     editor.command("details", "Load selected issue", move |ctx, _| {

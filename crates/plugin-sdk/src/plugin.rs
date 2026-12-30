@@ -2,7 +2,8 @@ use std::collections::BTreeMap;
 
 use crate::{
     __private::bindings::mitos::plugin::registry, picker::PickerCallbacks, CommandContext,
-    DocumentContext, Page, Picker, PickerAction, PickerContext, Result, WorkspaceContext,
+    DocumentContext, Page, Picker, PickerAction, PickerContext, PickerQuery, PreviewContext,
+    Result, WorkspaceContext,
 };
 
 use crate::{Args, Command, Completer, CompletionContext, Event, Events, Hook};
@@ -28,10 +29,10 @@ impl Plugin {
     pub fn preview(
         &mut self,
         language: Option<&str>,
-        mut load: impl FnMut(&PickerContext, &str) -> Result<String> + 'static,
+        mut load: impl FnMut(&PreviewContext, &str) -> Result<String> + 'static,
     ) -> crate::Preview {
         use crate::__private::bindings::mitos::plugin::ui;
-        let handler = self.response(move |_, id| ui::preview_text(&load(&PickerContext(0), id)?));
+        let handler = self.response(move |_, id| ui::preview_text(&load(&PreviewContext, id)?));
         ui::Preview::Lazy(ui::PreviewProvider {
             handler: handler.0,
             language: language.map(str::to_owned),
@@ -209,7 +210,7 @@ impl Plugin {
 
     /// Define a picker whose callbacks receive the arguments supplied when it opens.
     ///
-    /// `search` gets the current query, initially empty, and returns matching rows.
+    /// `search` gets the current text and page in a [PickerQuery] and returns matching rows.
     /// `accept` gets the selected row's ID and can return an action.
     ///
     /// # Panics
@@ -218,7 +219,7 @@ impl Plugin {
     pub fn picker(
         &mut self,
         name: &str,
-        search: impl FnMut(&PickerContext, &[String], &str) -> Result<Page> + 'static,
+        search: impl FnMut(&PickerContext, &[String], PickerQuery<'_>) -> Result<Page> + 'static,
         accept: impl FnMut(&PickerContext, &[String], &str) -> Result<Option<PickerAction>> + 'static,
     ) -> Picker {
         let entry = self.pickers.entry(name.to_owned());
@@ -247,7 +248,7 @@ impl Plugin {
             .pickers
             .get_mut(provider)
             .ok_or_else(|| format!("unknown picker '{provider}'"))?;
-        (callbacks.search)(&PickerContext(page), args, query)
+        (callbacks.search)(&PickerContext, args, PickerQuery { text: query, page })
     }
 
     pub(crate) fn accept_picker(
@@ -260,7 +261,7 @@ impl Plugin {
             .pickers
             .get_mut(provider)
             .ok_or_else(|| format!("unknown picker '{provider}'"))?;
-        (callbacks.accept)(&PickerContext(0), args, id)
+        (callbacks.accept)(&PickerContext, args, id)
     }
 
     pub(crate) fn publish(&mut self) {

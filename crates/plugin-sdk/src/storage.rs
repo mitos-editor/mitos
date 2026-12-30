@@ -42,7 +42,7 @@ impl<C> Values<'_, C> {
     }
 }
 
-// Providers and completers can read cached values but can't update them.
+// Providers, completers and previews can read cached values but cannot update them.
 pub trait CanWrite {}
 
 impl CanWrite for crate::CommandContext {}

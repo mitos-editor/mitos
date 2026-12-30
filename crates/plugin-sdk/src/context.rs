@@ -15,9 +15,21 @@ pub struct DocumentContext(pub(crate) Event);
 #[non_exhaustive]
 pub struct WorkspaceContext;
 
-/// A dynamic picker callback.
+/// Search a dynamic picker or accept a row.
 #[non_exhaustive]
-pub struct PickerContext(pub(crate) u32);
+pub struct PickerContext;
+
+/// Load a preview for the selected row. A preview can use trusted tools
+/// and read settings and saved values, but cannot update storage.
+///
+/// ```compile_fail
+/// use mitos_plugin::PreviewContext;
+/// fn cache(ctx: &PreviewContext) {
+///     let _ = ctx.storage().session().set("row", "42");
+/// }
+/// ```
+#[non_exhaustive]
+pub struct PreviewContext;
 
 /// Read settings and saved suggestions without starting external tools.
 #[non_exhaustive]
@@ -54,13 +66,6 @@ macro_rules! impl_context {
     ($($context:ty),+ => $methods:tt) => {
         $(impl $context $methods)+
     };
-}
-
-impl PickerContext {
-    /// The zero-based page for this query.
-    pub fn page(&self) -> u32 {
-        self.0
-    }
 }
 
 impl_context!(CommandContext, DocumentContext, WorkspaceContext, WorkspaceOpenContext => {
@@ -114,7 +119,7 @@ impl_context!(CommandContext, DocumentContext, crate::ProviderContext => {
     }
 });
 
-impl_context!(CommandContext, PickerContext, WorkspaceOpenContext => {
+impl_context!(CommandContext, PickerContext, PreviewContext, WorkspaceOpenContext => {
     /// Run external programs in a trusted workspace.
     pub fn process(&self) -> Process<'_, Self> {
         Process { _context: self }
@@ -133,7 +138,7 @@ impl DocumentContext {
         (!matches!(self.0, Event::DocumentClose)).then_some(Process { _context: self })
     }
 }
-impl_context!(CommandContext, DocumentContext, WorkspaceContext, WorkspaceOpenContext, CompletionContext, PickerContext, crate::ProviderContext => {
+impl_context!(CommandContext, DocumentContext, WorkspaceContext, WorkspaceOpenContext, CompletionContext, PickerContext, PreviewContext, crate::ProviderContext => {
     /// Access private session, workspace or user values.
     pub fn storage(&self) -> Storage<'_, Self> {
         Storage { context: self }

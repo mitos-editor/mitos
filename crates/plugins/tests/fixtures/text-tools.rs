@@ -127,12 +127,12 @@ fn init(editor: &mut Plugin) {
             if editor::set_diagnostics(&[]).is_ok() {
                 return Err("picker accepted diagnostics".into());
             }
-            let label = if query.is_empty() {
+            let label = if query.text.is_empty() {
                 "Initial row".into()
             } else {
                 format!("Remote match {}", "with a long title ".repeat(12))
             };
-            let mut item = PickerItem::new(query.to_owned() + ":row", label);
+            let mut item = PickerItem::new(query.text.to_owned() + ":row", label);
             if let Some(text) = args.first() {
                 item = item.detail(text, PickerTone::Warning);
             }

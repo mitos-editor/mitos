@@ -129,7 +129,7 @@ fn setup(editor: &mut Plugin) {
     let picker = editor.picker(
         "notes",
         |_, _, query| {
-            let query = query.to_lowercase();
+            let query = query.text.to_lowercase();
             Ok(Page::new(["Introduction", "Examples"]
                 .into_iter()
                 .filter(|note| note.to_lowercase().contains(&query))

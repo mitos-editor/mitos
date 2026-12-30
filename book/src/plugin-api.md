@@ -58,6 +58,7 @@ a callback. Import the types you use from `mitos_plugin`, for example
 | `editor.completer` | `&CompletionContext` | Suggest arguments using settings and saved values |
 | `editor.language(name)` providers | `&ProviderContext` | Read the document and return results for one feature |
 | `editor.picker` | `&PickerContext` | Run tools, return matching rows, or choose an action |
+| `editor.preview` | `&PreviewContext` | Read saved values or run trusted tools to preview a row |
 
 All contexts can call `ctx.workspace_root()?`. Run `cargo doc --open` in your
 Rust project to browse the SDK.
@@ -555,8 +556,10 @@ relative to a trusted workspace. The preview includes unsaved changes in
 open documents.
 
 If a preview is expensive, register a callback during setup. It receives
-the selected row ID. Mitos waits for the selection to settle, cancels
-outdated requests and shows the row's own preview while it waits.
+the selected row ID and a `PreviewContext`. Previews can read storage
+and run tools in a trusted workspace. Save any shared data in the search
+callback, since previews cannot write to storage. Mitos cancels outdated
+requests and shows the row's own preview while it waits.
 
 ```rust,ignore
 let details = editor.preview(Some("markdown"), |ctx, id| load_body(ctx, id));
@@ -590,7 +593,9 @@ This adds **Reply** to Alt-a on every row. Use `.on_select(handler)` to
 handle Enter. Split keys still run the original action. Both methods work
 in fixed lists and live searches.
 
-For a paged search, use `ctx.page()` starting at zero. Return
+The last parameter of the search callback is a `PickerQuery`. Use
+`query.text` for the search text and `query.page` for the zero-based page
+that used to come from `ctx.page()`. Return
 `Page::new(items).has_more(true)` when another page is available. Mitos loads up to
 eight pages of 256 rows each per query. Give every row a unique ID.
 
