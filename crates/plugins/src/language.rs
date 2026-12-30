@@ -4,55 +4,9 @@ use super::{
     runtime::{editor_bindings as api, Contribution},
     ExecutionContext, Package, Plugins, Runner, MAX_TEXT_BYTES,
 };
-use crate::runtime::catalog_bindings::ProviderKind as RegisteredKind;
-
+pub use crate::runtime::catalog_bindings::ProviderKind;
 use anyhow::{ensure, Result};
 use std::sync::Arc;
-
-/// Keep the released WIT enum intact when adding private document queries.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum ProviderKind {
-    Formatter,
-    Hover,
-    Completions,
-    Links,
-    TextObjects,
-    CodeLenses,
-    Symbols(u32),
-    CodeActions(u32),
-    Highlights(u32),
-}
-
-impl From<RegisteredKind> for ProviderKind {
-    fn from(kind: RegisteredKind) -> Self {
-        match kind {
-            RegisteredKind::Formatter => Self::Formatter,
-            RegisteredKind::Hover => Self::Hover,
-            RegisteredKind::Completions => Self::Completions,
-            RegisteredKind::Links => Self::Links,
-            RegisteredKind::TextObjects => Self::TextObjects,
-            RegisteredKind::CodeLenses => Self::CodeLenses,
-        }
-    }
-}
-
-impl ProviderKind {
-    pub(super) fn query_handler(self) -> Option<u32> {
-        match self {
-            Self::Highlights(id) | Self::CodeActions(id) | Self::Symbols(id) => Some(id),
-            _ => None,
-        }
-    }
-
-    pub(super) fn accepts(self, features: &DocumentFeatures) -> bool {
-        matches!(
-            (self, features),
-            (Self::Symbols(_), DocumentFeatures::Symbols(_))
-                | (Self::CodeActions(_), DocumentFeatures::CodeActions(_))
-                | (Self::Highlights(_), DocumentFeatures::Highlights(_))
-        )
-    }
-}
 
 pub struct Provider {
     pub(crate) slot: u32,
@@ -69,9 +23,9 @@ impl std::fmt::Display for Provider {
             ProviderKind::Links => "Document links",
             ProviderKind::TextObjects => "Text objects",
             ProviderKind::CodeLenses => "Code lenses",
-            ProviderKind::Symbols(_) => "Document symbols",
-            ProviderKind::CodeActions(_) => "Code actions",
-            ProviderKind::Highlights(_) => "Highlights",
+            ProviderKind::Symbols => "Document symbols",
+            ProviderKind::CodeActions => "Code actions",
+            ProviderKind::Highlights => "Highlights",
         };
         write!(f, "{feature} ({})", self.language)
     }
@@ -79,7 +33,7 @@ impl std::fmt::Display for Provider {
 
 /// Only document-wide features go into the editor's revision cache.
 pub enum DocumentFeatures {
-    CodeActions(Vec<api::CodeAction>),
+    CodeActions(Vec<crate::CodeAction>),
     Highlights(Vec<crate::Decoration>),
     Symbols(Vec<crate::SyntaxTag>),
     Lenses(Vec<crate::CodeLens>),
@@ -174,36 +128,6 @@ impl ProviderRequest {
 }
 
 impl Execution {
-    pub(super) fn code_actions(&mut self, items: Vec<api::CodeAction>) -> Result<()> {
-        ensure!(items.len() <= 512, "too many plugin code actions");
-        let text = self.document_text()?;
-        for action in &items {
-            ensure!(
-                valid_range(text, &action.span) && valid_command(&action.title, &action.command),
-                "invalid plugin code action"
-            );
-        }
-        self.publish_query(DocumentFeatures::CodeActions(items))
-    }
-
-    pub(super) fn symbols(&mut self, items: Vec<crate::SyntaxTag>) -> Result<()> {
-        ensure!(items.len() <= 1024, "too many plugin symbols");
-        let text = self.document_text()?;
-        let mut bytes = 0;
-        for item in &items {
-            bytes += item.name.len() + item.kind.len();
-            ensure!(
-                bytes <= MAX_TEXT_BYTES
-                    && valid_range(text, &item.range)
-                    && !item.name.trim().is_empty()
-                    && !item.name.contains(char::is_control)
-                    && crate::valid_identifier(&item.kind),
-                "invalid document symbol"
-            );
-        }
-        self.publish_query(DocumentFeatures::Symbols(items))
-    }
-
     pub(super) fn validate_provider(
         &self,
         kind: ProviderKind,
@@ -211,6 +135,49 @@ impl Execution {
     ) -> Result<ProviderOutput> {
         use ProviderKind as K;
         match (kind, value) {
+            (K::CodeActions, Contribution::CodeActions(items)) => {
+                ensure!(items.len() <= 512, "too many plugin code actions");
+                let text = self.document_text()?;
+                for action in &items {
+                    ensure!(
+                        valid_range(text, &action.span)
+                            && valid_command(&action.title, &action.command),
+                        "invalid plugin code action"
+                    );
+                }
+                Ok(ProviderOutput::Document(DocumentFeatures::CodeActions(
+                    items,
+                )))
+            }
+            (K::Symbols, Contribution::Symbols(items)) => {
+                ensure!(items.len() <= 1024, "too many plugin symbols");
+                let text = self.document_text()?;
+                let mut bytes = 0;
+                for item in &items {
+                    bytes += item.name.len() + item.kind.len();
+                    ensure!(
+                        bytes <= MAX_TEXT_BYTES
+                            && valid_range(text, &item.range)
+                            && !item.name.trim().is_empty()
+                            && !item.name.contains(char::is_control)
+                            && crate::valid_identifier(&item.kind),
+                        "invalid document symbol"
+                    );
+                }
+                Ok(ProviderOutput::Document(DocumentFeatures::Symbols(items)))
+            }
+            (K::Highlights, Contribution::Highlights(items)) => {
+                ensure!(
+                    items
+                        .iter()
+                        .all(|item| matches!(item.kind, api::DecorationKind::Highlight)),
+                    "expected highlight decorations"
+                );
+                self.validate_decorations(&items)?;
+                Ok(ProviderOutput::Document(DocumentFeatures::Highlights(
+                    items,
+                )))
+            }
             (K::Formatter, Contribution::Formatted(text)) => {
                 ensure!(text.len() <= MAX_TEXT_BYTES, "formatted text too large");
                 Ok(ProviderOutput::Formatted(text))

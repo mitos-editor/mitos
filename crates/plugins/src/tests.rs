@@ -87,7 +87,7 @@ fn component_versions_are_checked_before_setup() -> anyhow::Result<()> {
     fn targeting(version: &[u8; 5]) -> Vec<u8> {
         let mut bytes = COMPONENT.to_vec();
         for (i, name) in COMPONENT.windows(6).enumerate() {
-            if name == b"@0.4.0" {
+            if name == b"@0.5.0" {
                 bytes[i + 1..i + 6].copy_from_slice(version);
             }
         }
@@ -96,8 +96,8 @@ fn component_versions_are_checked_before_setup() -> anyhow::Result<()> {
 
     let engine = crate::runtime::engine()?;
     let load = |version| crate::runtime::Runtime::compile(&engine, &targeting(version));
-    load(b"0.4.1")?;
-    for version in [b"0.0.1", b"0.1.0", b"0.2.0", b"0.3.0"] {
+    load(b"0.5.1")?;
+    for version in [b"0.0.1", b"0.1.0", b"0.2.0", b"0.3.0", b"0.4.0"] {
         let error = load(version)
             .expect_err("incompatible component")
             .to_string();
@@ -937,6 +937,23 @@ fn streaming_plugin_job_reports_progress_and_exit_status() -> anyhow::Result<()>
     assert_eq!(messages.try_recv()?, "Testing");
     assert_eq!(output.status.as_deref(), Some("Exit Some(0): 4 bytes"));
     Ok(())
+}
+
+#[test]
+fn document_providers_must_return_the_registered_kind() {
+    use crate::{context::Execution, runtime::Contribution, ProviderKind};
+
+    let query = Execution::new(context("abc"), Callback::Query);
+    for (kind, result) in [
+        (ProviderKind::Symbols, Contribution::Symbols(vec![])),
+        (ProviderKind::Highlights, Contribution::Highlights(vec![])),
+        (ProviderKind::CodeActions, Contribution::CodeActions(vec![])),
+    ] {
+        assert!(query.validate_provider(kind, result).is_ok());
+        assert!(query
+            .validate_provider(kind, Contribution::Links(vec![]))
+            .is_err());
+    }
 }
 
 #[test]

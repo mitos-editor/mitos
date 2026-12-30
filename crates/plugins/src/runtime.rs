@@ -18,16 +18,13 @@ wasmtime::component::bindgen!({
     imports: {
         "mitos:plugin/registry.register-command": trappable,
         "mitos:plugin/registry.register-provider": trappable,
-        "mitos:plugin/registry.register-symbols": trappable,
-        "mitos:plugin/registry.register-code-actions": trappable,
-        "mitos:plugin/registry.register-highlights": trappable,
         "mitos:plugin/registry.register-hook": trappable,
     },
 });
 
 pub use editor_bindings::{Range as TextRange, Severity};
 pub(super) use exports::mitos::plugin::callbacks::Contribution;
-pub use exports::mitos::plugin::callbacks::{CodeLens, CommandOptions, CompletionItem};
+pub use exports::mitos::plugin::callbacks::{CodeAction, CodeLens, CommandOptions, CompletionItem};
 pub use syntax::{SyntaxNode, SyntaxTag};
 
 pub(super) use mitos::plugin::editor as editor_bindings;
@@ -95,40 +92,7 @@ impl catalog_bindings::Host for PluginState {
         kind: catalog_bindings::ProviderKind,
     ) -> wasmtime::Result<()> {
         self.registering()?
-            .provider(slot, language, kind.into())
-            .map_err(|error| wasmtime::format_err!("{error:#}"))
-    }
-
-    fn register_symbols(
-        &mut self,
-        slot: u32,
-        language: String,
-        handler: u32,
-    ) -> wasmtime::Result<()> {
-        self.registering()?
-            .provider(slot, language, crate::ProviderKind::Symbols(handler))
-            .map_err(|error| wasmtime::format_err!("{error:#}"))
-    }
-
-    fn register_highlights(
-        &mut self,
-        slot: u32,
-        language: String,
-        handler: u32,
-    ) -> wasmtime::Result<()> {
-        self.registering()?
-            .provider(slot, language, crate::ProviderKind::Highlights(handler))
-            .map_err(|error| wasmtime::format_err!("{error:#}"))
-    }
-
-    fn register_code_actions(
-        &mut self,
-        slot: u32,
-        language: String,
-        handler: u32,
-    ) -> wasmtime::Result<()> {
-        self.registering()?
-            .provider(slot, language, crate::ProviderKind::CodeActions(handler))
+            .provider(slot, language, kind)
             .map_err(|error| wasmtime::format_err!("{error:#}"))
     }
 
@@ -261,20 +225,6 @@ impl editor_bindings::Host for PluginState {
         self.executing()?.refresh_providers().map_err(host_error)
     }
 
-    fn publish_code_actions(
-        &mut self,
-        items: Vec<editor_bindings::CodeAction>,
-    ) -> Result<(), String> {
-        self.executing()?.code_actions(items).map_err(host_error)
-    }
-
-    fn publish_highlights(
-        &mut self,
-        items: Vec<editor_bindings::Decoration>,
-    ) -> Result<(), String> {
-        self.executing()?.highlights(items).map_err(host_error)
-    }
-
     fn set_decorations(
         &mut self,
         layer: u8,
@@ -376,10 +326,6 @@ fn split_command(argv: Vec<String>) -> Result<(String, Vec<String>), String> {
 }
 
 impl syntax::Host for PluginState {
-    fn publish_symbols(&mut self, items: Vec<SyntaxTag>) -> Result<(), String> {
-        self.executing()?.symbols(items).map_err(host_error)
-    }
-
     fn tag_at_cursor(
         &mut self,
         kind: String,
@@ -531,20 +477,6 @@ impl Runtime {
         offset: Option<u32>,
         context: ExecutionContext,
     ) -> wasmtime::Result<Result<crate::ProviderOutput, String>> {
-        if let Some(handler) = provider.kind.query_handler() {
-            let (result, execution) = self.invoke(context, Callback::Query, |plugin, store| {
-                plugin
-                    .mitos_plugin_callbacks()
-                    .call_respond(store, handler, "")
-            })?;
-            return Ok(result.and_then(|()| {
-                execution
-                    .query_result
-                    .filter(|features| provider.kind.accepts(features))
-                    .map(crate::ProviderOutput::Document)
-                    .ok_or_else(|| "expected a matching document provider result".into())
-            }));
-        }
         let at = match offset
             .map(|offset| Execution::snapshot_position(&context, offset))
             .transpose()
