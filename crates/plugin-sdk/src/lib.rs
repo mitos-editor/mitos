@@ -23,12 +23,13 @@
 //! | Task | Start with | What the callback receives |
 //! | --- | --- | --- |
 //! | Edit text or show a prompt | [`Plugin::command`] | [`CommandContext`] and parsed [`Args`] |
+//! | Register language features | [`Plugin::language`] | [`ProviderContext`] |
 //! | React to an edit or save | [`Plugin::on`] | [`DocumentContext`] and the triggering [`Event`] |
 //! | Start a watcher in a trusted workspace | [`Plugin::on_workspace_open`] | [`WorkspaceOpenContext`] |
 //! | React to files changing on disk | [`Plugin::on_files_changed`] | [`WorkspaceContext`] |
 //! | Suggest command arguments | [`Plugin::completer`] | [`CompletionContext`] and the partial argument |
 //! | Search a list and handle a choice | [`Plugin::picker`] | [`PickerContext`] and the query or selected row ID |
-//! | Suggest [`CompletionItem`] values | `completions` | [`ProviderContext`] and the cursor [`Position`] |
+//! | Suggest [`CompletionItem`] values | [`Language::completions`] | [`ProviderContext`] and the cursor [`Position`] |
 //!
 //! # Read and change text
 //!
@@ -85,7 +86,7 @@ pub use diagnostics::{Diagnostic, DiagnosticGroup, Diagnostics, FilePosition, Lo
 pub use document::{Document, DocumentInfo, Position, Range, TextEdit};
 pub use event::{Event, Events, Hook};
 pub use language::{
-    CodeAction, CodeLens, CompletionItem, DocumentLink, ProviderContext, TextObject,
+    CodeAction, CodeLens, CompletionItem, DocumentLink, Language, ProviderContext, TextObject,
 };
 pub use picker::{FileTarget, Page, Picker, PickerAction, PickerDetail, PickerItem, PickerTone};
 pub use plugin::Plugin;

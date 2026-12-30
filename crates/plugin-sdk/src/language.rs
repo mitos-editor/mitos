@@ -100,51 +100,32 @@ pub(crate) struct Provider {
     callback: Box<dyn FnMut(Option<Position>) -> Result<Contribution>>,
 }
 
+/// Language features registered during setup with [Plugin::language].
+pub struct Language<'a> {
+    name: &'a str,
+    providers: &'a mut Vec<Provider>,
+}
+
 impl Plugin {
-    /// Add entries to the native symbol picker for this document.
-    pub fn symbols(
-        &mut self,
-        language: &str,
-        mut provide: impl FnMut(&ProviderContext) -> Result<Vec<crate::SyntaxTag>> + 'static,
-    ) {
-        self.provider(language, ProviderKind::Symbols, move |_| {
-            provide(&ProviderContext).map(Contribution::Symbols)
-        })
-    }
-
-    /// Return scoped highlights for this document. The editor refreshes them after edits.
-    pub fn highlights(
-        &mut self,
-        language: &str,
-        mut provide: impl FnMut(&ProviderContext) -> Result<Vec<crate::Decoration>> + 'static,
-    ) {
-        self.provider(language, ProviderKind::Highlights, move |_| {
-            provide(&ProviderContext).map(Contribution::Highlights)
-        })
-    }
-
-    /// Return actions to show in the code action menu at matching ranges.
-    pub fn code_actions(
-        &mut self,
-        language: &str,
-        mut provide: impl FnMut(&ProviderContext) -> Result<Vec<CodeAction>> + 'static,
-    ) {
-        self.provider(language, ProviderKind::CodeActions, move |_| {
-            provide(&ProviderContext).map(Contribution::CodeActions)
-        })
-    }
-
-    fn provider(
-        &mut self,
-        language: &str,
-        kind: ProviderKind,
-        callback: impl FnMut(Option<Position>) -> Result<Contribution> + 'static,
-    ) {
-        self.providers.push(Provider {
-            language: language.into(),
-            kind,
-            callback: Box::new(callback),
-        });
+    /// Register one or more features for the same editor language.
+    ///
+    /// ```
+    /// use mitos_plugin::Plugin;
+    ///
+    /// fn setup(editor: &mut Plugin) {
+    ///     let mut markdown = editor.language("markdown");
+    ///     markdown.hover(|ctx, at| {
+    ///         let line = ctx.document().line(at.line)?;
+    ///         Ok(line.strip_prefix("# ").map(str::to_owned))
+    ///     });
+    ///     markdown.formatter(|_ctx, text| Ok(text.replace('\t', "    ")));
+    /// }
+    /// ```
+    pub fn language<'a>(&'a mut self, name: &'a str) -> Language<'a> {
+        Language {
+            name,
+            providers: &mut self.providers,
+        }
     }
 
     pub(crate) fn provide(&mut self, slot: u32, at: Option<Position>) -> Result<Contribution> {
@@ -154,25 +135,68 @@ impl Plugin {
             .ok_or("unknown provider")?;
         (provider.callback)(at)
     }
+}
+
+impl Language<'_> {
+    fn provider(
+        &mut self,
+        kind: ProviderKind,
+        callback: impl FnMut(Option<Position>) -> Result<Contribution> + 'static,
+    ) {
+        self.providers.push(Provider {
+            language: self.name.into(),
+            kind,
+            callback: Box::new(callback),
+        });
+    }
+
+    /// Add entries to the native symbol picker for this document.
+    pub fn symbols(
+        &mut self,
+        mut provide: impl FnMut(&ProviderContext) -> Result<Vec<crate::SyntaxTag>> + 'static,
+    ) {
+        self.provider(ProviderKind::Symbols, move |_| {
+            provide(&ProviderContext).map(Contribution::Symbols)
+        })
+    }
+
+    /// Return scoped highlights for this document. The editor refreshes them after edits.
+    pub fn highlights(
+        &mut self,
+        mut provide: impl FnMut(&ProviderContext) -> Result<Vec<crate::Decoration>> + 'static,
+    ) {
+        self.provider(ProviderKind::Highlights, move |_| {
+            provide(&ProviderContext).map(Contribution::Highlights)
+        })
+    }
+
+    /// Return actions to show in the code action menu at matching ranges.
+    pub fn code_actions(
+        &mut self,
+        mut provide: impl FnMut(&ProviderContext) -> Result<Vec<CodeAction>> + 'static,
+    ) {
+        self.provider(ProviderKind::CodeActions, move |_| {
+            provide(&ProviderContext).map(Contribution::CodeActions)
+        })
+    }
 
     /// Format the supplied text for explicit formatting and format on save.
     pub fn formatter(
         &mut self,
-        language: &str,
-        mut format: impl FnMut(&str) -> Result<String> + 'static,
+        mut format: impl FnMut(&ProviderContext, &str) -> Result<String> + 'static,
     ) {
-        self.provider(language, ProviderKind::Formatter, move |_| {
-            format(&ProviderContext.document().contents()?).map(Contribution::Formatted)
+        self.provider(ProviderKind::Formatter, move |_| {
+            format(&ProviderContext, &ProviderContext.document().contents()?)
+                .map(Contribution::Formatted)
         })
     }
 
     /// Return plain text for the position under the cursor.
     pub fn hover(
         &mut self,
-        language: &str,
         mut provide: impl FnMut(&ProviderContext, Position) -> Result<Option<String>> + 'static,
     ) {
-        self.provider(language, ProviderKind::Hover, move |pos| {
+        self.provider(ProviderKind::Hover, move |pos| {
             provide(&ProviderContext, pos.ok_or("missing hover position")?).map(Contribution::Hover)
         })
     }
@@ -180,10 +204,9 @@ impl Plugin {
     /// Offer suggestions in the regular completion menu for this language.
     pub fn completions(
         &mut self,
-        language: &str,
         mut provide: impl FnMut(&ProviderContext, Position) -> Result<Vec<CompletionItem>> + 'static,
     ) {
-        self.provider(language, ProviderKind::Completions, move |pos| {
+        self.provider(ProviderKind::Completions, move |pos| {
             provide(&ProviderContext, pos.ok_or("missing completion position")?)
                 .map(Contribution::Completions)
         })
@@ -192,10 +215,9 @@ impl Plugin {
     /// Return web links for ranges in the current document.
     pub fn document_links(
         &mut self,
-        language: &str,
         mut provide: impl FnMut(&ProviderContext) -> Result<Vec<DocumentLink>> + 'static,
     ) {
-        self.provider(language, ProviderKind::Links, move |_| {
+        self.provider(ProviderKind::Links, move |_| {
             provide(&ProviderContext).map(Contribution::Links)
         })
     }
@@ -203,10 +225,9 @@ impl Plugin {
     /// Add actions to the native code lens menu. Each command must accept zero arguments.
     pub fn code_lenses(
         &mut self,
-        language: &str,
         mut provide: impl FnMut(&ProviderContext) -> Result<Vec<CodeLens>> + 'static,
     ) {
-        self.provider(language, ProviderKind::CodeLenses, move |_| {
+        self.provider(ProviderKind::CodeLenses, move |_| {
             provide(&ProviderContext).map(Contribution::Lenses)
         })
     }
@@ -214,11 +235,10 @@ impl Plugin {
     /// Register the inner and outer ranges selected by this key.
     pub fn text_object(
         &mut self,
-        language: &str,
         key: char,
         mut provide: impl FnMut(&ProviderContext) -> Result<Vec<TextObject>> + 'static,
     ) {
-        self.provider(language, ProviderKind::TextObjects, move |_| {
+        self.provider(ProviderKind::TextObjects, move |_| {
             Ok(Contribution::Objects((key, provide(&ProviderContext)?)))
         })
     }

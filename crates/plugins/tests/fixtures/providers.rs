@@ -4,7 +4,8 @@ fn setup(editor: &mut Plugin) {
     editor.command("explain", "Explain heading", |ctx, _| {
         ctx.ui().message("Explained")
     });
-    editor.code_actions("markdown", |ctx| {
+    let mut markdown = editor.language("markdown");
+    markdown.code_actions(|ctx| {
         Ok(if ctx.document().line(0)?.starts_with("# ") {
             vec![mitos_plugin::CodeAction::new(
                 0..1,
@@ -16,7 +17,7 @@ fn setup(editor: &mut Plugin) {
         })
     });
 
-    editor.highlights("markdown", |ctx| {
+    markdown.highlights(|ctx| {
         Ok(if ctx.document().line(0)?.starts_with("# ") {
             vec![mitos_plugin::Decoration::highlight(0..1, "keyword")]
         } else {
@@ -24,7 +25,7 @@ fn setup(editor: &mut Plugin) {
         })
     });
 
-    editor.symbols("markdown", |ctx| {
+    markdown.symbols(|ctx| {
         let line = ctx.document().line(0)?;
         let end = line.chars().count() as u32;
         Ok(if line.starts_with("# ") {

@@ -37,36 +37,44 @@ fn setup(editor: &mut Plugin) {
     });
 
     use mitos_plugin::{DocumentLink, TextObject};
-    editor.formatter("markdown", |text| Ok(text.to_uppercase()));
-    editor.code_lenses("markdown", |_| {
+    let mut markdown = editor.language("markdown");
+    markdown.formatter(|ctx, text| {
+        let settings: std::collections::BTreeMap<String, bool> = ctx.settings()?;
+        Ok(if settings.get("lowercase") == Some(&true) {
+            text.to_lowercase()
+        } else {
+            text.to_uppercase()
+        })
+    });
+    markdown.code_lenses(|_| {
         Ok(vec![mitos_plugin::CodeLens::new(
             0,
             "Ask about project",
             "ask",
         )])
     });
-    editor.document_links("markdown", |ctx| {
+    markdown.document_links(|ctx| {
         Ok(if ctx.document().line(0)?.starts_with("(abc)") {
             vec![DocumentLink::new(1..4, "https://mitos.dev")]
         } else {
             vec![]
         })
     });
-    editor.text_object("markdown", 'q', |ctx| {
+    markdown.text_object('q', |ctx| {
         Ok(if ctx.document().line(0)?.starts_with("(abc)") {
             vec![TextObject::new(1..4, 0..5)]
         } else {
             vec![]
         })
     });
-    editor.completions("markdown", |ctx, pos| {
+    markdown.completions(|ctx, pos| {
         let offset = ctx.document().offset(pos)?;
         Ok(vec![mitos_plugin::CompletionItem::new("planet")
             .kind("keyword")
             .insert_text("planet Earth")
             .documentation(format!("Character {offset}"))])
     });
-    editor.hover("markdown", |ctx, pos| {
+    markdown.hover(|ctx, pos| {
         Ok(Some(format!("example {}", ctx.document().offset(pos)?)))
     });
 

@@ -1011,6 +1011,12 @@ fn language_providers_run_independently_and_expire_on_reload() -> anyhow::Result
                     .request_provider(name, context("a界b"), at)
                     .unwrap()
             };
+            let formatter = request(ProviderKind::Formatter, None);
+            let mut input = context("Mixed Case");
+            input.settings = Some(r#"{"lowercase":true}"#.into());
+            let configured = plugins.request_provider(&formatter.name, input, None).unwrap();
+            assert!(matches!(configured.run().await?, ProviderOutput::Formatted(text) if text == "mixed case"));
+
             let suggestions = request(ProviderKind::Completions, Some(2));
             assert!(matches!(suggestions.run().await?, ProviderOutput::Completions(items)
                 if items[0].label == "planet" && items[0].documentation.as_deref() == Some("Character 2")));
