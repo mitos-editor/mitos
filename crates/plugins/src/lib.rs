@@ -189,7 +189,6 @@ pub struct CommandOutput {
     picker: Option<picker::PickerSpec>,
     picker_callbacks: PickerCallbacks,
     preview_mode: Option<PreviewMode>,
-    sidebar: bool,
 }
 
 /// Allow plugins to open HTTP or HTTPS links with a host and without credentials.
@@ -499,7 +498,6 @@ impl Plugins {
             spec,
             output.preview_mode.take(),
             std::mem::take(&mut output.picker_callbacks),
-            output.sidebar,
         ))
     }
 

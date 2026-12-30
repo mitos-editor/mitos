@@ -113,7 +113,8 @@ impl PluginPicker {
     }
 
     pub fn response_command(&self, editor: &Editor) -> Option<&str> {
-        (self.is_active() && crate::current_ref!(editor).1.workspace_root() == self.workspace)
+        (self.is_current(editor)
+            && crate::current_ref!(editor).1.workspace_root() == self.workspace)
             .then_some(&self.command)
     }
 

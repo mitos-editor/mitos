@@ -865,6 +865,10 @@ impl Execution {
         mut spec: PickerSpec,
         mode: crate::PreviewMode,
     ) -> Result<()> {
+        ensure!(
+            matches!(spec.placement, crate::runtime::ui::PickerPlacement::Overlay),
+            "sidebar pickers do not have a preview pane"
+        );
         match &mode {
             crate::PreviewMode::Files => ensure!(
                 self.context.workspace_trusted,
@@ -902,12 +906,6 @@ impl Execution {
         }
         self.output.picker = Some(spec);
         self.output.preview_mode = Some(mode);
-        Ok(())
-    }
-
-    pub fn open_sidebar(&mut self, spec: PickerSpec) -> Result<()> {
-        self.open_picker(spec)?;
-        self.output.sidebar = true;
         Ok(())
     }
 

@@ -1563,25 +1563,6 @@ See [`ui.picker-spec`](#uipicker-spec).
 <details class="plugin-api-entry">
 <summary>
 
-### `ui.open-sidebar` {.plugin-api-symbol}
-
-</summary>
-<div class="plugin-api-description">
-
-Keep a named picker beside the document when a row is selected.
-
-```wit
-open-sidebar: func(spec: picker-spec) -> result<_, string>;
-```
-
-See [`ui.picker-spec`](#uipicker-spec).
-
-</div>
-</details>
-
-<details class="plugin-api-entry">
-<summary>
-
 ### `ui.preview-text` {.plugin-api-symbol}
 
 </summary>
@@ -1855,6 +1836,27 @@ See [`ui.choice`](#uichoice), [`ui.provider`](#uiprovider).
 <details class="plugin-api-entry">
 <summary>
 
+### `ui.picker-placement` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+An overlay closes on selection. A sidebar stays beside the document.
+Leave the preview mode unset for sidebars. They have no preview pane.
+
+```wit
+enum picker-placement {
+  overlay,
+  sidebar,
+}
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `ui.picker-spec` {.plugin-api-symbol}
 
 </summary>
@@ -1864,6 +1866,7 @@ The title and source of the rows to display.
 
 ```wit
 record picker-spec {
+  placement: picker-placement,
   columns: list<string>,
   preview: bool,
   title: string,
@@ -1871,7 +1874,7 @@ record picker-spec {
 }
 ```
 
-See [`ui.picker-source`](#uipicker-source).
+See [`ui.picker-placement`](#uipicker-placement), [`ui.picker-source`](#uipicker-source).
 
 </div>
 </details>
