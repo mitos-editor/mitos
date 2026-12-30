@@ -52,21 +52,6 @@ impl CommandContext {
         Selections { _context: self }
     }
 
-    /// Open text files from the same trusted workspace, in path order.
-    pub fn open_files(&self) -> Result<Vec<OpenFile>> {
-        editor::open_files()
-    }
-
-    /// Read one open file by its workspace-relative path.
-    pub fn open_file_text(&self, path: &str) -> Result<String> {
-        editor::open_file_text(path)
-    }
-
-    /// Search once for literal text using the workspace's smart case and ignore rules.
-    pub fn search(&self, query: &str) -> Result<SearchResults> {
-        editor::search_workspace(query)
-    }
-
     /// Count supplied with a keybinding.
     pub fn count(&self) -> Option<u32> {
         self.0.count
@@ -155,6 +140,7 @@ impl DocumentContext {
         (!matches!(self.0, Event::DocumentClose)).then_some(Process { _context: self })
     }
 }
+
 impl_context!(CommandContext, DocumentContext, WorkspaceContext, WorkspaceOpenContext, CompletionContext, PickerContext, PreviewContext, crate::ProviderContext => {
     /// Access private session, workspace or user values.
     pub fn storage(&self) -> Storage<'_, Self> {
@@ -169,8 +155,59 @@ impl_context!(CommandContext, DocumentContext, WorkspaceContext, WorkspaceOpenCo
             .map_err(|error| format!("invalid plugin settings: {error}"))
     }
 
-    /// Return the workspace root for this invocation.
-    pub fn workspace_root(&self) -> Result<String> {
-        editor::workspace_root()
+    /// Access the workspace for this invocation.
+    pub fn workspace(&self) -> Workspace<'_, Self> {
+        Workspace { _context: self }
     }
 });
+
+/// The workspace of the current callback. Only commands in trusted workspaces
+/// can search or read other files.
+///
+/// ```
+/// use mitos_plugin::{CommandContext, Result};
+/// fn modified_manifest(ctx: &CommandContext) -> Result<Option<String>> {
+///     let workspace = ctx.workspace();
+///     for file in workspace.open_files()? {
+///         if file.modified && file.path == "Cargo.toml" {
+///             return workspace.read_open_file(&file.path).map(Some);
+///         }
+///     }
+///     Ok(None)
+/// }
+/// ```
+///
+/// ```compile_fail
+/// use mitos_plugin::ProviderContext;
+/// fn search(ctx: &ProviderContext) {
+///     let _ = ctx.workspace().search("TODO");
+/// }
+/// ```
+pub struct Workspace<'a, C> {
+    _context: &'a C,
+}
+
+impl<C> Workspace<'_, C> {
+    /// Return the workspace root for this invocation.
+    pub fn root(&self) -> Result<String> {
+        editor::workspace_root()
+    }
+}
+
+impl Workspace<'_, CommandContext> {
+    /// List open text files in the trusted workspace, in path order.
+    pub fn open_files(&self) -> Result<Vec<OpenFile>> {
+        editor::open_files()
+    }
+
+    /// Read one open file by its workspace-relative path, including unsaved edits.
+    /// The text comes from the start of this command.
+    pub fn read_open_file(&self, path: &str) -> Result<String> {
+        editor::open_file_text(path)
+    }
+
+    /// Search once for literal text using the workspace's smart case and ignore rules.
+    pub fn search(&self, query: &str) -> Result<SearchResults> {
+        editor::search_workspace(query)
+    }
+}
