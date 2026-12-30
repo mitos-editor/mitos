@@ -75,6 +75,7 @@ FLAGS:
     -c, --config <file>            Specify a file to use for configuration
     --migrate-config <file> --stdout
                                    Export migrated config to stdout without changing the file
+    --init-plugin <dir>            Create a Rust plugin in a new directory
     --package-plugin <dir> <archive>
                                    Package a plugin directory as a .tar.gz release
     --install-plugin <source>      Install or update a plugin from a local archive or

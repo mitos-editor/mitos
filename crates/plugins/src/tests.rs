@@ -520,6 +520,27 @@ fn plugin_log_budgets_are_per_callback() -> anyhow::Result<()> {
 }
 
 #[test]
+fn plugin_project_is_ready_to_build_and_never_overwrites_a_directory() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("text-tools.ms");
+    assert_eq!(super::init_project(&path)?, "text-tools");
+    let cargo: toml::Table = toml::from_str(&fs::read_to_string(path.join("Cargo.toml"))?)?;
+    assert_eq!(cargo["package"]["name"].as_str(), Some("text-tools"));
+    assert_eq!(
+        cargo["dependencies"]["mitos-plugin"].as_str(),
+        Some(crate::API_VERSION)
+    );
+    assert_eq!(cargo["lib"]["crate-type"][0].as_str(), Some("cdylib"));
+    assert_eq!(fs::read_to_string(path.join("plugin.toml"))?, MANIFEST);
+    let source = path.join("src/lib.rs");
+    fs::write(&source, "my edits")?;
+    assert!(super::init_project(&path).is_err());
+    assert_eq!(fs::read_to_string(source)?, "my edits");
+    assert!(super::init_project(&root.path().join("Bad.Name")).is_err());
+    Ok(())
+}
+
+#[test]
 fn development_registers_commands_in_memory() -> anyhow::Result<()> {
     let workspace = tempfile::tempdir()?;
     fs::write(workspace.path().join("plugin.toml"), MANIFEST)?;
