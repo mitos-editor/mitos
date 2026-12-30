@@ -90,14 +90,23 @@ impl crate::Plugin {
 
 pub struct Diagnostics<'a, C> {
     pub(crate) _context: &'a C,
-    pub(crate) group: DiagnosticGroup,
+    pub(crate) group: Option<u8>,
 }
 
 impl<C> Diagnostics<'_, C> {
-    pub fn set(&self, findings: &[Diagnostic]) -> crate::Result {
-        editor::set_group_diagnostics(self.group.0, findings)
+    /// Target findings shared by commands and hooks in this plugin.
+    #[must_use]
+    pub fn group(mut self, group: DiagnosticGroup) -> Self {
+        self.group = Some(group.0);
+        self
     }
 
+    /// Replace the findings. For file positions, run a tool first and report against its saved files.
+    pub fn set(&self, findings: &[Diagnostic]) -> crate::Result {
+        editor::set_diagnostics(self.group, findings)
+    }
+
+    /// Remove the findings for this callback or group.
     pub fn clear(&self) -> crate::Result {
         self.set(&[])
     }

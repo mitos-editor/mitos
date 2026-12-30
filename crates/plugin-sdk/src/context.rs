@@ -1,7 +1,7 @@
 use crate::__private::bindings::exports::mitos::plugin::callbacks::CommandOptions;
 use crate::__private::bindings::mitos::plugin::{editor, syntax};
 use crate::{
-    Decorations, Diagnostic, Document, Event, Layer, Process, Result, Selections, Storage, Syntax,
+    Decorations, Diagnostics, Document, Event, Layer, Process, Result, Selections, Storage, Syntax,
 };
 
 /// An interactive command with the focused document and selection.
@@ -100,15 +100,9 @@ impl_context!(CommandContext, DocumentContext => {
         editor::mode()
     }
 
-    /// Replace or clear findings shared by several commands and hooks.
-    pub fn diagnostics(&self, group: crate::DiagnosticGroup) -> crate::Diagnostics<'_, Self> {
-        crate::Diagnostics { _context: self, group }
-    }
-
-    /// Replace this command's or hook's findings. An empty slice clears them.
-    /// For file positions, run a tool first and report against its saved files.
-    pub fn set_diagnostics(&self, findings: &[Diagnostic]) -> Result {
-        editor::set_diagnostics(findings)
+    /// Replace or clear this command's or hook's findings.
+    pub fn diagnostics(&self) -> Diagnostics<'_, Self> {
+        Diagnostics { _context: self, group: None }
     }
 });
 

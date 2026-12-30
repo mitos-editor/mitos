@@ -511,6 +511,35 @@ fn development_registers_commands_in_memory() -> anyhow::Result<()> {
 }
 
 #[test]
+fn shared_group_zero_is_distinct_from_the_hooks_own_diagnostics() -> anyhow::Result<()> {
+    use crate::{DiagnosticUpdate, DocumentEffect};
+
+    let root = tempfile::tempdir()?;
+    stage(root.path(), "tools")?;
+    let plugins = load(root.path())?;
+    let hook = plugins.prepare_hook("tools.check-json", crate::PluginEvent::PostSave)?;
+    let clear = plugins.finish(hook.run(context(""))).unwrap()?;
+    assert!(matches!(
+        clear.document,
+        Some(DocumentEffect::Diagnostics {
+            group: None,
+            update: DiagnosticUpdate::Clear,
+        })
+    ));
+
+    let command = plugins.prepare("tools.clear-checks", vec![])?;
+    let clear = plugins.finish(command.run(context(""))).unwrap()?;
+    assert!(matches!(
+        clear.document,
+        Some(DocumentEffect::Diagnostics {
+            group: Some(0),
+            update: DiagnosticUpdate::Clear,
+        })
+    ));
+    Ok(())
+}
+
+#[test]
 fn commands_cannot_register_more_commands_during_execution() -> anyhow::Result<()> {
     let temp = tempfile::tempdir()?;
     stage(temp.path(), "text-tools")?;
