@@ -253,16 +253,20 @@ limit for selected text or replacement text is 256 KiB in total.
 
 ## Inspect syntax
 
-`ctx.syntax().tag_at_cursor("function", "^Test")?` finds the innermost matching
+`ctx.syntax()` returns `Some(syntax)` when the snapshot has a syntax tree.
+It returns `None` while the first tree is being built or if the language
+has no grammar. A command that needs syntax can tell the user why it
+cannot run. A document-wide provider can return an empty list and let
+Mitos call it again when the tree is ready.
+
+`syntax.tag_at_cursor("function", "^Test")?` finds the innermost matching
 function around the cursor. The second argument is a regular expression
 matched against the name. A match gives you the `name`, `kind`, and `range`.
 
-`ctx.syntax().path(ctx.selection().cursor()?)?` returns up to 64 named syntax nodes at the
+`syntax.path(ctx.selection().cursor()?)?` returns up to 64 named syntax nodes at the
 cursor, starting with the innermost. Each has a `kind` and a `range`.
-Without syntax information the tag lookup returns `None` and the path is
-empty.
 
-Call `ctx.syntax().nodes("field_declaration", range)?` to find Go fields
+Call `syntax.nodes("field_declaration", range)?` to find Go fields
 inside a struct. Results are in document order, with up to 1,024 matches.
 Add `.inside("struct_type")` to the command to make it available only
 when the cursor is inside a struct. The same condition applies to its
@@ -389,8 +393,11 @@ command called `test` in the same plugin.
 
 ```rust,ignore
 editor.language("go").code_lenses(|ctx| {
+    let Some(syntax) = ctx.syntax() else {
+        return Ok(Vec::new());
+    };
     let range = ctx.document().range()?;
-    Ok(ctx.syntax().nodes("function_declaration", range)?
+    Ok(syntax.nodes("function_declaration", range)?
         .into_iter()
         .map(|node| CodeLens::new(node.range.start, "Run tests", "test"))
         .collect())

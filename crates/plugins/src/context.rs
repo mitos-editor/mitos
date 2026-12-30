@@ -158,6 +158,13 @@ impl Execution {
         Ok(selection.primary().cursor(doc.text.slice(..)).try_into()?)
     }
 
+    pub fn has_syntax(&self) -> bool {
+        self.context
+            .document
+            .as_ref()
+            .is_some_and(|doc| !doc.binary && doc.syntax.is_some())
+    }
+
     pub fn tag_at_cursor(&self, kind: &str, name_pattern: &str) -> Result<Option<SyntaxTag>> {
         let (doc, selection) = self.command_document()?;
         ensure!(

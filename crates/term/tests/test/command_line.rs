@@ -321,6 +321,13 @@ async fn wasm_runnable_requires_a_matching_tag_at_the_cursor() -> anyhow::Result
         .err()
         .expect("cursor outside a runnable should fail");
     assert!(error.to_string().contains("no matching runnable"));
+
+    keys(&mut app, ":lang text<ret>").await?;
+    keys(&mut app, ":tools.nodes<ret>").await?;
+    assert_eq!(
+        app.editor.get_status().unwrap().0.as_ref(),
+        "No syntax tree"
+    );
     Ok(())
 }
 
