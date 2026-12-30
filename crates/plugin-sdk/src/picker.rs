@@ -118,7 +118,7 @@ impl Picker {
 /// }
 /// ```
 pub struct PickerOptions {
-    sidebar: bool,
+    placement: ui::PickerPlacement,
     title: String,
     options: ui::PickerOptions,
 }
@@ -133,13 +133,20 @@ impl PickerOptions {
     pub fn new(title: impl Into<String>) -> Self {
         Self {
             title: title.into(),
-            sidebar: false,
+            placement: ui::PickerPlacement::Overlay,
             options: ui::PickerOptions {
                 preview: None,
                 select: None,
                 actions: vec![],
             },
         }
+    }
+
+    /// Keep the picker beside the document after selecting a row.
+    /// Sidebars support row actions but have no preview pane.
+    pub fn sidebar(mut self) -> Self {
+        self.placement = ui::PickerPlacement::Sidebar;
+        self
     }
 
     /// Choose how to preview the selected row.
@@ -160,11 +167,6 @@ impl PickerOptions {
         self
     }
 
-    pub(crate) fn sidebar(mut self) -> Self {
-        self.sidebar = true;
-        self
-    }
-
     pub(crate) fn show(
         self,
         columns: Vec<String>,
@@ -172,15 +174,12 @@ impl PickerOptions {
         source: ui::PickerSource,
     ) -> crate::Result {
         let spec = ui::PickerSpec {
+            placement: self.placement,
             title: self.title,
             columns,
             preview,
             source,
         };
-        if self.sidebar {
-            ui::open_sidebar(&spec)
-        } else {
-            ui::open_picker_with_options(&spec, &self.options)
-        }
+        ui::open_picker_with_options(&spec, &self.options)
     }
 }

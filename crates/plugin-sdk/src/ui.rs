@@ -84,18 +84,4 @@ impl<'a> Ui<'a> {
             }),
         )
     }
-
-    /// Keep a list of choices beside the document after a row is selected.
-    pub fn sidebar(
-        &self,
-        title: &str,
-        choices: impl IntoIterator<Item = (PickerItem, ui::PickerAction)>,
-    ) -> Result {
-        self.pick(PickerOptions::new(title).sidebar(), choices)
-    }
-
-    /// Show a searchable provider in the sidebar, without a preview pane.
-    pub fn open_sidebar(&self, picker: &Picker, title: &str, args: &[String]) -> Result {
-        self.open_picker(picker, PickerOptions::new(title).sidebar(), args)
-    }
 }

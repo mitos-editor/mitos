@@ -1830,7 +1830,13 @@ async fn wasm_sidebar_filters_and_stays_open_after_selection() -> anyhow::Result
         .text()
         .to_string()
         .starts_with("hello"));
-    keys(&mut app, "<C-e>q").await?;
+    keys(&mut app, "<C-e><A-a>").await?;
+    wait_for_plugin_text(&mut app, "Reply").await?;
+    keys(&mut app, "<ret>").await?;
+    wait_for_plugin_text(&mut app, "Reply to Publish").await?;
+    assert!(app.editor.sidebar_open);
+    // Choosing a menu action returns focus to the list.
+    keys(&mut app, "q").await?;
     assert!(!app.editor.sidebar_open);
     keys(&mut app, "<C-w>e").await?;
     assert!(screen(&app).contains("File Explorer"));

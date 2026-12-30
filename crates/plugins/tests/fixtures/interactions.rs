@@ -111,23 +111,29 @@ fn setup(editor: &mut Plugin) {
         )
         .columns(["author"])
         .preview();
-    editor.command("tasks", "Show tasks", |ctx, _| {
-        ctx.ui().sidebar(
-            "Tasks",
+    let reply = editor.response(|ctx, id| ctx.ui().message(&format!("Reply to {id}")));
+    let task = editor.response(|ctx, id| ctx.ui().message(&format!("Task {id}")));
+    editor.command("tasks", "Show tasks", move |ctx, _| {
+        let options = PickerOptions::new("Tasks")
+            .sidebar()
+            .on_select(task)
+            .action("Reply", reply);
+        ctx.ui().pick(
+            options,
             ["Review", "Publish"].map(|name| {
                 (
                     PickerItem::new(name, name),
-                    PickerAction::Message(format!("Task {name}")),
+                    PickerAction::Message("Default action".into()),
                 )
             }),
         )
     });
     let sidebar = issues.clone();
     editor.command("watch", "Watch issues", move |ctx, _| {
-        ctx.ui().open_sidebar(&sidebar, "Watch", &[])
+        ctx.ui()
+            .open_picker(&sidebar, PickerOptions::new("Watch").sidebar(), &[])
     });
     let select = editor.response(|ctx, id| ctx.ui().message(&format!("Selected {id}")));
-    let reply = editor.response(|ctx, id| ctx.ui().message(&format!("Reply to {id}")));
     editor.command("actions", "Pick a question", move |ctx, _| {
         let options = PickerOptions::new("Questions")
             .on_select(select)

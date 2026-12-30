@@ -524,17 +524,20 @@ the row makes sense without colour.
 
 ### Keep a list in the sidebar
 
-Use `ctx.ui().sidebar` to keep a list beside the document while you work.
+Use `.sidebar()` to keep a fixed or dynamic picker beside the document.
 For example, show a task that opens the file at line 12.
 
 ```rust,ignore
-ctx.ui().sidebar("Tasks", [(
+let options = PickerOptions::new("Tasks").sidebar();
+ctx.ui().pick(options, [(
     PickerItem::new("intro", "Finish the introduction"),
     PickerAction::open_file("README.md", Some(12)),
 )])
 ```
 
-For live search, pass the same picker to `ctx.ui().open_sidebar(&picker, "Tasks", &[])`.
+For live search, pass these options to `ctx.ui().open_picker(&picker, options, &[])`.
+You can set an Enter handler and menu actions. Leave `.preview(...)` unset.
+
 Each command opens one view. Running it again replaces that view. Use
 separate commands for lists you want to keep open together.
 
