@@ -1,5 +1,48 @@
-//! Register commands, event hooks, and pickers in a setup function exported with [`export!`].
-//! Each callback receives only the operations available to it.
+//! Use [`Plugin`] to register callbacks in `setup`. The context passed to
+//! a callback exposes the operations available to it.
+//!
+//! # Write a command
+//!
+//! This command wraps each nonempty selection in brackets. For a plugin
+//! named `text-tools`, run `:text-tools.wrap` to turn `hello` into `[hello]`.
+//!
+//! ```no_run
+//! use mitos_plugin::Plugin;
+//!
+//! fn setup(editor: &mut Plugin) {
+//!     editor.command("wrap", "Wrap each selection in brackets", |ctx, _| {
+//!         ctx.selection().transform(|text| format!("[{text}]"))
+//!     });
+//! }
+//!
+//! mitos_plugin::export!(setup);
+//! ```
+//!
+//! # Choose a callback
+//!
+//! | Task | Start with | What the callback receives |
+//! | --- | --- | --- |
+//! | Edit text or show a prompt | [`Plugin::command`] | [`CommandContext`] and parsed [`Args`] |
+//! | React to an edit or save | [`Plugin::on`] | [`DocumentContext`] and the triggering [`Event`] |
+//! | Start a watcher in a trusted workspace | [`Plugin::on_workspace_open`] | [`WorkspaceOpenContext`] |
+//! | React to files changing on disk | [`Plugin::on_files_changed`] | [`WorkspaceContext`] |
+//! | Suggest command arguments | [`Plugin::completer`] | [`CompletionContext`] and the partial argument |
+//! | Search a list and handle a choice | [`Plugin::picker`] | [`PickerContext`] and the query or selected row ID |
+//! | Suggest [`CompletionItem`] values | `completions` | [`ProviderContext`] and the cursor [`Position`] |
+//!
+//! # Read and change text
+//!
+//! [`Document`] and [`Selections`] read the snapshot captured when the
+//! callback started. Offsets count Unicode scalar values from zero. A
+//! [`Range`] excludes its end. Tool diagnostics use [`FilePosition`] with
+//! a one-based line and an optional one-based UTF-8 byte column.
+//!
+//! A command can queue one edit batch, selection change or diagnostic
+//! update. Return `Ok(())` to apply it if the snapshot is still current.
+//! Returning an error discards the queued change. Writes to [`Storage`]
+//! and programs started with [`Process::run`] take effect immediately.
+//!
+//! # Build a plugin
 //!
 //! Run `ms --health --summary` to find your editor's plugin API version. Use the
 //! matching major and minor version of [mitos-plugin](https://crates.io/crates/mitos-plugin).
