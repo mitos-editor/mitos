@@ -438,13 +438,13 @@ take precedence.
 ## Decorate text
 
 Use `editor.language(name).highlights` to keep a language's highlights up to date as
-you edit. Return a list of `Decoration::highlight` values. Each one
+you edit. Return a list of `Highlight` values. Each one
 pairs a character range with a theme scope.
 
 ```rust,ignore
 editor.language("markdown").highlights(|ctx| {
     Ok(if ctx.document().line(0)?.starts_with("# ") {
-        vec![Decoration::highlight(0..1, "keyword")]
+        vec![Highlight::new(0..1, "keyword")]
     } else {
         vec![]
     })

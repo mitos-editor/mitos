@@ -2154,6 +2154,28 @@ See [`editor.range`](#editorrange).
 <details class="plugin-api-entry">
 <summary>
 
+### `callbacks.highlight` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+A nonempty character range and the theme scope to apply.
+
+```wit
+record highlight {
+  span: range,
+  scope: string,
+}
+```
+
+See [`editor.range`](#editorrange).
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `callbacks.code-action` {.plugin-api-symbol}
 
 </summary>
@@ -2193,7 +2215,7 @@ variant contribution {
   lenses(list<code-lens>),
   objects(tuple<char, list<text-object>>),
   symbols(list<syntax-tag>),
-  highlights(list<decoration>),
+  highlights(list<highlight>),
   code-actions(list<code-action>),
 }
 ```
@@ -2201,10 +2223,9 @@ variant contribution {
 | Case | Description |
 | --- | --- |
 | `symbols` | Up to 1024 named ranges for the symbol picker. |
-| `highlights` | Only highlight decorations are accepted. |
 | `code-actions` | Up to 512 actions from this plugin. |
 
-See [`callbacks.completion-item`](#callbackscompletion-item), [`callbacks.document-link`](#callbacksdocument-link), [`callbacks.code-lens`](#callbackscode-lens), [`callbacks.text-object`](#callbackstext-object), [`syntax.syntax-tag`](#syntaxsyntax-tag), [`editor.decoration`](#editordecoration), [`callbacks.code-action`](#callbackscode-action).
+See [`callbacks.completion-item`](#callbackscompletion-item), [`callbacks.document-link`](#callbacksdocument-link), [`callbacks.code-lens`](#callbackscode-lens), [`callbacks.text-object`](#callbackstext-object), [`syntax.syntax-tag`](#syntaxsyntax-tag), [`callbacks.highlight`](#callbackshighlight), [`callbacks.code-action`](#callbackscode-action).
 
 </div>
 </details>

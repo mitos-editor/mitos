@@ -19,7 +19,7 @@ fn setup(editor: &mut Plugin) {
 
     markdown.highlights(|ctx| {
         Ok(if ctx.document().line(0)?.starts_with("# ") {
-            vec![mitos_plugin::Decoration::highlight(0..1, "keyword")]
+            vec![mitos_plugin::Highlight::new(0..1, "keyword")]
         } else {
             vec![]
         })

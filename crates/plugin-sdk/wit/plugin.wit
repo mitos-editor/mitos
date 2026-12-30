@@ -476,7 +476,7 @@ interface ui {
 interface callbacks {
     use registry.{event};
     use ui.{page, picker-action};
-    use editor.{range, position, decoration};
+    use editor.{range, position};
     use syntax.{syntax-tag};
 
     /// One suggestion in the editor's completion menu. The label is also
@@ -494,6 +494,9 @@ interface callbacks {
     record code-lens { offset: u32, title: string, command: string }
     record text-object { inner: range, outer: range }
 
+    /// A nonempty character range and the theme scope to apply.
+    record highlight { span: range, scope: string }
+
     /// Offer a registered command when the primary cursor is inside the range.
     record code-action { span: range, title: string, command: string }
 
@@ -507,8 +510,7 @@ interface callbacks {
         objects(tuple<char, list<text-object>>),
         /// Up to 1024 named ranges for the symbol picker.
         symbols(list<syntax-tag>),
-        /// Only highlight decorations are accepted.
-        highlights(list<decoration>),
+        highlights(list<highlight>),
         /// Up to 512 actions from this plugin.
         code-actions(list<code-action>),
     }
