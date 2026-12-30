@@ -16,7 +16,6 @@ pub struct Plugin {
     pub(crate) layers: BTreeMap<String, u8>,
     pub(crate) diagnostic_groups: BTreeMap<String, u8>,
     pub(crate) providers: Vec<crate::language::Provider>,
-    pub(crate) queries: Vec<crate::language::Query>,
     responses: Vec<crate::ui::Respond>,
     commands: Vec<(Command, CommandHandler)>,
     hooks: Vec<(Hook, HookHandler)>,
@@ -253,9 +252,6 @@ impl Plugin {
     pub(crate) fn publish(&mut self) {
         for (slot, provider) in self.providers.iter().enumerate() {
             registry::register_provider(slot as u32, &provider.language, provider.kind);
-        }
-        for (index, query) in self.queries.iter().enumerate() {
-            query.register((self.providers.len() + index) as u32);
         }
         for (command, _) in &self.commands {
             registry::register_command(&command.spec);

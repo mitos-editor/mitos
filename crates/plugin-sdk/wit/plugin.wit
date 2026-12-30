@@ -1,4 +1,4 @@
-package mitos:plugin@0.4.0;
+package mitos:plugin@0.5.0;
 
 /// Register commands and hooks during `setup`.
 interface registry {
@@ -39,16 +39,9 @@ interface registry {
     /// Each provider has a private slot within this plugin.
     enum provider-kind {
         formatter, hover, links, text-objects, code-lenses, completions,
+        symbols, highlights, code-actions,
     }
     register-provider: func(slot: u32, language: string, kind: provider-kind);
-    /// Register a private response handler for document symbols.
-    register-symbols: func(slot: u32, language: string, handler: u32);
-
-    /// Register a private response handler for highlights.
-    register-highlights: func(slot: u32, language: string, handler: u32);
-
-    /// Register a private response handler for code actions.
-    register-code-actions: func(slot: u32, language: string, handler: u32);
 
     /// The exact event delivered to the hook.
     enum event {
@@ -99,16 +92,6 @@ interface editor {
     }
     /// Replace one of this plugin's 16 decoration layers. An empty list clears the layer.
     set-decorations: func(layer: u8, items: list<decoration>) -> result<_, string>;
-    /// Return highlight decorations for the current document revision.
-    publish-highlights: func(items: list<decoration>) -> result<_, string>;
-
-    /// Offer a registered command when the primary cursor is inside the range.
-    record code-action {
-        span: range,
-        title: string,
-        command: string,
-    }
-    publish-code-actions: func(items: list<code-action>) -> result<_, string>;
 
     /// How Mitos presents a diagnostic.
     enum severity {
@@ -348,9 +331,6 @@ interface syntax {
         range: range,
     }
 
-    /// Return up to 1024 document symbols during a symbols request.
-    publish-symbols: func(items: list<syntax-tag>) -> result<_, string>;
-
     /// A named node from the active syntax tree.
     record syntax-node {
         kind: string,
@@ -470,7 +450,8 @@ interface ui {
 interface callbacks {
     use registry.{event};
     use ui.{page, picker-action};
-    use editor.{range, position};
+    use editor.{range, position, decoration};
+    use syntax.{syntax-tag};
 
     /// One suggestion in the editor's completion menu. The label is also
     /// the filter text and the default insertion. Documentation is Markdown.
@@ -487,7 +468,10 @@ interface callbacks {
     record code-lens { offset: u32, title: string, command: string }
     record text-object { inner: range, outer: range }
 
-    /// Return only the result for this provider.
+    /// Offer a registered command when the primary cursor is inside the range.
+    record code-action { span: range, title: string, command: string }
+
+    /// Return the variant matching the registered provider kind.
     variant contribution {
         formatted(string),
         hover(option<string>),
@@ -495,6 +479,12 @@ interface callbacks {
         links(list<document-link>),
         lenses(list<code-lens>),
         objects(tuple<char, list<text-object>>),
+        /// Up to 1024 named ranges for the symbol picker.
+        symbols(list<syntax-tag>),
+        /// Only highlight decorations are accepted.
+        highlights(list<decoration>),
+        /// Up to 512 actions from this plugin.
+        code-actions(list<code-action>),
     }
     /// Hover and completion providers receive the cursor position. Other providers read the document.
     provide: func(slot: u32, at: option<position>) -> result<contribution, string>;

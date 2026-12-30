@@ -12,9 +12,14 @@ Run `ms --health --summary` and look for **plugin API**. The
 [Rust SDK](https://crates.io/crates/mitos-plugin) and the
 WebAssembly interface (WIT) share this version.
 
-Patch releases such as `0.4.0` and `0.4.1` work together. When the major or minor
+Patch releases such as `0.5.0` and `0.5.1` work together. When the major or minor
 version changes, update your [SDK](./writing-plugins.md#create-the-project)
 or WIT bindings, then rebuild and reinstall your plugin.
+
+API 0.5 uses one callback for all language providers. If you generate
+bindings from WIT, register each provider with `register-provider` and
+return its matching `contribution` from `provide`. For example, a symbols
+provider returns `symbols` even when its list is empty.
 
 Leave `manifest-version = 1` in `plugin.toml`. It describes the file format.
 

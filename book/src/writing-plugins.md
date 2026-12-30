@@ -33,14 +33,14 @@ manifest-version = 1
 Run `ms --health --summary` and look for **plugin API**. In `Cargo.toml`,
 keep `[package]` and replace the empty `[dependencies]` section with the
 following. Use the same major and minor version as your editor. For
-example, for API `0.4.0`, use `0.4`.
+example, for API `0.5.0`, use `0.5`.
 
 ```toml
 [lib]
 crate-type = ["cdylib"]
 
 [dependencies]
-mitos-plugin = "0.4"
+mitos-plugin = "0.5"
 ```
 
 If you built Mitos from source and its API has no published SDK yet, put

@@ -218,9 +218,9 @@ impl Editor {
                     Kind::Links
                         | Kind::TextObjects
                         | Kind::CodeLenses
-                        | Kind::Symbols(_)
-                        | Kind::CodeActions(_)
-                        | Kind::Highlights(_)
+                        | Kind::Symbols
+                        | Kind::CodeActions
+                        | Kind::Highlights
                 )
             },
             None,
