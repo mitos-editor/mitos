@@ -38,6 +38,8 @@ pub trait SyntaxProvider: Send {
 
 /// The triggering document as it was when the callback was prepared.
 pub struct DocumentContext {
+    /// Only populated for a command from the document's owning package.
+    pub data: Option<std::sync::Arc<str>>,
     pub mode: Option<String>,
     pub text: Rope,
     /// Selections from the active view, supplied for interactive commands.
@@ -429,6 +431,16 @@ impl Execution {
         let text = doc.text.slice(..);
         let range = textobject_word(text, selection.primary(), TextObject::Inside, 1, false);
         bounded_text(range.slice(text))
+    }
+
+    pub fn document_data(&self) -> Result<String> {
+        ensure!(self.is_command(), "only commands can read document data");
+        self.command_document()?
+            .0
+            .data
+            .as_deref()
+            .map(str::to_owned)
+            .context("this document has no data for this plugin")
     }
 
     pub fn buffer_text(&self) -> Result<String> {
@@ -830,6 +842,19 @@ impl Execution {
             content.text.len() <= MAX_TEXT_BYTES && !content.text.contains('\0'),
             "expected up to 256 KiB of text"
         );
+        if let Some(kind) = &content.kind {
+            crate::validate_document_kind(kind)?;
+        }
+        if let Some(key) = &content.key {
+            ensure!(
+                !key.trim().is_empty() && key.len() <= 256 && !key.contains(char::is_control),
+                "invalid document key"
+            );
+        }
+        if let Some(data) = &content.data {
+            ensure!(data.len() <= 16 * 1024, "document data exceeds 16 KiB");
+            serde_json::from_str::<serde_json::Value>(data).context("invalid document JSON")?;
+        }
         self.output.open_document = Some(content);
         Ok(())
     }
