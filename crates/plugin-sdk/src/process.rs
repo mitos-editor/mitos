@@ -90,30 +90,62 @@ impl CanRun for crate::PreviewContext {}
 impl CanRun for WorkspaceOpenContext {}
 
 /// A tool output file that Mitos removes when the current callback ends.
-pub struct TemporaryFile(String);
+/// Read the file before returning. To keep the result, save its contents.
+///
+/// ```compile_fail,E0521
+/// use mitos_plugin::Plugin;
+///
+/// fn setup(editor: &mut Plugin) {
+///     let mut saved = None;
+///     editor.command("collect", "Collect tool output", move |ctx, _| {
+///         saved = Some(ctx.process().temporary_file()?);
+///         Ok(())
+///     });
+/// }
+/// ```
+pub struct TemporaryFile<'a> {
+    path: String,
+    _callback: std::marker::PhantomData<&'a ()>,
+}
 
-impl TemporaryFile {
+impl TemporaryFile<'_> {
+    /// Pass this path to a tool during the current callback.
     pub fn path(&self) -> &str {
-        &self.0
+        &self.path
     }
 
     /// Read up to 256 KiB from the original file.
     pub fn read(&self) -> Result<String> {
-        process::read_temporary_file(&self.0)
+        process::read_temporary_file(self.path())
     }
 }
 
 impl CanRun for crate::DocumentContext {}
 
-impl<C: CanRun> Process<'_, C> {
+impl<'a, C: CanRun> Process<'a, C> {
     /// Check for a tool on PATH in a trusted workspace.
     pub fn executable_exists(&self, name: &str) -> Result<bool> {
         process::executable_exists(name)
     }
 
     /// Create a file for a tool that requires an output path.
-    pub fn temporary_file(&self) -> Result<TemporaryFile> {
-        process::temporary_file().map(TemporaryFile)
+    ///
+    /// ```no_run
+    /// # use mitos_plugin::{CommandContext, Result};
+    /// # fn collect(ctx: &CommandContext) -> Result<String> {
+    /// let output = ctx.process().temporary_file()?;
+    /// let result = ctx.process().run(&["my-tool", "--output", output.path()])?;
+    /// if !result.success() {
+    ///     return Err(result.stderr);
+    /// }
+    /// output.read()
+    /// # }
+    /// ```
+    pub fn temporary_file(&self) -> Result<TemporaryFile<'a>> {
+        Ok(TemporaryFile {
+            path: process::temporary_file()?,
+            _callback: std::marker::PhantomData,
+        })
     }
 
     /// Run a program in a trusted workspace. Picker callbacks run from the workspace root.
