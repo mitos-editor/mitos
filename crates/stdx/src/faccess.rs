@@ -75,8 +75,8 @@ mod imp {
         GetNamedSecurityInfoW, SetNamedSecurityInfoW, SE_FILE_OBJECT,
     };
     use windows_sys::Win32::Security::{
-        AccessCheck, GetSecurityDescriptorControl, GetSidIdentifierAuthority, ImpersonateSelf,
-        IsValidSid, MapGenericMask, RevertToSelf, SecurityImpersonation, ACL,
+        AccessCheck, EqualSid, GetSecurityDescriptorControl, GetSidIdentifierAuthority,
+        ImpersonateSelf, IsValidSid, MapGenericMask, RevertToSelf, SecurityImpersonation, ACL,
         DACL_SECURITY_INFORMATION, GENERIC_MAPPING, GROUP_SECURITY_INFORMATION,
         LABEL_SECURITY_INFORMATION, OBJECT_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION,
         PRIVILEGE_SET, PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
@@ -100,6 +100,7 @@ mod imp {
     use std::fs::{File, FileTimes};
 
     struct SecurityDescriptor {
+        path: Vec<u16>,
         sd: PSECURITY_DESCRIPTOR,
         owner: PSID,
         group: PSID,
@@ -147,13 +148,14 @@ mod imp {
 
             if err == ERROR_SUCCESS {
                 Ok(SecurityDescriptor {
+                    path: pathw,
                     sd,
                     owner,
                     group,
                     dacl,
                 })
             } else {
-                Err(io::Error::last_os_error())
+                Err(io::Error::from_raw_os_error(err as i32))
             }
         }
 
@@ -295,23 +297,26 @@ mod imp {
     }
 
     fn chown(p: &Path, sd: SecurityDescriptor) -> io::Result<()> {
-        let path = std::fs::canonicalize(p)?;
-        let pathos = path.as_os_str();
-        let mut pathw = Vec::with_capacity(pathos.len() + 1);
-        pathw.extend(pathos.encode_wide());
-        pathw.push(0);
+        let target = SecurityDescriptor::for_path(p)?;
+        // Setting either SID requires WRITE_OWNER, even when it already matches.
+        // SAFETY: Both descriptors stay alive and EqualSid only sees valid SIDs.
+        let needs_update = |source: PSID, current: PSID| unsafe {
+            !source.is_null()
+                && IsValidSid(source) != 0
+                && (current.is_null() || IsValidSid(current) == 0 || EqualSid(source, current) == 0)
+        };
 
         let mut owner = std::ptr::null_mut();
         let mut group = std::ptr::null_mut();
         let mut dacl = std::ptr::null();
 
         let mut si = OBJECT_SECURITY_INFORMATION::default();
-        if unsafe { IsValidSid(sd.owner) } != 0 {
+        if needs_update(sd.owner, target.owner) {
             si |= OWNER_SECURITY_INFORMATION;
             owner = sd.owner;
         }
 
-        if unsafe { IsValidSid(sd.group) } != 0 {
+        if needs_update(sd.group, target.group) {
             si |= GROUP_SECURITY_INFORMATION;
             group = sd.group;
         }
@@ -328,9 +333,13 @@ mod imp {
             dacl = sd.dacl.cast_const();
         }
 
+        if si == 0 {
+            return Ok(());
+        }
+
         let err = unsafe {
             SetNamedSecurityInfoW(
-                pathw.as_ptr(),
+                target.path.as_ptr(),
                 SE_FILE_OBJECT,
                 si,
                 owner,
@@ -343,7 +352,7 @@ mod imp {
         if err == ERROR_SUCCESS {
             Ok(())
         } else {
-            Err(io::Error::last_os_error())
+            Err(io::Error::from_raw_os_error(err as i32))
         }
     }
 
@@ -378,6 +387,33 @@ mod imp {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn copy_metadata_does_not_require_write_owner_for_matching_sids() {
+            use windows_sys::Win32::Storage::FileSystem::WRITE_OWNER;
+
+            let directory = tempfile::tempdir().unwrap();
+            let source = directory.path().join("source.txt");
+            let target = directory.path().join("target.txt");
+            File::create(&source).unwrap();
+            File::create(&target).unwrap();
+
+            // Deny WRITE_OWNER to Everyone on the staged file, even on a CI
+            // runner whose temp directory normally grants full control.
+            let output = std::process::Command::new("icacls")
+                .arg(&target)
+                .args(["/deny", "*S-1-1-0:(WO)"])
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{output:?}");
+            let err = File::options()
+                .access_mode(WRITE_OWNER)
+                .open(&target)
+                .unwrap_err();
+            assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
+
+            copy_metadata(&source, &target).unwrap();
+        }
 
         #[test]
         fn copy_metadata_preserves_dacl_inheritance() {
