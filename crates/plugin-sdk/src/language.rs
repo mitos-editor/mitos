@@ -59,13 +59,6 @@ impl CodeLens {
     }
 }
 
-impl ProviderContext {
-    /// Inspect named nodes without changing the document.
-    pub fn syntax(&self) -> crate::Syntax<'_, Self> {
-        crate::Syntax { _context: self }
-    }
-}
-
 impl DocumentLink {
     pub fn new(span: impl Into<Range>, url: impl Into<String>) -> Self {
         Self {

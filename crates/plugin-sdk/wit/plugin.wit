@@ -341,12 +341,16 @@ interface syntax {
         range: range,
     }
 
+    /// Whether this snapshot has a syntax tree. Check this before querying to
+    /// distinguish an unavailable tree from a query with no matches.
+    available: func() -> bool;
+
     /// Find the innermost tag containing the primary cursor in a command. Pass a kind
     /// such as `function` and a regular expression for its name. Returns none if unavailable.
     tag-at-cursor: func(kind: string, name-pattern: string) -> result<option<syntax-tag>, string>;
 
     /// Up to 64 named nodes at a character offset, innermost first. Returns an empty list
-    /// without a syntax tree. Available during a command.
+    /// without a syntax tree. Available to commands and language providers.
     syntax-path: func(offset: u32) -> result<list<syntax-node>, string>;
     /// Find named nodes of one kind contained in a character range. Up to 1024 matches.
     nodes: func(kind: string, span: range) -> result<list<syntax-node>, string>;

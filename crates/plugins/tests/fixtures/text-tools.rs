@@ -91,7 +91,10 @@ fn init(editor: &mut Plugin) {
         .required(mitos_plugin::Arg::new("file").completion(Completion::File))
         .flag("verbose");
     editor.command("nodes", "Inspect the named syntax path.", |ctx, _| {
-        let path = ctx.syntax().path(ctx.selection().cursor()?)?;
+        let Some(syntax) = ctx.syntax() else {
+            return ctx.ui().message("No syntax tree");
+        };
+        let path = syntax.path(ctx.selection().cursor()?)?;
         ctx.ui().message(
             &path
                 .iter()
@@ -153,6 +156,7 @@ fn run_test(ctx: &CommandContext, args: &mitos_plugin::Args) -> Result {
     let args = args.positionals();
     let target = ctx
         .syntax()
+        .ok_or("No syntax tree")?
         .tag_at_cursor("function", "^Test")?
         .ok_or("no matching runnable at the cursor")?
         .name;

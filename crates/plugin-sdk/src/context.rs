@@ -1,5 +1,5 @@
 use crate::__private::bindings::exports::mitos::plugin::callbacks::CommandOptions;
-use crate::__private::bindings::mitos::plugin::editor;
+use crate::__private::bindings::mitos::plugin::{editor, syntax};
 use crate::{
     Decorations, Diagnostic, Document, Event, Layer, Process, Result, Selections, Storage, Syntax,
 };
@@ -47,10 +47,6 @@ impl CommandContext {
     pub fn register(&self) -> Option<char> {
         self.0.register
     }
-
-    pub fn syntax(&self) -> Syntax<'_, Self> {
-        Syntax { _context: self }
-    }
 }
 
 // Keep shared operations visible on each concrete type in Rustdoc and completion.
@@ -77,6 +73,14 @@ impl_context!(CommandContext, DocumentContext, WorkspaceContext, WorkspaceOpenCo
     /// Refresh this plugin's document-wide providers after updating cached data.
     pub fn refresh_providers(&self) -> Result {
         editor::refresh_providers()
+    }
+});
+
+impl_context!(CommandContext, crate::ProviderContext => {
+    /// Inspect this snapshot's syntax tree. Returns `None` if the language has
+    /// no grammar or the editor has not finished the initial parse.
+    pub fn syntax(&self) -> Option<Syntax<'_, Self>> {
+        syntax::available().then_some(Syntax { _context: self })
     }
 });
 

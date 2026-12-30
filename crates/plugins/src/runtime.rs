@@ -334,6 +334,11 @@ fn split_command(argv: Vec<String>) -> Result<(String, Vec<String>), String> {
 }
 
 impl syntax::Host for PluginState {
+    fn available(&mut self) -> bool {
+        self.executing()
+            .is_ok_and(|execution| execution.has_syntax())
+    }
+
     fn tag_at_cursor(
         &mut self,
         kind: String,

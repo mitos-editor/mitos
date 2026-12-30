@@ -1400,6 +1400,24 @@ Look up syntax information in the current document.
 <details class="plugin-api-entry">
 <summary>
 
+### `syntax.available` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Whether this snapshot has a syntax tree. Check this before querying to
+distinguish an unavailable tree from a query with no matches.
+
+```wit
+available: func() -> bool;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `syntax.tag-at-cursor` {.plugin-api-symbol}
 
 </summary>
@@ -1426,7 +1444,7 @@ See [`syntax.syntax-tag`](#syntaxsyntax-tag).
 <div class="plugin-api-description">
 
 Up to 64 named nodes at a character offset, innermost first. Returns an empty list
-without a syntax tree. Available during a command.
+without a syntax tree. Available to commands and language providers.
 
 ```wit
 syntax-path: func(offset: u32) -> result<list<syntax-node>, string>;
