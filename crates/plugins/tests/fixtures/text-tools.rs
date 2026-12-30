@@ -82,7 +82,7 @@ fn init(editor: &mut Plugin) {
         .command("options", "Show command inputs.", |ctx, args| {
             ctx.ui().message(&format!(
                 "{} {} {:?} {:?}",
-                args.get("file").unwrap(),
+                args.require("file")?,
                 args.flag("verbose"),
                 ctx.count(),
                 ctx.register()
@@ -111,7 +111,7 @@ fn init(editor: &mut Plugin) {
                     ),
                     (
                         PickerItem::new("two", "Second choice"),
-                        PickerAction::open_file(args.get("file").unwrap(), Some(2)),
+                        PickerAction::open_file(args.require("file")?, Some(2)),
                     ),
                 ],
             )
