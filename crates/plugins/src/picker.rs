@@ -54,6 +54,34 @@ fn validate_details(options: &PickerItem) -> Result<usize> {
     Ok(bytes)
 }
 
+/// Private responses available while this picker is active.
+#[derive(Clone, Default)]
+pub struct PickerCallbacks {
+    pub select: Option<u32>,
+    pub actions: Vec<(String, u32)>,
+}
+
+impl PickerCallbacks {
+    pub(super) fn register(&mut self, title: Option<String>, handler: u32) -> Result<()> {
+        if let Some(title) = title {
+            ensure!(
+                valid_field(&title) && !title.trim().is_empty(),
+                "invalid action title"
+            );
+            ensure!(self.actions.len() < 8, "too many picker callbacks");
+            ensure!(
+                !self.actions.iter().any(|(label, _)| label == &title),
+                "duplicate action title"
+            );
+            self.actions.push((title, handler));
+        } else {
+            ensure!(self.select.is_none(), "duplicate picker selection callback");
+            self.select = Some(handler);
+        }
+        Ok(())
+    }
+}
+
 /// A provider bound to the package instance and arguments that opened the picker.
 /// The frontend owns cancellation and decides whether a result is still current.
 #[derive(Clone)]
@@ -62,6 +90,7 @@ pub struct PickerSession {
     runner: Arc<Runner>,
     spec: Arc<PickerSpec>,
     preview_mode: Option<crate::PreviewMode>,
+    callbacks: PickerCallbacks,
 }
 
 impl crate::Plugins {
@@ -105,13 +134,19 @@ impl PickerSession {
         runner: Arc<Runner>,
         spec: PickerSpec,
         preview_mode: Option<crate::PreviewMode>,
+        callbacks: PickerCallbacks,
     ) -> Self {
         Self {
             package,
             runner,
             spec: Arc::new(spec),
             preview_mode,
+            callbacks,
         }
+    }
+
+    pub fn callbacks(&self) -> &PickerCallbacks {
+        &self.callbacks
     }
 
     pub fn package_id(&self) -> &str {

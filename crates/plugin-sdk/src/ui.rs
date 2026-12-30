@@ -19,12 +19,16 @@ pub(crate) type Respond = Box<dyn FnMut(&CommandContext, &str) -> Result>;
 pub struct Ui<'a> {
     _command: &'a CommandContext,
     preview: Option<Preview>,
+    select: Option<Response>,
+    actions: Vec<(String, Response)>,
 }
 impl<'a> Ui<'a> {
     pub(crate) fn new(command: &'a CommandContext) -> Self {
         Self {
             _command: command,
             preview: None,
+            select: None,
+            actions: Vec::new(),
         }
     }
     pub fn message(&self, text: &str) -> Result {
@@ -58,11 +62,30 @@ impl<'a> Ui<'a> {
         self
     }
 
+    /// Handle Enter with the row ID. Split keys still use the row's original action.
+    pub fn on_select(mut self, handler: Response) -> Self {
+        self.select = Some(handler);
+        self
+    }
+
+    /// Offer an action for every row in the Alt-a menu.
+    pub fn picker_action(mut self, title: impl Into<String>, handler: Response) -> Self {
+        self.actions.push((title.into(), handler));
+        self
+    }
+
     fn show_picker(&self, spec: &ui::PickerSpec) -> Result {
         match &self.preview {
             Some(mode) => ui::open_preview_picker(spec, mode),
             None => ui::open_picker(spec),
+        }?;
+        if let Some(handler) = self.select {
+            ui::picker_callback(None, handler.0)?;
         }
+        for (title, handler) in &self.actions {
+            ui::picker_callback(Some(title), handler.0)?;
+        }
+        Ok(())
     }
 
     /// Open a locally filtered list of choices. Each row has a unique ID and an action.

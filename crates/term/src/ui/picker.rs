@@ -1236,6 +1236,7 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
             // Keep navigation available while replacements load or a resumed
             // picker waits for its old matcher before checking the current source.
             if (self.query_options.needs_refresh
+                || self.dynamic_query_pending()
                 || self.query_options.pending.is_some()
                 || self.results.is_refreshing()
                 || self.updates.as_ref().is_some_and(|updates| updates.resumed))

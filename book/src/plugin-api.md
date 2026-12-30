@@ -564,6 +564,21 @@ to a search result. Use Alt-m to mark file locations and Ctrl-q
 to send them to the quicklist. With no marks, Ctrl-q exports all matching
 locations. Fixed file choices supply their own location.
 
+Use a response handler when a row needs to do more than open a file or
+copy text. It receives the row ID and can ask for input or run a command's
+normal editing operations.
+
+```rust,ignore
+let reply = editor.response(|ctx, id| reply_to_issue(ctx, id));
+editor.command("browse", "Browse issues", move |ctx, _| {
+    ctx.ui().picker_action("Reply", reply).open_picker(&issues, "Issues", &[])
+});
+```
+
+This adds **Reply** to Alt-a on every row. Use `.on_select(handler)` to
+handle Enter. Split keys still run the original action. Both methods work
+in fixed lists and live searches.
+
 For a paged search, use `ctx.page()` starting at zero. Return
 `Page::new(items).has_more(true)` when another page is available. Mitos loads up to
 eight pages of 256 rows each per query. Give every row a unique ID.

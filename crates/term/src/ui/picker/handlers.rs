@@ -180,7 +180,8 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> AsyncHook for DynamicQu
             if !refresh {
                 picker.results.discard_pending();
                 picker.results.preserve_selection = false;
-                picker.results.matcher.restart(false);
+                // After debounce, actions must never see rows from the previous query.
+                picker.results.matcher.restart(true);
             }
             let Some(callback) = callback else {
                 if let Some(updates) = &mut picker.updates {

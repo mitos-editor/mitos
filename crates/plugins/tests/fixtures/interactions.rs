@@ -111,6 +111,20 @@ fn setup(editor: &mut Plugin) {
         )
         .columns(["author"])
         .preview();
+    let select = editor.response(|ctx, id| ctx.ui().message(&format!("Selected {id}")));
+    let reply = editor.response(|ctx, id| ctx.ui().message(&format!("Reply to {id}")));
+    editor.command("actions", "Pick a question", move |ctx, _| {
+        ctx.ui()
+            .on_select(select)
+            .picker_action("Reply", reply)
+            .pick(
+                "Questions",
+                [(
+                    PickerItem::new("42", "Answer"),
+                    PickerAction::Message("Default action".into()),
+                )],
+            )
+    });
     let detail = editor.preview(Some("markdown"), |_, id| {
         Ok(format!("Full description for {id}"))
     });

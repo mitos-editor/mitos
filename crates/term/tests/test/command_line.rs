@@ -1808,6 +1808,29 @@ async fn wasm_document_change_reads_the_latest_snapshot() -> anyhow::Result<()> 
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn wasm_picker_callbacks_receive_the_selected_id() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    install_plugin(
+        root.path(),
+        "demo",
+        include_bytes!("../../../plugins/tests/fixtures/interactions.wasm"),
+    )?;
+    let mut app = AppBuilder::new().build()?;
+    load_plugins(&mut app, root.path()).await?;
+    keys(&mut app, ":demo.actions<ret>").await?;
+    wait_for_plugin_text(&mut app, "Answer").await?;
+    keys(&mut app, "<ret>").await?;
+    wait_for_plugin_text(&mut app, "Selected 42").await?;
+    keys(&mut app, ":demo.actions<ret>").await?;
+    wait_for_plugin_text(&mut app, "Answer").await?;
+    keys(&mut app, "<A-a>").await?;
+    wait_for_plugin_text(&mut app, "Reply").await?;
+    keys(&mut app, "<ret>").await?;
+    wait_for_plugin_text(&mut app, "Reply to 42").await?;
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn wasm_picker_columns_pages_and_actions() -> anyhow::Result<()> {
     let root = tempfile::tempdir()?;
     install_plugin(

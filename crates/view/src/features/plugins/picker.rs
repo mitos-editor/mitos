@@ -13,6 +13,7 @@ use crate::Editor;
 /// A plugin search and selection session shared by the picker frontend.
 #[derive(Clone)]
 pub struct PluginPicker {
+    command: String,
     session: PickerSession,
     settings: Option<std::sync::Arc<str>>,
     workspace: PathBuf,
@@ -47,6 +48,7 @@ impl Editor {
     /// Starting a new plugin picker cancels work for the previous one.
     pub(super) fn start_plugin_picker(
         &mut self,
+        command: String,
         session: PickerSession,
         workspace: PathBuf,
     ) -> PluginPicker {
@@ -61,6 +63,7 @@ impl Editor {
             .insert((session.package_id().to_owned(), super::Job::default()));
         let lifetime = controller.restart(&workspace, &self.workspace_trust);
         PluginPicker {
+            command,
             session,
             settings,
             workspace,
@@ -71,6 +74,15 @@ impl Editor {
 }
 
 impl PluginPicker {
+    pub fn response_command(&self, editor: &Editor) -> Option<&str> {
+        (self.is_active() && crate::current_ref!(editor).1.workspace_root() == self.workspace)
+            .then_some(&self.command)
+    }
+
+    pub fn callbacks(&self) -> &plugins::PickerCallbacks {
+        self.session.callbacks()
+    }
+
     pub fn title(&self) -> &str {
         self.session.title()
     }
