@@ -22,6 +22,7 @@ fn init(editor: &mut Plugin) {
                 aliases: vec![],
                 action: None,
                 language: None,
+                document_kind: None,
                 filename: None,
                 inside: None,
                 key: None,

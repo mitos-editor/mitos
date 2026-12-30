@@ -114,30 +114,39 @@ fn setup_caps_registration_text_across_commands_and_hooks() -> anyhow::Result<()
     use crate::{registrations::Registrations, runtime::catalog_bindings as api};
 
     let mut registrations = Registrations::default();
-    registrations.register(api::Command {
-        name: "test".into(),
-        description: "x".repeat(32 * 1024),
-        required: vec![],
-        optional: vec![],
-        flags: vec![],
-        variadic: false,
-
-        prompt: None,
-        confirm: false,
-        aliases: vec![],
-        action: None,
-        language: None,
-        filename: None,
-        inside: None,
-        key: None,
-        selection: false,
-    })?;
+    registrations.register(
+        api::Command {
+            name: "test".into(),
+            // The two names, description and hook language fill the budget.
+            // Adding the document kind must put setup over the limit.
+            description: "x".repeat(32 * 1024 - "test".len()),
+            required: vec![],
+            optional: vec![],
+            flags: vec![],
+            variadic: false,
+            prompt: None,
+            confirm: false,
+            aliases: vec![],
+            action: None,
+            language: None,
+            document_kind: Some("review".into()),
+            filename: None,
+            inside: None,
+            key: None,
+            selection: false,
+        },
+        "notes",
+    )?;
+    assert_eq!(
+        registrations.commands["test"].rules.document_kind,
+        Some(("notes".into(), "review".into()))
+    );
     let error = registrations
         .register_hook(api::Hook {
             files: None,
             name: "opened".into(),
             events: vec![api::Event::DocumentOpen],
-            language: Some("y".repeat(32 * 1024)),
+            language: Some("y".repeat(32 * 1024 - "opened".len())),
         })
         .unwrap_err();
     assert!(error.to_string().contains("exceed"), "{error}");

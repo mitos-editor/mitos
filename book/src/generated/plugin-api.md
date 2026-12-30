@@ -33,25 +33,6 @@ See [`registry.command`](#registrycommand).
 <details class="plugin-api-entry">
 <summary>
 
-### `registry.register-document-command` {.plugin-api-symbol}
-
-</summary>
-<div class="plugin-api-description">
-
-Only offer the command on documents this plugin opened with the given kind.
-
-```wit
-register-document-command: func(spec: command, kind: string);
-```
-
-See [`registry.command`](#registrycommand).
-
-</div>
-</details>
-
-<details class="plugin-api-entry">
-<summary>
-
 ### `registry.register-provider` {.plugin-api-symbol}
 
 </summary>
@@ -166,6 +147,7 @@ record command {
   %flags: list<flag>,
   aliases: list<string>,
   language: option<string>,
+  document-kind: option<string>,
   filename: option<string>,
   inside: option<string>,
   selection: bool,
@@ -175,6 +157,10 @@ record command {
   confirm: bool,
 }
 ```
+
+| Field | Description |
+| --- | --- |
+| `document-kind` | Only offer the command on documents this plugin opened with the given kind. |
 
 See [`registry.argument`](#registryargument), [`registry.flag`](#registryflag).
 

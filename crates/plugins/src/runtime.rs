@@ -17,7 +17,6 @@ wasmtime::component::bindgen!({
     world: "plugin",
     imports: {
         "mitos:plugin/registry.register-command": trappable,
-        "mitos:plugin/registry.register-document-command": trappable,
         "mitos:plugin/registry.register-provider": trappable,
         "mitos:plugin/registry.register-hook": trappable,
     },
@@ -68,16 +67,18 @@ enum Phase {
     Executing(Execution),
 }
 
-impl PluginState {
+impl Phase {
     fn registering(&mut self) -> wasmtime::Result<&mut Registrations> {
-        match &mut self.phase {
+        match self {
             Phase::Registering(registrations) => Ok(registrations),
             _ => Err(wasmtime::format_err!(
                 "plugin commands and hooks can only be registered during setup"
             )),
         }
     }
+}
 
+impl PluginState {
     fn executing(&mut self) -> Result<&mut Execution, String> {
         match &mut self.phase {
             Phase::Executing(execution) => Ok(execution),
@@ -93,30 +94,22 @@ impl catalog_bindings::Host for PluginState {
         language: String,
         kind: catalog_bindings::ProviderKind,
     ) -> wasmtime::Result<()> {
-        self.registering()?
+        self.phase
+            .registering()?
             .provider(slot, language, kind)
             .map_err(|error| wasmtime::format_err!("{error:#}"))
     }
 
-    fn register_document_command(
-        &mut self,
-        spec: catalog_bindings::Command,
-        kind: String,
-    ) -> wasmtime::Result<()> {
-        let owner = self.package.clone();
-        self.registering()?
-            .register_scoped(spec, Some((owner, kind)))
-            .map_err(|error| wasmtime::format_err!("{error:#}"))
-    }
-
     fn register_command(&mut self, spec: catalog_bindings::Command) -> wasmtime::Result<()> {
-        self.registering()?
-            .register(spec)
+        self.phase
+            .registering()?
+            .register(spec, &self.package)
             .map_err(|error| wasmtime::format_err!("{error:#}"))
     }
 
     fn register_hook(&mut self, spec: catalog_bindings::Hook) -> wasmtime::Result<()> {
-        self.registering()?
+        self.phase
+            .registering()?
             .register_hook(spec)
             .map_err(|error| wasmtime::format_err!("{error:#}"))
     }

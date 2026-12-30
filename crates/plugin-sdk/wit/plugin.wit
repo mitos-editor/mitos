@@ -26,6 +26,8 @@ interface registry {
         %flags: list<flag>,
         aliases: list<string>,
         language: option<string>,
+        /// Only offer the command on documents this plugin opened with the given kind.
+        document-kind: option<string>,
         filename: option<string>,
         inside: option<string>,
         selection: bool,
@@ -35,8 +37,6 @@ interface registry {
         confirm: bool,
     }
     register-command: func(spec: command);
-    /// Only offer the command on documents this plugin opened with the given kind.
-    register-document-command: func(spec: command, kind: string);
 
     /// Each provider has a private slot within this plugin.
     enum provider-kind {
