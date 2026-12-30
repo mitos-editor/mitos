@@ -61,6 +61,17 @@ pub struct ExecutionContext {
     pub run_process: Box<RunProcess>,
 }
 
+impl ExecutionContext {
+    fn text_document(&self) -> Result<&DocumentContext> {
+        let doc = self
+            .document
+            .as_ref()
+            .context("this invocation has no document")?;
+        ensure!(!doc.binary, "plugins require a text document");
+        Ok(doc)
+    }
+}
+
 /// The host enforces the same permissions for Rust and direct WIT callers.
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Callback {
@@ -111,17 +122,11 @@ impl Execution {
     }
 
     fn command_document(&self) -> Result<(&DocumentContext, &Selection)> {
-        let doc = self
-            .context
-            .document
-            .as_ref()
-            .context("this invocation has no document")?;
-
+        let doc = self.context.text_document()?;
         let selection = doc
             .selection
             .as_ref()
             .context("this invocation has no selections")?;
-        ensure!(!doc.binary, "plugins require a text document");
         Ok((doc, selection))
     }
 
@@ -181,7 +186,7 @@ impl Execution {
     }
 
     pub fn nodes(&self, kind: &str, span: api::Range) -> Result<Vec<SyntaxNode>> {
-        let doc = self.context.document.as_ref().context("missing document")?;
+        let doc = self.context.text_document()?;
         ensure!(!kind.is_empty() && kind.len() <= 128, "invalid syntax kind");
         let span = span.start as usize..span.end as usize;
         ensure!(
@@ -195,7 +200,7 @@ impl Execution {
     }
 
     pub fn syntax_path(&self, offset: usize) -> Result<Vec<SyntaxNode>> {
-        let doc = self.context.document.as_ref().context("missing document")?;
+        let doc = self.context.text_document()?;
         ensure!(
             offset <= doc.text.len_chars(),
             "syntax offset is out of bounds"
@@ -340,12 +345,7 @@ impl Execution {
     }
 
     pub(super) fn document_text(&self) -> Result<editor_core::RopeSlice<'_>> {
-        let doc = self
-            .context
-            .document
-            .as_ref()
-            .context("this invocation has no document")?;
-        ensure!(!doc.binary, "plugins require a text document");
+        let doc = self.context.text_document()?;
         Ok(doc.text.slice(..))
     }
 
@@ -399,7 +399,7 @@ impl Execution {
         context: &ExecutionContext,
         offset: u32,
     ) -> Result<api::Position> {
-        let text = &context.document.as_ref().context("missing document")?.text;
+        let text = &context.text_document()?.text;
         ensure!(offset as usize <= text.len_chars(), "offset out of bounds");
         let line = text.char_to_line_idx(offset as usize);
         Ok(api::Position {
@@ -429,12 +429,7 @@ impl Execution {
     }
 
     pub fn buffer_text(&self) -> Result<String> {
-        let doc = self
-            .context
-            .document
-            .as_ref()
-            .context("this invocation has no document")?;
-        ensure!(!doc.binary, "plugins require a text document");
+        let doc = self.context.text_document()?;
         ensure!(
             doc.text.len() <= MAX_TEXT_BYTES,
             "document is too large for a plugin snapshot"
@@ -538,11 +533,10 @@ impl Execution {
             group.is_none_or(|id| id < 16),
             "diagnostic group must be between 0 and 15"
         );
-        let doc = self
-            .context
-            .document
-            .as_ref()
-            .context("only commands and document hooks can report diagnostics")?;
+        ensure!(
+            self.context.document.is_some(),
+            "only commands and document hooks can report diagnostics"
+        );
         self.check_document_effect()?;
         ensure!(
             findings.len() <= MAX_DIAGNOSTICS,
@@ -561,7 +555,7 @@ impl Execution {
                 Location::Document(range) => {
                     let (start, end) = (range.start as usize, range.end as usize);
                     ensure!(
-                        start <= end && end <= doc.text.len_chars(),
+                        start <= end && end <= self.context.text_document()?.text.len_chars(),
                         "plugin diagnostic is out of bounds"
                     );
                     buffer_findings.push(BufferFinding {
