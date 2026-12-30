@@ -78,8 +78,8 @@ mod syntax;
 mod ui;
 pub use command::{Arg, Args, Command, Completer, Completion, Flag};
 pub use context::{
-    CommandContext, CompletionContext, DocumentContext, PickerContext, WorkspaceContext,
-    WorkspaceOpenContext,
+    CommandContext, CompletionContext, DocumentContext, PickerContext, PreviewContext,
+    WorkspaceContext, WorkspaceOpenContext,
 };
 pub use decorations::{Decoration, Decorations, Layer};
 pub use diagnostics::{Diagnostic, DiagnosticGroup, Diagnostics, FilePosition, Location, Severity};
@@ -89,7 +89,8 @@ pub use language::{
     CodeAction, CodeLens, CompletionItem, DocumentLink, Language, ProviderContext, TextObject,
 };
 pub use picker::{
-    FileTarget, Page, Picker, PickerAction, PickerDetail, PickerItem, PickerOptions, PickerTone,
+    FileTarget, Page, Picker, PickerAction, PickerDetail, PickerItem, PickerOptions, PickerQuery,
+    PickerTone,
 };
 pub use plugin::Plugin;
 pub use process::{

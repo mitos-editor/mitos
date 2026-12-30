@@ -61,7 +61,16 @@ pub struct Picker {
     pub(crate) provider: String,
 }
 
-type Search = dyn FnMut(&crate::PickerContext, &[String], &str) -> crate::Result<Page>;
+/// One request for rows in a dynamic picker.
+#[derive(Clone, Copy, Debug)]
+pub struct PickerQuery<'a> {
+    /// Current search text, initially empty.
+    pub text: &'a str,
+    /// Zero-based page of results for this text.
+    pub page: u32,
+}
+
+type Search = dyn FnMut(&crate::PickerContext, &[String], PickerQuery<'_>) -> crate::Result<Page>;
 type Accept =
     dyn FnMut(&crate::PickerContext, &[String], &str) -> crate::Result<Option<PickerAction>>;
 
