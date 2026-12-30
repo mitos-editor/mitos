@@ -273,6 +273,39 @@ impl Execution {
         ensure!(self.is_command(), "only commands can edit the document");
         self.check_document_effect()?;
         let (doc, _) = self.command_document()?;
+        let transaction = Self::transaction(&doc.text, edits)?;
+        self.output.document = Some(DocumentEffect::Edit(transaction));
+        Ok(())
+    }
+
+    pub fn edit_files(&mut self, files: Vec<api::FileEdit>) -> Result<()> {
+        self.check_document_effect()?;
+        ensure!(
+            (1..=32).contains(&files.len()),
+            "expected one to 32 open files"
+        );
+        let mut prepared = std::collections::BTreeMap::new();
+        let mut count = 0;
+        let mut bytes = 0;
+        for file in files {
+            count += file.edits.len();
+            bytes += file.edits.iter().map(|edit| edit.text.len()).sum::<usize>();
+            ensure!(
+                count <= MAX_SELECTIONS && bytes <= MAX_TEXT_BYTES,
+                "too many workspace edits or text bytes"
+            );
+            let snapshot = self.open_file(&file.path)?;
+            let transaction = Self::transaction(&snapshot.text, file.edits)?;
+            ensure!(
+                prepared.insert(file.path, transaction).is_none(),
+                "duplicate workspace edit target"
+            );
+        }
+        self.output.document = Some(DocumentEffect::EditFiles(prepared));
+        Ok(())
+    }
+
+    fn transaction(text: &Rope, edits: Vec<api::TextEdit>) -> Result<Transaction> {
         ensure!(
             !edits.is_empty() && edits.len() <= MAX_SELECTIONS,
             "invalid plugin edit count"
@@ -282,7 +315,7 @@ impl Execution {
         for edit in &edits {
             let api::Range { start, end } = edit.range;
             ensure!(
-                previous_end <= start && start <= end && end as usize <= doc.text.len_chars(),
+                previous_end <= start && start <= end && end as usize <= text.len_chars(),
                 "plugin edits must be ordered, non-overlapping and within the document"
             );
             previous_end = end;
@@ -299,10 +332,7 @@ impl Execution {
                 (!edit.text.is_empty()).then(|| edit.text.into()),
             )
         });
-        self.output.document = Some(DocumentEffect::Edit(Transaction::change(
-            &doc.text, changes,
-        )));
-        Ok(())
+        Ok(Transaction::change(text, changes))
     }
 
     /// Reuse the same nonempty selections for reads and replacement validation.

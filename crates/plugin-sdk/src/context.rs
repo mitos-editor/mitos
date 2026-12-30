@@ -4,7 +4,17 @@ use crate::{
     Decorations, Diagnostic, Document, Event, Layer, Process, Result, Selections, Storage, Syntax,
 };
 
-pub use editor::{OpenFile, SearchMatch, SearchResults};
+pub use editor::{FileEdit, OpenFile, SearchMatch, SearchResults};
+
+impl FileEdit {
+    /// Group all edits for a single workspace-relative path.
+    pub fn new(path: impl Into<String>, edits: impl IntoIterator<Item = crate::TextEdit>) -> Self {
+        Self {
+            path: path.into(),
+            edits: edits.into_iter().collect(),
+        }
+    }
+}
 
 /// An interactive command with the focused document and selection.
 pub struct CommandContext(pub(crate) CommandOptions);
@@ -204,6 +214,11 @@ impl Workspace<'_, CommandContext> {
     /// The text comes from the start of this command.
     pub fn read_open_file(&self, path: &str) -> Result<String> {
         editor::open_file_text(path)
+    }
+
+    /// Apply one group of edits per open file. Each file gets its own undo step.
+    pub fn edit_files(&self, changes: &[FileEdit]) -> Result {
+        editor::edit_files(changes)
     }
 
     /// Search once for literal text using the workspace's smart case and ignore rules.

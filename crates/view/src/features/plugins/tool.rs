@@ -29,6 +29,7 @@ pub(super) struct ToolTarget {
     pub workspace: PathBuf,
     trust: WorkspaceTrust,
     pub documents: BTreeMap<PathBuf, (DocumentId, i32)>,
+    pub open_files: BTreeMap<String, (DocumentId, i32)>,
     pub cancel: TaskHandle,
 }
 
@@ -81,6 +82,7 @@ impl Editor {
             workspace,
             trust: self.workspace_trust.clone(),
             documents,
+            open_files: BTreeMap::new(),
             cancel,
         }
     }

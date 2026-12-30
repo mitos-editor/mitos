@@ -37,6 +37,57 @@ async fn load_plugins(
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn wasm_file_edits_preflight_every_version_and_leave_files_unsaved() -> anyhow::Result<()> {
+    use view::features::workspace_trust::{apply_decision, TrustDecision};
+    let Some(root) = isolation::workspace(
+        "test::command_line::wasm_file_edits_preflight_every_version_and_leave_files_unsaved",
+    )?
+    else {
+        return Ok(());
+    };
+    let packages = root.join("packages");
+    install_plugin(
+        &packages,
+        "demo",
+        include_bytes!("../../../plugins/tests/fixtures/file-edits.wasm"),
+    )?;
+    let workspace = root.join("workspace");
+    let a = workspace.join("a.txt");
+    let b = workspace.join("b.txt");
+    std::fs::write(&a, "a\n")?;
+    std::fs::write(&b, "b\n")?;
+    let mut app = AppBuilder::new().build()?;
+    app.editor
+        .workspace_trust
+        .set_config(workspace::trust::Config::default());
+    load_plugins(&mut app, &packages).await?;
+    apply_decision(&mut app.editor, &workspace, TrustDecision::Trust)?;
+    let first = app.editor.open(&a, view::editor::Action::Replace)?;
+    let second = app.editor.open(&b, view::editor::Action::Load)?;
+    let task = app
+        .editor
+        .prepare_plugin_command("demo.prefix".into(), vec![])?;
+    let finished = task.run().await;
+    let doc = app.editor.document(second).unwrap();
+    let change =
+        editor_core::Transaction::change(doc.text(), std::iter::once((0, 0, Some("user ".into()))));
+    app.editor
+        .apply_document_changes(second, doc.version(), change.changes())?;
+    assert!(app.editor.finish_plugin_command(finished).is_err());
+    assert_eq!(app.editor.document(first).unwrap().text(), "a\n");
+    let task = app
+        .editor
+        .prepare_plugin_command("demo.prefix".into(), vec![])?;
+    app.editor.finish_plugin_command(task.run().await)?;
+    assert_eq!(app.editor.document(first).unwrap().text(), "new a\n");
+    assert_eq!(app.editor.document(second).unwrap().text(), "new user b\n");
+    keys(&mut app, "u").await?;
+    assert_eq!(app.editor.document(first).unwrap().text(), "a\n");
+    assert_eq!(std::fs::read_to_string(b)?, "b\n");
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn wasm_revoking_trust_cancels_only_affected_invocations() -> anyhow::Result<()> {
     use view::features::workspace_trust::{apply_decision, TrustDecision};
 

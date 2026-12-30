@@ -175,6 +175,7 @@ pub enum DocumentEffect {
     ReplaceSelections(Vec<String>),
     SetSelection(editor_core::Selection),
     Edit(editor_core::Transaction),
+    EditFiles(BTreeMap<String, editor_core::Transaction>),
 }
 
 /// Effects staged by a successful callback for the editor to apply.

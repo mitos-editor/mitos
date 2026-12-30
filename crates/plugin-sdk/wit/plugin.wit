@@ -249,6 +249,14 @@ interface editor {
     /// Read up to 256 KiB from an open file, including unsaved edits.
     open-file-text: func(path: string) -> result<string, string>;
 
+    /// Edits use character offsets in the original snapshot, in ascending order.
+    record file-edit {
+        path: string,
+        edits: list<text-edit>,
+    }
+    /// Edit up to 32 open text files together. Never writes to disk.
+    edit-files: func(files: list<file-edit>) -> result<_, string>;
+
     /// Workspace-relative path and one-based line and character column.
     record search-match {
         path: string,

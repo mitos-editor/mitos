@@ -159,6 +159,10 @@ impl editor_bindings::Host for PluginState {
         self.executing()?.set_selection(value).map_err(host_error)
     }
 
+    fn edit_files(&mut self, files: Vec<editor_bindings::FileEdit>) -> Result<(), String> {
+        self.executing()?.edit_files(files).map_err(host_error)
+    }
+
     fn edit(&mut self, edits: Vec<editor_bindings::TextEdit>) -> Result<(), String> {
         self.executing()?.edit(edits).map_err(host_error)
     }
