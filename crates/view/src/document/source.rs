@@ -14,6 +14,7 @@ use super::Document;
 
 pub(super) enum DocumentSource {
     FileOrScratch,
+    Plugin(Box<crate::features::plugins::PluginDocument>),
     Virtual { name: String },
     Revision(HistoricalDocument),
     Review(Box<ReviewDocument>),
@@ -26,6 +27,7 @@ impl Document {
     pub fn source_path(&self) -> Option<&Path> {
         match &self.source {
             DocumentSource::FileOrScratch => self.path(),
+            DocumentSource::Plugin(_) => None,
             DocumentSource::Virtual { .. } => self.path(),
             DocumentSource::Revision(source) => Some(&source.path),
             DocumentSource::Review(review) => Some(review.path()),
@@ -44,11 +46,11 @@ impl Document {
 
     /// Intrinsic immutability is independent of filesystem permissions.
     pub(super) fn is_source_readonly(&self) -> bool {
-        !matches!(self.source, DocumentSource::FileOrScratch)
+        matches!(self.source, DocumentSource::Virtual { .. }) || self.is_content_readonly()
     }
 
     pub(crate) fn is_disposable_scratch(&self) -> bool {
-        !self.is_source_readonly()
+        matches!(self.source, DocumentSource::FileOrScratch)
             && self.path().is_none()
             && !self.is_modified()
             && self
@@ -89,6 +91,21 @@ impl Document {
         self.source = DocumentSource::Revision(source);
     }
 
+    pub(crate) fn plugin_document(&self) -> Option<&crate::features::plugins::PluginDocument> {
+        match &self.source {
+            DocumentSource::Plugin(document) => Some(document),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn set_plugin_document(
+        &mut self,
+        document: crate::features::plugins::PluginDocument,
+    ) {
+        debug_assert!(self.path().is_none());
+        self.source = DocumentSource::Plugin(Box::new(document));
+    }
+
     /// Name an immutable document supplied by an external service.
     pub(crate) fn with_readonly_name(mut self, name: String) -> Self {
         self.source = DocumentSource::Virtual { name };
@@ -102,6 +119,7 @@ impl Document {
     pub(super) fn virtual_name(&self) -> Option<&str> {
         match &self.source {
             DocumentSource::Virtual { name } => Some(name),
+            DocumentSource::Plugin(document) => Some(&document.title),
             _ => None,
         }
     }

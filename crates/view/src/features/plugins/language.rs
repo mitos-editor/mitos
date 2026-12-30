@@ -149,7 +149,7 @@ impl Editor {
                     }),
                     document: Some(plugins::DocumentContext {
                         syntax: doc.plugin_syntax(),
-                        ..doc.plugin_document(text, None)
+                        ..doc.plugin_snapshot(text, None)
                     }),
                 };
                 self.plugins.registry.request_provider(name, context, at)

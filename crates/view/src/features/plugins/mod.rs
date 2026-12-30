@@ -12,6 +12,8 @@ use crate::Editor;
 use plugins::{Commands, Hooks, Plugins};
 
 mod background;
+mod buffers;
+pub(crate) use buffers::PluginDocument;
 mod decorations;
 pub(crate) use decorations::Decorations;
 mod development;
@@ -88,7 +90,7 @@ fn clear_registrations<T>(entries: &mut BTreeMap<String, T>, package: Option<&st
 impl crate::Document {
     /// Callers choose the text and selection. Formatters may receive a different
     /// snapshot, and only interactive commands have an active view.
-    fn plugin_document(
+    fn plugin_snapshot(
         &self,
         text: &editor_core::Rope,
         selection: Option<editor_core::Selection>,
@@ -344,7 +346,7 @@ mod tests {
         assert!(input.mode.is_some());
 
         let text = editor_core::Rope::from("formatter input\n");
-        let provider = doc.plugin_document(&text, None);
+        let provider = doc.plugin_snapshot(&text, None);
         assert!(provider.selection.is_none());
         assert!(provider.mode.is_none());
         for context in [input, &provider] {

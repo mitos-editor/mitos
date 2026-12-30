@@ -571,6 +571,10 @@ impl Document {
         self.document_links.cancel_navigation();
         self.reset_all_inlay_hints();
         self.cancel_view_requests(|state| &mut state.shell_filters);
+        // Saving a draft as a real file hands it over to normal file handling.
+        if path.is_some() && self.plugin_document().is_some() {
+            self.source = super::DocumentSource::FileOrScratch;
+        }
         self.file.set_path(path);
 
         self.detect_readonly();
@@ -647,6 +651,9 @@ impl Document {
     /// `.jj`, or `.mitos`. Falls back to the current working directory's workspace when the
     /// document has no path (scratch buffers). Lazily memoised on first call.
     pub fn workspace_root(&self) -> &Path {
+        if let Some(document) = self.plugin_document() {
+            return &document.workspace;
+        }
         if let Some(review) = self.review() {
             return review.workspace();
         }

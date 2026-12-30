@@ -99,6 +99,7 @@ impl Document {
                 (DocumentKind::Revision, Some(source.label.as_str()))
             }
             DocumentSource::Virtual { .. } => (DocumentKind::Virtual, None),
+            DocumentSource::Plugin(_) => (DocumentKind::Scratch, None),
             DocumentSource::FileOrScratch => (
                 if self.path().is_some() {
                     DocumentKind::File
