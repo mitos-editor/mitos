@@ -78,11 +78,13 @@ pub(super) enum Callback {
     Command,
     Hook(PluginEvent),
     Picker,
+    Preview,
     Query,
 }
 
 /// The snapshot, cached selections, and effects collected during a single callback.
 pub(super) struct Execution {
+    pub(super) preview_text: Option<String>,
     pub(super) reader: Option<crate::JobReader>,
     updates: usize,
     last_update: Option<std::time::Instant>,
@@ -101,6 +103,7 @@ impl Execution {
             callback,
             selections: None,
             reader: None,
+            preview_text: None,
             updates: 0,
             last_update: None,
             tool_directory: None,
@@ -115,7 +118,7 @@ impl Execution {
 
     pub(super) fn check_write(&self) -> Result<()> {
         ensure!(
-            self.callback != Callback::Query,
+            !matches!(self.callback, Callback::Query | Callback::Preview),
             "this callback is read-only"
         );
         Ok(())
@@ -823,6 +826,22 @@ impl Execution {
         Ok(())
     }
 
+    pub fn set_preview_text(&mut self, text: String) -> Result<()> {
+        ensure!(
+            self.callback == Callback::Preview && self.preview_text.is_none(),
+            "expected one result from a preview handler"
+        );
+        ensure!(
+            text.len() <= MAX_TEXT_BYTES
+                && !text
+                    .chars()
+                    .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t')),
+            "invalid preview text"
+        );
+        self.preview_text = Some(text);
+        Ok(())
+    }
+
     pub fn open_preview_picker(
         &mut self,
         mut spec: PickerSpec,
@@ -833,7 +852,15 @@ impl Execution {
                 self.context.workspace_trusted,
                 "file previews require a trusted workspace"
             ),
-            crate::PreviewMode::Syntax(language) => ensure!(
+            crate::PreviewMode::Lazy(crate::runtime::ui::PreviewProvider {
+                language: None,
+                ..
+            }) => (),
+            crate::PreviewMode::Lazy(crate::runtime::ui::PreviewProvider {
+                language: Some(language),
+                ..
+            })
+            | crate::PreviewMode::Syntax(language) => ensure!(
                 !language.trim().is_empty()
                     && language.len() <= 128
                     && !language.contains(char::is_control),

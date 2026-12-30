@@ -453,12 +453,22 @@ interface ui {
     /// Open a searchable picker. Call this at most once from a command callback.
     open-picker: func(spec: picker-spec) -> result<_, string>;
 
+    /// A private response handler receives the selected row ID.
+    record preview-provider {
+        handler: u32,
+        language: option<string>,
+    }
+    /// Return the selected row's text once from a preview handler.
+    preview-text: func(text: string) -> result<_, string>;
+
     /// How to preview the selected result.
     variant preview {
         /// Highlight the row's preview text using an editor language name.
         syntax(string),
         /// Preview the file and optional line from the row's workspace location.
         files,
+        /// Request text only when the selection settles.
+        lazy(preview-provider),
     }
     /// Open a picker with an explicit preview for fixed choices or live results.
     open-preview-picker: func(spec: picker-spec, mode: preview) -> result<_, string>;

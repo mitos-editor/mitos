@@ -371,6 +371,10 @@ impl ui::Host for PluginState {
             .map_err(host_error)
     }
 
+    fn preview_text(&mut self, text: String) -> Result<(), String> {
+        self.executing()?.set_preview_text(text).map_err(host_error)
+    }
+
     fn open_preview_picker(
         &mut self,
         spec: ui::PickerSpec,
@@ -545,6 +549,25 @@ impl Runtime {
                 .call_complete(store, provider, input)
         })
         .map(|(values, _)| values)
+    }
+
+    /// Reuse the private response transport with a preview-only execution context.
+    pub fn preview(
+        &mut self,
+        handler: u32,
+        id: &str,
+        context: ExecutionContext,
+    ) -> wasmtime::Result<Result<String, String>> {
+        let (result, execution) = self.invoke(context, Callback::Preview, |plugin, store| {
+            plugin
+                .mitos_plugin_callbacks()
+                .call_respond(store, handler, id)
+        })?;
+        Ok(result.and_then(|()| {
+            execution
+                .preview_text
+                .ok_or_else(|| "missing preview result".into())
+        }))
     }
 
     pub fn search_picker(

@@ -224,18 +224,39 @@ impl PickerSession {
             + Send
             + 'static,
     ) -> Result<T> {
+        let spec = self.spec.clone();
+        self.on_worker(move |runtime| {
+            let PickerSource::Dynamic(provider) = &spec.source else {
+                return Ok(Err("fixed plugin choices are filtered locally".into()));
+            };
+            callback(runtime, provider)
+        })
+        .await
+    }
+
+    pub async fn load_preview(&self, id: String, context: ExecutionContext) -> Result<String> {
+        let Some(crate::PreviewMode::Lazy(provider)) = &self.preview_mode else {
+            anyhow::bail!("missing preview provider");
+        };
+        let handler = provider.handler;
+        self.on_worker(move |runtime| runtime.preview(handler, &id, context))
+            .await
+    }
+
+    async fn on_worker<T: Send + 'static>(
+        &self,
+        callback: impl FnOnce(&mut Runtime) -> wasmtime::Result<std::result::Result<T, String>>
+            + Send
+            + 'static,
+    ) -> Result<T> {
         let package = self.package.clone();
         let runner = self.runner.clone();
-        let spec = self.spec.clone();
         let package_permit = package.available.clone().acquire_owned().await?;
         let editor_permit = runner.available.clone().acquire_owned().await?;
         tokio::task::spawn_blocking(move || {
             // Hold the slots until Wasm returns, even if the request is dropped.
             let _permits = (package_permit, editor_permit);
-            let PickerSource::Dynamic(provider) = &spec.source else {
-                anyhow::bail!("fixed plugin choices are filtered locally");
-            };
-            package.call(|runtime| callback(runtime, provider))
+            package.call(callback)
         })
         .await?
     }

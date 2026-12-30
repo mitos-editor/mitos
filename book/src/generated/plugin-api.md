@@ -1582,6 +1582,23 @@ See [`ui.picker-spec`](#uipicker-spec).
 <details class="plugin-api-entry">
 <summary>
 
+### `ui.preview-text` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Return the selected row's text once from a preview handler.
+
+```wit
+preview-text: func(text: string) -> result<_, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `ui.open-preview-picker` {.plugin-api-symbol}
 
 </summary>
@@ -1862,6 +1879,26 @@ See [`ui.picker-source`](#uipicker-source).
 <details class="plugin-api-entry">
 <summary>
 
+### `ui.preview-provider` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+A private response handler receives the selected row ID.
+
+```wit
+record preview-provider {
+  handler: u32,
+  language: option<string>,
+}
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `ui.preview` {.plugin-api-symbol}
 
 </summary>
@@ -1873,6 +1910,7 @@ How to preview the selected result.
 variant preview {
   syntax(string),
   files,
+  lazy(preview-provider),
 }
 ```
 
@@ -1880,6 +1918,9 @@ variant preview {
 | --- | --- |
 | `syntax` | Highlight the row's preview text using an editor language name. |
 | `files` | Preview the file and optional line from the row's workspace location. |
+| `lazy` | Request text only when the selection settles. |
+
+See [`ui.preview-provider`](#uipreview-provider).
 
 </div>
 </details>
