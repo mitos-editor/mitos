@@ -513,7 +513,7 @@ fn plugin_log_budgets_are_per_callback() -> anyhow::Result<()> {
 fn plugin_project_is_ready_to_build_and_never_overwrites_a_directory() -> anyhow::Result<()> {
     let root = tempfile::tempdir()?;
     let path = root.path().join("text-tools.ms");
-    assert_eq!(super::init_project(&path)?, "text-tools");
+    assert_eq!(super::init_project(&path, None)?, "text-tools");
     let cargo: toml::Table = toml::from_str(&fs::read_to_string(path.join("Cargo.toml"))?)?;
     assert_eq!(cargo["package"]["name"].as_str(), Some("text-tools"));
     assert_eq!(
@@ -524,9 +524,32 @@ fn plugin_project_is_ready_to_build_and_never_overwrites_a_directory() -> anyhow
     assert_eq!(fs::read_to_string(path.join("plugin.toml"))?, MANIFEST);
     let source = path.join("src/lib.rs");
     fs::write(&source, "my edits")?;
-    assert!(super::init_project(&path).is_err());
+    assert!(super::init_project(&path, None).is_err());
     assert_eq!(fs::read_to_string(source)?, "my edits");
-    assert!(super::init_project(&root.path().join("Bad.Name")).is_err());
+    assert!(super::init_project(&root.path().join("Bad.Name"), None).is_err());
+    Ok(())
+}
+
+#[test]
+fn plugin_project_can_use_a_local_sdk_before_publication() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    let sdk = root.path().join("editor's SDK");
+    let project = root.path().join("plugins/text-tools");
+    fs::create_dir(&sdk)?;
+    fs::create_dir(root.path().join("plugins"))?;
+    let manifest = sdk.join("Cargo.toml");
+    fs::write(&manifest, "[package]\nname = 'another-crate'")?;
+    assert!(super::init_project(&project, Some(&sdk)).is_err());
+    assert!(!project.exists());
+
+    fs::write(&manifest, "[package]\nname = 'mitos-plugin'")?;
+    super::init_project(&project, Some(&sdk))?;
+    let cargo: toml::Table = toml::from_str(&fs::read_to_string(project.join("Cargo.toml"))?)?;
+    let dependency = &cargo["dependencies"]["mitos-plugin"];
+    assert_eq!(dependency["version"].as_str(), Some(crate::API_VERSION));
+    let path = std::path::Path::new(dependency["path"].as_str().unwrap());
+    assert!(path.is_relative());
+    assert_eq!(project.join(path).canonicalize()?, sdk.canonicalize()?);
     Ok(())
 }
 

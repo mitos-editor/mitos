@@ -11,11 +11,36 @@ skip the Rust setup.
 ## Create the project
 
 This example uses [Mitos](./install.md) and [Rust](https://www.rust-lang.org/tools/install)
-with `rustup`. Run these commands in your terminal.
+with `rustup`. Install the WebAssembly target once.
 
 ```sh
 rustup target add wasm32-unknown-unknown
+```
+
+Choose one of the following commands to create `text-tools`.
+
+**Released editor.** The generated `Cargo.toml` requests the
+[published SDK](https://crates.io/crates/mitos-plugin) for the plugin API
+shown by `ms --health --summary`.
+
+```sh
 ms --init-plugin text-tools
+```
+
+**Development build.** Use the SDK from the same checkout as the editor.
+Run this from the directory containing the `mitos` checkout. Mitos writes the
+SDK path into the new project's `Cargo.toml`.
+
+```sh
+ms --init-plugin text-tools --sdk-path mitos/crates/plugin-sdk
+```
+
+If you already created the project, [switch it to a local SDK](./plugin-api.md#use-a-local-sdk).
+
+Both commands create `plugin.toml` and a Rust project with a sample command.
+Open the project directory to continue.
+
+```sh
 cd text-tools
 ```
 
@@ -23,13 +48,6 @@ The directory name becomes the plugin name. Mitos drops a trailing `.ms`,
 so `text-tools` and `text-tools.ms` both produce `text-tools`. Plugin and command
 names start with a lowercase letter and can contain lowercase ASCII letters,
 digits, and hyphens.
-
-Mitos creates `plugin.toml` and a Rust project with a sample command.
-The generated `Cargo.toml` requests the [published SDK](https://crates.io/crates/mitos-plugin)
-for the plugin API shown by `ms --health --summary`.
-
-For an unreleased API, [use the SDK from the same checkout](./plugin-api.md#use-a-local-sdk)
-as the editor.
 
 For other languages, see the [WebAssembly reference](./plugin-api.md#webassembly-reference).
 
