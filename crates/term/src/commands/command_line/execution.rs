@@ -58,10 +58,7 @@ impl Command {
             ),
             Invocation::Plugin(name) => {
                 let Some(spec) = editor.plugin_commands().get(name) else {
-                    return futures_util::future::ready(Err(anyhow::anyhow!(
-                        "no such command: '{name}'"
-                    )))
-                    .boxed();
+                    return futures_util::future::ready(Err(missing_command(editor, name))).boxed();
                 };
                 (
                     Signature {
@@ -325,6 +322,15 @@ fn preview_arguments<'a>(
     .map_err(|error| anyhow::anyhow!("'{}': {error}", cmd.name))
 }
 
+fn missing_command(editor: &Editor, name: &str) -> anyhow::Error {
+    if let Some((id, _)) = name.split_once('.')
+        && editor.plugin_is_starting(id)
+    {
+        return anyhow::anyhow!("Plugin '{id}' is still loading. Try again shortly.");
+    }
+    anyhow::anyhow!("no such command: '{name}'")
+}
+
 fn resolve(editor: &Editor, input: &str, validate: bool) -> anyhow::Result<VecDeque<Step>> {
     let (name, args, _) = command_line::split(input);
     if name.is_empty() {
@@ -341,7 +347,7 @@ fn resolve(editor: &Editor, input: &str, validate: bool) -> anyhow::Result<VecDe
                 let cmd = catalog
                     .provider(name)
                     .map(Invocation::from)
-                    .ok_or_else(|| anyhow::anyhow!("no such command: '{name}'"))?;
+                    .ok_or_else(|| missing_command(editor, name))?;
                 steps.push_back(command(cmd, args, positional.as_slice()));
             } else {
                 steps.push_back(Step::Mappable(configured.parse()?));
@@ -356,7 +362,7 @@ fn resolve(editor: &Editor, input: &str, validate: bool) -> anyhow::Result<VecDe
         };
         let Some(cmd) = catalog.provider(name).map(Invocation::from) else {
             if validate {
-                anyhow::bail!("no such command: '{name}'");
+                return Err(missing_command(editor, name));
             }
             return Ok(VecDeque::new());
         };

@@ -1,7 +1,7 @@
 //! Manage plugin lifetimes and apply plugin results to the editor.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
 };
 
@@ -41,6 +41,7 @@ pub(crate) struct State {
     registry: Plugins,
     statusline: BTreeMap<String, (PathBuf, String)>,
     provider_tasks: std::sync::Arc<()>,
+    starting: BTreeSet<String>,
     load_errors: BTreeMap<String, String>,
     events: events::PendingEvents,
     background: background::BackgroundJobs,
@@ -158,6 +159,11 @@ impl Editor {
             .filter_map(move |(root, label)| (root == workspace).then_some(label.as_str()))
     }
 
+    /// Whether this package is still waiting for its startup registrations.
+    pub fn plugin_is_starting(&self, id: &str) -> bool {
+        self.plugins.starting.contains(id)
+    }
+
     /// Report active registrations even when the last reload failed.
     pub fn plugin_details(&self, id: &str) -> PluginDetails<'_> {
         PluginDetails {
@@ -209,20 +215,24 @@ impl Editor {
             return Ok(());
         }
         let loader = self.plugin_package_loader()?;
+        self.plugins.starting = components.iter().map(|c| c.id().to_owned()).collect();
         let callbacks = self.callback_sender().clone();
         tokio::spawn(async move {
             for component in components {
+                let id = component.id().to_owned();
                 let result = loader.load(component).await;
                 callbacks
-                    .send(move |editor| match result {
-                        Ok(package) => {
-                            let id = package.id().to_owned();
-                            editor.plugins.load_errors.remove(&id);
-                            editor.plugins.registry.replace_package(package);
-                            editor.queue_workspace_plugin_hooks(Some(&id));
-                            editor.queue_open_documents(Some(&id));
+                    .send(move |editor| {
+                        editor.plugins.starting.remove(&id);
+                        match result {
+                            Ok(package) => {
+                                editor.plugins.load_errors.remove(&id);
+                                editor.plugins.registry.replace_package(package);
+                                editor.queue_workspace_plugin_hooks(Some(&id));
+                                editor.queue_open_documents(Some(&id));
+                            }
+                            Err(error) => editor.report_plugin_load_error(error),
                         }
-                        Err(error) => editor.report_plugin_load_error(error),
                     })
                     .await;
             }
