@@ -122,13 +122,22 @@ async fn installed_plugin_picker_handles_empty_and_asset_only_installs() -> anyh
         return Ok(());
     };
     let mut app = AppBuilder::new().build()?;
-    keys(&mut app, ":plugins<ret>").await?;
+    type_ahead(&mut app, ":plugins<ret>lang").await?;
+    assert!(!view::current_ref!(app.editor).1.is_modified());
     assert_eq!(
         app.editor.get_status().unwrap().0.as_ref(),
         "No plugins installed"
     );
 
-    let colors = loader::config_dir().join("plugins/colors");
+    // A regular file in place of the plugin directory makes discovery fail.
+    let plugins = loader::config_dir().join("plugins");
+    std::fs::write(&plugins, "")?;
+    type_ahead(&mut app, ":plugins<ret>lang").await?;
+    assert_eq!(*app.editor.get_status().unwrap().1, Severity::Error);
+    assert!(!view::current_ref!(app.editor).1.is_modified());
+    std::fs::remove_file(&plugins)?;
+
+    let colors = plugins.join("colors");
     std::fs::create_dir_all(colors.join("themes"))?;
     std::fs::write(
         colors.join("plugin.toml"),
@@ -186,8 +195,9 @@ async fn installed_plugin_picker_inspects_and_reloads_one_package() -> anyhow::R
         .with_startup_plugins(StartupPlugins::discover())
         .build()?;
     run_event_loop_until_idle(&mut app).await;
-    keys(&mut app, ":plugins<ret>").await?;
-    keys(&mut app, "lang").await?;
+    // In normal mode, "lang" would append "ng" to the document.
+    type_ahead(&mut app, ":plugins<ret>lang").await?;
+    assert!(!view::current_ref!(app.editor).1.is_modified());
     assert!(screen(&app).contains("Hover (markdown)"));
     keys(&mut app, "<esc>:plugins<ret>").await?;
     keys(&mut app, "broken").await?;
@@ -923,11 +933,7 @@ async fn goto_keys(
     app: &mut term::application::TestApplication,
     input: &str,
 ) -> anyhow::Result<()> {
-    for key in ui_core::input::parse_macro(input)? {
-        #[cfg(not(windows))]
-        let event = termina::event::Event::Key(tui::backend::native::adapt(key));
-        #[cfg(windows)]
-        let event = crossterm::event::Event::Key(tui::backend::native::adapt(key));
+    for event in key_events(input)? {
         app.handle_terminal_events(event).await;
     }
     Ok(())

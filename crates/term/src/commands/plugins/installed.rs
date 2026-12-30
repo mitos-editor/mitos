@@ -7,13 +7,11 @@ use tui::{buffer::Buffer, text::Line};
 use view::{graphics::Rect, Editor};
 
 use crate::{
-    compositor::{Context, DrawContext, EventResult},
-    job::Callback,
+    compositor::{self, Context, DrawContext, EventResult},
     keymap::component::{action_hint, PickerAction},
     ui::{
-        overlay::overlaid,
         picker::{scroll::PreviewScroll, PickerPreview, PreviewAction},
-        Picker, PickerColumn,
+        Pending, Picker, PickerColumn,
     },
 };
 
@@ -102,24 +100,29 @@ impl Entry {
     }
 }
 
-pub(in crate::commands) fn browse(cx: &mut Context, _: command_line::Args) -> anyhow::Result<()> {
+pub(in crate::commands) fn browse(
+    cx: &mut Context,
+    _: command_line::Args,
+) -> anyhow::Result<compositor::Callback> {
     let root = plugin_dir();
-    cx.jobs.callback(async move {
-        let entries = tokio::task::spawn_blocking(move || {
-            plugins::installed_names(&root).map(|ids| {
-                ids.into_iter()
-                    .map(|id| Entry::read(&root, id))
-                    .collect::<Vec<_>>()
-            })
-        })
-        .await??;
-        Ok(Callback::ui(move |compositor, cx| {
+    Ok(Pending::picker(
+        cx.editor,
+        "Loading plugins",
+        move |cancel| {
+            let ids = plugins::installed_names(&root)?;
+            Ok(ids
+                .into_iter()
+                .take_while(|_| !cancel.is_canceled())
+                .map(|id| Entry::read(&root, id))
+                .collect::<Vec<_>>())
+        },
+        |editor, entries| {
             if entries.is_empty() {
-                cx.editor.set_status("No plugins installed");
-                return;
+                editor.set_status("No plugins installed");
+                return None;
             }
             let picker = Picker::new(
-                cx.editor.redraw().clone(),
+                editor.redraw().clone(),
                 [
                     PickerColumn::new("plugin", |entry: &Entry, _| entry.id.as_str().into()),
                     PickerColumn::new("version", |entry: &Entry, _| entry.version.as_str().into()),
@@ -143,10 +146,9 @@ pub(in crate::commands) fn browse(cx: &mut Context, _: command_line::Args) -> an
             })
             .with_custom_preview(Details::default())
             .truncate_start(false);
-            compositor.push(Box::new(overlaid(picker)));
-        }))
-    });
-    Ok(())
+            Some(picker)
+        },
+    ))
 }
 
 #[derive(Default)]

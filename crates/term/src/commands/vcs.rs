@@ -650,6 +650,28 @@ pub(super) mod typed {
         run_command(cx, super::toggle_inline_blame)
     }
 
+    macro_rules! repository_picker {
+        ($name:ident) => {
+            pub(in crate::commands) fn $name(
+                cx: &mut compositor::Context,
+                _args: Args,
+            ) -> anyhow::Result<compositor::Callback> {
+                #[cfg(feature = "git")]
+                {
+                    use super::repository;
+                    Ok(repository::picker(cx.editor, repository::$name))
+                }
+                #[cfg(not(feature = "git"))]
+                {
+                    let _ = cx;
+                    bail!("No Git support included in this build")
+                }
+            }
+        };
+    }
+    repository_picker!(branches);
+    repository_picker!(worktrees);
+
     macro_rules! repository_command {
         ($name:ident, $command:ident) => {
             pub(in crate::commands) fn $name(
@@ -668,10 +690,8 @@ pub(super) mod typed {
             }
         };
     }
-    repository_command!(branches, Branches);
     repository_command!(branch_create, BranchCreate);
     repository_command!(branch_switch, BranchSwitch);
-    repository_command!(worktrees, Worktrees);
     repository_command!(worktree_create, WorktreeCreate);
     repository_command!(worktree_open, WorktreeOpen);
     repository_command!(worktree_remove, WorktreeRemove);

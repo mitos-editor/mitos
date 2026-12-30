@@ -1,6 +1,6 @@
 //! Repository pickers and explicit, editor-coordinated Git commands.
 use crate::{
-    compositor::{Component, Context},
+    compositor::{self, Component, Context},
     job::Callback,
     keymap::component::{PickerAction, PickerItemAction},
     ui::{self, overlay::overlaid, picker::PickerCallbackResult, Picker, PickerColumn},
@@ -19,10 +19,8 @@ use vcs::operations::{
 use view::{features::git_operations::GitAction, Editor};
 
 pub(super) enum Command {
-    Branches,
     BranchCreate,
     BranchSwitch,
-    Worktrees,
     WorktreeCreate,
     WorktreeOpen,
     WorktreeRemove,
@@ -36,7 +34,6 @@ fn argument_path(value: &str) -> PathBuf {
 }
 
 enum Request {
-    Picker(Command),
     Operation(RepositoryOperation),
     Open(PathBuf),
     Remove(PathBuf),
@@ -45,7 +42,6 @@ enum Request {
 pub(super) fn execute(cx: &mut Context, args: Args, command: Command) -> Result<()> {
     let scope = view::features::git_operations::GitScope::capture(cx.editor);
     let request = match command {
-        Command::Branches | Command::Worktrees => Request::Picker(command),
         Command::BranchCreate => Request::Operation(RepositoryOperation::CreateBranch {
             name: args[0].to_owned(),
         }),
@@ -80,19 +76,6 @@ pub(super) fn execute(cx: &mut Context, args: Args, command: Command) -> Result<
         let repo =
             tokio::task::spawn_blocking(move || GitRepository::discover(&scope.path)).await??;
         Ok(Callback::ui(move |compositor, cx| match request {
-            Request::Picker(command) => {
-                let picker = match command {
-                    Command::Branches => {
-                        Box::new(overlaid(branches(cx.editor, repo, scope.workspace)))
-                            as Box<dyn Component>
-                    }
-                    Command::Worktrees => {
-                        Box::new(overlaid(worktrees(cx.editor, repo, scope.workspace)))
-                    }
-                    _ => unreachable!("only browse commands create a picker"),
-                };
-                compositor.push(picker);
-            }
             Request::Operation(operation) => {
                 super::actions::start(cx, scope.workspace, GitAction::Repository(repo, operation))
             }
@@ -107,7 +90,20 @@ pub(super) fn execute(cx: &mut Context, args: Args, command: Command) -> Result<
     Ok(())
 }
 
-struct RepositoryData {
+pub(super) fn picker<P: Component>(
+    editor: &mut Editor,
+    build: fn(&Editor, GitRepository, PathBuf) -> P,
+) -> compositor::Callback {
+    let scope = view::features::git_operations::GitScope::capture(editor);
+    ui::Pending::picker(
+        editor,
+        "Finding Git repository",
+        move |_| GitRepository::discover(&scope.path),
+        move |editor, repo| Some(build(editor, repo, scope.workspace)),
+    )
+}
+
+pub(super) struct RepositoryData {
     repo: GitRepository,
     workspace: PathBuf,
     theme: Arc<theme::Theme>,
@@ -174,7 +170,7 @@ fn divergence_cell(
     .into()
 }
 
-fn branches(
+pub(super) fn branches(
     editor: &Editor,
     repo: GitRepository,
     workspace: PathBuf,
@@ -235,7 +231,7 @@ fn branches(
     .with_item_key(|branch| branch.name.clone())
 }
 
-fn worktrees(
+pub(super) fn worktrees(
     editor: &Editor,
     repo: GitRepository,
     workspace: PathBuf,

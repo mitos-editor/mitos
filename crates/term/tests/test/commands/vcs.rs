@@ -13,7 +13,7 @@ use crossterm::event::Event;
 use termina::event::Event;
 
 use super::super::helpers::{
-    run_event_loop_until_idle, screen as review_screen, test_config, AppBuilder,
+    run_event_loop_until_idle, screen as review_screen, test_config, type_ahead, AppBuilder,
 };
 
 async fn press_inline_blame_toggle(app: &mut TestApplication) -> anyhow::Result<()> {
@@ -36,6 +36,22 @@ async fn repository_status(app: &mut TestApplication, prefix: &str) -> anyhow::R
         "Waiting for {prefix}; status: {:?}",
         app.editor.get_status()
     );
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn repository_pickers_capture_input_during_discovery() -> anyhow::Result<()> {
+    let (_dir, path) = committed_file()?;
+    for (command, title) in [
+        ("vcs-branches", "Git branches"),
+        ("vcs-worktrees", "Git worktrees"),
+    ] {
+        let mut app = AppBuilder::new().with_file(&path, None).build()?;
+        type_ahead(&mut app, &format!(":{command}<ret>lang")).await?;
+        wait_for_review_screen(&mut app, title, "lang").await?;
+        assert!(!current_ref!(app.editor).1.is_modified(), "{command}");
+        assert!(app.close().await.is_empty());
+    }
     Ok(())
 }
 

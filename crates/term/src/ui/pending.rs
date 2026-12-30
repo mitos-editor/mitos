@@ -8,11 +8,13 @@ use tui::buffer::Buffer;
 use view::graphics::Rect;
 
 use crate::{
-    compositor::{Component, Compositor, Context, DeferredEvent, DrawContext, Event, EventResult},
+    compositor::{
+        self, Component, Compositor, Context, DeferredEvent, DrawContext, Event, EventResult,
+    },
     job::Callback,
 };
 
-use super::{Popup, PopupBorder, Text};
+use super::{overlay::overlaid, Popup, PopupBorder, Text};
 
 type Apply<T> = Box<dyn FnOnce(&mut Compositor, &mut Context, T) -> bool>;
 
@@ -24,6 +26,44 @@ pub(crate) struct Pending<T> {
     apply: Option<Apply<T>>,
     input: Vec<DeferredEvent>,
     activity: Option<view::activity::ActivityGuard>,
+}
+
+impl<T: Send + 'static> Pending<anyhow::Result<T>> {
+    /// Capture input as soon as the command closes its prompt. Only replay it
+    /// if the blocking read succeeds and the caller has a picker to show.
+    pub fn picker<P: Component>(
+        editor: &mut view::Editor,
+        label: &'static str,
+        load: impl FnOnce(TaskHandle) -> anyhow::Result<T> + Send + 'static,
+        build: impl FnOnce(&mut view::Editor, T) -> Option<P> + 'static,
+    ) -> compositor::Callback {
+        const ID: &str = "pending-picker";
+        let pending = Self::for_activity(
+            ID,
+            editor.redraw().clone(),
+            editor.start_activity(label, None),
+            move |cancel| async move { tokio::task::spawn_blocking(move || load(cancel)).await? },
+            move |compositor, cx, result| {
+                let data = match result {
+                    Ok(data) => data,
+                    Err(error) => {
+                        cx.editor.set_error(|| error.to_string());
+                        return false;
+                    }
+                };
+                let Some(picker) = build(cx.editor, data) else {
+                    return false;
+                };
+                compositor.push(Box::new(overlaid(picker)));
+                true
+            },
+        );
+        Box::new(move |compositor, _| {
+            // Different pickers can share this slot even when their result types differ.
+            compositor.remove(ID);
+            compositor.push(Box::new(pending));
+        })
+    }
 }
 
 impl<T: Send + 'static> Pending<T> {
