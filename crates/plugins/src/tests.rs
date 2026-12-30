@@ -1128,8 +1128,8 @@ fn streaming_plugin_job_reports_progress_and_exit_status() -> anyhow::Result<()>
             assert_eq!(args, ["test", "./..."]);
             let mut chunks = [
                 JobEvent::Stdout(b"test".to_vec()),
-                JobEvent::Stderr(b"skip".to_vec()),
-                JobEvent::Exited(Some(0)),
+                JobEvent::Stderr(b"err".to_vec()),
+                JobEvent::Exited(Some(1)),
             ]
             .into_iter();
             Ok(Box::new(move || Ok(chunks.next().unwrap())))
@@ -1138,7 +1138,10 @@ fn streaming_plugin_job_reports_progress_and_exit_status() -> anyhow::Result<()>
     let completed = plugins.prepare("jobs.test", vec![])?.run(ctx);
     let output = plugins.finish(completed).unwrap()?;
     assert_eq!(messages.try_recv()?, "Testing");
-    assert_eq!(output.status.as_deref(), Some("Exit Some(0): 4 bytes"));
+    assert_eq!(
+        output.status.as_deref(),
+        Some("Exit Some(1): 4 stdout, 3 stderr")
+    );
     Ok(())
 }
 

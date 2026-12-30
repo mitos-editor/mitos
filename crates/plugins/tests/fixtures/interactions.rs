@@ -1,4 +1,4 @@
-use mitos_plugin::Plugin;
+use mitos_plugin::{OutputChunk, Plugin};
 
 fn setup(editor: &mut Plugin) {
     let use_project = editor.response(|ctx, project| ctx.ui().message(&format!("Using {project}")));
@@ -24,16 +24,18 @@ fn setup(editor: &mut Plugin) {
 
     editor.command("test", "Run tests", |ctx, _| {
         ctx.process().progress("Testing")?;
-        let mut bytes = 0;
+        let mut stdout = 0;
+        let mut stderr = 0;
         let code = ctx
             .process()
             .run_streaming(&["go", "test", "./..."], |chunk| {
-                if let mitos_plugin::JobEvent::Stdout(data) = chunk {
-                    bytes += data.len();
+                match chunk {
+                    OutputChunk::Stdout(data) => stdout += data.len(),
+                    OutputChunk::Stderr(data) => stderr += data.len(),
                 }
                 Ok(())
             })?;
-        ctx.ui().message(&format!("Exit {code:?}: {bytes} bytes"))
+        ctx.ui().message(&format!("Exit {code:?}: {stdout} stdout, {stderr} stderr"))
     });
 
     use mitos_plugin::{DocumentLink, TextObject};
