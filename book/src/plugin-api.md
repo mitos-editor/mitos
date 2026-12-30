@@ -23,6 +23,10 @@ provider returns `symbols` even when its list is empty.
 
 Leave `manifest-version = 1` in `plugin.toml`. It describes the file format.
 
+In Rust, move the language name to `editor.language(name)`. For example,
+`editor.hover("go", handler)` becomes `editor.language("go").hover(handler)`.
+Formatters now take `|ctx, text|`. Use `|_, text|` if you only need the text.
+
 ### Use a local SDK
 
 If you're testing an unreleased API, use the SDK from the same checkout
@@ -35,9 +39,9 @@ mitos-plugin = { path = "../mitos/crates/plugin-sdk" }
 
 ## Rust callbacks
 
-Register commands, hooks and language features in `setup`. Most callbacks
-receive a context (`ctx`) that determines what they can do. Formatters
-receive the document text directly.
+Register commands, hooks and language features in `setup`. The first
+argument to each callback is a context (`ctx`) that determines what it
+can do.
 
 To try the Rust snippets below, start with the
 [tutorial project](./writing-plugins.md). Put registrations such as
@@ -52,7 +56,7 @@ a callback. Import the types you use from `mitos_plugin`, for example
 | `editor.on_workspace_open` | `&WorkspaceOpenContext` | Read settings and saved values or start a watcher |
 | `editor.on_workspace_close`, `editor.on_config_change`, `editor.on_files_changed` | `&WorkspaceContext` | Read settings and saved values |
 | `editor.completer` | `&CompletionContext` | Suggest arguments using settings and saved values |
-| Hover, completions, links, code lenses and text objects | `&ProviderContext` | Read the document and return results for one feature |
+| `editor.language(name)` providers | `&ProviderContext` | Read the document and return results for one feature |
 | `editor.picker` | `&PickerContext` | Run tools, return matching rows, or choose an action |
 
 All contexts can call `ctx.workspace_root()?`. Run `cargo doc --open` in your
@@ -167,13 +171,13 @@ If you pass a name on the command line, Mitos skips the prompt. Press Escape
 to cancel. Use `.confirm("Delete branch?")` instead to require a yes before
 running a command. Language and selection filters also apply in the menu.
 
-Use `editor.code_actions` when a command only makes sense at certain
+Use `editor.language(name).code_actions` when a command only makes sense at certain
 places. Mitos shows the action in `Space a` when the primary cursor is
 inside the range. For example, offer a command called `explain` on the
 first heading marker.
 
 ```rust,ignore
-editor.code_actions("markdown", |ctx| {
+editor.language("markdown").code_actions(|ctx| {
     Ok(if ctx.document().line(0)?.starts_with("# ") {
         vec![CodeAction::new(0..1, "Explain this heading", "explain")]
     } else {
@@ -305,7 +309,7 @@ save. Return the formatted text or an error. For example, this formatter
 turns each tab into four spaces.
 
 ```rust,ignore
-editor.formatter("markdown", |text| {
+editor.language("markdown").formatter(|_ctx, text| {
     Ok(text.replace('\t', "    "))
 });
 ```
@@ -314,15 +318,17 @@ An external formatter configured for the language takes priority. Mitos
 uses the first matching plugin formatter, ordered by plugin name and then
 by registration order. If none matches, Mitos tries the language server.
 Plugin formatters receive the text in memory, including unsaved edits.
+Use `ctx.settings()?` to read preferences and `ctx.document().info()` to
+choose formatting based on the file name.
 
 ## Suggest completions
 
-Use `editor.completions` to add suggestions to the regular completion menu.
+Use `editor.language(name).completions` to add suggestions to the regular completion menu.
 For example, type `fix` in a Markdown document and press `Ctrl-x` in insert
 mode to see this suggestion alongside matches from other sources.
 
 ```rust,ignore
-editor.completions("markdown", |_ctx, _position| {
+editor.language("markdown").completions(|_ctx, _position| {
     Ok(vec![CompletionItem::new("fixme")
         .insert_text("FIXME")
         .kind("keyword")
@@ -337,22 +343,24 @@ Return up to 256 single-line suggestions per request.
 
 ## Language features
 
-Mitos requests hover text at the cursor. It refreshes document links, code
-lenses and text objects when the document changes, when syntax information
-becomes available and when you save.
+Register related features together with `editor.language(name)`. Mitos
+requests hover text at the cursor. It refreshes links, code lenses, text
+objects, symbols, highlights and code actions when the document changes,
+when syntax information becomes available and when you save.
 
 If a command or hook changes the data behind these features, call
 `ctx.refresh_providers()?`. For example, after reading the Git remote,
 refresh your links so that `#42` opens the right repository without waiting
-for an edit. Only your plugin's links, code lenses and text objects refresh.
+for an edit. Only your plugin's document-wide providers refresh.
 
 ```rust,ignore
-editor.hover("markdown", |ctx, position| {
+let mut markdown = editor.language("markdown");
+markdown.hover(|ctx, position| {
     let line = ctx.document().line(position.line)?;
     Ok(line.starts_with("# ").then(|| "Top-level heading".into()))
 });
 
-editor.document_links("markdown", |ctx| {
+markdown.document_links(|ctx| {
     let line = ctx.document().line(0)?;
     let mut links = Vec::new();
     if line.starts_with("Mitos") {
@@ -371,7 +379,7 @@ to choose a command. This example assumes you have registered a
 command called `test` in the same plugin.
 
 ```rust,ignore
-editor.code_lenses("go", |ctx| {
+editor.language("go").code_lenses(|ctx| {
     let end = ctx.document().contents()?.chars().count() as u32;
     Ok(ctx.syntax().nodes("function_declaration", 0..end)?
         .into_iter()
@@ -380,12 +388,12 @@ editor.code_lenses("go", |ctx| {
 });
 ```
 
-Use `editor.symbols` to add entries to the document symbol picker
+Use `editor.language(name).symbols` to add entries to the document symbol picker
 (`Space s`). Each entry has a kind, a name and a character range to
 select. The range must be nonempty.
 
 ```rust,ignore
-editor.symbols("markdown", |ctx| {
+editor.language("markdown").symbols(|ctx| {
     let line = ctx.document().line(0)?;
     let end = line.chars().count() as u32;
     Ok(if line.starts_with("# ") {
@@ -399,7 +407,7 @@ editor.symbols("markdown", |ctx| {
 Use kinds such as `section`, `function` or `class`. Mitos includes your
 entries alongside symbols from the language server or syntax tree.
 
-With `editor.text_object`, choose an unused key and return the inner and
+With `editor.language(name).text_object`, choose an unused key and return the inner and
 outer ranges. For example, `TextObject::new(1..4, 0..5)` describes `(abc)`.
 With the key `q`, use
 `miq` to select `abc` or `maq` to include the parentheses. Built-in keys
@@ -407,12 +415,12 @@ take precedence.
 
 ## Decorate text
 
-Use `editor.highlights` to keep a language's highlights up to date as
+Use `editor.language(name).highlights` to keep a language's highlights up to date as
 you edit. Return a list of `Decoration::highlight` values. Each one
 pairs a character range with a theme scope.
 
 ```rust,ignore
-editor.highlights("markdown", |ctx| {
+editor.language("markdown").highlights(|ctx| {
     Ok(if ctx.document().line(0)?.starts_with("# ") {
         vec![Decoration::highlight(0..1, "keyword")]
     } else {
