@@ -165,7 +165,7 @@ use mitos_plugin::Plugin;
 fn setup(editor: &mut Plugin) {
     editor.command("branch", "Show the current Git branch", |ctx, _| {
         let output = ctx.process().run(&["git", "branch", "--show-current"])?;
-        if output.exit_code != Some(0) {
+        if !output.success() {
             return Err(output.stderr);
         }
         let branch = output.stdout.trim();
@@ -176,6 +176,8 @@ fn setup(editor: &mut Plugin) {
 mitos_plugin::export!(setup);
 ```
 
-Pass each argument separately and check `output.exit_code` for failures.
+Pass each argument separately. A program that exits with a nonzero code
+still returns its output. Check `output.success()` for a zero exit code or
+match on `output.exit_code` if the program uses other codes for normal results.
 See [External programs](./plugin-api.md#external-programs) for output limits
 and background processes.

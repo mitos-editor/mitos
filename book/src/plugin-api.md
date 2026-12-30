@@ -388,16 +388,26 @@ edits and plugin reload. A plugin can use up to 16 layers.
 
 ## Diagnostics
 
-Use `Diagnostic::error`, `warning`, `info`, or `hint` with a document range and
-a message. `ctx.set_diagnostics(&findings)` replaces the previous results for
-that command or hook. Pass `&[]` to clear them. Report up to 256 findings at
+Use `Diagnostic::error`, `warning`, `info`, or `hint` with a location and
+a message. For example, `Diagnostic::warning(0..4, "Unused name")`
+marks the first four characters of the current document.
+
+`ctx.set_diagnostics(&findings)` replaces the previous results for that
+command or hook. Pass `&[]` to clear them. Report up to 256 findings at
 once, all using document ranges or all using file positions.
 
-After [running a tool](./plugin-examples.md#run-a-tool), use `Location::File`
-with a `FilePosition` for saved files in the tool's working directory. Report
-the findings before running another tool in a different directory. Supply
-the file name, a one-based line number, and optionally a one-based UTF-8 byte
-column. These findings appear in workspace diagnostics even for unopened files.
+After [running a tool](./plugin-examples.md#run-a-tool), pass a `FilePosition`
+for a saved file in the tool's working directory. Both the line and the
+optional UTF-8 byte column start at one. Use `None` if the tool only reports
+a line.
+
+```rust,ignore
+let at = FilePosition::new("src/main.rs", 12, Some(5));
+ctx.set_diagnostics(&[Diagnostic::error(at, "Unknown name")])?;
+```
+
+Report the findings before running another tool in a different directory.
+They appear in workspace diagnostics even for unopened files.
 Mitos skips symbolic links, unsaved edits, and files modified at or after
 the start of the check.
 
@@ -466,7 +476,7 @@ set the corresponding field in `ProcessOptions` to `OutputMode::Discard`.
 Use `ctx.process().executable_exists("go")?` to check for a tool.
 Pass input directly to a command to work on unsaved changes in a file.
 For example, this sends the current text to `gofmt`. The formatted text
-is in `output.stdout` if `output.exit_code == Some(0)`. The document stays
+is in `output.stdout` if `output.success()`. The document stays
 unchanged until you apply the result.
 
 ```rust,ignore
