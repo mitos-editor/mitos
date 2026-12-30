@@ -67,6 +67,23 @@ register-symbols: func(slot: u32, language: string, handler: u32);
 <details class="plugin-api-entry">
 <summary>
 
+### `registry.register-highlights` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Register a private response handler for highlights.
+
+```wit
+register-highlights: func(slot: u32, language: string, handler: u32);
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `registry.register-hook` {.plugin-api-symbol}
 
 </summary>
@@ -338,6 +355,25 @@ Replace one of this plugin's 16 decoration layers. An empty list clears the laye
 
 ```wit
 set-decorations: func(layer: u8, items: list<decoration>) -> result<_, string>;
+```
+
+See [`editor.decoration`](#editordecoration).
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `editor.publish-highlights` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Return highlight decorations for the current document revision.
+
+```wit
+publish-highlights: func(items: list<decoration>) -> result<_, string>;
 ```
 
 See [`editor.decoration`](#editordecoration).

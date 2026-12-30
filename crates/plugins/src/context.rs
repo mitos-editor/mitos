@@ -454,11 +454,28 @@ impl Execution {
 
     pub fn set_decorations(&mut self, layer: u8, items: Vec<Decoration>) -> Result<()> {
         self.check_write()?;
-        let doc = self.document_text()?;
         ensure!(layer < 16, "unknown decoration layer");
+        self.validate_decorations(&items)?;
+        self.output.decorations.insert(layer, items);
+        Ok(())
+    }
+
+    pub fn highlights(&mut self, items: Vec<Decoration>) -> Result<()> {
+        ensure!(
+            items
+                .iter()
+                .all(|item| matches!(item.kind, DecorationKind::Highlight)),
+            "expected highlight decorations"
+        );
+        self.validate_decorations(&items)?;
+        self.publish_query(crate::DocumentFeatures::Highlights(items))
+    }
+
+    fn validate_decorations(&self, items: &[Decoration]) -> Result<()> {
+        let doc = self.document_text()?;
         ensure!(items.len() <= 1024, "too many plugin decorations");
         let mut bytes = 0;
-        for item in &items {
+        for item in items {
             let start = item.span.start as usize;
             let end = item.span.end as usize;
             ensure!(
@@ -502,7 +519,6 @@ impl Execution {
             bytes += item.text.len() + item.scope.len();
             ensure!(bytes <= 64 * 1024, "decoration text exceeds 64 KiB");
         }
-        self.output.decorations.insert(layer, items);
         Ok(())
     }
 

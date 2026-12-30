@@ -19,6 +19,7 @@ pub enum ProviderKind {
     TextObjects,
     CodeLenses,
     Symbols(u32),
+    Highlights(u32),
 }
 
 impl From<RegisteredKind> for ProviderKind {
@@ -37,7 +38,7 @@ impl From<RegisteredKind> for ProviderKind {
 impl ProviderKind {
     pub(super) fn query_handler(self) -> Option<u32> {
         match self {
-            Self::Symbols(id) => Some(id),
+            Self::Highlights(id) | Self::Symbols(id) => Some(id),
             _ => None,
         }
     }
@@ -46,6 +47,7 @@ impl ProviderKind {
         matches!(
             (self, features),
             (Self::Symbols(_), DocumentFeatures::Symbols(_))
+                | (Self::Highlights(_), DocumentFeatures::Highlights(_))
         )
     }
 }
@@ -66,6 +68,7 @@ impl std::fmt::Display for Provider {
             ProviderKind::TextObjects => "Text objects",
             ProviderKind::CodeLenses => "Code lenses",
             ProviderKind::Symbols(_) => "Document symbols",
+            ProviderKind::Highlights(_) => "Highlights",
         };
         write!(f, "{feature} ({})", self.language)
     }
@@ -73,6 +76,7 @@ impl std::fmt::Display for Provider {
 
 /// Only document-wide features go into the editor's revision cache.
 pub enum DocumentFeatures {
+    Highlights(Vec<crate::Decoration>),
     Symbols(Vec<crate::SyntaxTag>),
     Lenses(Vec<crate::CodeLens>),
     Links(Vec<(api::Range, stdx::Url)>),

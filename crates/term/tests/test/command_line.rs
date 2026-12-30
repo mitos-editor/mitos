@@ -1916,6 +1916,38 @@ async fn wasm_completions_use_the_native_menu_preview_and_acceptance() -> anyhow
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn wasm_highlights_follow_the_document_revision() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("guide.md");
+    std::fs::write(&path, "# Hi\n")?;
+    let packages = root.path().join("plugins");
+    install_plugin(
+        &packages,
+        "demo",
+        include_bytes!("../../../plugins/tests/fixtures/providers.wasm"),
+    )?;
+    let mut app = AppBuilder::new().with_file(&path, None).build()?;
+    load_plugins(&mut app, &packages).await?;
+    let highlighted = |editor: &view::Editor| {
+        let mut layers = Vec::new();
+        view::current_ref!(editor)
+            .1
+            .plugin_highlights(&editor.theme, &mut layers);
+        !layers.is_empty()
+    };
+    assert!(highlighted(&app.editor));
+    keys(&mut app, "cother<esc>").await?;
+    assert!(!view::current_ref!(app.editor)
+        .1
+        .text()
+        .to_string()
+        .starts_with("# "));
+    run_event_loop_until_idle(&mut app).await;
+    assert!(!highlighted(&app.editor));
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn wasm_symbols_join_the_document_picker_and_select_their_range() -> anyhow::Result<()> {
     let root = tempfile::tempdir()?;
     let path = root.path().join("guide.md");

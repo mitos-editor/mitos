@@ -1,6 +1,14 @@
 use mitos_plugin::{Plugin, SyntaxTag};
 
 fn setup(editor: &mut Plugin) {
+    editor.highlights("markdown", |ctx| {
+        Ok(if ctx.document().line(0)?.starts_with("# ") {
+            vec![mitos_plugin::Decoration::highlight(0..1, "keyword")]
+        } else {
+            vec![]
+        })
+    });
+
     editor.symbols("markdown", |ctx| {
         let line = ctx.document().line(0)?;
         let end = line.chars().count() as u32;
