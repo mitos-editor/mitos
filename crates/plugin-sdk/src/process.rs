@@ -3,6 +3,14 @@ use crate::{
 };
 pub use process::{JobEvent, OutputMode, ProcessOptions, ProcessOutput, WorkingDirectory};
 
+impl ProcessOutput {
+    /// True only when the program exited with code zero.
+    /// Inspect [Self::exit_code] when other codes have meaning for the tool.
+    pub fn success(&self) -> bool {
+        self.exit_code == Some(0)
+    }
+}
+
 impl Default for ProcessOptions {
     /// Capture both output streams.
     fn default() -> Self {
@@ -122,5 +130,22 @@ impl<C: CanRun> Process<'_, C> {
     ) -> Result<ProcessOutput> {
         let argv: Vec<_> = argv.iter().map(|arg| arg.as_ref().to_owned()).collect();
         process::run_with_options(&argv, &options)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_zero_exit_code_is_successful() {
+        for (exit_code, expected) in [(Some(0), true), (Some(1), false), (None, false)] {
+            let output = ProcessOutput {
+                exit_code,
+                stdout: String::new(),
+                stderr: String::new(),
+            };
+            assert_eq!(output.success(), expected);
+        }
     }
 }
