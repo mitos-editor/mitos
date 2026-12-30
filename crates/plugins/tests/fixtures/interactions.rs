@@ -95,7 +95,7 @@ fn setup(editor: &mut Plugin) {
         ctx.decorations(marks).clear()
     });
 
-    use mitos_plugin::{Page, PickerAction, PickerItem};
+    use mitos_plugin::{Page, PickerAction, PickerItem, PickerOptions};
     let issues = editor
         .picker(
             "issues",
@@ -114,30 +114,28 @@ fn setup(editor: &mut Plugin) {
     let select = editor.response(|ctx, id| ctx.ui().message(&format!("Selected {id}")));
     let reply = editor.response(|ctx, id| ctx.ui().message(&format!("Reply to {id}")));
     editor.command("actions", "Pick a question", move |ctx, _| {
-        ctx.ui()
+        let options = PickerOptions::new("Questions")
             .on_select(select)
-            .picker_action("Reply", reply)
-            .pick(
-                "Questions",
-                [(
-                    PickerItem::new("42", "Answer"),
-                    PickerAction::Message("Default action".into()),
-                )],
-            )
+            .action("Reply", reply);
+        ctx.ui().pick(
+            options,
+            [(
+                PickerItem::new("42", "Answer"),
+                PickerAction::Message("Default action".into()),
+            )],
+        )
     });
     let detail = editor.preview(Some("markdown"), |_, id| {
         Ok(format!("Full description for {id}"))
     });
     let summaries = issues.clone();
     editor.command("details", "Load selected issue", move |ctx, _| {
-        ctx.ui()
-            .with_preview(detail.clone())
-            .open_picker(&summaries, "Details", &[])
+        let options = PickerOptions::new("Details").preview(detail.clone());
+        ctx.ui().open_picker(&summaries, options, &[])
     });
     editor.command("issues", "Browse issues", move |ctx, _| {
-        ctx.ui()
-            .with_preview(mitos_plugin::Preview::code("markdown"))
-            .open_picker(&issues, "Issues", &[])
+        let options = PickerOptions::new("Issues").preview(mitos_plugin::Preview::code("markdown"));
+        ctx.ui().open_picker(&issues, options, &[])
     });
 
     use mitos_plugin::Event;

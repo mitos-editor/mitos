@@ -371,28 +371,17 @@ impl ui::Host for PluginState {
             .map_err(host_error)
     }
 
-    fn picker_callback(&mut self, title: Option<String>, handler: u32) -> Result<(), String> {
-        let output = &mut self.executing()?.output;
-        if output.picker.is_none() {
-            return Err("open a picker before attaching a callback".into());
-        }
-        output
-            .picker_callbacks
-            .register(title, handler)
-            .map_err(host_error)
-    }
-
     fn preview_text(&mut self, text: String) -> Result<(), String> {
         self.executing()?.set_preview_text(text).map_err(host_error)
     }
 
-    fn open_preview_picker(
+    fn open_picker_with_options(
         &mut self,
         spec: ui::PickerSpec,
-        mode: ui::Preview,
+        options: ui::PickerOptions,
     ) -> Result<(), String> {
         self.executing()?
-            .open_preview_picker(spec, mode)
+            .open_picker_with_options(spec, options)
             .map_err(host_error)
     }
 

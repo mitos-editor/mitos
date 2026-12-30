@@ -1,4 +1,4 @@
-use crate::__private::bindings::mitos::plugin::ui;
+use crate::{__private::bindings::mitos::plugin::ui, Preview, Response};
 
 pub use ui::{FileTarget, Page, PickerAction, PickerDetail, PickerItem, PickerTone};
 
@@ -91,5 +91,76 @@ impl Picker {
     pub fn preview(mut self) -> Self {
         self.preview = true;
         self
+    }
+}
+
+/// A title and optional behavior for a single fixed or dynamic picker.
+///
+/// Pass a title alone to [crate::Ui::pick] or [crate::Ui::open_picker] for the defaults.
+///
+/// ```
+/// use mitos_plugin::{PickerOptions, Plugin, Preview};
+/// fn setup(editor: &mut Plugin) {
+///     let select = editor.response(|ctx, id| ctx.ui().message(id));
+///     editor.command("files", "Browse files", move |ctx, _| {
+///         let options = PickerOptions::new("Files").preview(Preview::Files).on_select(select);
+///         ctx.ui().pick(options, [])
+///     });
+/// }
+/// ```
+pub struct PickerOptions {
+    title: String,
+    options: ui::PickerOptions,
+}
+
+impl<T: Into<String>> From<T> for PickerOptions {
+    fn from(title: T) -> Self {
+        Self::new(title)
+    }
+}
+
+impl PickerOptions {
+    pub fn new(title: impl Into<String>) -> Self {
+        Self {
+            title: title.into(),
+            options: ui::PickerOptions {
+                preview: None,
+                select: None,
+                actions: vec![],
+            },
+        }
+    }
+
+    /// Choose how to preview the selected row.
+    pub fn preview(mut self, preview: Preview) -> Self {
+        self.options.preview = Some(preview);
+        self
+    }
+
+    /// Handle Enter with the row ID. Split keys still use the row's original action.
+    pub fn on_select(mut self, handler: Response) -> Self {
+        self.options.select = Some(handler.0);
+        self
+    }
+
+    /// Add a menu action to every row. Each of the eight possible actions needs a unique title.
+    pub fn action(mut self, title: impl Into<String>, handler: Response) -> Self {
+        self.options.actions.push((title.into(), handler.0));
+        self
+    }
+
+    pub(crate) fn show(
+        self,
+        columns: Vec<String>,
+        preview: bool,
+        source: ui::PickerSource,
+    ) -> crate::Result {
+        let spec = ui::PickerSpec {
+            title: self.title,
+            columns,
+            preview,
+            source,
+        };
+        ui::open_picker_with_options(&spec, &self.options)
     }
 }

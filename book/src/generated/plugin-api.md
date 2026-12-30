@@ -1582,24 +1582,6 @@ See [`ui.picker-spec`](#uipicker-spec).
 <details class="plugin-api-entry">
 <summary>
 
-### `ui.picker-callback` {.plugin-api-symbol}
-
-</summary>
-<div class="plugin-api-description">
-
-Attach a private handler to the last picker. Omit the title for Enter.
-The handler receives the selected row ID. Split keys keep their normal action.
-
-```wit
-picker-callback: func(title: option<string>, handler: u32) -> result<_, string>;
-```
-
-</div>
-</details>
-
-<details class="plugin-api-entry">
-<summary>
-
 ### `ui.preview-text` {.plugin-api-symbol}
 
 </summary>
@@ -1617,18 +1599,18 @@ preview-text: func(text: string) -> result<_, string>;
 <details class="plugin-api-entry">
 <summary>
 
-### `ui.open-preview-picker` {.plugin-api-symbol}
+### `ui.open-picker-with-options` {.plugin-api-symbol}
 
 </summary>
 <div class="plugin-api-description">
 
-Open a picker with an explicit preview for fixed choices or live results.
+Validate the preview and callbacks together before queuing the picker.
 
 ```wit
-open-preview-picker: func(spec: picker-spec, mode: preview) -> result<_, string>;
+open-picker-with-options: func(spec: picker-spec, options: picker-options) -> result<_, string>;
 ```
 
-See [`ui.picker-spec`](#uipicker-spec), [`ui.preview`](#uipreview).
+See [`ui.picker-spec`](#uipicker-spec), [`ui.picker-options`](#uipicker-options).
 
 </div>
 </details>
@@ -1939,6 +1921,34 @@ variant preview {
 | `lazy` | Request text only when the selection settles. |
 
 See [`ui.preview-provider`](#uipreview-provider).
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `ui.picker-options` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Optional behavior for one picker. Callbacks receive the selected row ID.
+
+```wit
+record picker-options {
+  preview: option<preview>,
+  select: option<u32>,
+  actions: list<tuple<string, u32>>,
+}
+```
+
+| Field | Description |
+| --- | --- |
+| `select` | Handle Enter. Split keys keep their normal action. |
+| `actions` | Up to eight menu actions with distinct titles. |
+
+See [`ui.preview`](#uipreview).
 
 </div>
 </details>

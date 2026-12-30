@@ -62,21 +62,19 @@ pub struct PickerCallbacks {
 }
 
 impl PickerCallbacks {
-    pub(super) fn register(&mut self, title: Option<String>, handler: u32) -> Result<()> {
-        if let Some(title) = title {
+    pub(super) fn validate(&self) -> Result<()> {
+        ensure!(self.actions.len() <= 8, "too many picker callbacks");
+        for (index, (title, _)) in self.actions.iter().enumerate() {
             ensure!(
-                valid_field(&title) && !title.trim().is_empty(),
+                valid_field(title) && !title.trim().is_empty(),
                 "invalid action title"
             );
-            ensure!(self.actions.len() < 8, "too many picker callbacks");
             ensure!(
-                !self.actions.iter().any(|(label, _)| label == &title),
+                !self.actions[..index]
+                    .iter()
+                    .any(|(label, _)| label == title),
                 "duplicate action title"
             );
-            self.actions.push((title, handler));
-        } else {
-            ensure!(self.select.is_none(), "duplicate picker selection callback");
-            self.select = Some(handler);
         }
         Ok(())
     }
