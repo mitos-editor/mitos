@@ -80,7 +80,7 @@ pub use context::{
     CommandContext, CompletionContext, DocumentContext, PickerContext, WorkspaceContext,
     WorkspaceOpenContext,
 };
-pub use context::{OpenFile, SearchMatch, SearchResults};
+pub use context::{OpenFile, SearchMatch, SearchResults, Workspace};
 pub use decorations::{Decoration, Decorations, Layer};
 pub use diagnostics::{Diagnostic, DiagnosticGroup, Diagnostics, FilePosition, Location, Severity};
 pub use document::{Document, DocumentInfo, Position, Range, TextEdit};
