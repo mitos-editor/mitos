@@ -12,6 +12,7 @@ use view::{
     quicklist::{QuicklistEntry, QuicklistPosition, QuicklistTarget},
 };
 
+use anyhow::Context as _;
 use futures_util::{future::BoxFuture, FutureExt as _};
 use plugins::{PickerAction, PickerRow, PickerTone};
 use theme::{Color, Style};
@@ -24,8 +25,8 @@ use view::{editor::Action, features::plugins::PluginPicker, Editor};
 
 use crate::{
     compositor::{Compositor, Context},
-    job::{Callback, JobSender, Jobs},
-    ui::{overlay::overlaid, picker::Injector, Picker, PickerColumn},
+    job::{Callback, JobSender},
+    ui::{overlay::overlaid, picker::Injector, Pending, Picker, PickerColumn},
 };
 
 struct Source {
@@ -283,24 +284,22 @@ fn item_action(
                 return PickerCallbackResult::KeepOpen;
             }
             return PickerCallbackResult::KeepOpenWithCallback(Box::new(move |compositor, cx| {
-                let menu = Picker::new(
+                let menu = Picker::new_with_callback_result(
                     cx.editor.redraw().clone(),
                     [PickerColumn::new(
                         "action",
-                        |item: &(String, RowAction), _: &()| item.0.as_str().into(),
+                        |item: &(String, RowAction), _| item.0.as_str().into(),
                     )],
                     0,
                     actions,
-                    (),
-                    move |cx, item, action| match &item.1 {
-                        RowAction::Callback(handler) => respond(cx, &picker, *handler, id.clone()),
+                    picker,
+                    move |cx, item, picker, action| match &item.1 {
+                        RowAction::Callback(handler) => {
+                            respond(cx, picker, *handler, id.clone());
+                            PickerCallbackResult::Close
+                        }
                         RowAction::Builtin(selected) => {
-                            let picker = picker.clone();
-                            let selected = selected.clone();
-                            cx.jobs.callback(async move {
-                                let selection = picker.resolve(Some(selected)).await;
-                                Ok(apply(picker, selection, action))
-                            });
+                            accept(cx, picker, Choice::Action(selected.clone()), action)
                         }
                     },
                 )
@@ -351,7 +350,6 @@ pub(in crate::commands) fn open(
     let marks = Arc::new(Mutex::new(HashSet::new()));
     let export = picker.clone();
     let title = picker.title().to_owned();
-    let selection = picker.clone();
     let theme = &cx.editor.theme;
     let colors = DetailColors {
         neutral: theme.get("ui.text.inactive").fg,
@@ -360,7 +358,7 @@ pub(in crate::commands) fn open(
         warning: theme.get("warning").fg,
         error: theme.get("error").fg,
     };
-    let picker = Picker::new(
+    let picker = Picker::new_with_callback_result(
         cx.editor.redraw().clone(),
         columns,
         0,
@@ -371,9 +369,12 @@ pub(in crate::commands) fn open(
             jobs: cx.jobs.sender(),
             colors,
         },
-        move |cx, row, action| match (action, selection.select_handler()) {
-            (Action::Replace, Some(handler)) => respond(cx, &selection, handler, row.id.clone()),
-            _ => accept(cx.jobs, selection.clone(), row.id.clone(), action),
+        |cx, row, source, action| match (action, source.picker.select_handler()) {
+            (Action::Replace, Some(handler)) => {
+                respond(cx, &source.picker, handler, row.id.clone());
+                PickerCallbackResult::Close
+            }
+            _ => accept(cx, &source.picker, Choice::Row(row.id.clone()), action),
         },
     )
     .with_item_data_actions(|maps| &maps.plugin_picker, item_action)
@@ -493,56 +494,85 @@ fn search(
     .boxed()
 }
 
-fn accept(jobs: &mut Jobs, picker: PluginPicker, id: String, action: Action) {
-    jobs.callback(async move {
-        let selection = picker.accept(id).await;
-        Ok(apply(picker, selection, action))
-    });
+enum Choice {
+    Row(String),
+    Action(PickerAction),
 }
 
-fn apply(
-    picker: PluginPicker,
-    selection: anyhow::Result<Option<PickerAction>>,
+/// The picker closes before the worker knows whether a file will open. Keep input
+/// together until then so a focus change can't close a half-typed command.
+fn accept<T, D>(
+    cx: &mut Context,
+    picker: &PluginPicker,
+    choice: Choice,
     action: Action,
-) -> Callback {
-    Callback::ui(move |_, cx| {
-        if !picker.is_active() {
-            return;
-        }
-        match selection {
-            Ok(Some(PickerAction::Message(message))) => cx.editor.set_status(message),
-            Ok(Some(PickerAction::Copy(text))) => {
-                match cx.editor.registers.write('+', vec![text]) {
-                    Ok(()) => cx.editor.set_status("Copied to clipboard"),
-                    Err(error) => cx.editor.set_error(|| error.to_string()),
-                }
-            }
-            Ok(Some(PickerAction::OpenUrl(value))) => match plugins::web_url(&value) {
-                Some(url) => cx.jobs.callback(crate::open_external_url_callback(url)),
-                None => cx
+) -> PickerCallbackResult<T, D> {
+    const ID: &str = "plugin-picker-action";
+    let (view, doc) = view::current_ref!(cx.editor);
+    let (origin, binding) = (view.id, view.binding_revision());
+    let activity = cx.editor.start_activity("Selecting", Some(doc.id()));
+    let picker = picker.clone();
+    let pending = Pending::for_activity(
+        ID,
+        cx.editor.redraw().clone(),
+        activity,
+        move |_| async move {
+            let result = match choice {
+                Choice::Row(id) => picker.accept(id).await,
+                Choice::Action(selected) => picker.resolve(Some(selected)).await,
+            };
+            (picker, result)
+        },
+        move |_, cx, (picker, result)| {
+            if !picker.is_active()
+                || cx.editor.tree.focus() != origin
+                || cx
                     .editor
-                    .set_error(|| "Plugin picker returned an invalid web URL"),
-            },
-            Ok(Some(PickerAction::OpenFile(target))) => {
-                match cx.editor.open(target.path.as_ref(), action) {
-                    Ok(id) if view::current_ref!(cx.editor).1.id() == id => {
-                        if let Some(line) = target.line {
-                            super::super::files::set_open_position(
-                                cx.editor,
-                                editor_core::Position::new(line as usize - 1, 0),
-                            );
-                        }
-                    }
-                    Ok(_) => (),
-                    Err(error) => cx.editor.set_error(|| error.to_string()),
-                }
+                    .tree
+                    .try_get(origin)
+                    .is_none_or(|view| view.binding_revision() != binding)
+            {
+                return false;
             }
-            Ok(None) => (),
-            Err(error) => cx
-                .editor
-                .set_error(|| format!("{}: {error:#}", picker.title())),
+            if let Err(error) = result.and_then(|selected| apply(cx, selected, action)) {
+                cx.editor
+                    .set_error(|| format!("{}: {error:#}", picker.title()));
+                return false;
+            }
+            true
+        },
+    );
+    PickerCallbackResult::CloseWithCallback(Box::new(move |compositor, _| {
+        compositor.replace_or_push(ID, pending);
+    }))
+}
+
+fn apply(cx: &mut Context, selected: Option<PickerAction>, action: Action) -> anyhow::Result<()> {
+    match selected {
+        Some(PickerAction::Message(message)) => cx.editor.set_status(message),
+        Some(PickerAction::Copy(text)) => {
+            cx.editor.registers.write('+', vec![text])?;
+            cx.editor.set_status("Copied to clipboard");
         }
-    })
+        Some(PickerAction::OpenUrl(value)) => {
+            let url =
+                plugins::web_url(&value).context("Plugin picker returned an invalid web URL")?;
+            cx.jobs.callback(crate::open_external_url_callback(url));
+        }
+        Some(PickerAction::OpenFile(target)) => {
+            let id = cx.editor.open(target.path.as_ref(), action)?;
+            if view::current_ref!(cx.editor).1.id() == id
+                && let Some(line) = target.line
+            {
+                super::super::files::set_open_position(
+                    cx.editor,
+                    editor_core::Position::new(line as usize - 1, 0),
+                );
+            }
+        }
+        None => (),
+    }
+    Ok(())
 }
 
 #[cfg(test)]
