@@ -285,15 +285,16 @@ unsaved edits in open files.
 ```rust,ignore
 let results = ctx.workspace().search("deprecated")?;
 if let Some(hit) = results.matches.first() {
-    ctx.ui().message(&format!("{} on line {}", hit.path, hit.line))?;
+    ctx.ui().message(&format!("{} on line {}", hit.path, hit.position.line + 1))?;
 }
 ```
 
 A command can search once in a trusted workspace. The result gives
 the first match on each matching line. Paths are workspace-relative.
-Lines and character columns start at one. Subtract one from each before
-constructing a document `Position`. Check `results.truncated` before treating
-the list as complete. Mitos stops after 256 results or five seconds.
+Each `hit.position` is a document `Position`. Lines and Unicode scalar
+columns start at zero. Add one for display. Check `results.truncated`
+before treating the list as complete. Mitos stops after 256 results or
+five seconds.
 
 ## Inspect syntax
 
@@ -525,12 +526,14 @@ command or hook. Pass `&[]` to clear them. Report up to 256 findings at
 once, all using document ranges or all using file positions.
 
 After [running a tool](./plugin-examples.md#run-a-tool), pass a `FilePosition`
-for a saved file in the tool's working directory. Both the line and the
-optional UTF-8 byte column start at one. Use `None` if the tool only reports
-a line.
+for a saved file directly in the tool's working directory. Use a file name
+like `main.rs` or `./main.rs`. Both `line` and the
+optional UTF-8 `byte_column` start at one. Use `None` for line-only output.
+In `a界x`, the tool byte column for `x` is 5. The same match has document
+column 2. Use the coordinates reported by the tool for saved-file diagnostics.
 
 ```rust,ignore
-let at = FilePosition::new("src/main.rs", 12, Some(5));
+let at = FilePosition::new("main.rs", 12, Some(5));
 ctx.set_diagnostics(&[Diagnostic::error(at, "Unknown name")])?;
 ```
 

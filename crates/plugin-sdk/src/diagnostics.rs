@@ -3,13 +3,13 @@ use crate::Range;
 pub use editor::{Diagnostic, FilePosition, Location, Severity};
 
 impl FilePosition {
-    /// A tool location in a saved file, relative to its working directory.
+    /// A location in a saved file directly in the tool's working directory.
     /// Both the line and the optional UTF-8 byte column start at one.
     pub fn new(file: impl Into<String>, line: u32, byte_column: Option<u32>) -> Self {
         Self {
             file: file.into(),
             line,
-            column: byte_column,
+            byte_column,
         }
     }
 }
@@ -34,9 +34,9 @@ impl Diagnostic {
     /// use mitos_plugin::{Diagnostic, FilePosition, Location};
     /// let warning = Diagnostic::warning(0..4, "Unused name");
     /// assert!(matches!(warning.location, Location::Document(span) if span.end == 4));
-    /// let file = FilePosition::new("src/main.rs", 12, Some(5));
+    /// let file = FilePosition::new("main.rs", 12, Some(5));
     /// let error = Diagnostic::error(file, "Unknown name");
-    /// assert!(matches!(error.location, Location::File(pos) if pos.line == 12 && pos.column == Some(5)));
+    /// assert!(matches!(error.location, Location::File(pos) if pos.line == 12 && pos.byte_column == Some(5)));
     /// ```
     pub fn new(
         location: impl Into<Location>,
