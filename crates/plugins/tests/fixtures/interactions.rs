@@ -101,7 +101,7 @@ fn setup(editor: &mut Plugin) {
             "issues",
             |_, _, query| {
                 let page = query.page;
-                let item = PickerItem::new(page.to_string(), format!("Issue {page}"))
+                let item = PickerItem::new(page.to_string(), format!("{}Issue {page}", query.text))
                     .column("alice")
                     .preview(format!("Body {page}"))
                     .action("Copy title", PickerAction::Message("Title selected".into()));
@@ -111,6 +111,21 @@ fn setup(editor: &mut Plugin) {
         )
         .columns(["author"])
         .preview();
+    editor.command("tasks", "Show tasks", |ctx, _| {
+        ctx.ui().sidebar(
+            "Tasks",
+            ["Review", "Publish"].map(|name| {
+                (
+                    PickerItem::new(name, name),
+                    PickerAction::Message(format!("Task {name}")),
+                )
+            }),
+        )
+    });
+    let sidebar = issues.clone();
+    editor.command("watch", "Watch issues", move |ctx, _| {
+        ctx.ui().open_sidebar(&sidebar, "Watch", &[])
+    });
     let select = editor.response(|ctx, id| ctx.ui().message(&format!("Selected {id}")));
     let reply = editor.response(|ctx, id| ctx.ui().message(&format!("Reply to {id}")));
     editor.command("actions", "Pick a question", move |ctx, _| {

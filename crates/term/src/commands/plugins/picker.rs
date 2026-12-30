@@ -339,8 +339,9 @@ pub(in crate::commands) fn open(
         columns.push(PickerColumn::new(name.as_str(), format));
     }
     columns.push(PickerColumn::new("detail", details_cell).without_filtering());
-    let preview = picker.preview();
-    let files = matches!(picker.preview_mode(), Some(plugins::PreviewMode::Files));
+    let sidebar = picker.sidebar_name().map(|_| picker.clone());
+    let preview = sidebar.is_none() && picker.preview();
+    let files = preview && matches!(picker.preview_mode(), Some(plugins::PreviewMode::Files));
     let language = match picker.preview_mode() {
         Some(plugins::PreviewMode::Syntax(name)) => Some(name.clone()),
         Some(plugins::PreviewMode::Lazy(provider)) => provider.language.clone(),
@@ -440,7 +441,13 @@ pub(in crate::commands) fn open(
     } else {
         picker
     };
-    compositor.push(Box::new(overlaid(picker)));
+    if let Some(session) = sidebar {
+        if let Some(view) = compositor.find::<crate::ui::EditorView>() {
+            view.open_plugin_sidebar(cx, picker, session);
+        }
+    } else {
+        compositor.push(Box::new(overlaid(picker)));
+    }
 }
 
 fn search(
@@ -506,7 +513,7 @@ fn apply(
     action: Action,
 ) -> Callback {
     Callback::ui(move |_, cx| {
-        if !picker.is_active() {
+        if !picker.is_current(cx.editor) {
             return;
         }
         match selection {

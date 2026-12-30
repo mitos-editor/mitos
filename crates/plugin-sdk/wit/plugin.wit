@@ -449,6 +449,9 @@ interface ui {
     /// Open a searchable picker. Call this at most once from a command callback.
     open-picker: func(spec: picker-spec) -> result<_, string>;
 
+    /// Keep a named picker beside the document when a row is selected.
+    open-sidebar: func(spec: picker-spec) -> result<_, string>;
+
     /// A private response handler receives the selected row ID.
     record preview-provider {
         handler: u32,

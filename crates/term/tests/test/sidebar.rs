@@ -932,7 +932,9 @@ async fn window_prefix_shows_hints_in_the_sidebar_and_clears_them() -> anyhow::R
     let (mut app, _dir, _root) = sidebar().await?;
     keys(&mut app, "<C-w>").await?;
     assert!(screen(&app).contains("Focus document window"));
-    assert!(screen(&app).contains("Hide file explorer"));
+    assert!(screen(&app).contains("Hide sidebar"));
+    assert!(screen(&app).contains("Choose a sidebar view"));
+    assert!(screen(&app).contains("Close sidebar view"));
     // The sidebar has its own available window actions, without split commands.
     assert!(!screen(&app).contains("Split horizontally"));
     for suffix in ["<esc>", "z", "l"] {
@@ -945,7 +947,7 @@ async fn window_prefix_shows_hints_in_the_sidebar_and_clears_them() -> anyhow::R
         assert!(screen(&app).contains("Focus document window"));
     }
     keys(&mut app, "q").await?;
-    assert!(!screen(&app).contains("Hide file explorer"));
+    assert!(!screen(&app).contains("Hide sidebar"));
     assert!(!screen(&app).contains("File Explorer"));
     keys(&mut app, ":set auto-info false<ret><C-w>e<C-w>").await?;
     assert!(!screen(&app).contains("Focus document window"));
@@ -983,15 +985,15 @@ async fn sidebar_hints_follow_remapped_and_nested_prefixes() -> anyhow::Result<(
     let hints = screen(&app);
     assert!(hints.contains("x  Focus document window"));
     assert!(hints.contains("n  More keys"));
-    assert!(hints.contains("a  Filter files; Focus document window"));
+    assert!(hints.contains("a  Filter results; Focus document window"));
     assert!(!hints.contains("z  "));
     assert!(!hints.contains("u  "));
-    assert!(!hints.contains("Hide file explorer"));
+    assert!(!hints.contains("Hide sidebar"));
     keys(&mut app, "n").await?;
-    assert!(screen(&app).contains("y  Hide file explorer"));
+    assert!(screen(&app).contains("y  Hide sidebar"));
     assert!(!screen(&app).contains("Focus document window"));
     keys(&mut app, "<esc>").await?;
-    assert!(!screen(&app).contains("Hide file explorer"));
+    assert!(!screen(&app).contains("Hide sidebar"));
     // Prefixes also work while editing the explorer's filter.
     keys(&mut app, "/<F12>").await?;
     assert!(screen(&app).contains("q  Focus document window"));

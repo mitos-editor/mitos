@@ -118,6 +118,7 @@ impl Picker {
 /// }
 /// ```
 pub struct PickerOptions {
+    sidebar: bool,
     title: String,
     options: ui::PickerOptions,
 }
@@ -132,6 +133,7 @@ impl PickerOptions {
     pub fn new(title: impl Into<String>) -> Self {
         Self {
             title: title.into(),
+            sidebar: false,
             options: ui::PickerOptions {
                 preview: None,
                 select: None,
@@ -158,6 +160,11 @@ impl PickerOptions {
         self
     }
 
+    pub(crate) fn sidebar(mut self) -> Self {
+        self.sidebar = true;
+        self
+    }
+
     pub(crate) fn show(
         self,
         columns: Vec<String>,
@@ -170,6 +177,10 @@ impl PickerOptions {
             preview,
             source,
         };
-        ui::open_picker_with_options(&spec, &self.options)
+        if self.sidebar {
+            ui::open_sidebar(&spec)
+        } else {
+            ui::open_picker_with_options(&spec, &self.options)
+        }
     }
 }

@@ -109,7 +109,7 @@
 | `` <C-c> `` | Enter normal mode | `` normal_mode `` |
 | `` <C-b> `` | Move page up | `` page_up `` |
 | `` <pageup> `` | Move page up | `` page_up `` |
-| `` <C-e> `` | Switch focus between editor and file explorer sidebar | `` switch_sidebar_focus `` |
+| `` <C-e> `` | Switch focus between editor and sidebar | `` switch_sidebar_focus `` |
 | `` <C-f> `` | Move page down | `` page_down `` |
 | `` <pagedown> `` | Move page down | `` page_down `` |
 | `` <C-u> `` | Move page and cursor half up | `` page_cursor_half_up `` |
@@ -243,8 +243,9 @@
 
 | Key | Description | Command |
 | --- | --- | --- |
-| `` <C-w>b `` | Toggle file explorer sidebar | `` toggle_sidebar `` |
+| `` <C-w>b `` | Toggle sidebar | `` toggle_sidebar `` |
 | `` <C-w>e `` | Open and focus file explorer sidebar | `` focus_sidebar `` |
+| `` <C-w>p `` | Choose a sidebar view | `` sidebar_picker `` |
 | `` <C-w><C-w> `` | Go to next window | `` rotate_view `` |
 | `` <C-w>w `` | Go to next window | `` rotate_view `` |
 | `` <C-w>W `` | Go to previous window | `` rotate_view_reverse `` |
@@ -417,8 +418,9 @@
 
 | Key | Description | Command |
 | --- | --- | --- |
-| `` <space>wb `` | Toggle file explorer sidebar | `` toggle_sidebar `` |
+| `` <space>wb `` | Toggle sidebar | `` toggle_sidebar `` |
 | `` <space>we `` | Open and focus file explorer sidebar | `` focus_sidebar `` |
+| `` <space>wp `` | Choose a sidebar view | `` sidebar_picker `` |
 | `` <space>w<C-w> `` | Go to next window | `` rotate_view `` |
 | `` <space>ww `` | Go to next window | `` rotate_view `` |
 | `` <space>wW `` | Go to previous window | `` rotate_view_reverse `` |

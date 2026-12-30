@@ -62,13 +62,13 @@ split command to a key, see [Key remapping](./remapping.md).
 To start with files in separate views, see [Starting Mitos](./invocation.md).
 
 Press `Ctrl-e` to switch between the editor and the
-[file explorer sidebar](./pickers.md#sidebar). Jumping left from a split at the
+[sidebar](./pickers.md#sidebar). Jumping left from a split at the
 left edge also focuses the visible sidebar. In sidebar navigation, `Ctrl-w l`
-returns to the last focused editor split; `Ctrl-w q` hides the sidebar.
+returns to the last focused editor split; `Ctrl-w b` hides the sidebar.
 
 ### Resize windows
 
-Press `Ctrl-w r` to resize a split or the file explorer sidebar. In the editor,
+Press `Ctrl-w r` to resize a split or the sidebar. In the editor,
 you can also use `Space w r`.
 
 Use `h` / `j` / `k` / `l` or the arrow keys to move a border left / down / up /

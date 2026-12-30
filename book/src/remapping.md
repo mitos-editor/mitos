@@ -146,7 +146,7 @@ belong in `keys.normal`, `keys.insert`, and `keys.select`.
 | `keys.stash-picker` | All `keys.picker` actions, plus `apply_stash`, `apply_stash_with_index`, `actions` |
 | `keys.history-picker` | All `keys.picker` actions, plus `actions`, `back` |
 | `keys.file-explorer` | All `keys.picker` actions, plus `create_path`, `move_path`, `copy_path`, `delete_path`, `yank_path` |
-| `keys.sidebar`, `keys.sidebar-filter` | All `keys.file-explorer` actions, plus `expand`, `collapse`, `filter`, `focus_editor`, `hide`, `next_view`, `previous_view`, `resize`, `fold_open`, `fold_close`, `fold_toggle`, `fold_all` |
+| `keys.sidebar`, `keys.sidebar-filter` | All `keys.file-explorer` actions, plus `expand`, `collapse`, `filter`, `focus_editor`, `choose_view`, `explorer`, `hide`, `close`, `next_view`, `previous_view`, `resize`, `fold_open`, `fold_close`, `fold_toggle`, `fold_all` |
 | `keys.menu` | `accept`, `cancel`, `move_up`, `move_down`, `page_up`, `page_down` |
 | `keys.popup` | `cancel`, `scroll_up`, `scroll_down` |
 | `keys.hover`, `keys.signature-help` | `previous`, `next` |
@@ -177,10 +177,10 @@ current action list. It has no default binding.
 open, preserving the filter and selecting a nearby row. It stops the current
 action list. See [Quicklist](./quicklist.md) for adding and removing locations.
 
-The sidebar inherits `keys.file-explorer` bindings. Use `keys.sidebar` to override
-navigation bindings and `keys.sidebar-filter` to override bindings while editing
-its filter. The editor shortcut is `switch_sidebar_focus` under `keys.normal`
-and `keys.select`.
+The file explorer sidebar inherits `keys.file-explorer` bindings. Use
+`keys.sidebar` for navigation and `keys.sidebar-filter` while editing a filter.
+These overrides also apply to plugin views. To remap the [view switcher](./pickers.md#sidebar),
+use `choose_view` in the sidebar and `sidebar_picker` under `keys.normal` or `keys.select`.
 
 ## Special keys and modifiers
 

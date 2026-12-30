@@ -1563,6 +1563,25 @@ See [`ui.picker-spec`](#uipicker-spec).
 <details class="plugin-api-entry">
 <summary>
 
+### `ui.open-sidebar` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Keep a named picker beside the document when a row is selected.
+
+```wit
+open-sidebar: func(spec: picker-spec) -> result<_, string>;
+```
+
+See [`ui.picker-spec`](#uipicker-spec).
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `ui.preview-text` {.plugin-api-symbol}
 
 </summary>

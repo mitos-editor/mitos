@@ -60,9 +60,14 @@ pub(super) fn toggle_sidebar(cx: &mut Context) {
 pub(super) fn focus_sidebar(cx: &mut Context) {
     cx.callback.push(Box::new(|compositor, cx| {
         if let Some(view) = compositor.find::<crate::ui::EditorView>() {
-            view.focus_sidebar(cx);
+            view.select_sidebar(cx, None);
         }
     }));
+}
+
+pub(super) fn sidebar_picker(cx: &mut Context) {
+    cx.callback
+        .push(Box::new(crate::ui::EditorView::sidebar_picker));
 }
 
 pub(super) fn switch_sidebar_focus(cx: &mut Context) {

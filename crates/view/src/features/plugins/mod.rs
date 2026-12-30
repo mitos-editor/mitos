@@ -46,6 +46,8 @@ pub(crate) struct State {
     background: background::BackgroundJobs,
     jobs: BTreeMap<String, Job>,
     picker: Option<(String, Job)>,
+    sidebars: BTreeMap<String, Job>,
+    active_sidebar: Option<String>,
 }
 
 /// A document or picker can belong to a different workspace than the editor.
@@ -131,7 +133,7 @@ impl State {
     }
 
     fn refresh_trust(&mut self, trust: &WorkspaceTrust) {
-        for job in self.jobs.values_mut() {
+        for job in self.jobs.values_mut().chain(self.sidebars.values_mut()) {
             job.refresh_trust(trust);
         }
         if let Some((_, job)) = &mut self.picker {
@@ -232,6 +234,7 @@ impl Editor {
 
     fn invalidate_plugins(&mut self, package: Option<&str>) {
         self.plugins.invalidate(package);
+        self.clear_plugin_sidebars(package);
         self.clear_plugin_diagnostics(package);
         for doc in self.documents_mut() {
             doc.clear_plugin_content(package);
@@ -262,6 +265,7 @@ impl Editor {
         self.plugins.events.reset_workspace();
         self.plugins.background.clear(None);
         self.plugins.picker = None;
+        self.clear_plugin_sidebars(None);
         self.plugins.statusline.clear();
         if let Some(previous) = previous {
             self.queue_workspace_event(plugins::PluginEvent::WorkspaceClose, None, Some(previous));

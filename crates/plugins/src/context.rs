@@ -905,6 +905,12 @@ impl Execution {
         Ok(())
     }
 
+    pub fn open_sidebar(&mut self, spec: PickerSpec) -> Result<()> {
+        self.open_picker(spec)?;
+        self.output.sidebar = true;
+        Ok(())
+    }
+
     pub fn open_picker(&mut self, spec: PickerSpec) -> Result<()> {
         self.check_picker(&spec)?;
         self.output.picker = Some(spec);

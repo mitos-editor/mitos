@@ -113,6 +113,9 @@ pub enum DirectoryAction {
 pub enum SidebarAction {
     Filter,
     FocusEditor,
+    ChooseView,
+    Explorer,
+    Close,
     Hide,
     NextView,
     PreviousView,
@@ -124,12 +127,15 @@ pub enum SidebarAction {
 impl SidebarAction {
     pub fn description(self) -> &'static str {
         match self {
-            Self::Filter => "Filter files",
+            Self::Filter => "Filter results",
             Self::FocusEditor => "Focus document window",
-            Self::Hide => "Hide file explorer",
+            Self::ChooseView => "Choose a sidebar view",
+            Self::Explorer => "Open file explorer sidebar",
+            Self::Close => "Close sidebar view",
+            Self::Hide => "Hide sidebar",
             Self::NextView => "Focus next window",
             Self::PreviousView => "Focus previous window",
-            Self::Resize => "Resize file explorer",
+            Self::Resize => "Resize sidebar",
             Self::Picker(action) => action.description(),
         }
     }
@@ -255,6 +261,8 @@ pub struct ComponentKeymaps {
     pub file_explorer: Keymap<PickerAction>,
     pub sidebar: Keymap<SidebarAction>,
     pub sidebar_filter: Keymap<SidebarAction>,
+    pub plugin_sidebar: Keymap<SidebarAction>,
+    pub plugin_sidebar_filter: Keymap<SidebarAction>,
     pub menu: Keymap<MenuAction>,
     pub popup: Keymap<PopupAction>,
     pub hover: Keymap<PageAction>,
@@ -296,14 +304,7 @@ impl ComponentKeymaps {
         use DirectoryAction as D;
         use PickerAction as P;
         use SidebarAction as S;
-        let mut keys = Self::sidebar_filter(explorer);
-        keys.merge(bindings(&[
-            ("/", S::Filter),
-            ("j", S::Picker(P::MoveDown)),
-            ("k", S::Picker(P::MoveUp)),
-            ("q", S::Hide),
-        ]));
-        let goto = bindings(&[("g", S::Picker(P::MoveStart)), ("e", S::Picker(P::MoveEnd))]);
+        let mut keys = Self::sidebar_navigation(explorer);
         let directory = |action| S::Picker(P::Item(PickerItemAction::Directory(action)));
         let fold = bindings(&[
             ("o", directory(D::Open)),
@@ -311,6 +312,22 @@ impl ComponentKeymaps {
             ("a", directory(D::Toggle)),
             ("C", directory(D::CloseAll)),
         ]);
+        keys.bindings
+            .insert("z".parse().unwrap(), Binding::Node(fold));
+        keys
+    }
+
+    pub fn sidebar_navigation(picker: Keymap<PickerAction>) -> Keymap<SidebarAction> {
+        use PickerAction as P;
+        use SidebarAction as S;
+        let mut keys = Self::sidebar_filter(picker);
+        keys.merge(bindings(&[
+            ("/", S::Filter),
+            ("j", S::Picker(P::MoveDown)),
+            ("k", S::Picker(P::MoveUp)),
+            ("q", S::Close),
+        ]));
+        let goto = bindings(&[("g", S::Picker(P::MoveStart)), ("e", S::Picker(P::MoveEnd))]);
         let windows = bindings(&[
             ("l", S::FocusEditor),
             ("C-l", S::FocusEditor),
@@ -318,13 +335,15 @@ impl ComponentKeymaps {
             ("w", S::NextView),
             ("C-w", S::NextView),
             ("W", S::PreviousView),
-            ("q", S::Hide),
-            ("C-q", S::Hide),
+            ("q", S::Close),
+            ("C-q", S::Close),
+            ("e", S::Explorer),
+            ("p", S::ChooseView),
             ("b", S::Hide),
             ("r", S::Resize),
         ]);
         keys.bindings.extend(
-            [("g", goto), ("z", fold), ("C-w", windows)]
+            [("g", goto), ("C-w", windows)]
                 .map(|(key, node)| (key.parse().unwrap(), Binding::Node(node))),
         );
         keys
@@ -515,6 +534,8 @@ impl ComponentKeymaps {
             stash_picker: Keymap::default(),
             history_picker: Keymap::default(),
             file_explorer: Keymap::default(),
+            plugin_sidebar: Keymap::default(),
+            plugin_sidebar_filter: Keymap::default(),
             sidebar: Keymap::default(),
             sidebar_filter: Keymap::default(),
             picker,
@@ -572,6 +593,12 @@ impl ComponentKeymaps {
             Self::history_picker(picker.clone()),
         );
         inherit(&mut maps.file_explorer, Self::file_explorer(picker.clone()));
+
+        maps.plugin_sidebar = Self::sidebar_navigation(maps.plugin_picker.clone());
+        maps.plugin_sidebar.merge(maps.sidebar.clone());
+        maps.plugin_sidebar_filter = Self::sidebar_filter(maps.plugin_picker.clone());
+        maps.plugin_sidebar_filter
+            .merge(maps.sidebar_filter.clone());
 
         let explorer = &maps.file_explorer;
         inherit(&mut maps.sidebar, Self::sidebar(explorer.clone()));

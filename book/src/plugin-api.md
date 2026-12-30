@@ -522,6 +522,26 @@ the row makes sense without colour.
 | `PickerAction::open_file(path, line)` | Open a workspace file, optionally at a one-based line |
 | `PickerAction::OpenUrl(url)` | Open an HTTP or HTTPS link without credentials in the browser |
 
+### Keep a list in the sidebar
+
+Use `ctx.ui().sidebar` to keep a list beside the document while you work.
+For example, show a task that opens the file at line 12.
+
+```rust,ignore
+ctx.ui().sidebar("Tasks", [(
+    PickerItem::new("intro", "Finish the introduction"),
+    PickerAction::open_file("README.md", Some(12)),
+)])
+```
+
+For live search, pass the same picker to `ctx.ui().open_sidebar(&picker, "Tasks", &[])`.
+Each command opens one view. Running it again replaces that view. Use
+separate commands for lists you want to keep open together.
+
+Press `Ctrl-w p` to [switch views](./pickers.md#sidebar) without losing your
+search or selection. The sidebar has no preview pane. Press Enter to choose
+a row and return to the document, then `Ctrl-e` to return to the list.
+
 ### Previews, columns and actions
 
 Add `.columns(["author"]).preview()` to your picker. In the search
