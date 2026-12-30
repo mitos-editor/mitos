@@ -33,6 +33,11 @@ impl CommandContext {
         crate::Ui::new(self)
     }
 
+    /// Read or change the focused selection.
+    pub fn selection(&self) -> Selections<'_, Self> {
+        Selections { _context: self }
+    }
+
     /// Count supplied with a keybinding.
     pub fn count(&self) -> Option<u32> {
         self.0.count
@@ -76,11 +81,6 @@ impl_context!(CommandContext, DocumentContext, WorkspaceContext, WorkspaceOpenCo
 });
 
 impl_context!(CommandContext, DocumentContext => {
-    /// Read the selection or change it in a command.
-    pub fn selection(&self) -> Selections<'_, Self> {
-        Selections { _context: self }
-    }
-
     /// Replace or clear one layer in this document.
     pub fn decorations(&self, layer: Layer) -> Decorations<'_, Self> {
         Decorations { _context: self, layer }
@@ -118,6 +118,12 @@ impl_context!(CommandContext, PickerContext, WorkspaceOpenContext => {
 });
 
 impl DocumentContext {
+    /// Read the captured selection when this hook has a focused text view.
+    /// Open, save and close hooks run without a selection.
+    pub fn selection(&self) -> Option<Selections<'_, Self>> {
+        editor::has_selection().then_some(Selections { _context: self })
+    }
+
     /// The closed document can be read but cannot start a tool.
     pub fn process(&self) -> Option<Process<'_, Self>> {
         (!matches!(self.0, Event::DocumentClose)).then_some(Process { _context: self })
