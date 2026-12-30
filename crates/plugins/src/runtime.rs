@@ -298,23 +298,7 @@ impl process::Host for PluginState {
         self.executing()?.progress(message).map_err(host_error)
     }
 
-    fn run(&mut self, argv: Vec<String>) -> Result<ProcessOutput, String> {
-        self.run_with_options(
-            argv,
-            ProcessOptions {
-                directory: WorkingDirectory::Current,
-                stdin: None,
-                stdout: OutputMode::Capture,
-                stderr: OutputMode::Capture,
-            },
-        )
-    }
-
-    fn run_with_options(
-        &mut self,
-        argv: Vec<String>,
-        options: ProcessOptions,
-    ) -> Result<ProcessOutput, String> {
+    fn run(&mut self, argv: Vec<String>, options: ProcessOptions) -> Result<ProcessOutput, String> {
         let (program, args) = split_command(argv)?;
         self.executing()?
             .run_process(program, args, options)

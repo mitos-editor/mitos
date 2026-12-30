@@ -12,7 +12,7 @@ impl ProcessOutput {
 }
 
 impl Default for ProcessOptions {
-    /// Capture both output streams.
+    /// Use the current directory, supply no input and capture both output streams.
     fn default() -> Self {
         Self {
             stdin: None,
@@ -120,8 +120,7 @@ impl<C: CanRun> Process<'_, C> {
     /// Commands and document hooks run from the saved file's directory. Both output streams
     /// are captured, up to 512 KiB per stream.
     pub fn run(&self, argv: &[impl AsRef<str>]) -> Result<ProcessOutput> {
-        let argv: Vec<_> = argv.iter().map(|arg| arg.as_ref().to_owned()).collect();
-        process::run(&argv)
+        self.run_with(argv, ProcessOptions::default())
     }
 
     /// Run a program with the same limits as [Self::run] and choose which streams to keep.
@@ -131,7 +130,7 @@ impl<C: CanRun> Process<'_, C> {
         options: ProcessOptions,
     ) -> Result<ProcessOutput> {
         let argv: Vec<_> = argv.iter().map(|arg| arg.as_ref().to_owned()).collect();
-        process::run_with_options(&argv, &options)
+        process::run(&argv, &options)
     }
 }
 

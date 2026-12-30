@@ -587,6 +587,11 @@ fn tool_command_requests_a_process_at_runtime() -> anyhow::Result<()> {
         context.run_process = Box::new(move |program, args, options| {
             assert_eq!(program, "go");
             assert_eq!(args, ["test", "-run=^TestOne$"]);
+            assert!(options.stdin.is_none());
+            assert!(matches!(
+                options.directory,
+                crate::WorkingDirectory::Current
+            ));
             assert!(matches!(options.stdout, OutputMode::Capture));
             assert_eq!(
                 matches!(options.stderr, OutputMode::Discard),
