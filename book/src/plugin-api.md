@@ -534,6 +534,11 @@ let issue = PickerItem::new(id, title)
 Ok(Page::new([issue]).has_more(has_next_page))
 ```
 
+To highlight preview text, choose the language when you open the picker.
+For example, `ctx.ui().with_preview(Preview::code("markdown")).open_picker(&issues, "Issues", &[])?`
+highlights the body supplied by each row's `.preview(body)`. This also works
+with `.pick`. Text appears immediately while Mitos loads the grammar.
+
 Press Alt-a for row actions. Use `.location(path, line)` to attach a file location
 to a search result. Use Alt-m to mark file locations and Ctrl-q
 to send them to the quicklist. With no marks, Ctrl-q exports all matching

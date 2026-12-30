@@ -452,6 +452,14 @@ interface ui {
 
     /// Open a searchable picker. Call this at most once from a command callback.
     open-picker: func(spec: picker-spec) -> result<_, string>;
+
+    /// How to preview the selected result.
+    variant preview {
+        /// Highlight the row's preview text using an editor language name.
+        syntax(string),
+    }
+    /// Open a picker with an explicit preview for fixed choices or live results.
+    open-preview-picker: func(spec: picker-spec, mode: preview) -> result<_, string>;
 }
 
 /// Functions Mitos calls to set up your plugin and run commands, hooks, and pickers.

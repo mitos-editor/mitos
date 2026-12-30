@@ -371,6 +371,16 @@ impl ui::Host for PluginState {
             .map_err(host_error)
     }
 
+    fn open_preview_picker(
+        &mut self,
+        spec: ui::PickerSpec,
+        mode: ui::Preview,
+    ) -> Result<(), String> {
+        self.executing()?
+            .open_preview_picker(spec, mode)
+            .map_err(host_error)
+    }
+
     fn open_picker(&mut self, spec: ui::PickerSpec) -> Result<(), String> {
         self.executing()?.open_picker(spec).map_err(host_error)
     }

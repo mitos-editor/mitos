@@ -1582,6 +1582,25 @@ See [`ui.picker-spec`](#uipicker-spec).
 <details class="plugin-api-entry">
 <summary>
 
+### `ui.open-preview-picker` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Open a picker with an explicit preview for fixed choices or live results.
+
+```wit
+open-preview-picker: func(spec: picker-spec, mode: preview) -> result<_, string>;
+```
+
+See [`ui.picker-spec`](#uipicker-spec), [`ui.preview`](#uipreview).
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `ui.prompt-request` {.plugin-api-symbol}
 
 </summary>
@@ -1836,6 +1855,29 @@ record picker-spec {
 ```
 
 See [`ui.picker-source`](#uipicker-source).
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `ui.preview` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+How to preview the selected result.
+
+```wit
+variant preview {
+  syntax(string),
+}
+```
+
+| Case | Description |
+| --- | --- |
+| `syntax` | Highlight the row's preview text using an editor language name. |
 
 </div>
 </details>
