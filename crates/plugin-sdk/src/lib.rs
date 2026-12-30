@@ -99,7 +99,7 @@ pub use process::{
 pub use selection::{Selection, SelectionRange, Selections};
 pub use storage::{Storage, Values};
 pub use syntax::{Syntax, SyntaxNode, SyntaxTag};
-pub use ui::{Preview, Response, Ui};
+pub use ui::{Diff, Preview, Response, Ui};
 
 /// A callback error message for Mitos to display or log.
 pub type Result<T = ()> = std::result::Result<T, String>;

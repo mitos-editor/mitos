@@ -358,6 +358,15 @@ interface syntax {
 
 /// Open a picker after a command succeeds.
 interface ui {
+    /// Compare two text snapshots without opening or writing any files.
+    record comparison {
+        title: string,
+        before: string,
+        after: string,
+        language: option<string>,
+    }
+    show-diff: func(content: comparison) -> result<_, string>;
+
     /// Resume a private callback after input. With a value, ask for
     /// confirmation and send that value only if the answer is yes.
     record prompt-request {

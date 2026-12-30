@@ -166,6 +166,7 @@ impl Runner {
 
 /// One change relative to the original document and selection.
 pub enum DocumentEffect {
+    Review(runtime::ui::Comparison),
     Diagnostics {
         group: Option<u8>,
         update: DiagnosticUpdate,

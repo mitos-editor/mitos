@@ -18,6 +18,12 @@ pub(super) struct LanguageContext {
 }
 
 impl LanguageContext {
+    pub(super) fn named(editor: &Editor, name: Option<&str>) -> Self {
+        let loader = editor.syn_loader.load_full();
+        let language = name.and_then(|name| loader.language_for_name(name));
+        Self { loader, language }
+    }
+
     pub fn capture(editor: &Editor, path: &Path) -> Self {
         let loader = editor.syn_loader.load_full();
         let language = editor.document_by_path(path).map_or_else(

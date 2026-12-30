@@ -413,6 +413,16 @@ impl Editor {
                 doc.set_selection(view.id, selection);
                 true
             }
+            Some(DocumentEffect::Review(diff)) => {
+                self.open_snapshot_review(
+                    diff.title,
+                    &diff.before,
+                    &diff.after,
+                    diff.language.as_deref(),
+                    target.workspace.clone(),
+                );
+                false
+            }
             Some(DocumentEffect::Edit(transaction)) => {
                 let (view, doc) = current!(self);
                 editing::apply(doc, &transaction, view.id)?;
