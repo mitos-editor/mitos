@@ -28,8 +28,16 @@ Mitos creates `plugin.toml` and a Rust project with a sample command.
 The generated `Cargo.toml` requests the [published SDK](https://crates.io/crates/mitos-plugin)
 for the plugin API shown by `ms --health --summary`.
 
-For an unreleased API, [use the SDK from the same checkout](./plugin-api.md#use-a-local-sdk)
-as the editor.
+For an unreleased API, point the generator at the SDK in the checkout
+you used to build Mitos. From the directory containing `mitos», run this
+in place of the first `ms --init-plugin» command.
+
+```sh
+ms --init-plugin text-tools --sdk-path mitos/crates/plugin-sdk
+```
+
+Mitos writes the path into the new project's `Cargo.toml». You can also
+[switch an existing project to a local SDK](./plugin-api.md#use-a-local-sdk).
 
 For other languages, see the [WebAssembly reference](./plugin-api.md#webassembly-reference).
 

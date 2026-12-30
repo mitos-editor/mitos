@@ -11,9 +11,12 @@ use std::{
 pub const BUILD_OUTPUT_LIMIT: u64 = 8 * 1024 * 1024;
 
 /// Create a new project without invoking Cargo or modifying an existing directory.
-pub fn init_project(directory: &Path) -> Result<&str> {
+pub fn init_project<'a>(directory: &'a Path, sdk: Option<&Path>) -> Result<&'a str> {
     let id = crate::package_name(directory)?;
-    let version = crate::API_VERSION;
+    let dependency = match sdk {
+        Some(sdk) => local_sdk_dependency(directory, sdk)?,
+        None => format!(r#""{}""#, crate::API_VERSION),
+    };
     fs::create_dir(directory)
         .with_context(|| format!("creating new plugin directory {}", directory.display()))?;
     fs::create_dir(directory.join("src"))?;
@@ -35,7 +38,7 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-mitos-plugin = "{version}"
+mitos-plugin = {dependency}
 "#
         ),
     )?;
@@ -53,6 +56,45 @@ mitos_plugin::export!(setup);
 "#,
     )?;
     Ok(id)
+}
+
+fn local_sdk_dependency(directory: &Path, sdk: &Path) -> Result<String> {
+    let sdk = sdk
+        .canonicalize()
+        .with_context(|| format!("opening SDK directory {}", sdk.display()))?;
+    let manifest = fs::read_to_string(sdk.join("Cargo.toml")).context("reading SDK Cargo.toml")?;
+    let manifest: toml::Table = toml::from_str(&manifest)?;
+    ensure!(
+        manifest
+            .get("package")
+            .and_then(|p| p.get("name"))
+            .and_then(toml::Value::as_str)
+            == Some("mitos-plugin"),
+        "expected the mitos-plugin crate in {}",
+        sdk.display()
+    );
+
+    // Resolve the CLI path from the working directory. Cargo resolves it from the
+    // new project, which can move together with a neighbouring SDK checkout.
+    let parent = std::path::absolute(directory)?
+        .parent()
+        .context("missing plugin parent")?
+        .canonicalize()?;
+    let mut relative = PathBuf::from("..");
+    let mut path = sdk.as_path();
+    for ancestor in parent.ancestors() {
+        if let Ok(rest) = sdk.strip_prefix(ancestor) {
+            relative.push(rest);
+            path = &relative;
+            break;
+        }
+        relative.push("..");
+    }
+    let path = toml::Value::try_from(path)?;
+    Ok(format!(
+        r#"{{ version = "{}", path = {path} }}"#,
+        crate::API_VERSION
+    ))
 }
 
 /// A checked source directory and package ID ready to build in the background.

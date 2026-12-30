@@ -14,8 +14,8 @@ use term::{
 pub(super) fn run(operation: PluginOperation) -> Result<()> {
     let root = &loader::config_dir().join("plugins");
     match operation {
-        PluginOperation::Init(directory) => {
-            let id = plugins::init_project(&directory)?;
+        PluginOperation::Init { directory, sdk } => {
+            let id = plugins::init_project(&directory, sdk.as_deref())?;
             println!(
                 "Created {id} in {}. Open that directory in Mitos and run :plugin-dev .",
                 directory.display()

@@ -36,9 +36,17 @@ pub struct Args {
 /// A plugin operation that runs without starting the editor.
 #[derive(Debug, PartialEq, Eq)]
 pub enum PluginOperation {
-    Init(PathBuf),
-    Package { directory: PathBuf, output: PathBuf },
-    Install { source: PathBuf },
+    Init {
+        directory: PathBuf,
+        sdk: Option<PathBuf>,
+    },
+    Package {
+        directory: PathBuf,
+        output: PathBuf,
+    },
+    Install {
+        source: PathBuf,
+    },
     List,
     Sync,
     Inspect(String),
@@ -135,7 +143,19 @@ impl Args {
                             .ok_or_else(|| anyhow::anyhow!("{arg} requires {what}"))
                     };
                     args.plugin_operation = Some(match arg.as_str() {
-                        "--init-plugin" => PluginOperation::Init(value("a new directory")?.into()),
+                        "--init-plugin" => {
+                            let directory = value("a new directory")?.into();
+                            let sdk = if argv.next_if_eq("--sdk-path").is_some() {
+                                let path =
+                                    argv.next_if(|v| !v.starts_with("--")).ok_or_else(|| {
+                                        anyhow::anyhow!("--sdk-path requires a directory")
+                                    })?;
+                                Some(path.into())
+                            } else {
+                                None
+                            };
+                            PluginOperation::Init { directory, sdk }
+                        }
                         "--package-plugin" => PluginOperation::Package {
                             directory: value("a directory and an output path")?.into(),
                             output: value("an output path")?.into(),
@@ -312,7 +332,7 @@ fn split_path_row(s: &str) -> Option<(PathBuf, Position)> {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_file_selection, Args, FileSelection};
+    use super::{parse_file_selection, Args, FileSelection, PluginOperation};
     use crate::{application::TestApplication, config::Config};
     use editor_core::Position;
     use std::path::PathBuf;
@@ -321,7 +341,22 @@ mod tests {
     fn plugin_operations_require_one_action_and_its_arguments() {
         let parse = |args: &[&str]| Args::parse_args_from(args.iter().map(|arg| arg.to_string()));
         assert!(parse(&["ms", "--list-plugins", "--uninstall-plugin", "go"]).is_err());
-        for flag in ["--inspect-plugin", "--update-plugin", "--uninstall-plugin"] {
+        assert!(parse(&["ms", "--init-plugin", "tools", "--sdk-path"]).is_err());
+        assert!(parse(&["ms", "--sdk-path", "sdk"]).is_err());
+        let args = parse(&["ms", "--init-plugin", "tools", "--sdk-path", "sdk"]).unwrap();
+        assert_eq!(
+            args.plugin_operation,
+            Some(PluginOperation::Init {
+                directory: "tools".into(),
+                sdk: Some("sdk".into()),
+            })
+        );
+        for flag in [
+            "--init-plugin",
+            "--inspect-plugin",
+            "--update-plugin",
+            "--uninstall-plugin",
+        ] {
             assert!(parse(&["ms", flag]).is_err());
             assert!(parse(&["ms", flag, "go"]).is_ok());
         }
