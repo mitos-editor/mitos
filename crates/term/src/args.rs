@@ -36,6 +36,7 @@ pub struct Args {
 /// A plugin operation that runs without starting the editor.
 #[derive(Debug, PartialEq, Eq)]
 pub enum PluginOperation {
+    Init(PathBuf),
     Package { directory: PathBuf, output: PathBuf },
     Install { source: PathBuf },
     List,
@@ -122,8 +123,9 @@ impl Args {
                     Some(path) => args.migrate_config = Some(path.into()),
                     None => anyhow::bail!("--migrate-config must specify a config file"),
                 },
-                "--package-plugin" | "--install-plugin" | "--list-plugins" | "--inspect-plugin"
-                | "--update-plugin" | "--uninstall-plugin" | "--sync-plugins" => {
+                "--init-plugin" | "--package-plugin" | "--install-plugin" | "--list-plugins"
+                | "--inspect-plugin" | "--update-plugin" | "--uninstall-plugin"
+                | "--sync-plugins" => {
                     anyhow::ensure!(
                         args.plugin_operation.is_none(),
                         "choose one plugin operation"
@@ -133,6 +135,7 @@ impl Args {
                             .ok_or_else(|| anyhow::anyhow!("{arg} requires {what}"))
                     };
                     args.plugin_operation = Some(match arg.as_str() {
+                        "--init-plugin" => PluginOperation::Init(value("a new directory")?.into()),
                         "--package-plugin" => PluginOperation::Package {
                             directory: value("a directory and an output path")?.into(),
                             output: value("an output path")?.into(),

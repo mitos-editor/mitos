@@ -15,7 +15,7 @@ with `rustup`. Run these commands in your terminal.
 
 ```sh
 rustup target add wasm32-unknown-unknown
-cargo new --lib text-tools
+ms --init-plugin text-tools
 cd text-tools
 ```
 
@@ -24,34 +24,18 @@ so `text-tools` and `text-tools.ms` both produce `text-tools`. Plugin and comman
 names start with a lowercase letter and can contain lowercase ASCII letters,
 digits, and hyphens.
 
-Create `plugin.toml` next to `Cargo.toml` with this one line.
+Mitos creates `plugin.toml` and a Rust project with a sample command.
+The generated `Cargo.toml` requests the [published SDK](https://crates.io/crates/mitos-plugin)
+for the plugin API shown by `ms --health --summary`.
 
-```toml
-manifest-version = 1
-```
-
-Run `ms --health --summary` and look for **plugin API**. In `Cargo.toml`,
-keep `[package]` and replace the empty `[dependencies]` section with the
-following. Use the same major and minor version as your editor. For
-example, for API `0.5.0`, use `0.5`.
-
-```toml
-[lib]
-crate-type = ["cdylib"]
-
-[dependencies]
-mitos-plugin = "0.5"
-```
-
-If you built Mitos from source and its API has no published SDK yet, put
-`text-tools` next to the `mitos` checkout. Replace the `mitos-plugin` line
-with `mitos-plugin = { path = "../mitos/crates/plugin-sdk" }`.
+For an unreleased API, [use the SDK from the same checkout](./plugin-api.md#use-a-local-sdk)
+as the editor.
 
 For other languages, see the [WebAssembly reference](./plugin-api.md#webassembly-reference).
 
 ## Add a command
 
-Replace the contents of `src/lib.rs` with this code.
+Open `src/lib.rs`. The generated command looks like this.
 
 ```rust,ignore
 use mitos_plugin::Plugin;

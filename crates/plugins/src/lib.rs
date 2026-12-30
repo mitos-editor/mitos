@@ -33,7 +33,7 @@ pub use archive::{
 };
 pub use assets::Assets;
 pub use context::{Decoration, DecorationKind, DocumentContext, ExecutionContext, SyntaxProvider};
-pub use development::{DevelopmentBuild, BUILD_OUTPUT_LIMIT};
+pub use development::{init_project, DevelopmentBuild, BUILD_OUTPUT_LIMIT};
 pub use diagnostics::{BufferFinding, FileFinding};
 pub use language::{DocumentFeatures, Provider, ProviderKind, ProviderOutput, ProviderRequest};
 pub use manifest::{discover, installed_names, Discovery, InstalledComponent};
