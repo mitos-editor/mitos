@@ -5,6 +5,28 @@ use anyhow::Context;
 use editor_core::Rope;
 use std::{collections::HashMap, ops::ControlFlow, path::PathBuf, sync::Arc};
 
+/// Use the same traversal policy for the file picker and text search.
+pub fn picker_options(config: &editor_config::FilePickerConfig) -> search::Options {
+    search::Options {
+        hidden: config.hidden,
+        parents: config.parents,
+        ignore: config.ignore,
+        require_git: config.require_git,
+        follow_symlinks: config.follow_symlinks,
+        deduplicate_links: config.deduplicate_links,
+        git_ignore: config.git_ignore,
+        git_global: config.git_global,
+        git_exclude: config.git_exclude,
+        max_depth: config.max_depth,
+        custom_ignore_files: ignore_files(),
+        ..search::Options::default()
+    }
+}
+
+pub fn ignore_files() -> Vec<std::path::PathBuf> {
+    vec![loader::config_dir().join("ignore"), ".mitos/ignore".into()]
+}
+
 #[derive(Clone)]
 pub struct WorkspaceSearch {
     pub root: PathBuf,

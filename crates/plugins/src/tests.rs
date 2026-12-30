@@ -1130,6 +1130,7 @@ fn streaming_plugin_job_reports_progress_and_exit_status() -> anyhow::Result<()>
     ctx.workspace_trusted = true;
     let (progress, messages) = std::sync::mpsc::channel();
     ctx.jobs = Some(JobHost {
+        search: None,
         progress: Box::new(move |message| progress.send(message).unwrap()),
         start: Box::new(|program, args| {
             assert_eq!(program, "go");

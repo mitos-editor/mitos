@@ -229,6 +229,15 @@ impl editor_bindings::Host for PluginState {
         self.executing()?.open_files().map_err(host_error)
     }
 
+    fn search_workspace(
+        &mut self,
+        query: String,
+    ) -> Result<editor_bindings::SearchResults, String> {
+        self.executing()?
+            .search_workspace(&query)
+            .map_err(host_error)
+    }
+
     fn open_file_text(&mut self, path: String) -> Result<String, String> {
         self.executing()?.open_file_text(&path).map_err(host_error)
     }

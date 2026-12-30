@@ -819,6 +819,21 @@ impl Execution {
             .context("expected an open text file in this workspace")
     }
 
+    pub fn search_workspace(&mut self, query: &str) -> Result<api::SearchResults> {
+        ensure!(
+            !query.is_empty() && query.len() <= 512 && !query.contains(char::is_control),
+            "expected one line of search text up to 512 bytes"
+        );
+        let search = self
+            .context
+            .jobs
+            .as_mut()
+            .and_then(|jobs| jobs.search.take())
+            .context("workspace search is available once per command")?;
+        let (files, _) = self.workspace_files()?;
+        search(query, files)
+    }
+
     pub fn open_file_text(&self, path: &str) -> Result<String> {
         bounded_text(self.open_file(path)?.text.slice(..))
     }

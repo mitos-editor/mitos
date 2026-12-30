@@ -199,6 +199,19 @@ impl Search {
         is_cancelled: impl Fn() -> bool + Sync,
         emit: impl Fn(Match) -> ControlFlow<()> + Sync,
     ) {
+        self.run_filtered(root, options, documents, is_cancelled, |_| true, emit)
+    }
+
+    /// Apply a caller's file policy before consulting a buffer or opening a file.
+    pub fn run_filtered(
+        &self,
+        root: &Path,
+        options: &Options,
+        documents: &HashMap<PathBuf, Rope>,
+        is_cancelled: impl Fn() -> bool + Sync,
+        accept: impl Fn(&Path) -> bool + Sync,
+        emit: impl Fn(Match) -> ControlFlow<()> + Sync,
+    ) {
         let stopped = AtomicBool::new(false);
         let cancelled = || stopped.load(Ordering::Relaxed) || is_cancelled();
         let searcher = searcher();
@@ -208,6 +221,7 @@ impl Search {
             let matcher = self.matcher.clone();
             let cancelled = &cancelled;
             let emit = &emit;
+            let accept = &accept;
             let stopped = &stopped;
             Box::new(move |entry| {
                 if cancelled() {
@@ -219,6 +233,9 @@ impl Search {
                     }
                     _ => return WalkState::Continue,
                 };
+                if !accept(entry.path()) {
+                    return WalkState::Continue;
+                }
                 let snapshot = documents.get(entry.path()).or_else(|| {
                     if documents.is_empty() {
                         return None;
