@@ -147,9 +147,9 @@ pub fn save_all(
     let mut errors: Vec<&'static str> = Vec::new();
     let config = editor.config();
     let saves: Vec<_> = editor
-        .documents
-        .iter()
-        .filter_map(|(&id, doc)| {
+        .documents()
+        .filter_map(|doc| {
+            let id = doc.id();
             if !doc.is_modified() {
                 return None;
             }

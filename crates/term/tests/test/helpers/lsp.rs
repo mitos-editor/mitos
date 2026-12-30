@@ -38,6 +38,44 @@ fn log_snapshots_wait_for_complete_records_and_report_invalid_json() -> anyhow::
     Ok(())
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn lifecycle_logging_accepts_named_options_without_a_positional_gate() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let extra = dir.path().join("protocol.jsonl");
+    let requests = log_path(dir.path(), "alpha");
+    let (mut app, _callbacks, gate) = feature_app(
+        dir.path(),
+        "😀 original\n",
+        "lifecycle-test",
+        &["alpha"],
+        test_config(),
+        |name| {
+            ServerConfig::feature(name, "--lifecycle", dir.path())
+                .arg("--request-log")
+                .arg(&extra)
+        },
+        |_, _, _| {},
+    )?;
+
+    // The full protocol log sees initialize before the named gate opens.
+    let first = wait_message(&extra, "initialize").await?;
+    gate.release()?;
+    initialize(&mut app, 1).await?;
+    assert_eq!(wait_message(&requests, "initialize").await?, first);
+    app.editor
+        .language_servers()
+        .next()
+        .unwrap()
+        .shutdown()
+        .await?;
+    assert_eq!(
+        wait_message(&requests, "shutdown").await?,
+        wait_message(&extra, "shutdown").await?
+    );
+    assert!(app.close().await.is_empty());
+    Ok(())
+}
+
 /// Configure the existing stdio test server. Feature modes require the mode,
 /// server name, and log path in that order; additional arguments stay explicit.
 pub struct ServerConfig<'a> {

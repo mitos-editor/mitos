@@ -1,6 +1,9 @@
 (comment) @comment
+
 (string) @string
+
 (boolean) @constant.builtin.boolean
+
 (integer) @constant.numeric.integer
 
 [
@@ -35,21 +38,16 @@
   (identifier) @string.special.path)
 
 (source_directive
-  (identifier) @variable.builtin (#eq? @variable.builtin "SCRIPTDIR"))
+  (identifier) @variable.builtin
+  (#eq? @variable.builtin "SCRIPTDIR"))
 
 (source_path_directive
-  (identifier) @variable.builtin (#eq? @variable.builtin "SCRIPTDIR"))
+  (identifier) @variable.builtin
+  (#eq? @variable.builtin "SCRIPTDIR"))
 
 (enable_directive
   (identifier) @error
   (#not-any-of? @error
-    "add-default-case"
-    "avoid-nullary-conditions"
-    "check-extra-masked-returns"
-    "check-set-e-suppressed"
-    "check-unassigned-uppercase"
-    "deprecate-which"
-    "quote-safe-variables"
-    "require-double-brackets"
-    "require-variable-braces"
-  ))
+    "add-default-case" "avoid-nullary-conditions" "check-extra-masked-returns"
+    "check-set-e-suppressed" "check-unassigned-uppercase" "deprecate-which" "quote-safe-variables"
+    "require-double-brackets" "require-variable-braces"))

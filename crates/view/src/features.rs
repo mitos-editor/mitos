@@ -2,6 +2,15 @@
 //!
 //! Documents own feature state; editor handlers own callback destinations.
 //! Frontends trigger operations and consume validated updates or cached data.
+//!
+//! # Search
+//!
+//! - [`Editor::search_buffer`](crate::Editor::search_buffer) moves the selection between matches.
+//! - [`buffer_search`] tracks highlights and match counts for each view.
+//! - [`workspace_search::Request`] scans the workspace using snapshots of open buffers.
+//! - [`WorkspaceReplacement`](crate::editor::WorkspaceReplacement) plans edits to open buffers
+//!   and files on disk. `ReplacementPlan::apply`
+//!   validates the targets before applying edits.
 
 pub mod auto_reload;
 pub mod auto_save;
@@ -28,9 +37,10 @@ pub mod inline_completion;
 pub mod linked_editing;
 pub mod lsp_progress;
 pub mod navigation;
+pub mod plugins;
 pub(crate) mod process;
 pub mod rename;
-pub(crate) mod request;
+pub mod request;
 pub mod semantic_tokens;
 pub mod shell;
 pub mod signature_help;

@@ -22,7 +22,7 @@
 
 ; SCREAMING_CASE is assumed to be constant
 ((identifier) @constant
- (#match? @constant "^[A-Z_]+$"))
+  (#match? @constant "^[A-Z_]+$"))
 
 [
   "{"

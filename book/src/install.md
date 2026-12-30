@@ -1,8 +1,9 @@
 # Installation
 
 Mitos runs on Linux, macOS, and Windows. The executable is called `ms`.
-Use the [installer](#installer), download a [release archive](#release-archives),
-or use a Linux [AppImage](#appimage) or [Debian package](#debian-and-ubuntu).
+Use the [installer](#installer), install with [Homebrew](#homebrew-linux-and-macos),
+download a [release archive](#release-archives), or use a Linux
+[AppImage](#appimage) or [Debian package](#debian-and-ubuntu).
 You can also [build from source](./building-from-source.md).
 
 ## Installer
@@ -80,6 +81,12 @@ On Linux/macOS, remove the installer-created `~/.local/bin/ms` symlink and
 its `bin` entry from your user `Path`. Adjust these paths for custom installs.
 Your configuration and personal dictionaries remain in the Mitos configuration
 and state directories.
+
+## Homebrew (Linux and macOS)
+
+```sh
+brew install mitos
+```
 
 ## Release archives
 

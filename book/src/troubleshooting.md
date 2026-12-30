@@ -1,5 +1,8 @@
 # Troubleshooting
 
+If Mitos closed unexpectedly, see [Recover unsaved edits](./sessions.md#recover-unsaved-edits)
+or [Recover a layout](./sessions.md#recover-a-layout).
+
 Start with Mitos' built-in health check:
 
 ```sh
@@ -85,7 +88,15 @@ them, so test the same binding in a plain terminal session if possible.
 
 ## Collect logs
 
-Run Mitos with `-v`, `-vv`, or `-vvv` for progressively more detailed logging.
+Start with `-v` for protocol message names and sizes or `-vv` for request timing.
+Use `-vvv` only when you need raw protocol traffic. It records document text,
+debugger arguments and values, server configuration and process output.
+These can include credentials.
+
+Even ordinary logs can include file paths and error messages. Use a fresh log
+for each report and review it before sharing. Mitos appends to existing logs,
+which may contain earlier traces.
+
 Inside the editor, `:log-open` opens the current log file. To choose a separate
 path for a reproducible report, start Mitos with `--log <file>`.
 

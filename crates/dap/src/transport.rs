@@ -198,6 +198,22 @@ struct TransportState {
     pending_requests: Mutex<HashMap<u64, oneshot::Sender<Result<Response>>>>,
 }
 
+fn log_message(id: DebugAdapterId, direction: &str, payload: &Payload, len: usize) {
+    match payload {
+        Payload::Request(req) => info!(
+            "[{id}] {direction} DAP {} #{} ({len} bytes)",
+            req.command, req.seq
+        ),
+        Payload::Response(res) => info!(
+            "[{id}] {direction} DAP {} response #{} ({len} bytes)",
+            res.command, res.request_seq
+        ),
+        Payload::Event(event) => {
+            info!("[{id}] {direction} DAP event {} ({len} bytes)", event.event)
+        }
+    }
+}
+
 impl TransportState {
     async fn recv_server_message(
         id: DebugAdapterId,
@@ -226,11 +242,8 @@ impl TransportState {
                 }
                 Some((_, _)) => {}
                 None => {
-                    // Workaround: Some non-conformant language servers will output logging and other garbage
-                    // into the same stream as JSON-RPC messages. This can also happen from shell scripts that spawn
-                    // the server. Skip such lines and log a warning.
-
-                    // warn!("Failed to parse header: {:?}", header);
+                    // Some processes mix diagnostics into their protocol stream.
+                    log::trace!("Skipping unexpected header: {header:?}");
                 }
             }
         }
@@ -240,12 +253,25 @@ impl TransportState {
         reader.read_exact(content).await?;
         let msg = std::str::from_utf8(content).context("invalid utf8 from server")?;
 
-        info!("[{}] <- DAP {}", id, msg);
+        log::trace!("[{id}] <- DAP {msg}");
 
         // NOTE: We avoid using `?` here, since it would return early on error
         // and skip clearing `content`. By returning the result directly instead,
         // we ensure `content.clear()` is always called.
-        let output = sonic_rs::from_slice(content).map_err(Into::into);
+        let output = sonic_rs::from_slice(content).map_err(|err: sonic_rs::Error| {
+            log::trace!("Invalid debug adapter message: {err}");
+            Error::Parse(
+                format!(
+                    "invalid DAP message at line {}, column {} ({content_length} bytes)",
+                    err.line(),
+                    err.column()
+                )
+                .into(),
+            )
+        });
+        if let Ok(payload) = &output {
+            log_message(id, "<-", payload, content_length);
+        }
 
         content.clear();
 
@@ -260,7 +286,8 @@ impl TransportState {
         if err.read_line(buffer).await? == 0 {
             return Err(Error::StreamClosed);
         };
-        error!("err <- {}", buffer);
+        log::debug!("DAP stderr ({} bytes)", buffer.len());
+        log::trace!("DAP stderr <- {buffer:?}");
 
         Ok(())
     }
@@ -273,6 +300,7 @@ impl TransportState {
     ) -> Result<()> {
         json.clear();
         sonic_rs::to_writer(&mut *json, &payload)?;
+        log_message(self.id, "->", &payload, json.len());
         self.send_bytes_to_server(server_stdin, json).await?;
         // Reuse ordinary messages without retaining an unusually large document.
         if json.capacity() > 4 * 1024 * 1024 {
@@ -286,7 +314,7 @@ impl TransportState {
         server_stdin: &mut Box<dyn AsyncWrite + Unpin + Send>,
         request: &[u8],
     ) -> Result<()> {
-        info!(
+        log::trace!(
             "[{}] -> DAP {}",
             self.id,
             std::str::from_utf8(request).expect("JSON is valid UTF-8")
@@ -307,16 +335,11 @@ impl TransportState {
 
     fn process_response(&self, res: Response) -> Result<Response> {
         if res.success {
-            info!(
-                "[{}] <- DAP success in response to {}",
-                self.id, res.request_seq
-            );
-
             Ok(res)
         } else {
             error!(
-                "[{}] <- DAP error {:?} ({:?}) for command #{} {}",
-                self.id, res.message, res.body, res.request_seq, res.command
+                "[{}] <- DAP error for {} #{}",
+                self.id, res.command, res.request_seq
             );
 
             Err(RequestError {
@@ -356,22 +379,9 @@ impl TransportState {
 
                 Ok(())
             }
-            Payload::Request(Request {
-                ref command,
-                ref seq,
-                ..
-            }) => {
-                info!("[{}] <- DAP request {} #{}", self.id, command, seq);
-                client_tx
-                    .send((self.id, ClientEvent::Message(msg)))
-                    .map_err(|_| Error::StreamClosed)
-            }
-            Payload::Event(ref event) => {
-                info!("[{}] <- DAP event {:?}", self.id, event);
-                client_tx
-                    .send((self.id, ClientEvent::Message(msg)))
-                    .map_err(|_| Error::StreamClosed)
-            }
+            Payload::Request(_) | Payload::Event(_) => client_tx
+                .send((self.id, ClientEvent::Message(msg)))
+                .map_err(|_| Error::StreamClosed),
         }
     }
 

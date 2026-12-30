@@ -5,7 +5,8 @@
   (#match? @variable.other.member "^m_.*$"))
 
 (parameter_declaration
-  declarator: (reference_declarator (identifier) @variable.parameter))
+  declarator: (reference_declarator
+    (identifier) @variable.parameter))
 
 ; function(Foo ...foo)
 (variadic_parameter_declaration
@@ -80,11 +81,9 @@
 
 "static_assert" @function.builtin
 
-
 (call_expression
   (qualified_identifier
     (identifier) @function.call))
-
 
 (call_expression
   (qualified_identifier
@@ -270,8 +269,8 @@
 
 ((identifier) @variable.builtin
   (#match? @variable.builtin "^SV_"))
-; ((identifier) @variable)
 
+; ((identifier) @variable)
 (hlsl_attribute) @attribute
 
 (hlsl_attribute
@@ -288,8 +287,8 @@
   "property"
   "associatedtype"
   "where"
-	"var"
-	"let"
+  "var"
+  "let"
 ] @keyword
 
 "__init" @constructor
@@ -300,49 +299,46 @@
   "set"
 ] @function.builtin
 
-
 ((call_expression
   function: (identifier) @function.builtin.call)
   (#any-of? @function.builtin.call
-		"frac" "abs" "acos" "acosh" "asin" "asinh" "atan" "atanh" "cos" "cosh" "exp" "exp2" "floor" "log" "log10" "log2" "round" "rsqrt" "sin" "sincos" "sinh" "sqrt" "tan" "tanh" "trunc"
-		"AllMemoryBarrier" "AllMemoryBarrierWithGroupSync" "DeviceMemoryBarrier" "DeviceMemoryBarrierWithGroupSync" "GroupMemoryBarrier" "GroupMemoryBarrierWithGroupSync"
-		"abort" "clip" "errorf" "printf"
-		"all" "any" "countbits" "faceforward" "firstbithigh" "firstbitlow" "isfinite" "isinf" "isnan" "max" "min" "noise" "pow" "reversebits" "sign"
-		"asdouble" "asfloat" "asint" "asuint" "D3DCOLORtoUBYTE4" "f16tof32" "f32tof16"
-		"ceil" "clamp" "degrees" "fma" "fmod" "frac" "frexp" "ldexp" "lerp" "mad" "modf" "radiants" "saturate" "smoothstep" "step"
-		"cross" "determinant" "distance" "dot" "dst" "length" "lit" "msad4" "mul" "normalize" "rcp" "reflect" "refract" "transpose"
-		"ddx" "ddx_coarse" "ddx_fine" "ddy" "ddy_coarse" "ddy_fine" "fwidth"
-		"EvaluateAttributeAtCentroid" "EvaluateAttributeAtSample" "EvaluateAttributeSnapped"
-		"GetRenderTargetSampleCount" "GetRenderTargetSamplePosition"
-		"InterlockedAdd" "InterlockedAnd" "InterlockedCompareExchange" "InterlockedCompareStore" "InterlockedExchange" "InterlockedMax" "InterlockedMin" "InterlockedOr" "InterlockedXor"
-		"InterlockedCompareStoreFloatBitwise" "InterlockedCompareExchangeFloatBitwise"
-		"Process2DQuadTessFactorsAvg" "Process2DQuadTessFactorsMax" "Process2DQuadTessFactorsMin" "ProcessIsolineTessFactors"
-		"ProcessQuadTessFactorsAvg" "ProcessQuadTessFactorsMax" "ProcessQuadTessFactorsMin" "ProcessTriTessFactorsAvg" "ProcessTriTessFactorsMax" "ProcessTriTessFactorsMin"
-		"tex1D" "tex1Dbias" "tex1Dgrad" "tex1Dlod" "tex1Dproj"
-		"tex2D" "tex2Dbias" "tex2Dgrad" "tex2Dlod" "tex2Dproj"
-		"tex3D" "tex3Dbias" "tex3Dgrad" "tex3Dlod" "tex3Dproj"
-		"texCUBE" "texCUBEbias" "texCUBEgrad" "texCUBElod" "texCUBEproj"
-		"WaveIsFirstLane" "WaveGetLaneCount" "WaveGetLaneIndex"
-		"IsHelperLane"
-		"WaveActiveAnyTrue" "WaveActiveAllTrue" "WaveActiveBallot"
-		"WaveReadLaneFirst" "WaveReadLaneAt"
-		"WaveActiveAllEqual" "WaveActiveAllEqualBool" "WaveActiveCountBits"
-		"WaveActiveSum" "WaveActiveProduct" "WaveActiveBitAnd" "WaveActiveBitOr" "WaveActiveBitXor" "WaveActiveMin" "WaveActiveMax"
-		"WavePrefixCountBits" "WavePrefixProduct" "WavePrefixSum"
-		"QuadReadAcrossX" "QuadReadAcrossY" "QuadReadAcrossDiagonal" "QuadReadLaneAt"
-		"QuadAny" "QuadAll"
-		"WaveMatch" "WaveMultiPrefixSum" "WaveMultiPrefixProduct" "WaveMultiPrefixCountBits" "WaveMultiPrefixAnd" "WaveMultiPrefixOr" "WaveMultiPrefixXor"
-		"NonUniformResourceIndex"
-		"DispatchMesh" "SetMeshOutputCounts"
-		"dot4add_u8packed" "dot4add_i8packed" "dot2add"
-		"RestartStrip"
-		"CalculateLevelOfDetail" "CalculateLevelOfDetailUnclamped" "Gather" "GetDimensions" "GetSamplePosition" "Load" "Sample" "SampleBias" "SampleCmp" "SampleCmpLevelZero" "SampleGrad" "SampleLevel" "GatherRaw" "SampleCmpLevel"
-		"SampleCmpBias" "SampleCmpGrad"
-		"WriteSamplerFeedback" "WriteSamplerFeedbackBias" "WriteSamplerFeedbackGrad" "WriteSamplerFeedbackLevel"
-		"Append" "Consume" "DecrementCounter" "IncrementCounter"
-		"Load2" "Load3" "Load4" "Store" "Store2" "Store3" "Store4"
-		"GatherRed" "GatherGreen" "GatherBlue" "GatherAlpha" "GatherCmp" "GatherCmpRed" "GatherCmpGreen" "GatherCmpBlue" "GatherCmpAlpha"
-	))
+    "frac" "abs" "acos" "acosh" "asin" "asinh" "atan" "atanh" "cos" "cosh" "exp" "exp2" "floor"
+    "log" "log10" "log2" "round" "rsqrt" "sin" "sincos" "sinh" "sqrt" "tan" "tanh" "trunc"
+    "AllMemoryBarrier" "AllMemoryBarrierWithGroupSync" "DeviceMemoryBarrier"
+    "DeviceMemoryBarrierWithGroupSync" "GroupMemoryBarrier" "GroupMemoryBarrierWithGroupSync"
+    "abort" "clip" "errorf" "printf" "all" "any" "countbits" "faceforward" "firstbithigh"
+    "firstbitlow" "isfinite" "isinf" "isnan" "max" "min" "noise" "pow" "reversebits" "sign"
+    "asdouble" "asfloat" "asint" "asuint" "D3DCOLORtoUBYTE4" "f16tof32" "f32tof16" "ceil" "clamp"
+    "degrees" "fma" "fmod" "frac" "frexp" "ldexp" "lerp" "mad" "modf" "radiants" "saturate"
+    "smoothstep" "step" "cross" "determinant" "distance" "dot" "dst" "length" "lit" "msad4" "mul"
+    "normalize" "rcp" "reflect" "refract" "transpose" "ddx" "ddx_coarse" "ddx_fine" "ddy"
+    "ddy_coarse" "ddy_fine" "fwidth" "EvaluateAttributeAtCentroid" "EvaluateAttributeAtSample"
+    "EvaluateAttributeSnapped" "GetRenderTargetSampleCount" "GetRenderTargetSamplePosition"
+    "InterlockedAdd" "InterlockedAnd" "InterlockedCompareExchange" "InterlockedCompareStore"
+    "InterlockedExchange" "InterlockedMax" "InterlockedMin" "InterlockedOr" "InterlockedXor"
+    "InterlockedCompareStoreFloatBitwise" "InterlockedCompareExchangeFloatBitwise"
+    "Process2DQuadTessFactorsAvg" "Process2DQuadTessFactorsMax" "Process2DQuadTessFactorsMin"
+    "ProcessIsolineTessFactors" "ProcessQuadTessFactorsAvg" "ProcessQuadTessFactorsMax"
+    "ProcessQuadTessFactorsMin" "ProcessTriTessFactorsAvg" "ProcessTriTessFactorsMax"
+    "ProcessTriTessFactorsMin" "tex1D" "tex1Dbias" "tex1Dgrad" "tex1Dlod" "tex1Dproj" "tex2D"
+    "tex2Dbias" "tex2Dgrad" "tex2Dlod" "tex2Dproj" "tex3D" "tex3Dbias" "tex3Dgrad" "tex3Dlod"
+    "tex3Dproj" "texCUBE" "texCUBEbias" "texCUBEgrad" "texCUBElod" "texCUBEproj" "WaveIsFirstLane"
+    "WaveGetLaneCount" "WaveGetLaneIndex" "IsHelperLane" "WaveActiveAnyTrue" "WaveActiveAllTrue"
+    "WaveActiveBallot" "WaveReadLaneFirst" "WaveReadLaneAt" "WaveActiveAllEqual"
+    "WaveActiveAllEqualBool" "WaveActiveCountBits" "WaveActiveSum" "WaveActiveProduct"
+    "WaveActiveBitAnd" "WaveActiveBitOr" "WaveActiveBitXor" "WaveActiveMin" "WaveActiveMax"
+    "WavePrefixCountBits" "WavePrefixProduct" "WavePrefixSum" "QuadReadAcrossX" "QuadReadAcrossY"
+    "QuadReadAcrossDiagonal" "QuadReadLaneAt" "QuadAny" "QuadAll" "WaveMatch" "WaveMultiPrefixSum"
+    "WaveMultiPrefixProduct" "WaveMultiPrefixCountBits" "WaveMultiPrefixAnd" "WaveMultiPrefixOr"
+    "WaveMultiPrefixXor" "NonUniformResourceIndex" "DispatchMesh" "SetMeshOutputCounts"
+    "dot4add_u8packed" "dot4add_i8packed" "dot2add" "RestartStrip" "CalculateLevelOfDetail"
+    "CalculateLevelOfDetailUnclamped" "Gather" "GetDimensions" "GetSamplePosition" "Load" "Sample"
+    "SampleBias" "SampleCmp" "SampleCmpLevelZero" "SampleGrad" "SampleLevel" "GatherRaw"
+    "SampleCmpLevel" "SampleCmpBias" "SampleCmpGrad" "WriteSamplerFeedback"
+    "WriteSamplerFeedbackBias" "WriteSamplerFeedbackGrad" "WriteSamplerFeedbackLevel" "Append"
+    "Consume" "DecrementCounter" "IncrementCounter" "Load2" "Load3" "Load4" "Store" "Store2"
+    "Store3" "Store4" "GatherRed" "GatherGreen" "GatherBlue" "GatherAlpha" "GatherCmp"
+    "GatherCmpRed" "GatherCmpGreen" "GatherCmpBlue" "GatherCmpAlpha"))
 
 (interface_requirements
   (identifier) @type)
@@ -369,10 +365,28 @@
 
 (lambda_specifier) @keyword.storage.modifier
 
-(function_definition declarator: (function_declarator declarator: (qualified_identifier name: (identifier) @function.definition)))
+(function_definition
+  declarator: (function_declarator
+    declarator: (qualified_identifier
+      name: (identifier) @function.definition)))
 
-(function_definition declarator: (function_declarator declarator: (qualified_identifier name: (qualified_identifier name: (identifier) @function.definition))))
+(function_definition
+  declarator: (function_declarator
+    declarator: (qualified_identifier
+      name: (qualified_identifier
+        name: (identifier) @function.definition))))
 
-(function_definition declarator: (function_declarator declarator: (qualified_identifier name: (qualified_identifier name: (qualified_identifier name: (identifier) @function.definition)))))
+(function_definition
+  declarator: (function_declarator
+    declarator: (qualified_identifier
+      name: (qualified_identifier
+        name: (qualified_identifier
+          name: (identifier) @function.definition)))))
 
-(function_definition declarator: (function_declarator declarator: (qualified_identifier name: (qualified_identifier name: (qualified_identifier name: (qualified_identifier name: (identifier) @function.definition))))))
+(function_definition
+  declarator: (function_declarator
+    declarator: (qualified_identifier
+      name: (qualified_identifier
+        name: (qualified_identifier
+          name: (qualified_identifier
+            name: (identifier) @function.definition))))))

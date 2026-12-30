@@ -1,9 +1,70 @@
-//! Snapshot validation shared by document features.
+//! Refresh and snapshot validation shared by document features.
 
 use editor_core::{Selection, Uri};
 use lsp_client::LanguageServerId;
 
-use crate::{Document, DocumentId, Editor, View, ViewId};
+use crate::{
+    callbacks::EditorCallbackSender,
+    events::{
+        DocumentDidChange, DocumentDidOpen, DocumentLanguageDidChange, LanguageServerExited,
+        LanguageServerInitialized,
+    },
+    handlers::{DocumentHooks, RefreshQueues},
+    Document, DocumentId, Editor, View, ViewId,
+};
+
+/// Refresh document caches when the set of language servers can change.
+pub(crate) fn register_document_refresh(
+    events: &event::EventHub,
+    request: fn(&mut Editor, DocumentId, Option<LanguageServerId>),
+    clear: fn(&mut Document),
+) {
+    let refresh_all = move |editor: &mut Editor, exited_server| {
+        let ids: Vec<_> = editor.documents().map(Document::id).collect();
+        for id in ids {
+            request(editor, id, exited_server);
+        }
+    };
+
+    event::register_hook!(events => move |event: &mut DocumentLanguageDidChange<'_>| {
+        request(event.editor, event.doc, None);
+        Ok(())
+    });
+    event::register_hook!(events => move |event: &mut DocumentDidOpen<'_>| {
+        request(event.editor, event.doc, None);
+        Ok(())
+    });
+    event::register_hook!(events => move |event: &mut LanguageServerInitialized<'_>| {
+        refresh_all(event.editor, None);
+        Ok(())
+    });
+    event::register_hook!(events => move |event: &mut LanguageServerExited<'_>| {
+        for doc in event.editor.lsp_documents_mut(event.server_id) {
+            clear(doc);
+        }
+        // The exiting server is still in the registry while its hooks run.
+        refresh_all(event.editor, Some(event.server_id));
+        Ok(())
+    });
+}
+
+/// Cancel stale responses immediately. Each feature debounces further edits separately.
+pub(crate) fn register_edit_refresh(
+    events: &event::EventHub,
+    hooks: DocumentHooks,
+    request: fn(&mut Document) -> &mut event::TaskController,
+    queue: fn(&RefreshQueues) -> &tokio::sync::mpsc::Sender<DocumentId>,
+) {
+    event::register_hook!(events => move |event: &mut DocumentDidChange<'_>| {
+        request(event.doc).cancel();
+        if !event.doc.is_content_readonly() {
+            hooks.with_services(|services| {
+                event::send_blocking(queue(&services.document_refresh), event.doc.id());
+            });
+        }
+        Ok(())
+    });
+}
 
 /// Snapshot identity retained until a queued document-feature response is applied.
 /// Cancellation while waiting on the server alone does not protect queued callbacks.
@@ -28,6 +89,29 @@ impl DocumentRequest {
             uri: doc.uri(),
             servers,
         }
+    }
+
+    /// Publish one combined response, validating the snapshot when the editor
+    /// runs the callback since more changes may arrive while it is queued.
+    pub(crate) fn collect_and_publish<T: Send + 'static>(
+        self,
+        callbacks: EditorCallbackSender,
+        responses: impl futures_util::Stream<Item = anyhow::Result<Vec<T>>> + Unpin + Send + 'static,
+        feature: &'static str,
+        publish: fn(&mut Editor, DocumentId, Vec<T>),
+    ) {
+        tokio::spawn(async move {
+            let Some(items) = collect_responses(responses, &self.cancel, feature).await else {
+                return;
+            };
+            callbacks
+                .send(move |editor| {
+                    if self.is_current(editor) {
+                        publish(editor, self.doc, items);
+                    }
+                })
+                .await;
+        });
     }
 
     pub(crate) fn is_current(&self, editor: &Editor) -> bool {
@@ -123,6 +207,36 @@ impl SelectionRequest {
     pub(crate) fn get<'a>(&self, editor: &'a Editor) -> Option<(&'a View, &'a Document)> {
         let (view, doc) = self.target.get(editor)?;
         (doc.try_selection(view.id) == Some(&self.selection)).then_some((view, doc))
+    }
+}
+
+/// A submitted command may resume only on the same focused view and selection.
+/// Rebinding a view invalidates the command even if the user switches back.
+pub struct CommandTarget {
+    request: SelectionRequest,
+    binding: u64,
+    owner: crate::callbacks::EditorCallbackSender,
+}
+
+impl CommandTarget {
+    pub fn capture(editor: &Editor, cancel: event::TaskHandle) -> Self {
+        let (view, doc) = current_ref!(editor);
+        Self {
+            request: SelectionRequest::new(doc, view.id, cancel, Vec::new()),
+            binding: view.binding_revision(),
+            owner: editor.callback_sender().clone(),
+        }
+    }
+
+    pub fn document_id(&self) -> DocumentId {
+        self.request.document_id()
+    }
+
+    pub fn is_current(&self, editor: &Editor) -> bool {
+        self.owner.same_destination(editor.callback_sender())
+            && self.request.get(editor).is_some_and(|(view, _)| {
+                view.binding_revision() == self.binding && editor.tree.focus() == view.id
+            })
     }
 }
 

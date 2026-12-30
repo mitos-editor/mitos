@@ -67,6 +67,7 @@ fn publish_settings(
     mut settings: Box<EditorSettings>,
 ) -> anyhow::Result<()> {
     settings.editor.commands = cx.editor.config().commands.clone();
+    settings.editor.plugin_settings = cx.editor.config().plugin_settings.clone();
     cx.config.updates.send(ConfigEvent::Update(settings))?;
     Ok(())
 }
@@ -191,7 +192,12 @@ pub(super) fn toggle_option(cx: &mut compositor::Context, args: Args) -> anyhow:
 
 #[cold]
 pub(super) fn open_config(cx: &mut compositor::Context, _args: Args) -> anyhow::Result<()> {
-    cx.editor.open(&loader::config_file(), Action::Replace)?;
+    let directive = loader::config::schema_directive("config.toml");
+    cx.editor.open_with_initial_line(
+        &loader::config_file(),
+        Action::Replace,
+        directive.as_deref(),
+    )?;
     Ok(())
 }
 

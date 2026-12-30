@@ -22,11 +22,8 @@ async fn idle_wait_consumes_queued_input_even_when_the_timer_has_expired() -> an
         tx.send(Ok(event))?;
     }
     assert!(
-        tokio::time::timeout(
-            Duration::from_secs(10),
-            app.event_loop_until_idle(&mut input)
-        )
-        .await?
+        app.wait_until_idle(&mut input, Duration::from_secs(10))
+            .await?
     );
     assert!(input.as_ref().is_empty(), "idle left queued input unread");
     assert_eq!(

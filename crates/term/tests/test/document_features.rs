@@ -12,8 +12,7 @@ use view::{
     current, current_ref,
     editor::Action,
     features::{
-        code_lenses::DocumentCodeLensesHandler, document_colors::DocumentColorsHandler,
-        document_highlight::DocumentHighlightHandler, document_links::DocumentLinksHandler,
+        code_lenses::DocumentCodeLensesHandler, document_highlight::DocumentHighlightHandler,
         document_symbols::DocumentSymbolsHandler,
     },
 };
@@ -119,11 +118,11 @@ impl Fixture {
                 if let Some(sender) = hover.clone() {
                     handlers.hover = view::features::hover::HoverHandler::new(sender);
                 }
-                handlers.document_colors = DocumentColorsHandler::new(sender(Feature::Colors, &tx));
+                handlers.document_refresh.colors = sender(Feature::Colors, &tx);
                 handlers.code_lenses = DocumentCodeLensesHandler::new(sender(Feature::Lenses, &tx));
                 handlers.document_highlight =
                     DocumentHighlightHandler::new(sender(Feature::Highlights, &tx));
-                handlers.document_links = DocumentLinksHandler::new(sender(Feature::Links, &tx));
+                handlers.document_refresh.links = sender(Feature::Links, &tx);
                 handlers.document_symbols =
                     DocumentSymbolsHandler::new(sender(Feature::Symbols, &tx));
             })
@@ -237,6 +236,115 @@ impl Fixture {
         assert!(doc.color_swatches().is_none());
         assert!(doc.code_lenses().is_empty());
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn color_presentation_command_reports_an_unnamed_buffer() -> anyhow::Result<()> {
+    let mut config = test_config();
+    config.editor.lsp.enable = true;
+    let mut app = AppBuilder::new().with_config(config).build()?;
+
+    super::helpers::keys(&mut app, ":color-presentation<ret>").await?;
+
+    let (message, severity) = app
+        .editor
+        .get_status()
+        .context("expected an editor error")?;
+    assert_eq!(
+        message.as_ref(),
+        "'color-presentation': Buffer has no file path"
+    );
+    assert_eq!(*severity, ::diagnostics::Severity::Error);
+    assert!(app.close().await.is_empty());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn color_presentation_command_applies_the_selected_format() -> anyhow::Result<()> {
+    use lsp_client::lsp::ColorPresentation;
+    use serde_json::json;
+    use term::ui::{Menu, Popup};
+
+    use super::helpers::keys;
+
+    async fn open_menu(app: &mut TestApplication) -> anyhow::Result<()> {
+        let (view, doc) = current!(app.editor);
+        doc.set_selection(view.id, Selection::point(2));
+        keys(app, ":color-presentation<ret>").await?;
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                let (tx, rx) = tokio::sync::oneshot::channel();
+                app.job_sender()
+                    .send(move |compositor, _| {
+                        let _ = tx.send(
+                            compositor
+                                .find_id::<Popup<Menu<ColorPresentation>>>("color-presentation")
+                                .is_some(),
+                        );
+                    })
+                    .await;
+                keys(app, "").await?;
+                if rx.await? {
+                    return anyhow::Ok(());
+                }
+            }
+        })
+        .await
+        .context("color presentation menu did not open")?
+    }
+
+    let dir = tempfile::tempdir()?;
+    let logs = dir.path().join("color-requests");
+    let server = ServerConfig::new("colors")
+        .arg("--request-log")
+        .arg(&logs)
+        .toml();
+    let mut config = test_config();
+    config.editor.lsp.color_swatches.enable = false;
+    let (mut app, _callbacks) = lsp::feature_app_with_servers(
+        dir.path(),
+        "😀 #f00\n",
+        "color-test",
+        &["colors"],
+        config,
+        &server,
+        |_, _, _| {},
+    )?;
+    lsp::initialize(&mut app, 1).await?;
+
+    for (input, expected) in [
+        ("<ret>", "😀 #ff0000\n"),
+        ("<down><ret>", "color: 😀 rgb(255, 0, 0)\n"),
+    ] {
+        open_menu(&mut app).await?;
+        keys(&mut app, input).await?;
+        assert_eq!(current_ref!(app.editor).1.text(), expected);
+        keys(&mut app, "u").await?;
+        assert_eq!(current_ref!(app.editor).1.text(), "😀 #f00\n");
+    }
+
+    open_menu(&mut app).await?;
+    keys(&mut app, "<esc>").await?;
+    assert_eq!(current_ref!(app.editor).1.text(), "😀 #f00\n");
+
+    open_menu(&mut app).await?;
+    let (view, doc) = current!(app.editor);
+    let change = Transaction::change(doc.text(), [(3, 6, Some("0f0".into()))].into_iter());
+    view::editing::apply(doc, &change, view.id)?;
+    keys(&mut app, "<ret>").await?;
+    assert_eq!(current_ref!(app.editor).1.text(), "😀 #0f0\n");
+
+    let request = lsp::wait_message(&logs, "textDocument/colorPresentation").await?;
+    assert_eq!(
+        request["params"]["range"],
+        json!({"start": {"line": 0, "character": 3}, "end": {"line": 0, "character": 7}})
+    );
+    assert_eq!(
+        request["params"]["color"],
+        json!({"red": 1.0, "green": 0.0, "blue": 0.0, "alpha": 1.0})
+    );
+    assert!(app.close().await.is_empty());
+    Ok(())
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -453,6 +561,23 @@ async fn queued_highlights_follow_the_selection_and_view_document() -> anyhow::R
         .unwrap()
         .document_highlights(view)
         .is_none());
+    assert!(fixture.app.close().await.is_empty());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn disabling_document_highlights_discards_a_queued_response() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut fixture = Fixture::new(&dir.path().join("disabled.feature-test"), "😀 original\n")?;
+    let queued = fixture.initialize().await?;
+    let mut config = fixture.app.editor.config().clone();
+    config.lsp.document_highlight.auto_trigger = false;
+    fixture
+        .app
+        .apply_config_update(term::config::ConfigEvent::UpdateEditor(Box::new(config)));
+    fixture.apply(queued);
+    let (view, doc) = current_ref!(fixture.app.editor);
+    assert!(doc.document_highlights(view.id).is_none());
     assert!(fixture.app.close().await.is_empty());
     Ok(())
 }

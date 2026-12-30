@@ -37,10 +37,10 @@ pub enum QuicklistTarget {
 }
 
 /// The position to restore when activating a quicklist entry.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum QuicklistPosition {
     /// Exact selection.
-    Selection(Selection),
+    Selection(#[serde(with = "stored_selection")] Selection),
     /// Coarse zero-based line range.
     LineRange { start: usize, end: usize },
     /// Zero-based line/column range.
@@ -62,6 +62,42 @@ pub enum QuicklistPosition {
     },
     /// Do not override the document's existing restored selection.
     None,
+}
+
+mod stored_selection {
+    use editor_core::{Range, Selection};
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    const MAX_RANGES: usize = 64;
+
+    pub fn serialize<S: Serializer>(
+        selection: &Selection,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        let primary_range = selection.primary();
+        let (ranges, primary) = if selection.len() > MAX_RANGES {
+            (std::slice::from_ref(&primary_range), 0)
+        } else {
+            (selection.ranges(), selection.primary_index())
+        };
+        let ranges: Vec<_> = ranges
+            .iter()
+            .map(|range| (range.anchor, range.head))
+            .collect();
+        (ranges, primary).serialize(serializer)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Selection, D::Error> {
+        let (ranges, primary) = <(Vec<(usize, usize)>, usize)>::deserialize(deserializer)?;
+        if ranges.len() > MAX_RANGES || primary >= ranges.len() {
+            return Err(serde::de::Error::custom("invalid quicklist selection"));
+        }
+        let ranges = ranges
+            .into_iter()
+            .map(|(anchor, head)| Range::new(anchor, head))
+            .collect();
+        Ok(Selection::new(ranges, primary))
+    }
 }
 
 impl QuicklistPosition {
@@ -190,39 +226,7 @@ impl Quicklist {
         }
     }
 
-    pub(crate) fn next_entry(
-        &self,
-        count: usize,
-        current_doc_id: DocumentId,
-        current_path: Option<&Path>,
-        same_file: bool,
-    ) -> Option<QuicklistMatch<'_>> {
-        self.find_entry(
-            Direction::Forward,
-            count,
-            current_doc_id,
-            current_path,
-            same_file,
-        )
-    }
-
-    pub(crate) fn prev_entry(
-        &self,
-        count: usize,
-        current_doc_id: DocumentId,
-        current_path: Option<&Path>,
-        same_file: bool,
-    ) -> Option<QuicklistMatch<'_>> {
-        self.find_entry(
-            Direction::Backward,
-            count,
-            current_doc_id,
-            current_path,
-            same_file,
-        )
-    }
-
-    fn find_entry(
+    pub(crate) fn find_entry(
         &self,
         direction: Direction,
         count: usize,
@@ -280,7 +284,10 @@ impl Quicklist {
 
 #[cfg(test)]
 mod tests {
-    use super::{Quicklist, QuicklistEntry, QuicklistPosition, QuicklistTarget};
+    use super::{
+        Direction::{Backward, Forward},
+        Quicklist, QuicklistEntry, QuicklistPosition, QuicklistTarget,
+    };
     use crate::DocumentId;
     use editor_core::{Rope, Selection};
     use std::path::PathBuf;
@@ -337,7 +344,7 @@ mod tests {
         assert_eq!(quicklist.current(), Some(0));
         assert_eq!(
             quicklist
-                .next_entry(1, DocumentId::default(), None, false)
+                .find_entry(Forward, 1, DocumentId::default(), None, false)
                 .unwrap()
                 .entry,
             &entry("b.rs", 1)
@@ -354,14 +361,14 @@ mod tests {
             assert_eq!(quicklist.current(), None);
             assert_eq!(
                 quicklist
-                    .next_entry(1, DocumentId::default(), None, false)
+                    .find_entry(Forward, 1, DocumentId::default(), None, false)
                     .unwrap()
                     .entry,
                 &entry("a.rs", next)
             );
             assert_eq!(
                 quicklist
-                    .prev_entry(1, DocumentId::default(), None, false)
+                    .find_entry(Backward, 1, DocumentId::default(), None, false)
                     .unwrap()
                     .entry,
                 &entry("a.rs", prev)
@@ -391,14 +398,14 @@ mod tests {
         quicklist.remove(2);
         assert_eq!(
             quicklist
-                .next_entry(1, DocumentId::default(), None, false)
+                .find_entry(Forward, 1, DocumentId::default(), None, false)
                 .unwrap()
                 .entry,
             &entry("a.rs", 3)
         );
         assert_eq!(
             quicklist
-                .prev_entry(1, DocumentId::default(), None, false)
+                .find_entry(Backward, 1, DocumentId::default(), None, false)
                 .unwrap()
                 .entry,
             &entry("a.rs", 1)
@@ -406,7 +413,7 @@ mod tests {
         quicklist.push(entry("b.rs", 0));
         assert_eq!(
             quicklist
-                .next_entry(2, DocumentId::default(), None, false)
+                .find_entry(Forward, 2, DocumentId::default(), None, false)
                 .unwrap()
                 .entry,
             &entry("b.rs", 0)
@@ -427,14 +434,14 @@ mod tests {
         let path = PathBuf::from("a.rs");
         assert_eq!(
             quicklist
-                .next_entry(2, DocumentId::default(), Some(&path), true)
+                .find_entry(Forward, 2, DocumentId::default(), Some(&path), true)
                 .unwrap()
                 .entry,
             &entry("a.rs", 0)
         );
         assert_eq!(
             quicklist
-                .prev_entry(1, DocumentId::default(), Some(&path), true)
+                .find_entry(Backward, 1, DocumentId::default(), Some(&path), true)
                 .unwrap()
                 .entry,
             &entry("a.rs", 0)
@@ -453,12 +460,12 @@ mod tests {
         assert!(quicklist.entries().is_empty());
         assert_eq!(quicklist.current(), None);
         assert!(quicklist
-            .next_entry(1, DocumentId::default(), None, false)
+            .find_entry(Forward, 1, DocumentId::default(), None, false)
             .is_none());
         quicklist.push(entry("b.rs", 0));
         assert_eq!(
             quicklist
-                .next_entry(1, DocumentId::default(), None, false)
+                .find_entry(Forward, 1, DocumentId::default(), None, false)
                 .unwrap()
                 .index,
             0
@@ -469,7 +476,7 @@ mod tests {
         quicklist.replace(vec![entry("d.rs", 0), entry("e.rs", 0)]);
         assert_eq!(
             quicklist
-                .next_entry(1, DocumentId::default(), None, false)
+                .find_entry(Forward, 1, DocumentId::default(), None, false)
                 .unwrap()
                 .entry,
             &entry("d.rs", 0)
@@ -483,20 +490,20 @@ mod tests {
 
         assert_eq!(
             quicklist
-                .next_entry(1, DocumentId::default(), None, false)
+                .find_entry(Forward, 1, DocumentId::default(), None, false)
                 .map(|entry| entry.index),
             Some(0),
         );
         quicklist.set_current(Some(0));
         assert_eq!(
             quicklist
-                .next_entry(1, DocumentId::default(), None, false)
+                .find_entry(Forward, 1, DocumentId::default(), None, false)
                 .map(|entry| entry.index),
             Some(1),
         );
         assert_eq!(
             quicklist
-                .prev_entry(1, DocumentId::default(), None, false)
+                .find_entry(Backward, 1, DocumentId::default(), None, false)
                 .map(|entry| entry.index),
             Some(2),
         );
@@ -527,20 +534,20 @@ mod tests {
             quicklist.replace(entries);
             assert_eq!(
                 quicklist
-                    .next_entry(1, DocumentId::default(), Some(&path), true)
+                    .find_entry(Forward, 1, DocumentId::default(), Some(&path), true)
                     .map(|entry| entry.index),
                 Some(0)
             );
             quicklist.set_current(Some(0));
             assert_eq!(
                 quicklist
-                    .next_entry(1, DocumentId::default(), Some(&path), true)
+                    .find_entry(Forward, 1, DocumentId::default(), Some(&path), true)
                     .map(|entry| entry.index),
                 Some(2)
             );
             assert_eq!(
                 quicklist
-                    .prev_entry(1, DocumentId::default(), Some(&path), true)
+                    .find_entry(Backward, 1, DocumentId::default(), Some(&path), true)
                     .map(|entry| entry.index),
                 Some(2)
             );
@@ -559,14 +566,14 @@ mod tests {
 
         assert_eq!(
             quicklist
-                .next_entry(1, doc_id, None, true)
+                .find_entry(Forward, 1, doc_id, None, true)
                 .map(|entry| entry.index),
             Some(1),
         );
         quicklist.set_current(Some(1));
         assert_eq!(
             quicklist
-                .prev_entry(1, doc_id, None, true)
+                .find_entry(Backward, 1, doc_id, None, true)
                 .map(|entry| entry.index),
             Some(1),
         );

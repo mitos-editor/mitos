@@ -74,3 +74,10 @@ The cursor is a block in every mode by default. To use a bar while inserting:
 [editor.cursor.shape]
 insert = "bar"
 ```
+
+## Pick up where you left off
+
+To pick up work you would save with Vim's `:mksession`, run `ms` in the same
+workspace. Mitos remembers your workspace layout by default. Use
+`:oldfiles` to revisit a file and `:recover` to review available drafts after a
+crash. See [Sessions and recovery](./sessions.md).

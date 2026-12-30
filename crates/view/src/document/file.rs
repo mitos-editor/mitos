@@ -2,6 +2,8 @@
 //!
 //! File fields stay private here so path changes invalidate every derived cache.
 
+mod write;
+
 use super::{
     file_io::{read_file, DecodedFile},
     Document, EditorConfig, SCRATCH_BUFFER_NAME,
@@ -9,7 +11,7 @@ use super::{
 use crate::{DocumentId, Editor};
 use anyhow::{anyhow, bail, Error};
 use arc_swap::access::DynAccess;
-use editor_config::Config;
+use editor_config::{Config, FilesConfig};
 use editor_core::{encoding, encoding::Encoding, Rope};
 use futures_util::future::BoxFuture;
 use language::syntax;
@@ -22,7 +24,7 @@ use std::{
     sync::{Arc, OnceLock},
     time::SystemTime,
 };
-use stdx::faccess::{copy_metadata, readonly};
+use stdx::faccess::readonly;
 use text_io::to_writer;
 use vcs::DiffProviderRegistry;
 
@@ -30,6 +32,7 @@ use vcs::DiffProviderRegistry;
 #[derive(Debug, Clone)]
 pub struct DocumentSavedEvent {
     pub revision: usize,
+    pub version: i32,
     pub save_time: SystemTime,
     pub doc_id: DocumentId,
     pub path: PathBuf,
@@ -63,6 +66,139 @@ pub(super) struct FileState {
     last_saved_revision: usize,
     // External change already surfaced while the document remains modified.
     auto_reload_seen_mtime: Option<SystemTime>,
+}
+
+/// Filesystem data prepared before constructing an editor-owned document.
+pub(crate) struct FileContents {
+    pub(crate) path: PathBuf,
+    data: DecodedFile,
+    editor_config: EditorConfig,
+    readonly: bool,
+    stamp: Option<(u64, Option<SystemTime>)>,
+}
+
+struct CancellableRead<'a> {
+    file: std::fs::File,
+    cancel: Option<&'a event::TaskHandle>,
+}
+
+impl io::Read for CancellableRead<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if self.cancel.is_some_and(event::TaskHandle::is_canceled) {
+            return Err(io::Error::other("File open cancelled"));
+        }
+        self.file.read(buf)
+    }
+}
+
+impl FileContents {
+    pub(crate) fn read(
+        path: &Path,
+        encoding: Option<&'static Encoding>,
+        config: &FilesConfig,
+        initial_line: Option<&str>,
+        cancel: Option<&event::TaskHandle>,
+    ) -> Result<Self, DocumentOpenError> {
+        let metadata = path.metadata().ok();
+        // Opening a FIFO or device can block without any readable file content.
+        if metadata
+            .as_ref()
+            .is_some_and(|metadata| !metadata.is_file())
+        {
+            return Err(DocumentOpenError::IrregularFile);
+        }
+        let editor_config = if config.editor_config {
+            EditorConfig::find(path)
+        } else {
+            EditorConfig::default()
+        };
+        let encoding = encoding.or(editor_config.encoding);
+
+        let (data, stamp) = match std::fs::File::open(path) {
+            Ok(file) => {
+                let metadata = file.metadata()?;
+                if !metadata.is_file() {
+                    return Err(DocumentOpenError::IrregularFile);
+                }
+                let stamp = (metadata.len(), metadata.modified().ok());
+                let data = read_file(&mut CancellableRead { file, cancel }, encoding)?;
+                (data, Some(stamp))
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                let line_ending = editor_config
+                    .line_ending
+                    .unwrap_or_else(|| config.default_line_ending.into());
+                let newline = line_ending.as_str();
+                let text = match initial_line {
+                    Some(line) => Rope::from(format!("{line}{newline}{newline}").as_str()),
+                    None => Rope::from(newline),
+                };
+                (
+                    DecodedFile {
+                        text,
+                        encoding: encoding.unwrap_or(encoding::UTF_8),
+                        has_bom: false,
+                        binary: false,
+                    },
+                    None,
+                )
+            }
+            Err(error) => return Err(error.into()),
+        };
+
+        Ok(Self {
+            path: stdx::path::canonicalize(path),
+            readonly: data.binary || readonly(path),
+            stamp,
+            data,
+            editor_config,
+        })
+    }
+
+    pub(crate) fn is_binary(&self) -> bool {
+        self.data.binary
+    }
+
+    pub(crate) fn text(&self) -> Option<&Rope> {
+        (!self.is_binary()).then_some(&self.data.text)
+    }
+
+    pub(crate) fn into_document(
+        self,
+        config: Arc<dyn DynAccess<Config>>,
+        syntax_loader: Arc<syntax::Loader>,
+        detect_language: bool,
+    ) -> Document {
+        let DecodedFile {
+            text,
+            encoding,
+            has_bom,
+            binary,
+        } = self.data;
+        let mut doc = Document::from(text, Some((encoding, has_bom)), config, syntax_loader);
+        doc.file.path = Some(self.path);
+        doc.file.binary = binary;
+        doc.file.readonly = self.readonly;
+        if let Some((_, Some(modified))) = self.stamp {
+            doc.file.last_saved_time = modified;
+        }
+        if detect_language {
+            // The editor requests syntax after assigning a stable document id.
+            doc.language = doc.detect_language_config(&doc.syntax_loader);
+        }
+        doc.editor_config = self.editor_config;
+        doc.detect_indent_and_line_ending();
+        doc
+    }
+
+    pub(crate) fn is_current(&self) -> bool {
+        match self.path.metadata() {
+            Ok(metadata) => {
+                self.stamp == Some((metadata.len(), metadata.modified().ok())) && metadata.is_file()
+            }
+            Err(error) => self.stamp.is_none() && error.kind() == io::ErrorKind::NotFound,
+        }
+    }
 }
 
 impl FileState {
@@ -130,59 +266,25 @@ impl Document {
     /// The editor requests syntax initialization after assigning the document an id.
     pub fn open(
         path: &Path,
-        mut encoding: Option<&'static Encoding>,
+        encoding: Option<&'static Encoding>,
         detect_language: bool,
         config: Arc<dyn DynAccess<Config>>,
         syntax_loader: Arc<syntax::Loader>,
     ) -> Result<Self, DocumentOpenError> {
-        // If the path is not a regular file (e.g.: /dev/random) it should not be opened.
-        if path.metadata().is_ok_and(|metadata| !metadata.is_file()) {
-            return Err(DocumentOpenError::IrregularFile);
-        }
+        Self::open_with_initial_line(path, encoding, detect_language, config, syntax_loader, None)
+    }
 
-        let editor_config = if config.load().files.editor_config {
-            EditorConfig::find(path)
-        } else {
-            EditorConfig::default()
-        };
-        encoding = encoding.or(editor_config.encoding);
-
-        // Open the file if it exists, otherwise assume it is a new file (and thus empty).
-        let DecodedFile {
-            text,
-            encoding,
-            has_bom,
-            binary,
-        } = if path.exists() {
-            let mut file = std::fs::File::open(path)?;
-            read_file(&mut file, encoding)?
-        } else {
-            let line_ending = editor_config
-                .line_ending
-                .unwrap_or_else(|| config.load().files.default_line_ending.into());
-            let encoding = encoding.unwrap_or(encoding::UTF_8);
-            DecodedFile {
-                text: Rope::from(line_ending.as_str()),
-                encoding,
-                has_bom: false,
-                binary: false,
-            }
-        };
-
-        let mut doc = Self::from(text, Some((encoding, has_bom)), config, syntax_loader);
-
-        doc.file.binary = binary;
-        // set the path and try detecting the language
-        doc.set_path(Some(path));
-        if detect_language {
-            // The editor requests syntax after assigning a stable document id.
-            doc.language = doc.detect_language_config(&doc.syntax_loader);
-        }
-
-        doc.editor_config = editor_config;
-        doc.detect_indent_and_line_ending();
-
-        Ok(doc)
+    pub(crate) fn open_with_initial_line(
+        path: &Path,
+        encoding: Option<&'static Encoding>,
+        detect_language: bool,
+        config: Arc<dyn DynAccess<Config>>,
+        syntax_loader: Arc<syntax::Loader>,
+        initial_line: Option<&str>,
+    ) -> Result<Self, DocumentOpenError> {
+        let contents =
+            FileContents::read(path, encoding, &config.load().files, initial_line, None)?;
+        Ok(contents.into_document(config, syntax_loader, detect_language))
     }
 
     /// Load a text file as an unregistered document without a filesystem identity.
@@ -285,131 +387,40 @@ impl Document {
             {
                 bail!("file modified by an external process, use :w! to overwrite");
             }
-            let write_path = tokio::fs::read_link(&path)
-                .await
-                .ok()
-                .and_then(|p| {
-                    if p.is_relative() {
-                        path.parent().map(|parent| parent.join(p))
-                    } else {
-                        Some(p)
-                    }
-                })
-                .unwrap_or_else(|| path.clone());
-
-            if readonly(&write_path) {
-                bail!(std::io::Error::new(
-                    std::io::ErrorKind::PermissionDenied,
-                    "Path is read only"
-                ));
-            }
-
-            // Assume it is a hardlink to prevent data loss if the metadata cant be read (e.g. on certain Windows configurations)
-            let is_hardlink = stdx::faccess::hardlink_count(&write_path).unwrap_or(2) > 1;
-            let is_symlink = match tokio::fs::symlink_metadata(&write_path).await {
-                Ok(meta) => meta.is_symlink(),
-                Err(err) if err.kind() == std::io::ErrorKind::NotFound => false,
-                Err(err) => return Err(err.into()),
-            };
-            let must_copy = is_hardlink || is_symlink;
-            let backup = if path.exists() && atomic_save {
-                let path_ = write_path.clone();
-                // hacks: we use tempfile to handle the complex task of creating
-                // non clobbered temporary path for us we don't want
-                // the whole automatically delete path on drop thing
-                // since the path doesn't exist yet, we just want
-                // the path
-                tokio::task::spawn_blocking(move || -> Option<PathBuf> {
-                    let mut builder = tempfile::Builder::new();
-                    builder.prefix(path_.file_name()?).suffix(".bck");
-
-                    let backup_path = if must_copy {
-                        builder
-                            .make_in(path_.parent()?, |backup| std::fs::copy(&path_, backup))
-                            .ok()?
-                            .into_temp_path()
-                    } else {
-                        builder
-                            .make_in(path_.parent()?, |backup| std::fs::rename(&path_, backup))
-                            .ok()?
-                            .into_temp_path()
-                    };
-
-                    backup_path.keep().ok()
-                })
-                .await
-                .ok()
-                .flatten()
-            } else {
-                None
-            };
-
-            let write_result: anyhow::Result<_> = async {
-                let mut dst = tokio::fs::File::create(&write_path).await?;
-                to_writer(&mut dst, encoding_with_bom_info, text).await?;
-                // Ignore ENOTSUP/EOPNOTSUPP (Operation not supported) errors from sync_all()
-                // This is known to occur on SMB filesystems on macOS where fsync is not supported
-                match dst.sync_all().await {
-                    Ok(_) => (),
-                    Err(err) if err.kind() == io::ErrorKind::Unsupported => (),
-                    // Some extra OS errors are thrown on macOS for example if fsync is not
-                    // available for this filesystem. NOTE: on macOS, ENOTSUP and EOPNOTSUPP are
-                    // not the same code, so we need to suppress the unreachable_patterns lint on
-                    // Unix generally.
-                    #[allow(unreachable_patterns)]
-                    #[cfg(unix)]
-                    Err(err)
-                        if matches!(err.raw_os_error(), Some(libc::ENOTSUP | libc::EOPNOTSUPP)) => {
-                    }
+            let destination = path.clone();
+            let (mut file, write, write_path) = tokio::task::spawn_blocking(move || {
+                // Resolve existing chains, including relative symlinks. A dangling
+                // link is opened directly so creation follows its target.
+                let path = match destination.canonicalize() {
+                    Ok(path) => path,
+                    Err(err) if err.kind() == io::ErrorKind::NotFound => destination,
                     Err(err) => return Err(err.into()),
+                };
+                if readonly(&path) {
+                    bail!(io::Error::new(
+                        io::ErrorKind::PermissionDenied,
+                        "Path is read only"
+                    ));
                 }
-                Ok(())
-            }
-            .await;
-
-            let save_time = match fs::metadata(&write_path).await {
-                Ok(metadata) => metadata.modified().map_or(SystemTime::now(), |mtime| mtime),
-                Err(_) => SystemTime::now(),
-            };
-
-            if let Some(backup) = backup {
-                if must_copy {
-                    let mut delete = true;
-                    if write_result.is_err() {
-                        // Restore backup
-                        let _ = tokio::fs::copy(&backup, &write_path).await.map_err(|e| {
-                            delete = false;
-                            log::error!("Failed to restore backup on write failure: {e}")
-                        });
-                    }
-
-                    if delete {
-                        // Delete backup
-                        let _ = tokio::fs::remove_file(backup)
-                            .await
-                            .map_err(|e| log::error!("Failed to remove backup file on write: {e}"));
-                    }
-                } else if write_result.is_err() {
-                    // restore backup
-                    let _ = tokio::fs::rename(&backup, &write_path)
-                        .await
-                        .map_err(|e| log::error!("Failed to restore backup on write failure: {e}"));
-                } else {
-                    // copy metadata and delete backup
-                    let _ = tokio::task::spawn_blocking(move || {
-                        let _ = copy_metadata(&backup, &write_path)
-                            .map_err(|e| log::error!("Failed to copy metadata on write: {e}"));
-                        let _ = std::fs::remove_file(backup)
-                            .map_err(|e| log::error!("Failed to remove backup file on write: {e}"));
-                    })
-                    .await;
-                }
-            }
-
-            write_result?;
+                let (file, write) = write::Write::prepare(&path, atomic_save)?;
+                Ok::<_, Error>((file, write, path))
+            })
+            .await??;
+            let encoded = to_writer(&mut file, encoding_with_bom_info, text).await;
+            let file = file.into_std().await;
+            let save_time = tokio::task::spawn_blocking(move || {
+                write.finish(&write_path, file, encoded)?;
+                Ok::<_, Error>(
+                    std::fs::metadata(write_path)
+                        .and_then(|metadata| metadata.modified())
+                        .unwrap_or_else(|_| SystemTime::now()),
+                )
+            })
+            .await??;
 
             let event = DocumentSavedEvent {
                 revision: snapshot.revision(),
+                version: snapshot.version(),
                 save_time,
                 doc_id,
                 path,

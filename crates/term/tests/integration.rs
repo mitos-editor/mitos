@@ -51,6 +51,7 @@ mod test {
     mod inline_completion;
     mod language_features;
     mod linked_editing;
+    mod long_lines;
     mod lsp_alternatives;
     mod lsp_interactions;
     mod lsp_lifecycle;

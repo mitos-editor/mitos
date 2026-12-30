@@ -625,3 +625,56 @@ fn preserved_suffixes_round_trip_and_share_the_headers_wrapped_rows() {
         }
     }
 }
+
+#[test]
+fn hidden_markers_take_no_cells_and_replacements_keep_their_source() {
+    let source = Rope::from_str("**界**[x]z\n");
+    let text = source.slice(..);
+    let inline = [
+        Conceal::hidden(0..2),
+        Conceal::hidden(3..5),
+        Conceal::new(5..8).with_text("✅"),
+    ];
+    let mut annotations = TextAnnotations::default();
+    annotations.add_inline_conceals(inline.iter());
+    for soft_wrap in [true, false] {
+        let format = TextFormat {
+            soft_wrap,
+            viewport_width: 12,
+            ..Default::default()
+        };
+        let row: Vec<_> = DocumentFormatter::new_at_prev_checkpoint(text, &format, &annotations, 0)
+            .take_while(|g| g.line_idx == 0)
+            .collect();
+        assert_eq!(row[0].width(), 0);
+        assert_eq!(row[0].doc_chars(), 2);
+        assert_eq!(row[1].visual_pos.col, 0);
+        assert_eq!(row[3].visual_pos.col, 2);
+        assert_eq!(row[4].visual_pos.col, 4);
+        for (col, expected) in [2, 2, 5, 5, 8].into_iter().enumerate() {
+            assert_eq!(
+                char_idx_at_visual_block_offset(text, 0, 0, col, &format, &annotations).0,
+                expected
+            );
+        }
+    }
+}
+
+#[test]
+fn inline_ranges_respect_folds_and_resolve_overlap_in_source_order() {
+    let folds = [Conceal::new(4..8)];
+    let inline = [
+        Conceal::hidden(2..4),
+        Conceal::hidden(1..3),
+        Conceal::hidden(3..6),
+        Conceal::hidden(7..10),
+        Conceal::hidden(8..9),
+    ];
+    let mut annotations = TextAnnotations::default();
+    annotations.set_conceals(&folds);
+    annotations.add_inline_conceals(inline.iter());
+    assert_eq!(
+        annotations.conceals(),
+        &[inline[1].clone(), folds[0].clone(), inline[4].clone()]
+    );
+}

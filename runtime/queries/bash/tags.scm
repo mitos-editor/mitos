@@ -1,1 +1,2 @@
-(function_definition name: (word) @definition.function)
+(function_definition
+  name: (word) @definition.function)

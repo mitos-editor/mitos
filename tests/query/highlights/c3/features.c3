@@ -1,0 +1,2 @@
+$featdef LOGGING;
+//^ @keyword.directive

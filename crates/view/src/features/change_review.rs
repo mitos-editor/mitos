@@ -14,6 +14,7 @@ pub use text_diff::{Review, ReviewLine, ReviewLineKind};
 
 mod document;
 mod live;
+mod motion;
 mod source;
 pub(crate) use live::{
     handle_file_events, has_live_reviews, invalidate, poll, Handler, ReviewTrigger,
@@ -21,6 +22,7 @@ pub(crate) use live::{
 pub(crate) mod historical;
 pub use document::ReviewDocument;
 pub use historical::{HistoricalReviewRequest, HistoricalReviewSnapshot};
+pub use motion::HunkMotion;
 use source::LanguageContext;
 pub use source::ReviewSource;
 

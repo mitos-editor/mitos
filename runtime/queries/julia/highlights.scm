@@ -1,22 +1,20 @@
 ; ------------
 ; Variables identifiers
 ; ------------
-
 (identifier) @variable
 
 ; Remaining identifiers that start with capital letters should be types (PascalCase)
-(
-  (identifier) @type
+((identifier) @type
   (#match? @type "^[A-Z]"))
 
 ; SCREAMING_SNAKE_CASE
-(
-  (identifier) @constant
+((identifier) @constant
   (#match? @constant "^[A-Z][A-Z0-9_]*$"))
 
 (const_statement
   (assignment
-    . (identifier) @constant))
+    .
+    (identifier) @constant))
 
 ; Field expressions are either module content or struct fields.
 ; Module types and constants should already be captured, so this
@@ -35,9 +33,11 @@
 ; ------
 ; Macros
 ; ------
-
 (macro_definition
-  (signature (call_expression . (identifier) @function.macro.call)))
+  (signature
+    (call_expression
+      .
+      (identifier) @function.macro.call)))
 
 (macro_identifier
   "@" @function.macro
@@ -46,15 +46,15 @@
 ; -------------------
 ; Modules and Imports
 ; -------------------
-
 (module_definition
   name: (identifier) @namespace)
-  
+
 (import_statement
   (identifier) @namespace)
-  
+
 (selected_import
-  . (identifier) @namespace)
+  .
+  (identifier) @namespace)
 
 (import_path
   (identifier) @namespace)
@@ -62,53 +62,53 @@
 ; -------------------
 ; Function definition
 ; -------------------
-
 ; The name now lives in the signature's call_expression (optionally wrapped in a
 ; where_expression); short-form `f(x) = …` is an assignment with a call LHS.
-(
-  (function_definition
-    (signature
-      [
-        (call_expression . (identifier) @function.call)
-        (where_expression (call_expression . (identifier) @function.call))
-      ]))
+((function_definition
+  (signature
+    [
+      (call_expression
+        .
+        (identifier) @function.call)
+      (where_expression
+        (call_expression
+          .
+          (identifier) @function.call))
+    ]))
   (#match? @function.call "^[^A-Z]"))
 
-(
-  (assignment
-    . (call_expression . (identifier) @function.call))
+((assignment
+  .
+  (call_expression
+    .
+    (identifier) @function.call))
   (#match? @function.call "^[^A-Z]"))
 
 ; ---------------
 ; Functions calls
 ; ---------------
-
-(
-  (call_expression
-    (identifier) @function.call)
+((call_expression
+  (identifier) @function.call)
   ; prevent constructors (PascalCase) to be highlighted as functions
   (#match? @function.call "^[^A-Z]"))
 
-(
-  (call_expression
-    (field_expression (identifier) @function.call .))
+((call_expression
+  (field_expression
+    (identifier) @function.call .))
   (#match? @function.call "^[^A-Z]"))
 
-(
-  (broadcast_call_expression
-    (identifier) @function)
+((broadcast_call_expression
+  (identifier) @function)
   (#match? @function "^[^A-Z]"))
 
-(
-  (broadcast_call_expression
-    (field_expression (identifier) @function .))
+((broadcast_call_expression
+  (field_expression
+    (identifier) @function .))
   (#match? @function "^[^A-Z]"))
-
 
 ; -------------------
 ; Functions builtins
 ; -------------------
-
 ((identifier) @function.builtin
   (#any-of? @function.builtin
     "_abstracttype" "_apply_iterate" "_apply_pure" "_call_in_world" "_call_in_world_total"
@@ -123,37 +123,44 @@
 ; -----------
 ; Parameters now live in the signature's argument_list: plain identifiers,
 ; optional (assignment), splat (splat_expression) and typed (typed_expression).
-
 (argument_list
   (identifier) @variable.parameter)
 
 (argument_list
-  (assignment . (identifier) @variable.parameter))
+  (assignment
+    .
+    (identifier) @variable.parameter))
 
 (argument_list
-  (splat_expression (identifier) @variable.parameter))
+  (splat_expression
+    (identifier) @variable.parameter))
 
 (argument_list
-  (typed_expression . (identifier) @variable.parameter))
+  (typed_expression
+    .
+    (identifier) @variable.parameter))
 
 (arrow_function_expression
-  . (identifier) @variable.parameter) ; Single parameter arrow functions
+  .
+  (identifier) @variable.parameter) ; Single parameter arrow functions
 
 ; -----
 ; Types
 ; -----
-
 ; Definitions — the type name(s) and supertype live in a type_head.
-(type_head (_) @type)
+(type_head
+  (_) @type)
 
 ; Struct fields (in the body block).
 (struct_definition
-  (block (identifier) @variable.other.member))
+  (block
+    (identifier) @variable.other.member))
 
 (struct_definition
   (block
     (typed_expression
-      . (identifier) @variable.other.member)))
+      .
+      (identifier) @variable.other.member)))
 
 ; Annotations
 (parametrized_type_expression
@@ -162,7 +169,7 @@
     (_) @type))
 
 (typed_expression
-  (identifier) @type . )
+  (identifier) @type .)
 
 (where_expression
   (identifier) @type)
@@ -174,7 +181,6 @@
 ; ---------
 ; Builtins
 ; ---------
-
 ; This list was generated with:
 ;
 ;  istype(x) = typeof(x) === DataType || typeof(x) === UnionAll
@@ -219,11 +225,9 @@
 ((identifier) @variable.builtin
   (#any-of? @variable.builtin "begin" "end"))
 
-
 ; --------
 ; Keywords
 ; --------
-
 [
   "global"
   "local"
@@ -357,7 +361,6 @@
 ; ---------
 ; Operators
 ; ---------
-
 ; `=` and `∈` are now `(operator)` nodes rather than standalone tokens.
 (operator) @operator
 
@@ -382,10 +385,9 @@
 ; ------------
 ; Punctuations
 ; ------------
-
 [
   "."
-  "," 
+  ","
   ";"
   "::"
   "->"
@@ -395,29 +397,26 @@
 
 [
   "("
-  ")" 
+  ")"
   "["
   "]"
-  "{" 
+  "{"
   "}"
 ] @punctuation.bracket
 
 ; ---------
 ; Literals
 ; ---------
-
 (boolean_literal) @constant.builtin.boolean
 
 (integer_literal) @constant.numeric.integer
 
 (float_literal) @constant.numeric.float
 
-(
-  ((identifier) @constant.numeric.float)
+((identifier) @constant.numeric.float
   (#match? @constant.numeric.float "^((Inf|NaN)(16|32|64)?)$"))
 
-(
-  ((identifier) @constant.builtin)
+((identifier) @constant.builtin
   (#match? @constant.builtin "^(nothing|missing|undef)$"))
 
 (character_literal) @constant.character
@@ -437,7 +436,6 @@
 ; ---------
 ; Comments
 ; ---------
-
 [
   (line_comment)
   (block_comment)

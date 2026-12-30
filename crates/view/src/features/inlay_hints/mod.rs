@@ -6,10 +6,7 @@ use event::register_hook;
 use language_config::LanguageServerFeature;
 use lsp_client::LanguageServerId;
 
-use crate::{
-    callbacks::EditorCallbackSender,
-    events::{ConfigDidChange, LanguageServerExited},
-};
+use crate::{callbacks::EditorCallbackSender, events::LanguageServerExited};
 
 mod requests;
 mod state;
@@ -30,7 +27,8 @@ impl InlayHintsHandler {
     }
 }
 
-/// Invalidate the sender's hints, including caches belonging to hidden buffers.
+/// Mark the sender's hints stale, including those belonging to hidden buffers, while
+/// keeping them visible until replacements arrive. Servers may refresh after every edit.
 /// Only the first configured inlay provider supplies hints for a document.
 pub fn refresh_for_language_server(editor: &mut crate::Editor, server: LanguageServerId) {
     for doc in editor.documents_mut() {
@@ -40,7 +38,9 @@ pub fn refresh_for_language_server(editor: &mut crate::Editor, server: LanguageS
             .is_some_and(|provider| provider.id() == server)
         {
             // Dropping pending request controllers also invalidates queued responses.
-            doc.reset_all_inlay_hints();
+            for state in doc.view_states.values_mut() {
+                state.inlay_hints.retry();
+            }
         }
     }
     refresh(editor);
@@ -51,16 +51,6 @@ pub(crate) fn register_hooks(events: &event::EventHub) {
     register_hook!(events => move |event: &mut LanguageServerExited<'_>| {
         for doc in event.editor.documents_mut() {
             if doc.supports_language_server(event.server_id) {
-                doc.reset_all_inlay_hints();
-            }
-        }
-        Ok(())
-    });
-    register_hook!(events => move |event: &mut ConfigDidChange<'_>| {
-        if event.old.lsp.inlay_hints != event.new.lsp.inlay_hints
-            || event.old.lsp.enable != event.new.lsp.enable
-        {
-            for doc in event.editor.documents_mut() {
                 doc.reset_all_inlay_hints();
             }
         }

@@ -1,6 +1,6 @@
 //! Captured Git repository identity and configuration/trust policies shared by reads and mutations.
 use anyhow::{ensure, Context, Result};
-use gix::{bstr::ByteSlice, sec::trust::DefaultForLevel, Repository, ThreadSafeRepository};
+use gix::{bstr::ByteSlice, Repository, ThreadSafeRepository};
 use std::path::{Path, PathBuf};
 
 /// Paths are captured before any subprocess starts, including in linked worktrees.
@@ -37,18 +37,14 @@ impl GitRepository {
     }
 
     pub(crate) fn open(&self, trusted: bool) -> Result<gix::Repository> {
-        self.verify_repository(open_repo_for_operations(&self.root, trusted)?)
+        self.verify_repository(open_repo_for_operations(&self.root, trusted)?.to_thread_local())
     }
 
     pub(crate) fn open_read(&self, trusted: bool) -> Result<gix::Repository> {
-        self.verify_repository(open_repo_for_read(&self.root, trusted)?)
+        self.verify_repository(open_repo_for_read(&self.root, trusted)?.to_thread_local())
     }
 
-    pub(crate) fn verify_repository(
-        &self,
-        repository: gix::ThreadSafeRepository,
-    ) -> Result<gix::Repository> {
-        let repo = repository.to_thread_local();
+    pub(crate) fn verify_repository(&self, repo: gix::Repository) -> Result<gix::Repository> {
         ensure!(
             stdx::path::canonicalize_existing(repo.git_dir()) == self.git_dir
                 && stdx::path::canonicalize_existing(repo.common_dir()) == self.common_dir
@@ -83,7 +79,7 @@ fn open_repo_impl(
     allow_git_binary: bool,
 ) -> Result<ThreadSafeRepository> {
     // Discover paths before opening so gix's discovery cannot replace the caller's workspace
-    // trust decision with an ownership check. `with(trust)` sets the initial level, but gix can
+    // trust decision with an ownership check. `with_trust(trust)` sets the initial level, but gix can
     // still promote configuration metadata through `safe.directory`. Filter sensitive lookups by
     // source as well so repository-local programs stay disabled in reduced-trust workspaces.
 
@@ -129,7 +125,7 @@ fn open_repo_impl(
         // The path already names `.git` (a directory or linked-worktree file).
         // Open it as-is rather than letting gix append `.git` again.
         .open_path_as_is(true)
-        .with(trust);
+        .with_trust(trust);
     let options = if trust_full {
         options
     } else {

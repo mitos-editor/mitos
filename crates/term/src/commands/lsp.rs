@@ -1,12 +1,11 @@
 use super::{navigation::push_jump, Context};
-use crate::ui::lsp::{symbol_kind_icon_name, symbol_kind_scope};
+use crate::ui::lsp::{symbol_kind_icon_name, symbol_kind_label, symbol_kind_scope};
 use crate::{
     compositor::Compositor,
     job::Callback,
     ui::{self, overlay::overlaid, FileLocation, Picker, Popup, PromptEvent},
 };
 use editor_core::Selection;
-use futures_util::FutureExt;
 use language_config::LanguageServerFeature;
 use lsp_client::{lsp, util::lsp_range_to_range, OffsetEncoding};
 use std::path::Path;
@@ -22,7 +21,7 @@ use view::{
     action::Action as CodeActionItem,
     align_view,
     editor::Action,
-    features::code_lenses::{self, CodeLensCommand},
+    features::code_lenses::{self, LensAction},
     features::navigation::{self, Location, NavigationKind},
     features::signature_help::SignatureHelpInvoked,
     quicklist::{QuicklistEntry, QuicklistPosition, QuicklistTarget},
@@ -51,11 +50,24 @@ macro_rules! language_server_with_feature {
     }};
 }
 
-impl ui::menu::Item for CodeLensCommand {
+impl ui::menu::Item for LensAction {
     type Data = ();
 
     fn format(&self, _: &Self::Data) -> Row<'_> {
-        command_row(&self.command.title, self.command.tooltip.as_deref(), false)
+        match self {
+            Self::Server(item) => {
+                command_row(&item.command.title, item.command.tooltip.as_deref(), false)
+            }
+            Self::Plugin { title, name, .. } => command_row(title, Some(name), false),
+        }
+    }
+}
+
+impl ui::menu::Item for lsp::ColorPresentation {
+    type Data = ();
+
+    fn format(&self, _: &Self::Data) -> Row<'_> {
+        Row::new([self.label.as_str()])
     }
 }
 
@@ -74,16 +86,40 @@ fn command_row<'a>(title: &'a str, tooltip: Option<&str>, llm_generated: bool) -
 
 pub fn show_code_lenses_under_cursor(cx: &mut Context) {
     let (view, doc) = current_ref!(cx.editor);
-    language_server_with_feature!(cx.editor, doc, LanguageServerFeature::CodeLens);
     let doc_id = doc.id();
     let view_id = view.id;
     let selection = doc.selection(view_id).clone();
     let line = doc
         .text()
         .char_to_line_idx(selection.primary().cursor(doc.text().slice(..)));
-    let Some(future) = code_lenses::resolve_code_lenses(cx.editor, doc_id, line) else {
+    let version = doc.version();
+    let mut actions = doc
+        .plugin_code_lenses()
+        .filter(|lens| doc.text().char_to_line_idx(lens.offset as usize) == line)
+        .filter_map(|lens| {
+            let command = cx.editor.plugin_commands().get(&lens.command)?;
+            cx.editor
+                .plugin_command_available(command)
+                .then(|| LensAction::Plugin {
+                    name: lens.command.clone(),
+                    title: lens.title.clone(),
+                    command: command.clone(),
+                })
+        })
+        .collect::<Vec<_>>();
+    if actions.is_empty() {
+        language_server_with_feature!(cx.editor, doc, LanguageServerFeature::CodeLens);
+    }
+    let pending = code_lenses::resolve_code_lenses(cx.editor, doc_id, line);
+    if pending.is_none() && actions.is_empty() {
         cx.editor.set_error(|| "No code lenses available");
         return;
+    }
+    let future = async move {
+        match pending {
+            Some(future) => future.await,
+            None => None,
+        }
     };
     cx.replace_or_push_layer(
         "code-lens",
@@ -94,35 +130,58 @@ pub fn show_code_lenses_under_cursor(cx: &mut Context) {
             future,
             move |compositor, cx, resolved| {
                 let editor = &mut *cx.editor;
-                let Some(mut resolved) = resolved else {
-                    return false;
-                };
+                let mut resolved = resolved;
                 let is_current = move |editor: &Editor| {
                     editor.tree.focus() == view_id
                         && editor
                             .tree
                             .try_get(view_id)
                             .is_some_and(|view| view.document_id() == doc_id)
-                        && editor
-                            .document(doc_id)
-                            .is_some_and(|doc| doc.selection(view_id) == &selection)
+                        && editor.document(doc_id).is_some_and(|doc| {
+                            doc.version() == version && doc.selection(view_id) == &selection
+                        })
                 };
-                if !resolved.is_current(editor) || !is_current(editor) {
+                if !is_current(editor) || resolved.as_ref().is_some_and(|r| !r.is_current(editor)) {
                     return false;
                 }
-                if resolved.commands.is_empty() {
+                if let Some(server) = &mut resolved {
+                    server.cache(editor);
+                    actions.extend(server.commands.drain(..).map(LensAction::Server));
+                }
+                if actions.is_empty() {
                     editor.set_error(|| "No code lenses available");
                     return false;
                 }
-                resolved.cache(editor);
-                let commands = std::mem::take(&mut resolved.commands);
-                let mut menu = ui::Menu::new(commands, (), move |editor, lens, event| {
-                    if event == PromptEvent::Validate
-                        && resolved.is_current(editor)
-                        && is_current(editor)
-                        && let Some(lens) = lens
-                    {
-                        editor.execute_lsp_command(lens.command.clone(), lens.language_server_id);
+                let mut menu = ui::Menu::on_accept(actions, (), move |lens, compositor, cx| {
+                    let editor = &mut *cx.editor;
+                    if !is_current(editor) {
+                        return;
+                    }
+                    match lens {
+                        LensAction::Server(lens)
+                            if resolved.as_ref().is_some_and(|r| r.is_current(editor)) =>
+                        {
+                            editor.execute_lsp_command(lens.command, lens.language_server_id)
+                        }
+                        LensAction::Plugin {
+                            name,
+                            title,
+                            command,
+                        } if editor
+                            .plugin_commands()
+                            .get(&name)
+                            .is_some_and(|live| std::sync::Arc::ptr_eq(live, &command))
+                            && editor.document(doc_id).is_some_and(|doc| {
+                                doc.plugin_code_lenses().any(|l| {
+                                    l.command == name
+                                        && l.title == title
+                                        && doc.text().char_to_line_idx(l.offset as usize) == line
+                                })
+                            }) =>
+                        {
+                            super::plugins::invoke(compositor, cx, name);
+                        }
+                        _ => (),
                     }
                 });
                 menu.move_down();
@@ -225,7 +284,7 @@ mod jump_visibility_tests {
 
     #[tokio::test]
     async fn lsp_jump_reveals_the_target_after_horizontal_scrolling() -> anyhow::Result<()> {
-        let mut app = crate::ui::picker::test::application(false)?;
+        let mut app = crate::application::test::with_polling(false)?;
         let directory = tempfile::tempdir()?;
         let file = directory.path().join("target.txt");
         std::fs::write(&file, "abcdef".repeat(80))?;
@@ -254,48 +313,9 @@ mod jump_visibility_tests {
     }
 }
 
-fn display_symbol_kind(kind: lsp::SymbolKind) -> &'static str {
-    match kind {
-        lsp::SymbolKind::FILE => "file",
-        lsp::SymbolKind::MODULE => "module",
-        lsp::SymbolKind::NAMESPACE => "namespace",
-        lsp::SymbolKind::PACKAGE => "package",
-        lsp::SymbolKind::CLASS => "class",
-        lsp::SymbolKind::METHOD => "method",
-        lsp::SymbolKind::PROPERTY => "property",
-        lsp::SymbolKind::FIELD => "field",
-        lsp::SymbolKind::CONSTRUCTOR => "construct",
-        lsp::SymbolKind::ENUM => "enum",
-        lsp::SymbolKind::INTERFACE => "interface",
-        lsp::SymbolKind::FUNCTION => "function",
-        lsp::SymbolKind::VARIABLE => "variable",
-        lsp::SymbolKind::CONSTANT => "constant",
-        lsp::SymbolKind::STRING => "string",
-        lsp::SymbolKind::NUMBER => "number",
-        lsp::SymbolKind::BOOLEAN => "boolean",
-        lsp::SymbolKind::ARRAY => "array",
-        lsp::SymbolKind::OBJECT => "object",
-        lsp::SymbolKind::KEY => "key",
-        lsp::SymbolKind::NULL => "null",
-        lsp::SymbolKind::ENUM_MEMBER => "enummem",
-        lsp::SymbolKind::STRUCT => "struct",
-        lsp::SymbolKind::EVENT => "event",
-        lsp::SymbolKind::OPERATOR => "operator",
-        lsp::SymbolKind::TYPE_PARAMETER => "typeparam",
-        _ => {
-            log::warn!("Unknown symbol kind: {:?}", kind);
-            ""
-        }
-    }
-}
-
 impl SymbolPickerData {
     fn kind_cell(&self, kind: lsp::SymbolKind) -> Cell<'static> {
-        Span::styled(
-            display_symbol_kind(kind),
-            self.theme.get("ui.text.inactive"),
-        )
-        .into()
+        Span::styled(symbol_kind_label(kind), self.theme.get("ui.text.inactive")).into()
     }
 
     fn kind_icon(&self, kind: lsp::SymbolKind) -> Option<Span<'static>> {
@@ -437,11 +457,26 @@ mod symbol_picker_tests {
     }
 
     #[test]
+    fn picker_abbreviations_preserve_icon_names() {
+        use lsp::SymbolKind as Kind;
+        for (kind, icon, label) in [
+            (Kind::CONSTRUCTOR, "constructor", "construct"),
+            (Kind::ENUM_MEMBER, "enum_member", "enummem"),
+            (Kind::TYPE_PARAMETER, "type_param", "typeparam"),
+            (Kind::FUNCTION, "function", "function"),
+        ] {
+            assert_eq!(symbol_kind_icon_name(kind), icon);
+            assert_eq!(symbol_kind_label(kind), label);
+        }
+    }
+
+    #[test]
     fn unknown_symbol_kinds_have_distinct_stable_keys_without_icons() {
         let mut first = symbol_information_item();
         let mut second = symbol_information_item();
         first.symbol.kind = serde_json::from_value(serde_json::json!(100)).unwrap();
         second.symbol.kind = serde_json::from_value(serde_json::json!(101)).unwrap();
+        assert_eq!(symbol_kind_label(first.symbol.kind), "");
         assert_eq!(symbol_kind_icon_name(first.symbol.kind), "");
         assert_eq!(symbol_kind_icon_name(second.symbol.kind), "");
         assert_ne!(
@@ -548,14 +583,6 @@ pub fn symbol_picker(cx: &mut Context) {
     cx.push_layer(Box::new(overlaid(picker)));
 }
 
-struct WorkspaceSymbolPickerData {
-    style: SymbolPickerData,
-    published: std::sync::Arc<std::sync::Mutex<workspace_symbols::PublishedSymbols>>,
-    symbols: std::sync::Arc<
-        arc_swap::ArcSwap<view::features::workspace_symbols::WorkspaceSymbolsSession>,
-    >,
-}
-
 pub fn workspace_symbol_picker(cx: &mut Context) {
     workspace_symbols::picker(cx);
 }
@@ -585,11 +612,9 @@ pub fn code_action(cx: &mut Context) {
                     editor.set_error(|| "No code actions available");
                     return false;
                 }
-                let mut picker = ui::Menu::new(actions, (), move |editor, action, event| {
-                    if event == PromptEvent::Validate
-                        && let Some(action) = action
-                    {
-                        action.execute(editor);
+                let mut picker = ui::Menu::on_accept(actions, (), |action, compositor, cx| {
+                    if let Some(name) = action.execute(cx.editor) {
+                        super::plugins::invoke(compositor, cx, name);
                     }
                 });
                 picker.move_down();
@@ -750,6 +775,55 @@ pub(super) mod typed {
     use anyhow::anyhow;
     use language_config::LanguageServerFeature;
     use serde_json::Value;
+
+    pub(in crate::commands) fn color_presentation(
+        cx: &mut compositor::Context,
+        _args: Args,
+    ) -> anyhow::Result<compositor::Callback> {
+        use view::features::document_colors::request_color_presentations;
+
+        const ID: &str = "color-presentation";
+        let (context, future) = request_color_presentations(cx.editor)?;
+        let pending = ui::Pending::new(
+            ID,
+            "Loading color presentations...",
+            cx.editor.redraw().clone(),
+            future,
+            move |compositor, cx, result| {
+                if !context.is_current(cx.editor) {
+                    return false;
+                }
+                let mut presentations = match result {
+                    Ok(presentations) => presentations,
+                    Err(error) => {
+                        cx.editor.set_error(|| error.to_string());
+                        return false;
+                    }
+                };
+                let mut menu = ui::Menu::new(
+                    std::mem::take(&mut presentations.items),
+                    (),
+                    move |editor, choice, event| {
+                        if event == ui::PromptEvent::Validate
+                            && let Some(choice) = choice
+                            && let Err(error) = presentations.apply(editor, &context, choice)
+                        {
+                            editor.set_error(|| error.to_string());
+                        }
+                    },
+                );
+                menu.move_down();
+                let popup = ui::Popup::new(ID, menu)
+                    .with_scrollbar(false)
+                    .auto_close(true);
+                compositor.replace_or_push(ID, popup);
+                true
+            },
+        );
+        Ok(Box::new(move |compositor, _| {
+            compositor.replace_or_push(ID, pending);
+        }))
+    }
 
     #[cold]
     pub(in crate::commands) fn lsp_workspace_command(

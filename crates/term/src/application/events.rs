@@ -10,6 +10,10 @@ where
     B::Error: std::error::Error + Send + Sync + 'static,
 {
     pub async fn handle_idle_timeout(&mut self) {
+        self.editor.plugin_idle();
+        if let Some(access) = &self.interaction.draft_access {
+            access.hint(&mut self.jobs);
+        }
         let config = self.config.load();
         let (compositor, mut cx) = self.compositor_with_context(&config);
         if compositor.handle_event(&Event::IdleTimeout, &mut cx) {
@@ -74,7 +78,8 @@ where
 
     #[inline(always)]
     pub async fn handle_editor_event(&mut self, event: EditorEvent) -> bool {
-        log::debug!("received editor event: {:?}", event);
+        // Events can carry document text and full LSP or DAP messages.
+        log::trace!("received editor event: {event:?}");
 
         match event {
             EditorEvent::DocumentSaved(event) => {
@@ -105,12 +110,9 @@ where
                 );
             }
             EditorEvent::Navigation(update) => {
-                crate::handlers::navigation::show(
-                    &mut self.editor,
-                    &mut self.compositor,
-                    &mut self.jobs,
-                    update,
-                );
+                let config = self.config.load();
+                let (compositor, mut cx) = self.compositor_with_context(&config);
+                crate::handlers::navigation::show(&mut cx, compositor, update);
             }
             EditorEvent::Hover(update) => {
                 crate::handlers::hover::show(&mut self.editor, &mut self.compositor, update);
@@ -155,13 +157,13 @@ where
         false
     }
 
-    pub async fn handle_terminal_events(&mut self, event: std::io::Result<TerminalEvent>) {
-        self.jobs.smooth_scroll.finish(&mut self.editor);
+    pub async fn handle_terminal_events(&mut self, event: TerminalEvent) {
+        self.interaction.smooth_scroll.finish(&mut self.editor);
         #[cfg(not(windows))]
         use termina::escape::csi;
 
         let mut should_redraw = self.apply_pending_config_updates();
-        should_redraw |= match event.unwrap() {
+        should_redraw |= match event {
             #[cfg(not(windows))]
             // Ignore keyboard release events.
             termina::Event::Key(termina::event::KeyEvent {
@@ -221,6 +223,6 @@ where
             self.request_frame();
         }
 
-        self.jobs.smooth_scroll.shown = None;
+        self.interaction.smooth_scroll.shown = None;
     }
 }

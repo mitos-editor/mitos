@@ -9,7 +9,9 @@ pub(super) fn format_selections(cx: &mut Context) {
     let (view, document) = (view.id, doc.id());
     match formatting::prepare_selections(cx.editor, view) {
         Ok(task) => {
-            let activity = cx.editor.start_activity("Formatting", Some(document));
+            let activity = cx
+                .editor
+                .start_cancellable_activity("Formatting", Some(document));
             cx.jobs
                 .add(Job::with_callback(format_callback(task)).with_activity(activity));
         }
@@ -39,7 +41,9 @@ pub(super) mod typed {
         let (view, doc) = current_ref!(cx.editor);
         let (view, document) = (view.id, doc.id());
         let task = formatting::prepare_document(cx.editor, view)?;
-        let activity = cx.editor.start_activity("Formatting", Some(document));
+        let activity = cx
+            .editor
+            .start_cancellable_activity("Formatting", Some(document));
         cx.jobs
             .add(Job::with_callback(format_callback(task)).with_activity(activity));
         Ok(())

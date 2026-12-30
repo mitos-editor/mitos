@@ -1,0 +1,4 @@
+(def main () (+. 1.25 2e3))
+;             ^ @function.builtin
+;                ^ @constant.numeric.float
+;                     ^ @constant.numeric.float

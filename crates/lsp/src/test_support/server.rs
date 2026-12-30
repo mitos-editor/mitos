@@ -3,9 +3,18 @@
 use std::{
     collections::HashMap,
     io::{self, BufRead, Read, Write},
+    path::Path,
 };
 
 use serde_json::{json, Value};
+
+mod inline_values;
+mod scenario;
+
+fn record(log: &mut std::fs::File, data: &Value) -> io::Result<()> {
+    writeln!(log, "{data}")?;
+    log.flush()
+}
 
 fn respond(output: &mut impl Write, message: Value) -> anyhow::Result<()> {
     let body = serde_json::to_vec(&message)?;
@@ -22,11 +31,15 @@ fn respond_result(output: &mut impl Write, id: &Value, result: Value) -> anyhow:
     )
 }
 
+fn wait_for_path(gate: &Path) {
+    while !gate.exists() {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
 fn wait_for_gate(args: &[String], argument: &str) {
     if let Some(index) = args.iter().position(|arg| arg == argument) {
-        while !std::path::Path::new(&args[index + 1]).exists() {
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
+        wait_for_path(Path::new(&args[index + 1]));
     }
 }
 
@@ -41,6 +54,8 @@ fn range(start: usize, end: usize) -> Value {
 }
 
 pub fn run() -> anyhow::Result<()> {
+    use scenario::Scenario::*;
+
     let mut input = io::stdin().lock();
     let mut output = io::stdout().lock();
     let mut documents = HashMap::<String, String>::new();
@@ -49,74 +64,28 @@ pub fn run() -> anyhow::Result<()> {
     let mut inlay_refresh_sent = false;
     // Optional modes expose only the feature under test.
     let args: Vec<_> = std::env::args().skip(1).collect();
-    if args.first().is_some_and(|arg| arg == "--echo") {
-        io::copy(&mut input, &mut output)?;
-        return Ok(());
-    }
-    if args.first().is_some_and(|arg| arg == "--format") {
-        // Consume the document before exiting so the editor never hits a broken pipe.
-        io::copy(&mut input, &mut io::sink())?;
-        output.write_all(b"new content\n")?;
-        return Ok(());
-    }
-    if args.first().is_some_and(|arg| arg == "--hang") {
-        loop {
-            std::thread::sleep(std::time::Duration::from_secs(60));
+    let (mut scenario, mut request_log) = match args.first().map(String::as_str) {
+        Some("--echo") => {
+            io::copy(&mut input, &mut output)?;
+            return Ok(());
         }
-    }
-    let file_operations = args.first().is_some_and(|arg| arg == "--file-operations");
-    let rename = args.first().is_some_and(|arg| arg == "--rename");
-    let workspace_symbols = args.first().is_some_and(|arg| arg == "--workspace-symbols");
-    let document_symbols = args.first().is_some_and(|arg| arg == "--document-symbols");
-    let formatting = args.first().is_some_and(|arg| arg == "--formatting");
-    let editing_hooks = args.first().is_some_and(|arg| arg == "--editing-hooks");
-    let diagnostics = args.first().is_some_and(|arg| arg == "--diagnostics");
-    let action_execution = args.first().is_some_and(|arg| arg == "--action-execution");
-    let code_actions = args.first().is_some_and(|arg| arg == "--code-actions");
-    let structural_ranges = args.first().is_some_and(|arg| arg == "--structural-ranges");
-    let linked_editing = args.first().is_some_and(|arg| arg == "--linked-editing");
+        Some("--format") => {
+            // Consume the document before exiting so the editor never hits a broken pipe.
+            io::copy(&mut input, &mut io::sink())?;
+            output.write_all(b"new content\n")?;
+            return Ok(());
+        }
+        Some("--hang") => loop {
+            std::thread::sleep(std::time::Duration::from_secs(60));
+        },
+        mode => scenario::parse(mode.unwrap_or_default(), &args)?,
+    };
     let mut folding_requests = 0;
-    let semantic_tokens = args.first().is_some_and(|arg| arg == "--semantic-tokens");
     let semantic_deltas = args.iter().any(|arg| arg == "--deltas");
     let mut semantic_result = 0;
-    let code_lenses = args.first().is_some_and(|arg| arg == "--code-lenses");
-    let inline_values = args.first().is_some_and(|arg| arg == "--inline-values");
     let mut hold_lenses = args.iter().any(|arg| arg == "--hold-resolves");
     let mut held_lenses = Vec::<Value>::new();
-    let navigation = args.first().is_some_and(|arg| arg == "--navigation");
-    let language_features = args.first().is_some_and(|arg| arg == "--language-features");
-    let signature_help = args.first().is_some_and(|arg| arg == "--signature-help");
-    let inline_completion = args.first().is_some_and(|arg| arg == "--inline-completion");
-    let completion = args.first().is_some_and(|arg| arg == "--completion");
-    let formatting_callback = args
-        .first()
-        .is_some_and(|arg| arg == "--formatting-callback");
     let mut pending_format = None;
-    let lifecycle = args.first().is_some_and(|arg| arg == "--lifecycle");
-    let mut request_log = if file_operations
-        || rename
-        || workspace_symbols
-        || formatting
-        || editing_hooks
-        || diagnostics
-        || code_actions
-        || lifecycle
-        || signature_help
-        || language_features
-        || navigation
-        || completion
-        || inline_completion
-        || action_execution
-        || code_lenses
-        || inline_values
-        || semantic_tokens
-        || structural_ranges
-        || linked_editing
-    {
-        Some(std::fs::File::create(&args[2])?)
-    } else {
-        None
-    };
     let mut extra_request_log = args
         .iter()
         .position(|arg| arg == "--request-log")
@@ -140,8 +109,7 @@ pub fn run() -> anyhow::Result<()> {
         input.read_exact(&mut bytes)?;
         let message: Value = serde_json::from_slice(&bytes)?;
         if let Some(log) = &mut extra_request_log {
-            writeln!(log, "{message}")?;
-            log.flush()?;
+            record(log, &message)?;
         }
         let method = message["method"].as_str().unwrap_or_default();
         let params = &message["params"];
@@ -151,34 +119,14 @@ pub fn run() -> anyhow::Result<()> {
         if method == "initialize" {
             wait_for_gate(&args, "--initialize-gate");
         }
-        if file_operations
-            || rename
-            || workspace_symbols
-            || formatting
-            || editing_hooks
-            || action_execution
-            || code_lenses
-            || inline_values
-            || semantic_tokens
-            || structural_ranges
-            || linked_editing
-            || language_features
-            || navigation
-        {
-            writeln!(request_log.as_mut().unwrap(), "{message}")?;
-            request_log.as_mut().unwrap().flush()?;
+        if let Some(log) = &mut request_log {
+            record(log, &message)?;
         }
-        if lifecycle {
-            writeln!(request_log.as_mut().unwrap(), "{message}")?;
-            request_log.as_mut().unwrap().flush()?;
-            // Tests can hold initialization until a pre-initialization notification is checked.
-            if method == "initialize"
-                && let Some(gate) = args.get(3)
-            {
-                while !std::path::Path::new(gate).exists() {
-                    std::thread::sleep(std::time::Duration::from_millis(5));
-                }
-            }
+        // Tests can hold initialization until a pre-initialization notification is checked.
+        if method == "initialize"
+            && let Lifecycle(Some(gate)) = &scenario
+        {
+            wait_for_path(gate);
         }
         if method == "initialize" && args.iter().any(|arg| arg == "--reject-initialize") {
             respond(
@@ -204,14 +152,14 @@ pub fn run() -> anyhow::Result<()> {
                     uri.into(),
                     params["textDocument"]["text"].as_str().unwrap().into(),
                 );
-                if code_lenses && args.iter().any(|arg| arg == "--refresh") {
+                if matches!(scenario, CodeLenses) && args.iter().any(|arg| arg == "--refresh") {
                     respond(
                         &mut output,
                         json!({"jsonrpc": "2.0", "id": "lens-refresh",
                         "method": "workspace/codeLens/refresh", "params": null}),
                     )?;
                 }
-                if lifecycle {
+                if matches!(scenario, Lifecycle(_)) {
                     respond(
                         &mut output,
                         json!({"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics",
@@ -236,7 +184,9 @@ pub fn run() -> anyhow::Result<()> {
             "exit" => return Ok(()),
             _ => {}
         }
-        if formatting_callback && message["id"] == "format-config" && !message["method"].is_string()
+        if matches!(scenario, FormattingCallback)
+            && message["id"] == "format-config"
+            && !message["method"].is_string()
         {
             let (id, indent) = pending_format.take().unwrap();
             respond(
@@ -248,7 +198,7 @@ pub fn run() -> anyhow::Result<()> {
             )?;
             continue;
         }
-        if formatting_callback && method == "textDocument/formatting" {
+        if matches!(scenario, FormattingCallback) && method == "textDocument/formatting" {
             pending_format = Some((
                 message["id"].clone(),
                 params["options"]["tabSize"].as_u64().unwrap() as usize,
@@ -277,7 +227,7 @@ pub fn run() -> anyhow::Result<()> {
         }
         let text = documents.get(uri).map(|s| s.trim()).unwrap_or_default();
         let end = text.encode_utf16().count();
-        if editing_hooks
+        if matches!(scenario, EditingHooks)
             && matches!(
                 method,
                 "textDocument/willSaveWaitUntil"
@@ -315,7 +265,7 @@ pub fn run() -> anyhow::Result<()> {
             respond(&mut output, response)?;
             continue;
         }
-        if structural_ranges
+        if matches!(scenario, StructuralRanges)
             && matches!(
                 method,
                 "textDocument/foldingRange" | "textDocument/selectionRange"
@@ -331,7 +281,7 @@ pub fn run() -> anyhow::Result<()> {
                 continue;
             }
         }
-        if formatting && method == "textDocument/formatting" {
+        if matches!(scenario, Formatting) && method == "textDocument/formatting" {
             if args.iter().any(|arg| arg == "--ignore-formatting") {
                 continue;
             }
@@ -344,7 +294,9 @@ pub fn run() -> anyhow::Result<()> {
                 continue;
             }
         }
-        if rename && matches!(method, "textDocument/prepareRename" | "textDocument/rename") {
+        if matches!(scenario, Rename)
+            && matches!(method, "textDocument/prepareRename" | "textDocument/rename")
+        {
             let gate_arg = if method == "textDocument/rename" {
                 "--response-gate"
             } else {
@@ -366,7 +318,7 @@ pub fn run() -> anyhow::Result<()> {
             respond_result(&mut output, id, result)?;
             continue;
         }
-        if workspace_symbols && method == "workspace/symbol" {
+        if matches!(scenario, WorkspaceSymbols) && method == "workspace/symbol" {
             wait_for_gate(&args, "--symbol-query-gate");
             if args.iter().any(|arg| arg == "--hold-symbols") {
                 continue;
@@ -431,9 +383,10 @@ pub fn run() -> anyhow::Result<()> {
             }
             continue;
         }
-        if method == "workspace/diagnostic" && diagnostics {
-            writeln!(request_log.as_mut().unwrap(), "{message}")?;
-            request_log.as_mut().unwrap().flush()?;
+        if method == "workspace/diagnostic"
+            && let Diagnostics(log) = &mut scenario
+        {
+            record(log, &message)?;
             let index = args
                 .iter()
                 .position(|arg| arg == "--workspace-diagnostics")
@@ -457,20 +410,22 @@ pub fn run() -> anyhow::Result<()> {
             respond(&mut output, response)?;
             continue;
         }
-        if workspace_symbols && method == "workspaceSymbol/resolve" {
+        if matches!(scenario, WorkspaceSymbols) && method == "workspaceSymbol/resolve" {
             if args.iter().any(|arg| arg == "--hold-symbol-resolves") {
                 continue;
             }
+            wait_for_gate(&args, "--symbol-resolve-gate");
             let mut symbol = params.clone();
             symbol["location"]["range"] = range(3, 6);
             respond_result(&mut output, id, symbol)?;
             continue;
         }
-        if method == "textDocument/diagnostic" && diagnostics {
+        if method == "textDocument/diagnostic"
+            && let Diagnostics(log) = &mut scenario
+        {
             let label = &args[1];
             let version = versions.get(uri).copied().unwrap_or_default();
-            writeln!(request_log.as_mut().unwrap(), "{params}")?;
-            request_log.as_mut().unwrap().flush()?;
+            record(log, params)?;
             let count = diagnostic_requests
                 .entry((uri.into(), version))
                 .or_default();
@@ -526,7 +481,7 @@ pub fn run() -> anyhow::Result<()> {
             continue;
         }
         if method == "textDocument/codeAction"
-            && action_execution
+            && matches!(scenario, ActionExecution)
             && args.iter().any(|arg| arg == "--presentation-details")
         {
             respond(
@@ -542,7 +497,7 @@ pub fn run() -> anyhow::Result<()> {
             continue;
         }
         if method == "textDocument/codeAction"
-            && action_execution
+            && matches!(scenario, ActionExecution)
             && args.iter().any(|a| a == "--multicursor-actions")
         {
             let start = params["range"]["start"]["character"].as_u64().unwrap();
@@ -601,7 +556,7 @@ pub fn run() -> anyhow::Result<()> {
             continue;
         }
         if method == "textDocument/codeAction"
-            && action_execution
+            && matches!(scenario, ActionExecution)
             && args.iter().any(|arg| arg == "--save-actions")
         {
             let kind = params["context"]["only"][0].as_str().unwrap_or("quickfix");
@@ -622,9 +577,10 @@ pub fn run() -> anyhow::Result<()> {
             respond_result(&mut output, id, result)?;
             continue;
         }
-        if method == "textDocument/codeAction" && code_actions {
-            writeln!(request_log.as_mut().unwrap(), "{params}")?;
-            request_log.as_mut().unwrap().flush()?;
+        if method == "textDocument/codeAction"
+            && let CodeActions(log) = &mut scenario
+        {
+            record(log, params)?;
             let result = if text.contains("disabled") {
                 json!([{"title": "disabled", "disabled": {"reason": "unavailable"}}])
             } else if text.contains("empty") {
@@ -637,9 +593,10 @@ pub fn run() -> anyhow::Result<()> {
             respond_result(&mut output, id, result)?;
             continue;
         }
-        if method == "textDocument/inlineCompletion" && inline_completion {
-            writeln!(request_log.as_mut().unwrap(), "{params}")?;
-            request_log.as_mut().unwrap().flush()?;
+        if method == "textDocument/inlineCompletion"
+            && let InlineCompletion(log) = &mut scenario
+        {
+            record(log, params)?;
             let mut items = json!([
                 {"insertText": {"kind": "snippet", "value": "${1:print}"}},
                 {"range": range(3, 5), "insertText": "print(界)\n\treturn 1"},
@@ -662,7 +619,7 @@ pub fn run() -> anyhow::Result<()> {
             respond_result(&mut output, id, result)?;
             continue;
         }
-        if navigation
+        if matches!(scenario, Navigation)
             && matches!(
                 method,
                 "textDocument/definition"
@@ -713,7 +670,9 @@ pub fn run() -> anyhow::Result<()> {
             respond_result(&mut output, id, result)?;
             continue;
         }
-        if language_features && matches!(method, "textDocument/hover" | "textDocument/inlayHint") {
+        if matches!(scenario, LanguageFeatures)
+            && matches!(method, "textDocument/hover" | "textDocument/inlayHint")
+        {
             if method == "textDocument/hover" && args.iter().any(|arg| arg == "--hold-hover") {
                 continue;
             }
@@ -738,9 +697,10 @@ pub fn run() -> anyhow::Result<()> {
             }
             continue;
         }
-        if method == "textDocument/signatureHelp" && signature_help {
-            writeln!(request_log.as_mut().unwrap(), "{params}")?;
-            request_log.as_mut().unwrap().flush()?;
+        if method == "textDocument/signatureHelp"
+            && let SignatureHelp(log) = &mut scenario
+        {
+            record(log, params)?;
             wait_for_gate(&args, "--response-gate");
             if text.contains("error") {
                 respond(
@@ -763,9 +723,10 @@ pub fn run() -> anyhow::Result<()> {
             respond_result(&mut output, id, result)?;
             continue;
         }
-        if method == "textDocument/completion" && (completion || inline_completion) {
-            writeln!(request_log.as_mut().unwrap(), "{params}")?;
-            request_log.as_mut().unwrap().flush()?;
+        if method == "textDocument/completion"
+            && let Completion(log) | InlineCompletion(log) = &mut scenario
+        {
+            record(log, params)?;
             wait_for_gate(&args, "--response-gate");
             if let Some(index) = args.iter().position(|arg| arg == "--completion-result") {
                 let result: Value = serde_json::from_slice(&std::fs::read(&args[index + 1])?)?;
@@ -777,7 +738,7 @@ pub fn run() -> anyhow::Result<()> {
             let mut edit_range = range(end.saturating_sub(2), end);
             edit_range["start"]["line"] = json!(line);
             edit_range["end"]["line"] = json!(line);
-            let (first, second) = if inline_completion {
+            let (first, second) = if matches!(scenario, InlineCompletion(_)) {
                 ("print", "println")
             } else {
                 ("apple", "apricot")
@@ -831,7 +792,9 @@ pub fn run() -> anyhow::Result<()> {
             respond_result(&mut output, id, result)?;
             continue;
         }
-        if method == "completionItem/resolve" && (completion || inline_completion) {
+        if method == "completionItem/resolve"
+            && matches!(scenario, Completion(_) | InlineCompletion(_))
+        {
             if let Some(index) = args.iter().position(|arg| arg == "--resolve-log") {
                 let mut log = std::fs::OpenOptions::new()
                     .create(true)
@@ -859,7 +822,7 @@ pub fn run() -> anyhow::Result<()> {
             respond_result(&mut output, id, item)?;
             continue;
         }
-        if method == "codeAction/resolve" && action_execution {
+        if method == "codeAction/resolve" && matches!(scenario, ActionExecution) {
             wait_for_gate(&args, "--response-gate");
             if params["data"]["failure"] == "resolve" {
                 respond(
@@ -899,7 +862,7 @@ pub fn run() -> anyhow::Result<()> {
             }
             continue;
         }
-        if method == "codeLens/resolve" && code_lenses {
+        if method == "codeLens/resolve" && matches!(scenario, CodeLenses) {
             if hold_lenses {
                 held_lenses.push(message.clone());
                 continue;
@@ -922,7 +885,7 @@ pub fn run() -> anyhow::Result<()> {
             continue;
         }
         if method == "workspace/executeCommand"
-            && code_lenses
+            && matches!(scenario, CodeLenses)
             && params["command"] == "fixture.release-lenses"
         {
             hold_lenses = false;
@@ -934,7 +897,7 @@ pub fn run() -> anyhow::Result<()> {
             }
         }
         if method == "workspace/executeCommand"
-            && completion
+            && matches!(scenario, Completion(_))
             && params["command"] == "fixture.complete"
         {
             let (uri, text) = documents.iter().next().expect("open completion document");
@@ -959,14 +922,12 @@ pub fn run() -> anyhow::Result<()> {
         if method == "documentLink/resolve"
             && let Some(index) = args.iter().position(|arg| arg == "--resolve-link-gate")
         {
-            let gate = std::path::Path::new(&args[index + 1]);
+            let gate = Path::new(&args[index + 1]);
             std::fs::write(gate.with_extension("started"), "ready")?;
-            while !gate.exists() {
-                std::thread::sleep(std::time::Duration::from_millis(5));
-            }
+            wait_for_path(gate);
         }
         // Test documents start with an emoji and a space: UTF-16 column 3 is char 2.
-        if file_operations && method.starts_with("workspace/will") {
+        if matches!(scenario, FileOperations) && method.starts_with("workspace/will") {
             wait_for_gate(&args, "--preflight-gate");
             let result = if let Some(index) = args.iter().position(|arg| arg == "--preflight-edit")
             {
@@ -987,7 +948,7 @@ pub fn run() -> anyhow::Result<()> {
             respond_result(&mut output, id, result)?;
             continue;
         }
-        if method == "textDocument/documentSymbol" && document_symbols {
+        if method == "textDocument/documentSymbol" && matches!(scenario, DocumentSymbols) {
             if args.iter().any(|arg| arg == "--hold-symbols") {
                 continue;
             }
@@ -1011,8 +972,8 @@ pub fn run() -> anyhow::Result<()> {
             respond_result(&mut output, id, result)?;
             continue;
         }
-        let mut result = match method {
-            "initialize" if editing_hooks => json!({"capabilities": {
+        let mut result = match (&scenario, method) {
+            (EditingHooks, "initialize") => json!({"capabilities": {
                 "positionEncoding": "utf-16",
                 "textDocumentSync": {
                     "openClose": true, "change": 1, "save": {"includeText": true},
@@ -1022,7 +983,7 @@ pub fn run() -> anyhow::Result<()> {
                 "documentOnTypeFormattingProvider": {"firstTriggerCharacter": ";", "moreTriggerCharacter": ["\n"]},
                 "documentFormattingProvider": args.iter().any(|arg| arg == "--document-formatting")
             }}),
-            "initialize" if file_operations => json!({"capabilities": {
+            (FileOperations, "initialize") => json!({"capabilities": {
                 "textDocumentSync": 1, "workspace": {"fileOperations": {
                     "willRename": {"filters": [{"pattern": {"glob": "**"}}]},
                     "didRename": {"filters": [{"pattern": {"glob": "**"}}]},
@@ -1032,30 +993,30 @@ pub fn run() -> anyhow::Result<()> {
                     "didDelete": {"filters": [{"pattern": {"glob": "**"}}]}
                 }}
             }}),
-            "initialize" if rename => json!({"capabilities": {
+            (Rename, "initialize") => json!({"capabilities": {
                 "positionEncoding": "utf-16", "textDocumentSync": 1,
                 "renameProvider": {"prepareProvider": !args.iter().any(|arg| arg == "--no-prepare")}
             }}),
-            "initialize" if workspace_symbols => json!({"capabilities": {
+            (WorkspaceSymbols, "initialize") => json!({"capabilities": {
                 "positionEncoding": "utf-16", "textDocumentSync": 1, "workspaceSymbolProvider": {"resolveProvider": args.iter().any(|arg| arg == "--lazy-symbols")}
             }}),
-            "initialize" if document_symbols => {
+            (DocumentSymbols, "initialize") => {
                 json!({"capabilities":{"textDocumentSync":1,"documentSymbolProvider":true}})
             }
-            "initialize" if formatting => json!({"capabilities": {
+            (Formatting, "initialize") => json!({"capabilities": {
                 "textDocumentSync": 1, "documentRangeFormattingProvider":
                     if args.iter().any(|arg| arg == "--multi-range-formatting") {
                         json!({"rangesSupport":true})
                     } else { json!(true) },
                 "documentFormattingProvider": args.iter().any(|arg| arg == "--document-formatting")
             }}),
-            "textDocument/formatting" if formatting => json!([{
+            (Formatting, "textDocument/formatting") => json!([{
                 "range": range(3, 6), "newText": "formatted"
             }]),
-            "textDocument/rangeFormatting" if formatting => json!([{
+            (Formatting, "textDocument/rangeFormatting") => json!([{
                 "range": params["range"], "newText": "formatted"
             }]),
-            "textDocument/rangesFormatting" if formatting => {
+            (Formatting, "textDocument/rangesFormatting") => {
                 let mut edits: Vec<_> = params["ranges"]
                     .as_array()
                     .unwrap()
@@ -1067,21 +1028,13 @@ pub fn run() -> anyhow::Result<()> {
                 }
                 json!(edits)
             }
-            "initialize" if inline_values => json!({"capabilities": {
-                "positionEncoding": "utf-16", "textDocumentSync": 1, "inlineValueProvider": {}
-            }}),
-            "textDocument/inlineValue" if inline_values => json!([
-                {"range": range(3, 9), "text": "runtime"},
-                {"range": range(3, 9), "caseSensitiveLookup": true},
-                {"range": range(3, 9), "variableName": "ANSWER", "caseSensitiveLookup": false},
-                {"range": range(3, 9), "expression": "answer + 1"}
-            ]),
-            "initialize" if linked_editing => json!({"capabilities": {
+            (InlineValues(values), _) => values.response(method),
+            (LinkedEditing, "initialize") => json!({"capabilities": {
                 "positionEncoding":"utf-16", "textDocumentSync":1,
                 "linkedEditingRangeProvider": !args.iter().any(|arg| arg == "--unsupported"),
                 "completionProvider": if args.iter().any(|arg| arg == "--linked-completion") {json!({})} else {Value::Null}
             }}),
-            "textDocument/completion" if linked_editing => {
+            (LinkedEditing, "textDocument/completion") => {
                 let linked_text = &documents[uri];
                 let opening = linked_text.find('<').unwrap() + 1;
                 let closing = linked_text.rfind("</").unwrap() + 2;
@@ -1109,7 +1062,7 @@ pub fn run() -> anyhow::Result<()> {
                 }
                 json!({"isIncomplete":false,"items":[item]})
             }
-            "textDocument/linkedEditingRange" if linked_editing => {
+            (LinkedEditing, "textDocument/linkedEditingRange") => {
                 wait_for_gate(&args, "--linked-response-gate");
                 if args.iter().any(|arg| arg == "--null") {
                     Value::Null
@@ -1139,11 +1092,11 @@ pub fn run() -> anyhow::Result<()> {
                     }
                 }
             }
-            "initialize" if structural_ranges => json!({"capabilities": {
+            (StructuralRanges, "initialize") => json!({"capabilities": {
                 "positionEncoding":"utf-16", "textDocumentSync":1,
                 "foldingRangeProvider":true, "selectionRangeProvider":true
             }}),
-            "textDocument/foldingRange" if structural_ranges => {
+            (StructuralRanges, "textDocument/foldingRange") => {
                 folding_requests += 1;
                 if args.iter().any(|arg| arg == "--null-ranges") {
                     Value::Null
@@ -1172,7 +1125,7 @@ pub fn run() -> anyhow::Result<()> {
                     ])
                 }
             }
-            "textDocument/selectionRange" if structural_ranges => {
+            (StructuralRanges, "textDocument/selectionRange") => {
                 if args.iter().any(|arg| arg == "--null-ranges") {
                     Value::Null
                 } else if args.iter().any(|arg| arg == "--invalid-ranges") {
@@ -1186,7 +1139,7 @@ pub fn run() -> anyhow::Result<()> {
                     }).collect())
                 }
             }
-            "initialize" if semantic_tokens => json!({"capabilities": {
+            (SemanticTokens, "initialize") => json!({"capabilities": {
                 "positionEncoding": "utf-16", "textDocumentSync": 1,
                 "semanticTokensProvider": {
                     "legend": {"tokenTypes": ["method"], "tokenModifiers": ["definition", "deprecated"]},
@@ -1196,9 +1149,10 @@ pub fn run() -> anyhow::Result<()> {
                     "range": if args.iter().any(|arg| arg == "--range-options") { json!({}) } else { json!(true) }
                 }
             }}),
-            "textDocument/semanticTokens/full" | "textDocument/semanticTokens/range"
-                if semantic_tokens =>
-            {
+            (
+                SemanticTokens,
+                "textDocument/semanticTokens/full" | "textDocument/semanticTokens/range",
+            ) => {
                 semantic_result += 1;
                 let mut result = if text.contains("no tokens") {
                     json!({"data": []})
@@ -1210,7 +1164,7 @@ pub fn run() -> anyhow::Result<()> {
                 }
                 result
             }
-            "textDocument/semanticTokens/full/delta" if semantic_deltas => {
+            (_, "textDocument/semanticTokens/full/delta") if semantic_deltas => {
                 semantic_result += 1;
                 if args.iter().any(|arg| arg == "--null-delta") {
                     Value::Null
@@ -1229,12 +1183,12 @@ pub fn run() -> anyhow::Result<()> {
                     json!({"resultId": format!("delta-{semantic_result}"), "edits": edits})
                 }
             }
-            "initialize" if code_lenses => json!({"capabilities": {
+            (CodeLenses, "initialize") => json!({"capabilities": {
                 "positionEncoding": "utf-16", "textDocumentSync": 1,
                 "codeLensProvider": {"resolveProvider": !args.iter().any(|arg| arg == "--no-resolve")},
                 "executeCommandProvider": {"commands": ["fixture.lens"]}
             }}),
-            "initialize" if action_execution => json!({"capabilities": {
+            (ActionExecution, "initialize") => json!({"capabilities": {
                 "positionEncoding": "utf-16", "textDocumentSync": 1,
                 "codeActionProvider": {
                     "resolveProvider": !args.iter().any(|arg| arg == "--no-resolve"),
@@ -1246,20 +1200,20 @@ pub fn run() -> anyhow::Result<()> {
                 },
                 "executeCommandProvider": {"commands": ["fixture.command"]}
             }}),
-            "initialize" if inline_completion => json!({"capabilities": {
+            (InlineCompletion(_), "initialize") => json!({"capabilities": {
                 "positionEncoding": "utf-16", "textDocumentSync": 1,
                 "inlineCompletionProvider": true,
                 "completionProvider": {"resolveProvider": !args.iter().any(|arg| arg == "--no-resolve")}
             }}),
-            "initialize" if formatting_callback => json!({"capabilities": {
+            (FormattingCallback, "initialize") => json!({"capabilities": {
                 "textDocumentSync": 1, "documentFormattingProvider": true
             }}),
-            "initialize" if completion => json!({"capabilities": {
+            (Completion(_), "initialize") => json!({"capabilities": {
                 "positionEncoding": "utf-16", "textDocumentSync": 1,
                 "completionProvider": {"triggerCharacters": ["."], "resolveProvider": true},
                 "executeCommandProvider": {"commands": ["fixture.complete"]}
             }}),
-            "initialize" if navigation => json!({"capabilities": {
+            (Navigation, "initialize") => json!({"capabilities": {
                 "textDocumentSync": 1,
                 "positionEncoding": if args.iter().any(|arg| arg == "--utf-8") { "utf-8" } else { "utf-16" },
                 "definitionProvider": true, "declarationProvider": true,
@@ -1271,57 +1225,63 @@ pub fn run() -> anyhow::Result<()> {
                 } else { json!(true) },
                 "referencesProvider": true, "documentHighlightProvider": true
             }}),
-            "initialize" if language_features => json!({"capabilities": {
+            (LanguageFeatures, "initialize") => json!({"capabilities": {
                 "textDocumentSync": 1, "positionEncoding": "utf-16", "hoverProvider": true, "inlayHintProvider": true
             }}),
-            "initialize" if signature_help => json!({"capabilities": {
+            (SignatureHelp(_), "initialize") => json!({"capabilities": {
                 "positionEncoding": "utf-16", "textDocumentSync": 1,
                 "signatureHelpProvider": {"triggerCharacters": ["(", ","], "retriggerCharacters": [")"]}
             }}),
-            "initialize" if lifecycle => json!({"capabilities": {
+            (Lifecycle(_), "initialize") => json!({"capabilities": {
                 "positionEncoding": "utf-16", "textDocumentSync": 1, "documentSymbolProvider": true
             }}),
-            "initialize" if code_actions => json!({"capabilities": {
+            (CodeActions(_), "initialize") => json!({"capabilities": {
                 "positionEncoding": "utf-16", "textDocumentSync": 1, "codeActionProvider": true
             }}),
-            "initialize" if diagnostics => json!({"capabilities": {
+            (Diagnostics(_), "initialize") => json!({"capabilities": {
                 "positionEncoding": "utf-16", "textDocumentSync": 1,
                 "diagnosticProvider": {"identifier": args[1], "workspaceDiagnostics": args.iter().any(|arg| arg == "--workspace-diagnostics"),
                     "interFileDependencies": args.iter().any(|arg| arg == "--inter-file")}
             }}),
-            "initialize" => json!({"capabilities": {
+            (_, "initialize") => json!({"capabilities": {
                 "positionEncoding": "utf-16", "textDocumentSync": 1,
                 "documentSymbolProvider": true, "documentHighlightProvider": true,
                 "colorProvider": true, "documentLinkProvider": {"resolveProvider": args.iter().any(|arg| arg == "--resolve-links")}, "codeLensProvider": {}
             }}),
-            "textDocument/documentSymbol" => json!([{
+            (_, "textDocument/documentSymbol") => json!([{
                 "name": text, "kind": 12, "range": range(0, end), "selectionRange": range(3, end)
             }]),
-            "textDocument/documentHighlight" => json!([
+            (_, "textDocument/documentHighlight") => json!([
                 {"range": range(3, 5)}, {"range": range(4, end)}
             ]),
-            "textDocument/documentColor" => json!([{
+            (_, "textDocument/documentColor") => json!([{
                 "range": range(3, end), "color": {"red": 1.0, "green": 0.0, "blue": 0.0, "alpha": 1.0}
             }]),
-            "textDocument/documentLink" if args.iter().any(|arg| arg == "--resolve-links") => {
+            (_, "textDocument/colorPresentation") => json!([
+                {"label": "#ff0000"},
+                {
+                    "label": "RGB",
+                    "textEdit": {"range": params["range"], "newText": "rgb(255, 0, 0)"},
+                    "additionalTextEdits": [{"range": range(0, 0), "newText": "color: "}]
+                }
+            ]),
+            (_, "textDocument/documentLink") if args.iter().any(|arg| arg == "--resolve-links") => {
                 json!([{
                     "range": range(3, end), "data": {"target": format!("{uri}.resolved")}
                 }])
             }
-            "documentLink/resolve" => {
+            (_, "documentLink/resolve") => {
                 let mut link = params.clone();
                 link["target"] = params["data"]["target"].clone();
                 link["tooltip"] = json!("Open *resolved* [target]");
                 link
             }
-            "textDocument/documentLink" => json!([{
+            (_, "textDocument/documentLink") => json!([{
                 "range": range(3, end), "target": "https://example.test/target",
                 "tooltip": "Open *example* [target]"
             }]),
-            "textDocument/codeLens" if code_lenses && text.contains("no lenses") => Value::Null,
-            "textDocument/codeLens"
-                if code_lenses && args.iter().any(|arg| arg == "--per-line") =>
-            {
+            (CodeLenses, "textDocument/codeLens") if text.contains("no lenses") => Value::Null,
+            (CodeLenses, "textDocument/codeLens") if args.iter().any(|arg| arg == "--per-line") => {
                 Value::Array(
                     documents
                         .get(uri)
@@ -1336,8 +1296,8 @@ pub fn run() -> anyhow::Result<()> {
                         .collect(),
                 )
             }
-            "textDocument/codeLens"
-                if code_lenses && args.iter().any(|arg| arg == "--multi-line") =>
+            (CodeLenses, "textDocument/codeLens")
+                if args.iter().any(|arg| arg == "--multi-line") =>
             {
                 json!([
                     {"range": {"start": {"line": 0, "character": 3},
@@ -1348,7 +1308,7 @@ pub fn run() -> anyhow::Result<()> {
                      "command": {"title": "past end", "command": "fixture.lens"}}
                 ])
             }
-            "textDocument/codeLens" if code_lenses => json!([
+            (CodeLenses, "textDocument/codeLens") => json!([
                 {"range": range(3, end), "command": {"title": format!("{} ready", args[1]),
                     "command": "fixture.lens", "tooltip": "Run ready lens", "arguments": [args[1]]}},
                 {"range": range(3, end), "data": {"server": args[1], "kind": "resolve"}},
@@ -1356,7 +1316,7 @@ pub fn run() -> anyhow::Result<()> {
                 {"range": range(3, end), "data": {"server": args[1], "kind": "failure"}},
                 {"range": {"start": {"line": 99, "character": 0}, "end": {"line": 99, "character": 0}}}
             ]),
-            "textDocument/codeLens" => json!([{"range": range(3, end)}]),
+            (_, "textDocument/codeLens") => json!([{"range": range(3, end)}]),
             _ => Value::Null,
         };
         if method == "initialize"

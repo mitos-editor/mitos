@@ -16,6 +16,7 @@ use crate::ui::document::{LinePos, TextRenderer};
 pub struct CodeLensDecoration<'a> {
     text: &'a Rope,
     lenses: &'a [CodeLens],
+    merged: Vec<(usize, Option<&'a str>)>,
     style: Style,
     hidden_line: Option<usize>,
     index: usize,
@@ -32,6 +33,7 @@ impl<'a> CodeLensDecoration<'a> {
         Self {
             text,
             lenses,
+            merged: Vec::new(),
             style,
             hidden_line,
             index: 0,
@@ -39,12 +41,35 @@ impl<'a> CodeLensDecoration<'a> {
         }
     }
 
+    pub fn with_plugins(mut self, plugins: impl Iterator<Item = &'a plugins::CodeLens>) -> Self {
+        self.merged
+            .extend(plugins.map(|lens| (lens.offset as usize, Some(lens.title.as_str()))));
+        if !self.merged.is_empty() {
+            self.merged
+                .extend(self.lenses.iter().map(Self::server_label));
+            self.merged.sort_by_key(|&(offset, _)| offset);
+        }
+        self
+    }
+
+    fn server_label(lens: &CodeLens) -> (usize, Option<&str>) {
+        (
+            lens.char_idx,
+            lens.lens.command.as_ref().map(|cmd| cmd.title.as_str()),
+        )
+    }
+
+    fn get(&self, index: usize) -> Option<(usize, Option<&str>)> {
+        if self.merged.is_empty() {
+            self.lenses.get(index).map(Self::server_label)
+        } else {
+            self.merged.get(index).copied()
+        }
+    }
+
     fn next_anchor(&self) -> usize {
-        self.lenses.get(self.index).map_or(usize::MAX, |lens| {
-            line_end_char_index(
-                &self.text.slice(..),
-                self.text.char_to_line_idx(lens.char_idx),
-            )
+        self.get(self.index).map_or(usize::MAX, |(offset, _)| {
+            line_end_char_index(&self.text.slice(..), self.text.char_to_line_idx(offset))
         })
     }
 }
@@ -57,9 +82,13 @@ impl Decoration for CodeLensDecoration<'_> {
     fn reset_pos(&mut self, pos: usize) -> usize {
         self.ready = None;
         let line = self.text.char_to_line_idx(pos.min(self.text.len_chars()));
-        self.index = self
-            .lenses
-            .partition_point(|lens| self.text.char_to_line_idx(lens.char_idx) < line);
+        self.index = if self.merged.is_empty() {
+            self.lenses
+                .partition_point(|lens| self.text.char_to_line_idx(lens.char_idx) < line)
+        } else {
+            self.merged
+                .partition_point(|&(offset, _)| self.text.char_to_line_idx(offset) < line)
+        };
         self.next_anchor()
     }
 
@@ -69,9 +98,8 @@ impl Decoration for CodeLensDecoration<'_> {
         }
         let start = self.index;
         while self
-            .lenses
             .get(self.index)
-            .is_some_and(|lens| self.text.char_to_line_idx(lens.char_idx) == grapheme.line_idx)
+            .is_some_and(|(offset, _)| self.text.char_to_line_idx(offset) == grapheme.line_idx)
         {
             self.index += 1;
         }
@@ -95,12 +123,10 @@ impl Decoration for CodeLensDecoration<'_> {
         {
             return DisplayPosition::new(0, 0);
         }
-        let titles: Vec<_> = self.lenses[indices]
-            .iter()
-            .filter_map(|lens| lens.lens.command.as_ref())
-            .map(|command| {
-                command
-                    .title
+        let titles: Vec<_> = indices
+            .filter_map(|index| self.get(index)?.1)
+            .map(|title| {
+                title
                     .chars()
                     .map(|c| {
                         if c.is_control() || c == '\u{2028}' || c == '\u{2029}' {

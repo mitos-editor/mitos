@@ -19,6 +19,7 @@ export extern ms [
     --no-color,                                 # Disable health output styling (requires --health)
     --strict,                                   # Bail on error for commands that can fail
     --tutor,                                    # Loads the tutorial
+    --no-restore,                               # Start without restoring or saving a session
     --health: string@health_categories,         # Checks for potential errors in editor setup
     --grammar(-g): string@grammar_categories,   # Fetches or builds tree-sitter grammars listed in `languages.toml`
     --config(-c): glob,                         # Specifies a file to use for configuration

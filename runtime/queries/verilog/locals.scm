@@ -9,35 +9,37 @@
 ] @local.scope
 
 (parameter_declaration
- (list_of_param_assignments
-  (param_assignment
-   (parameter_identifier
-    (simple_identifier) @local.definition.variable.parameter))))
+  (list_of_param_assignments
+    (param_assignment
+      (parameter_identifier
+        (simple_identifier) @local.definition.variable.parameter))))
 
 (local_parameter_declaration
- (list_of_param_assignments
-  (param_assignment
-   (parameter_identifier
-    (simple_identifier) @local.definition.variable.parameter))))
+  (list_of_param_assignments
+    (param_assignment
+      (parameter_identifier
+        (simple_identifier) @local.definition.variable.parameter))))
 
-;; TODO: fixme
+; TODO: fixme
 ;(function_declaration
- ;(function_identifier
-  ;(simple_identifier) @local.definition.function))
-
+;(function_identifier
+;(simple_identifier) @local.definition.function))
 (function_declaration
- (function_body_declaration
-  (function_identifier
-   (function_identifier
-    (simple_identifier) @local.definition.function))))
+  (function_body_declaration
+    (function_identifier
+      (function_identifier
+        (simple_identifier) @local.definition.function))))
 
 (tf_port_item1
- (port_identifier
-  (simple_identifier) @local.definition.variable.parameter))
+  (port_identifier
+    (simple_identifier) @local.definition.variable.parameter))
 
 ; too broad, now includes types etc
 (simple_identifier) @local.reference
 
 ; Member and method names are not parameter references.
-(member_identifier (simple_identifier) @_)
-(method_identifier (simple_identifier) @_)
+(member_identifier
+  (simple_identifier) @_)
+
+(method_identifier
+  (simple_identifier) @_)

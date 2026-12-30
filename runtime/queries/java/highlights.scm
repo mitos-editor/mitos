@@ -1,40 +1,49 @@
 (identifier) @variable
 
 ; Methods
+(method_declaration
+  name: (identifier) @function.method.declaration)
 
-(method_declaration name: (identifier) @function.method.declaration)
-(method_declaration name: (identifier) @function.method.definition body: (block))
+(method_declaration
+  name: (identifier) @function.method.definition
+  body: (block))
+
 (method_invocation
   name: (identifier) @function.method.call)
+
 (super) @variable.builtin
 
 ; Annotations
-
 (annotation
   name: (identifier) @attribute)
+
 (marker_annotation
   name: (identifier) @attribute)
 
 ; Types
-
 (interface_declaration
   name: (identifier) @type.interface.definition)
+
 (class_declaration
   name: (identifier) @type.class.definition)
+
 (record_declaration
   name: (identifier) @type.struct.definition)
+
 (enum_declaration
   name: (identifier) @type.enum.definition)
 
 ((field_access
   object: (identifier) @type)
- (#match? @type "^[A-Z]"))
+  (#match? @type "^[A-Z]"))
+
 ((scoped_identifier
   scope: (identifier) @type)
- (#match? @type "^[A-Z]"))
+  (#match? @type "^[A-Z]"))
 
 (constructor_declaration
   name: (identifier) @constructor.definition)
+
 (compact_constructor_declaration
   name: (identifier) @constructor.definition)
 
@@ -49,13 +58,18 @@
 ] @type.builtin
 
 (type_arguments
-  (wildcard "?" @type.builtin))
+  (wildcard
+    "?" @type.builtin))
 
 ; Patterns (Java 21+): the record type name would otherwise be a @variable.
-(record_pattern . (identifier) @type)
+(record_pattern
+  .
+  (identifier) @type)
+
 ; `when` is contextual — only a guard inside a switch label, never a keyword
 ; elsewhere — so scope it to the guard rather than the flat keyword list.
-(guard "when" @keyword.control.conditional)
+(guard
+  "when" @keyword.control.conditional)
 
 ; Member access. `field_access` is a distinct node from `method_invocation`, so
 ; this leaves method calls alone; placed before the SCREAMING @constant rule
@@ -64,21 +78,20 @@
   field: (identifier) @variable.other.member)
 
 ; Variables
-
 ((identifier) @constant
- (#match? @constant "^_*[A-Z][A-Z\\d_]+$"))
+  (#match? @constant "^_*[A-Z][A-Z\\d_]+$"))
 
 ; Unnamed variable / pattern `_` (Java 22) — dim as unused, like the discard in
 ; other languages. It is an (underscore_pattern) in `var _ = …` and a plain
 ; identifier in record components / `case _`.
 (underscore_pattern) @comment.unused
+
 ((identifier) @comment.unused
- (#eq? @comment.unused "_"))
+  (#eq? @comment.unused "_"))
 
 (this) @variable.builtin
 
 ; Literals
-
 [
   (hex_integer_literal)
   (decimal_integer_literal)
@@ -95,7 +108,9 @@
 
 ; `string_literal` now also covers text blocks (`"""…"""`) and its fragments.
 (string_literal) @string
+
 (escape_sequence) @constant.character.escape
+
 ; Interpolated expressions in string templates (a withdrawn preview) shouldn't
 ; render as string; reset them rather than colour the whole literal.
 (string_interpolation) @none
@@ -104,13 +119,14 @@
   (true)
   (false)
 ] @constant.builtin.boolean
+
 (null_literal) @constant.builtin
 
 (line_comment) @comment
+
 (block_comment) @comment
 
 ; Punctuation
-
 [
   "::"
   "."
@@ -145,7 +161,6 @@
   ] @punctuation.bracket)
 
 ; Operators
-
 [
   "="
   ">"
@@ -188,7 +203,6 @@
 ] @operator
 
 ; Keywords
-
 [
   "abstract"
   "assert"

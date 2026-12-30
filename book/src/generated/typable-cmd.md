@@ -5,6 +5,9 @@
 | `:quit`, `:q` | Close the current view. |
 | `:quit!`, `:q!` | Force close the current view, ignoring unsaved changes. |
 | `:open`, `:o`, `:edit`, `:e` | Open a file from disk into the current view. |
+| `:recent-files`, `:oldfiles` | Open the recent files picker. |
+| `:recover` | Review and recover unsaved file edits from a previous editor run. |
+| `:recover-policy` | Choose whether to keep recovery drafts for this workspace. |
 | `:buffer-close`, `:bc`, `:bclose` | Close the current buffer. |
 | `:buffer-close!`, `:bc!`, `:bclose!` | Close the current buffer forcefully, ignoring unsaved changes. |
 | `:buffer-close-others`, `:bco`, `:bcloseother` | Close all buffers but the currently focused one. |
@@ -62,6 +65,7 @@
 | `:reload`, `:rl` | Reload from the source file if the buffer has no unsaved changes. |
 | `:reload-all`, `:rla` | Reload saved buffers, preserving documents with unsaved changes. |
 | `:update`, `:u` | Write changes only if the file has been modified. |
+| `:color-presentation` | Choose an alternate representation of the color under the cursor. |
 | `:lsp-workspace-command` | Open workspace command picker |
 | `:lsp-restart` | Restarts the given language servers, or all language servers that are used by the current file if no arguments are supplied |
 | `:lsp-stop` | Stops the given language servers, or all language servers that are used by the current file if no arguments are supplied |
@@ -71,10 +75,14 @@
 | `:debug-start`, `:dbg` | Start a debug session from a given template with given parameters. |
 | `:debug-remote`, `:dbg-tcp` | Connect to a debug adapter by TCP address and start a debugging session from a given template with given parameters. |
 | `:debug-evaluate` | Evaluate expression in current debug context. |
-| `:split-vertical`, `:vs` | Open the file in a vertical split. |
-| `:split-vertical-new`, `:vnew` | Open a scratch buffer in a vertical split. |
-| `:split-horizontal`, `:hs`, `:sp` | Open the file in a horizontal split. |
-| `:split-horizontal-new`, `:hnew` | Open a scratch buffer in a horizontal split. |
+| `:split-right`, `:vs`, `:split-vertical` | Split right, optionally opening a file. |
+| `:split-right-new`, `:vnew`, `:split-vertical-new` | Open a scratch buffer to the right. |
+| `:split-down`, `:hs`, `:sp`, `:split-horizontal` | Split down, optionally opening a file. |
+| `:split-down-new`, `:hnew`, `:split-horizontal-new` | Open a scratch buffer below. |
+| `:split-left` | Split left, optionally opening a file. |
+| `:split-left-new` | Open a scratch buffer to the left. |
+| `:split-up` | Split up, optionally opening a file. |
+| `:split-up-new` | Open a scratch buffer above. |
 | `:tutor` | Open the tutorial. |
 | `:goto`, `:g` | Go to line number. |
 | `:set-language`, `:lang` | Set the language of current buffer (show current language if no value specified). |
@@ -82,6 +90,7 @@
 | `:set-option`, `:set` | Set a config option at runtime.<br>For example to disable smart case search, use `:set search.smart-case false`. |
 | `:toggle-option`, `:toggle` | Toggle a config option at runtime.<br>For example to toggle smart case search, use `:toggle search.smart-case`. |
 | `:get-option`, `:get` | Get the current value of a config option. |
+| `:clear-search-highlights` | Clear search highlights in the focused split. |
 | `:sort` | Stably sort selected contents. Supports --numeric (-n), --natural (-N), --length (-l), --key (-k) REGEX and --ignore-leading-blanks (-b), plus --insensitive (-i) and --reverse (-r). |
 | `:reflow` | Hard-wrap the current selection of lines to a given width. |
 | `:tree-sitter-subtree`, `:ts-subtree` | Display the smallest tree-sitter subtree that spans the primary selection, primarily for debugging queries. |
@@ -89,6 +98,9 @@
 | `:snippet-reload` | Reload global and trusted workspace snippet definitions. |
 | `:snippet-open` | Open the user snippet configuration or a named .toml file in snippets/. |
 | `:snippet-open-workspace` | Open the workspace snippet configuration or a named .toml file in .mitos/snippets/. |
+| `:plugins` | Browse installed plugins, inspect commands and loading errors, or reload a plugin. |
+| `:plugin-reload` | Reload all installed plugins or one named plugin. |
+| `:plugin-dev` | Build and load a Rust plugin from a directory for this session. Optionally supply a plugin name. |
 | `:config-reload` | Refresh user config. |
 | `:config-open` | Open the user config.toml file. |
 | `:config-migrate` | Migrate legacy user settings after confirmation, creating a backup. |
@@ -101,7 +113,7 @@
 | `:pipe-to` | Pipe each selection to the shell command, ignoring output. |
 | `:run-shell-command`, `:sh`, `:!` | Run a shell command |
 | `:vcs-conflict-next` | Move to the next conflict; pass previous to move backwards. |
-| `:vcs-conflict-resolve` | Keep the current side, incoming side, or both sides of the conflict at the cursor. |
+| `:vcs-conflict-resolve` | Resolve the conflict at the cursor by keeping its current side, incoming side, base, both sides, or the section under the cursor. |
 | `:vcs-conflict-source` | Open the base, current, or incoming version of a conflicted file in a read-only split. |
 | `:vcs-blame` | Show commit details for the current line, with actions to copy the commit ID or message. |
 | `:vcs-branches` | Browse local branches. Press Enter to switch to the selected branch. |
@@ -116,8 +128,8 @@
 | `:vcs-push` | Upload commits from the current branch. Optionally give a remote name. |
 | `:vcs-show-change` | Inspect the current change against HEAD, including deleted lines and unsaved edits. |
 | `:vcs-diff` | Review the current file. Choose head (all changes), staged (next commit), unstaged (saved changes), or buffer (unstaged and unsaved changes). |
-| `:vcs-history` | Browse repository commits. Select a commit, then a file to review its changes. |
-| `:vcs-file-history` | Browse commits that changed the current file, following renames. Enter reviews the selected change; Alt-a offers more comparisons. |
+| `:vcs-history` | Browse repository commits and their files. |
+| `:vcs-file-history` | Browse commits that changed the current file. |
 | `:vcs-diff-refresh` | Reload the current diff. Reviews of past commits keep the versions originally chosen. |
 | `:vcs-diff-open-source` | Open the source at the selected diff line. |
 | `:vcs-diff-open-file` | Open the current file from a diff review. |

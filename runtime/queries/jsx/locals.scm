@@ -1,3 +1,3 @@
-; See runtime/queries/ecma/README.md for more info.
+; inherits: _javascript,ecma
 
-; inherits: _jsx,_javascript,ecma
+; See runtime/queries/ecma/README.md for more info.

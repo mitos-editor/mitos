@@ -60,6 +60,8 @@ pub enum TrustQuery {
     LocalConfig,
     /// Query whether git integration can trust the .git/config
     Git,
+    /// Permission to run native tools requested by a plugin or build a local plugin.
+    PluginProcess,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

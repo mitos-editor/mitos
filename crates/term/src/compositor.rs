@@ -27,6 +27,7 @@ pub use ui_core::input::Event;
 /// Terminal input continuations belong to their application, not the shared editor.
 #[derive(Default)]
 pub struct InteractionState {
+    pub(crate) draft_access: Option<crate::application::DraftAccess>,
     /// Whether the current application layout offers the sidebar as a focus target.
     pub sidebar_visible: bool,
     pub count: Option<std::num::NonZeroUsize>,
@@ -34,6 +35,7 @@ pub struct InteractionState {
     pub macro_recording: Option<(char, Vec<ui_core::input::KeyEvent>)>,
     pub macro_replaying: Vec<char>,
     pub mouse_down_range: Option<editor_core::Range>,
+    pub(crate) smooth_scroll: crate::smooth_scroll::SmoothScroll,
 }
 
 /// Input held until a component's asynchronous action establishes its target.
@@ -370,7 +372,7 @@ impl Compositor {
         cx.is_cursor_owner = false;
         let cursor = owner.map_or(Cursor::Hidden, |index| self.layers[index].cursor(area, cx));
         match cursor {
-            Cursor::Native(pos, _) | Cursor::Software(pos)
+            Cursor::Native(pos, ..) | Cursor::Software(pos)
                 if cx.cursor_exclusions.iter().any(|area| area.contains(pos)) =>
             {
                 Cursor::Hidden

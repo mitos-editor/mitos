@@ -6,4 +6,11 @@
   (subscript)
 ] @rainbow.scope
 
-["(" ")" "[" "]" "{" "}"] @rainbow.bracket
+[
+  "("
+  ")"
+  "["
+  "]"
+  "{"
+  "}"
+] @rainbow.bracket

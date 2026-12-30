@@ -3,20 +3,17 @@
   (function_definition)
   (block)
   (main_block)
-
   ; Control flow
   (if_cond)
   (if_chain)
   (for_loop)
   (while_loop)
   (loop_infinite)
-
   ; Collections
   (array)
   (parameter_list)
   (function_parameter_list)
   (parentheses)
-
   ; Amber-specific
   (command_modifier_block)
   (handler_failed)

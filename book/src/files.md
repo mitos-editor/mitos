@@ -22,6 +22,14 @@ previous buffers; `ga` switches to the last accessed buffer.
 Use `:new` to create an unnamed scratch buffer. Save it with
 `:write notes.txt` when you want to keep it.
 
+### Reopen a recent file
+
+Run `:recent-files` or `:oldfiles` and choose a file to return to the last
+cursor position Mitos remembers. When you open a file from the shell with a
+line or column, that position takes precedence. Set
+[`history = false`](./configuration.md#editorfiles) under `[editor.files]` to
+turn off file history.
+
 ## Follow links
 
 Press `gf` to follow a link or open a path in your selection.
@@ -34,21 +42,24 @@ requires a terminal that supports clickable links.
 
 | Keys | Action |
 | --- | --- |
-| `Ctrl-w v` | Split vertically, showing the current buffer |
-| `Ctrl-w s` | Split horizontally, showing the current buffer |
+| `Ctrl-w s` | Show the current buffer in a new view below |
+| `Ctrl-w S` | Show the current buffer in a new view to the right |
 | `Ctrl-w h` / `j` / `k` / `l` | Focus the split to the left / below / above / right |
 | `Ctrl-w w` / `Ctrl-w W` | Focus the next / previous pane, including the visible sidebar |
 | `Ctrl-w H` / `J` / `K` / `L` | Swap the current view with an adjacent view |
 | `Ctrl-w q` | Close the current view |
 | `Ctrl-w o` | Keep only the current view |
 
-Press the keys in sequence, for example `Ctrl-w`, then `v`. `Space w` opens
+Press the keys in sequence, for example `Ctrl-w`, then `s`. `Space w` opens
 the same window menu. To show a different file after splitting, use `Space b`
-or `:open`. In a picker, `Ctrl-v` opens the selected file vertically and
-`Ctrl-s` opens it horizontally.
+or `:open`. In a picker, `Ctrl-v` opens the selected file to the right and
+`Ctrl-s` opens it below.
 
-You can also use `:split-vertical <path>` or `:split-horizontal <path>`. To start with files in
-separate views, see [Starting Mitos](./invocation.md).
+Use `:split-left`, `:split-down`, `:split-up`, or `:split-right` to show the
+current buffer in that direction. Add a path to open a file there. To bind a
+split command to a key, see [Key remapping](./remapping.md).
+
+To start with files in separate views, see [Starting Mitos](./invocation.md).
 
 Press `Ctrl-e` to switch between the editor and the
 [file explorer sidebar](./pickers.md#sidebar). Jumping left from a split at the
@@ -90,6 +101,9 @@ Use `:set splits.strategy balanced` to rebalance existing panes immediately.
 Closing a view can leave its buffer available in the buffer picker. Closing a
 buffer removes the document from the editor. Mitos refuses to discard unsaved
 edits unless you use a force command such as `:buffer-close!` or `:quit-all!`.
+
+See [Sessions and recovery](./sessions.md) to reopen your layout or recover
+unsaved edits after an unexpected exit.
 
 ## Changes made outside Mitos
 

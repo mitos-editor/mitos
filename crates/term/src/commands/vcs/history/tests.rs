@@ -2,7 +2,6 @@ use super::super::test_support::{git, screen};
 use super::*;
 use crate::{
     application::TestApplication,
-    compositor::Context,
     ui::picker::test::{all_items, application, draw, until, until_with_timeout},
 };
 use std::process::Command;
@@ -270,18 +269,7 @@ async fn repository_history_renders_commit_preview_on_the_right() -> Result<()> 
     let config = crate::config::Config::default();
     let updates = tokio::sync::mpsc::unbounded_channel().0;
     let mut jobs = crate::job::Jobs::new();
-    let mut cx = Context {
-        config: crate::config::Context {
-            current: &config,
-            updates: &updates,
-        },
-        editor: &mut app.editor,
-        interaction: &mut app.interaction,
-        jobs: &mut jobs,
-        scroll: None,
-        image_picker: None,
-        is_cursor_owner: true,
-    };
+    let mut cx = app.component_context(&config, &updates, &mut jobs);
     let area = view::graphics::Rect::new(0, 0, 140, 30);
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
         loop {

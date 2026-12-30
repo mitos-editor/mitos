@@ -495,8 +495,8 @@ mod tests {
             Mode::Normal => keymap!({ "Normal mode"
                 "space" => { ""
                     "s" => { ""
-                        "v" => split_vertical,
-                        "c" => split_horizontal,
+                        "v" => split_right,
+                        "c" => split_down,
                     },
                 },
             })
@@ -508,7 +508,7 @@ mod tests {
         // Make sure mapping works
         assert_eq!(
             keymap.search(&[key!(' '), key!('s'), key!('v')]).unwrap(),
-            &KeyTrie::Action(MappableCommand::split_vertical),
+            &KeyTrie::Action(MappableCommand::split_right),
             "Leaf should be present in merged subnode"
         );
         // Merged nodes were ordered at the end

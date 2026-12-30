@@ -160,6 +160,12 @@ async fn stale_or_untrusted_plan_does_not_write() -> Result<()> {
     let plan = git.prepare_file(&status, FileOperation::Stage, true)?;
     std::fs::write(path, "newer content")?;
     assert!(plan
+        .stage()
+        .unwrap_err()
+        .to_string()
+        .contains("Git state changed"));
+    assert!(!repo.path().join(".git/index.lock").exists());
+    assert!(plan
         .execute()
         .await
         .unwrap_err()
@@ -350,15 +356,39 @@ async fn inherited_environment_cannot_redirect_writes() -> Result<()> {
     Ok(())
 }
 
+#[test]
+fn only_stage_can_create_a_missing_index() -> Result<()> {
+    let repo = empty_git_repo();
+    let git = GitRepository::discover(repo.path())?;
+    let index = repo.path().join(".git/index");
+    std::fs::write(repo.path().join("file.txt"), "new\n")?;
+    let stage = git.prepare_file(&statuses(repo.path())[0], FileOperation::Stage, true)?;
+    assert!(!index.exists());
+    assert!(matches!(stage.stage()?, NativeOutcome::Applied(())));
+    let staged = statuses(repo.path()).remove(0);
+    std::fs::remove_file(&index)?;
+    let unstage = git.prepare_file(&staged, FileOperation::Unstage, true)?;
+    assert!(unstage.unstage().is_err());
+    assert!(!index.exists());
+    assert!(!repo.path().join(".git/index.lock").exists());
+    Ok(())
+}
+
 #[tokio::test]
 async fn an_existing_index_lock_is_preserved_and_never_overwritten() -> Result<()> {
     let repo = initial();
     let git = GitRepository::discover(repo.path())?;
-    std::fs::write(repo.path().join("file.txt"), "edited\n")?;
-    let prepared = git.prepare_file(&statuses(repo.path())[0], FileOperation::Stage, true)?;
+    let path = repo.path().join("file.txt");
+    std::fs::write(&path, "staged\n")?;
+    exec_git_cmd(&["add", "file.txt"], repo.path());
+    std::fs::write(path, "edited\n")?;
+    let status = statuses(repo.path()).remove(0);
+    let stage = git.prepare_file(&status, FileOperation::Stage, true)?;
+    let unstage = git.prepare_file(&status, FileOperation::Unstage, true)?;
     let index = std::fs::read(repo.path().join(".git/index"))?;
     std::fs::write(repo.path().join(".git/index.lock"), "another process")?;
-    assert!(prepared.execute().await.is_err());
+    assert!(stage.execute().await.is_err());
+    assert!(unstage.execute().await.is_err());
     assert_eq!(std::fs::read(repo.path().join(".git/index"))?, index);
     assert_eq!(
         std::fs::read_to_string(repo.path().join(".git/index.lock"))?,

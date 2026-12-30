@@ -1,6 +1,4 @@
-
 ; Identifiers
-
 (field_identifier) @variable.other.member
 
 (identifier) @variable
@@ -10,39 +8,49 @@
 (const_spec
   name: (identifier) @constant)
 
-(keyed_element . (literal_element (identifier) @variable.other.member))
+(keyed_element
+  .
+  (literal_element
+    (identifier) @variable.other.member))
+
 (field_declaration
   name: (field_identifier) @variable.other.member)
 
-(parameter_declaration (identifier) @variable.parameter)
-(variadic_parameter_declaration (identifier) @variable.parameter)
+(parameter_declaration
+  (identifier) @variable.parameter)
+
+(variadic_parameter_declaration
+  (identifier) @variable.parameter)
 
 (label_name) @label
 
 ; Function calls
-
 (call_expression
   function: [
     (identifier) @function.call
-    (parenthesized_expression (identifier) @function.call)
+    (parenthesized_expression
+      (identifier) @function.call)
   ])
 
 (call_expression
   function: [
-    (selector_expression field: (field_identifier) @function.method.call)
+    (selector_expression
+      field: (field_identifier) @function.method.call)
     (parenthesized_expression
-      (selector_expression field: (field_identifier) @function.method.call))
+      (selector_expression
+        field: (field_identifier) @function.method.call))
   ])
 
 (call_expression
   function: [
     (identifier) @function.builtin.call
-    (parenthesized_expression (identifier) @function.builtin.call)
+    (parenthesized_expression
+      (identifier) @function.builtin.call)
   ]
-  (#match? @function.builtin.call "^(append|cap|close|complex|copy|delete|imag|len|make|new|panic|print|println|real|recover|min|max|clear)$"))
+  (#match? @function.builtin.call
+    "^(append|cap|close|complex|copy|delete|imag|len|make|new|panic|print|println|real|recover|min|max|clear)$"))
 
 ; Types
-
 (type_identifier) @type
 
 (type_parameter_list
@@ -55,23 +63,28 @@
     (parameter_declaration
       type: [
         (generic_type
-          type_arguments: (type_arguments (type_elem (type_identifier) @type.parameter)))
+          type_arguments: (type_arguments
+            (type_elem
+              (type_identifier) @type.parameter)))
         (pointer_type
           (generic_type
-            type_arguments: (type_arguments (type_elem (type_identifier) @type.parameter))))
+            type_arguments: (type_arguments
+              (type_elem
+                (type_identifier) @type.parameter))))
       ])))
 
 ((type_identifier) @type.builtin
-  (#match? @type.builtin "^(any|bool|byte|comparable|complex128|complex64|error|float32|float64|int|int16|int32|int64|int8|rune|string|uint|uint16|uint32|uint64|uint8|uintptr)$"))
+  (#match? @type.builtin
+    "^(any|bool|byte|comparable|complex128|complex64|error|float32|float64|int|int16|int32|int64|int8|rune|string|uint|uint16|uint32|uint64|uint8|uintptr)$"))
 
 ; Type definition names: `type Foo struct{}`, `type Bar = Baz`.
 (type_spec
   name: (type_identifier) @type.definition)
+
 (type_alias
   name: (type_identifier) @type.definition)
 
 ; Function definitions
-
 (function_declaration
   name: (identifier) @function.definition)
 
@@ -97,11 +110,11 @@
 ; It parses as (blank_identifier) in imports and as (identifier) elsewhere
 ; (`_ = x`, `a, _ := f()`, `for _, v := range`).
 (blank_identifier) @comment.unused
+
 ((identifier) @comment.unused
- (#eq? @comment.unused "_"))
+  (#eq? @comment.unused "_"))
 
 ; Operators
-
 [
   "--"
   "-"
@@ -144,7 +157,6 @@
 ] @operator
 
 ; Keywords
-
 [
   "default"
   "type"
@@ -181,9 +193,7 @@
   "fallthrough"
 ] @keyword.control.return
 
-[
-  "func"
-] @keyword.function
+"func" @keyword.function
 
 [
   "var"
@@ -193,12 +203,9 @@
   "struct"
 ] @keyword.storage.type
 
-[
-  "const"
-] @keyword.storage.modifier
+"const" @keyword.storage.modifier
 
 ; Delimiters
-
 [
   ":"
   "."
@@ -216,7 +223,6 @@
 ] @punctuation.bracket
 
 ; Literals
-
 [
   (interpreted_string_literal)
   (raw_string_literal)
@@ -226,9 +232,7 @@
 
 (escape_sequence) @constant.character.escape
 
-[
-  (int_literal)
-] @constant.numeric.integer
+(int_literal) @constant.numeric.integer
 
 [
   (float_literal)
@@ -250,7 +254,11 @@
 
 ; Doc Comments
 (source_file
-  (comment) @comment.block.documentation . (comment)* . [
+  (comment) @comment.block.documentation
+  .
+  (comment)*
+  .
+  [
     (package_clause) ; `package`
     (type_declaration) ; `type`
     (function_declaration) ; `func`
@@ -270,13 +278,31 @@
   ])
 
 ; External declarations without bodies remain declarations.
-(function_declaration name: (identifier) @function.declaration !body)
-(method_declaration name: (field_identifier) @function.method.declaration !body)
-(type_spec name: (type_identifier) @type.struct.definition type: (struct_type))
-(type_spec name: (type_identifier) @type.interface.definition type: (interface_type))
-(type_alias name: (type_identifier) @type.alias.definition)
+(function_declaration
+  name: (identifier) @function.declaration
+  !body)
 
-((function_declaration name: (identifier) @function.public.declaration !body)
- (#match? @function.public.declaration "^[A-Z]"))
-((method_declaration name: (field_identifier) @function.method.public.declaration !body)
- (#match? @function.method.public.declaration "^[A-Z]"))
+(method_declaration
+  name: (field_identifier) @function.method.declaration
+  !body)
+
+(type_spec
+  name: (type_identifier) @type.struct.definition
+  type: (struct_type))
+
+(type_spec
+  name: (type_identifier) @type.interface.definition
+  type: (interface_type))
+
+(type_alias
+  name: (type_identifier) @type.alias.definition)
+
+((function_declaration
+  name: (identifier) @function.public.declaration
+  !body)
+  (#match? @function.public.declaration "^[A-Z]"))
+
+((method_declaration
+  name: (field_identifier) @function.method.public.declaration
+  !body)
+  (#match? @function.method.public.declaration "^[A-Z]"))

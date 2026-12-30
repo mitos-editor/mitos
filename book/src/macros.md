@@ -45,3 +45,20 @@ The commands `:earlier 5` and `:later 5` move by a number of steps;
 
 `Alt-u` and `Alt-Shift-u` undo and redo [selection changes](./usage.md#undo-selection-changes).
 They do not undo text edits.
+
+## Keep undo history between runs
+
+To undo or redo edits after closing and reopening a saved file, add this to
+your [configuration](./editor.md#configuration-files).
+
+```toml
+[editor.files]
+persistent-undo = true
+```
+
+Save the file before you quit. When you reopen it, Mitos restores its undo
+history if the file still contains the text you last saved. Mitos stores this
+history locally, where it can include text you deleted. If the history exceeds
+Mitos's limits, undo starts fresh when you reopen the file. To bring back unsaved
+edits after a crash, see
+[Recover unsaved edits](./sessions.md#recover-unsaved-edits).

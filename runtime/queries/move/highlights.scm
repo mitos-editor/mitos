@@ -3,16 +3,18 @@
 ; ---
 ; Primitives
 ; ---
-
 (address_literal) @constant
+
 (bool_literal) @constant.builtin.boolean
+
 (num_literal) @constant.numeric
+
 [
   (hex_string_literal)
   (byte_string_literal)
 ] @string
-; TODO: vector_literal
 
+; TODO: vector_literal
 [
   (line_comment)
   (block_comment)
@@ -20,67 +22,76 @@
 
 (annotation) @function.macro
 
-(imm_ref "&" @keyword.storage.modifier.ref)
-(mut_ref "&" @keyword.storage.modifier.ref)
+(imm_ref
+  "&" @keyword.storage.modifier.ref)
+
+(mut_ref
+  "&" @keyword.storage.modifier.ref)
 
 (identifier) @variable
 
 (constant_identifier) @constant
+
 ((identifier) @constant
- (#match? @constant "^[A-Z][A-Z\\d_]*$"))
+  (#match? @constant "^[A-Z][A-Z\\d_]*$"))
 
 (function_identifier) @function
 
 (primitive_type) @type.builtin
 
 (struct_identifier) @type
+
 (pack_expression
-  (name_expression access: (module_access
-    member: (identifier) @type)))
+  (name_expression
+    access: (module_access
+      member: (identifier) @type)))
+
 (apply_type
   (module_access
     member: (identifier) @type))
+
 (field_identifier) @variable.other.member
+
 ; Field access `o.val` parses as a dot_expression whose access is a plain
 ; name_expression (not a field_identifier), so capture that field too.
 (dot_expression
-  access: (name_expression (module_access member: (identifier) @variable.other.member)))
+  access: (name_expression
+    (module_access
+      member: (identifier) @variable.other.member)))
 
 ; -------
 ; Functions
 ; -------
-
 (call_expression
-  (name_expression access: (module_access
-    member: (identifier) @function.call)))
+  (name_expression
+    access: (module_access
+      member: (identifier) @function.call)))
 
 (macro_call_expression
   access: (macro_module_access
     access: (module_access
-      member: [(identifier) @function.macro])
+      member: (identifier) @function.macro)
     "!" @function.macro))
 
 ; -------
 ; Paths
 ; -------
-
 (module_identifier) @namespace
 
 ; -------
 ; Operators
 ; -------
-
 [
   "*"
   "="
   "!"
 ] @operator
+
 (binary_operator) @operator
 
 ; ---
 ; Punctuation
 ; ---
-
 [
   "::"
   "."
@@ -124,10 +135,8 @@
   "struct"
   "true"
   "use"
-  "while"  
-
+  "while"
   "entry"
-
   ; "aborts_if"
   ; "aborts_with"
   "address"
@@ -159,6 +168,5 @@
   "where"
   "with"
 ] @keyword
-
 
 "mut" @keyword.storage.modifier.mut

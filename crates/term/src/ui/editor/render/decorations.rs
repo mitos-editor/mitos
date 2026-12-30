@@ -60,10 +60,11 @@ pub(super) fn add<'a>(
         ));
     }
     if config.inline_blame.show != editor_config::InlineBlameShow::Never
-        && matches!(doc.source().file_blame(), Some(Ok(_)))
+        && let Some(live) = doc.live_source()
+        && matches!(live.file_blame(), Some(Ok(_)))
     {
         decorations.add_decoration(text_decorations::blame::InlineBlame::new(
-            doc,
+            live,
             view.id,
             &config.inline_blame,
             theme
@@ -77,8 +78,8 @@ pub(super) fn add<'a>(
     } else {
         None
     };
-    let debug_values: &[view::debugger::DebuggerInlineValue] = editor
-        .debugger_frame_in_document(doc.source())
+    let debug_values: &[view::debugger::DebuggerInlineValue] = doc
+        .debugger_frame(editor)
         .map_or(&[], |_| editor.debugger_inline_values(view.id));
     if !debug_values.is_empty() {
         decorations.add_decoration(text_decorations::debug_values::DebugValues::new(
@@ -90,17 +91,27 @@ pub(super) fn add<'a>(
             hidden_line,
         ));
     }
-    if document_config.lsp.enable
-        && document_config.lsp.code_lenses.enable
-        && !doc.code_lenses().is_empty()
-    {
-        decorations.add_decoration(text_decorations::code_lenses::CodeLensDecoration::new(
-            doc.text(),
-            doc.code_lenses(),
-            theme
-                .try_get_exact("ui.virtual.code-lens")
-                .unwrap_or_else(|| theme.get("ui.virtual.inlay-hint")),
-            hidden_line,
-        ));
+    let server = if document_config.lsp.enable {
+        doc.code_lenses()
+    } else {
+        &[]
+    };
+    let mut lenses = doc
+        .source()
+        .plugin_code_lenses()
+        .filter(move |_| doc.is_live())
+        .peekable();
+    if document_config.lsp.code_lenses.enable && (!server.is_empty() || lenses.peek().is_some()) {
+        decorations.add_decoration(
+            text_decorations::code_lenses::CodeLensDecoration::new(
+                doc.text(),
+                server,
+                theme
+                    .try_get_exact("ui.virtual.code-lens")
+                    .unwrap_or_else(|| theme.get("ui.virtual.inlay-hint")),
+                hidden_line,
+            )
+            .with_plugins(lenses),
+        );
     }
 }

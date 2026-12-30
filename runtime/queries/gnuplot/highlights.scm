@@ -1,30 +1,43 @@
-;; Keywords (commands)
-;; Core commands
+; Keywords (commands)
+; Core commands
 "plot" @keyword.control
+
 "splot" @keyword.control
+
 "fit" @keyword.control
+
 "set" @keyword.control
+
 "unset" @keyword.control
+
 "load" @keyword.control
+
 "pause" @keyword.control
+
 (reset_command) @keyword.control
+
 "do" @keyword.control.repeat
+
 "for" @keyword.control.repeat
 
-;; array definition
+; array definition
 "array" @type
 
-;; Plot / fit modifiers
+; Plot / fit modifiers
 "using" @keyword.operator
+
 "with" @keyword.operator
+
 "title" @keyword.operator
+
 "notitle" @keyword.operator
+
 "via" @keyword.operator
 
-;; Identifiers (variables)
+; Identifiers (variables)
 (identifier) @variable
 
-;; Function calls
+; Function calls
 (function_call
   (expression_list
     (expression
@@ -35,7 +48,7 @@
 
 (builtin_function) @function.builtin
 
-;; Function definitions
+; Function definitions
 (function_definition
   name: (identifier) @function.definition)
 
@@ -43,22 +56,32 @@
   (parameter_list
     (_) @variable.parameter))
 
-;; Numbers (distinct integer/float if desired):
+; Numbers (distinct integer/float if desired):
 (number) @constant.numeric.float
 
-;; Strings
+; Strings
 (string) @string
 
-;; Comments
+; Comments
 (comment) @comment
 
-;; Operators
+; Operators
 (operator) @keyword.operator
 
-;; Range literal
+; Range literal
 (range) @constant
 
-;; Punctuation
-["(" ")" "[" "]"] @punctuation.bracket
-["," ":"] @punctuation.delimiter
+; Punctuation
+[
+  "("
+  ")"
+  "["
+  "]"
+] @punctuation.bracket
+
+[
+  ","
+  ":"
+] @punctuation.delimiter
+
 "=" @operator

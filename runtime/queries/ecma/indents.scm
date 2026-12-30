@@ -3,18 +3,15 @@
   (object)
   (arguments)
   (formal_parameters)
-
   (statement_block)
   (switch_statement)
   (object_pattern)
   (class_body)
   (named_imports)
-
   (binary_expression)
   (return_statement)
   (template_substitution)
   (export_clause)
-
   (member_expression)
   (call_expression)
 ] @indent
@@ -40,24 +37,30 @@
   consequence: (_) @_body
   (#not-kind-eq? @_body "statement_block")
   !alternative) @indent
+
 (if_statement
   consequence: (_) @indent
   (#not-kind-eq? @indent "statement_block")
   alternative: (_)
   (#set! "scope" "header"))
+
 (else_clause
   (_) @_body
   (#not-kind-eq? @_body "statement_block")
   (#not-kind-eq? @_body "if_statement")) @indent
+
 (while_statement
   body: (_) @_body
   (#not-kind-eq? @_body "statement_block")) @indent
+
 (for_statement
   body: (_) @_body
   (#not-kind-eq? @_body "statement_block")) @indent
+
 (for_in_statement
   body: (_) @_body
   (#not-kind-eq? @_body "statement_block")) @indent
+
 (do_statement
   body: (_) @indent
   (#not-kind-eq? @indent "statement_block")

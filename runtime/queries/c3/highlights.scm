@@ -87,6 +87,7 @@
   "$Typeof"
   "$expand"
   "$feat"
+  "$featdef"
   "$reflect"
   "$case"
   "$default"
@@ -116,6 +117,7 @@
 "fn" @keyword.function
 
 "macro" @keyword.function
+
 "attrmacro" @keyword.function
 
 "return" @keyword.control.return
@@ -380,7 +382,9 @@
 
 ; Comment
 (line_comment) @comment.line
+
 (block_comment) @comment.block
+
 (doc_comment) @comment.block.documentation
 
 (doc_comment_contract

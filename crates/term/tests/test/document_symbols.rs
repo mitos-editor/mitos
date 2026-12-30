@@ -56,7 +56,7 @@ async fn wait_for_symbol(
     app: &mut term::application::TestApplication,
     name: &str,
 ) -> anyhow::Result<()> {
-    // LSP jobs can finish after the idle pump returns. Wait for their picker callback to render.
+    // LSP results can arrive after the idle pump returns. Wait for the symbol to render.
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
     loop {
         super::helpers::keys(app, "").await?;
@@ -72,6 +72,49 @@ async fn wait_for_symbol(
         }
         assert!(tokio::time::Instant::now() < deadline, "{screen}");
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn breadcrumbs_update_when_a_startup_buffer_becomes_visible() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let gate = Gate::new(dir.path().join("initialize-ready"));
+    let server = ServerConfig::feature("symbols", "--document-symbols", dir.path())
+        .initialize_gate(&gate)
+        .arg("--symbols-from-text")
+        .toml();
+    let mut config = test_config();
+    config.editor.lsp.enable = true;
+    config.editor.breadcrumb.enable = true;
+    config.editor.breadcrumb.path = editor_config::BreadcrumbPathOptions::File;
+    let mut app = AppBuilder::new()
+        .with_config(config)
+        .with_lang_loader(lsp::syntax_loader(
+            "symbols-test",
+            "symbols-test",
+            &["symbols"],
+            &server,
+        ))
+        .build()?;
+
+    let hidden = dir.path().join("hidden.symbols-test");
+    let active = dir.path().join("active.symbols-test");
+    std::fs::write(&hidden, "abcd\n")?;
+    std::fs::write(&active, "wxyz\n")?;
+    // Session restore loads background buffers without displaying them.
+    let hidden_id = app.editor.open(&hidden, Action::Load)?;
+    app.editor.open(&active, Action::Replace)?;
+    gate.release()?;
+    lsp::initialize(&mut app, 1).await?;
+    wait_for_symbol(&mut app, "wxyz").await?;
+
+    super::helpers::keys(&mut app, ":bc<ret>").await?;
+    assert_eq!(current_ref!(app.editor).1.id(), hidden_id);
+    wait_for_symbol(&mut app, "abcd").await?;
+    assert!(!super::helpers::screen(&app).contains("child"));
+    super::helpers::keys(&mut app, "l").await?;
+    assert!(super::helpers::screen(&app).contains("child"));
+    assert!(app.close().await.is_empty());
+    Ok(())
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -1,5 +1,4 @@
 ; Scopes
-
 [
   (block)
   (defined_resource_type)
@@ -21,14 +20,18 @@
 ; already get their correct highlight straight from highlights.scm, and their
 ; identifier segments are always the innermost node at their position, so
 ; resolving them again here would have no visible effect.
+(parameter
+  (variable
+    (identifier) @local.definition.variable.parameter))
 
-(parameter (variable (identifier) @local.definition.variable.parameter))
-
-(assignment . (variable (identifier) @local.definition.variable))
+(assignment
+  .
+  (variable
+    (identifier) @local.definition.variable))
 
 ; References
-
 (identifier) @local.reference
 
 ; Attribute names are hash-like keys, not variable references.
-(attribute name: (identifier) @_)
+(attribute
+  name: (identifier) @_)

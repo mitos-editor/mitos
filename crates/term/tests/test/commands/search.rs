@@ -1,8 +1,9 @@
 use editor_core::search::SearchSyntax;
 use stdx::rope::RopeSliceExt as _;
 use term::application::TestApplication;
-use tui::backend::Backend;
-use view::{current_ref, register::SearchHistoryEntry};
+use theme::Theme;
+use tui::{backend::Backend, style::Color};
+use view::{current_ref, register::SearchHistoryEntry, ViewId};
 
 use super::super::helpers::{keys, test, test_config, AppBuilder};
 
@@ -33,12 +34,96 @@ fn assert_prompt(app: &TestApplication, text: &str, syntax: &str) {
 
 fn match_count(app: &TestApplication) -> usize {
     let (view, doc) = current_ref!(app.editor);
-    doc.search_highlight(view.id).map_or(0, |query| {
-        query
+    doc.search_highlight(view.id).map_or(0, |highlight| {
+        highlight
+            .query()
             .regex()
             .find_iter(doc.text().slice(..).regex_input())
             .count()
     })
+}
+
+fn search_highlight_app() -> anyhow::Result<TestApplication> {
+    let mut app = AppBuilder::new()
+        .with_input_text("#[|x]# one one one\n")
+        .build()?;
+    app.editor.theme = Theme::from(toml::from_str::<toml::Value>(
+        r#"
+        "ui.text" = { fg = "white" }
+        "ui.selection" = { bg = "green" }
+        "ui.cursor.match" = { bg = "red" }
+        "#,
+    )?);
+    Ok(app)
+}
+
+fn has_search_overlay(app: &TestApplication, view: ViewId) -> bool {
+    let area = app.editor.tree.get(view).area;
+    let buffer = app.terminal_backend().buffer();
+    (area.top()..area.bottom())
+        .any(|y| (area.left()..area.right()).any(|x| buffer[(x, y)].bg == Color::Red))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn search_highlight_mode_controls_the_rendered_overlay() -> anyhow::Result<()> {
+    let mut app = search_highlight_app()?;
+    let view = app.editor.tree.focus();
+
+    keys(&mut app, "/one<ret>").await?;
+    assert!(!has_search_overlay(&app, view));
+
+    keys(&mut app, "/one").await?;
+    assert!(has_search_overlay(&app, view));
+    keys(&mut app, "<esc>").await?;
+    assert!(!has_search_overlay(&app, view));
+
+    keys(&mut app, "/one").await?;
+    assert!(has_search_overlay(&app, view));
+    keys(&mut app, "<ret>").await?;
+    assert!(!has_search_overlay(&app, view));
+    for (input, start) in [("n", 10), ("N", 6)] {
+        keys(&mut app, input).await?;
+        assert!(!has_search_overlay(&app, view));
+        let (_, doc) = current_ref!(app.editor);
+        assert_eq!(doc.selection(view).primary().from(), start);
+    }
+
+    keys(&mut app, ":set search.highlight off<ret>?one").await?;
+    assert!(!has_search_overlay(&app, view));
+    keys(&mut app, "<ret>").await?;
+    assert!(!has_search_overlay(&app, view));
+    let (_, doc) = current_ref!(app.editor);
+    assert_eq!(doc.selection(view).primary().from(), 2);
+
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn clear_search_highlights_affects_only_the_focused_split() -> anyhow::Result<()> {
+    let mut app = search_highlight_app()?;
+    let other = app.editor.tree.focus();
+    keys(&mut app, ":set search.highlight persistent<ret>").await?;
+    keys(&mut app, "/one<ret><C-w>v/one<ret>").await?;
+    let focused = app.editor.tree.focus();
+    assert_ne!(focused, other);
+    assert!(has_search_overlay(&app, other));
+    assert!(has_search_overlay(&app, focused));
+    let (_, doc) = current_ref!(app.editor);
+    let selection = doc.selection(focused).clone();
+
+    keys(&mut app, ":clear-search-highlights<ret>").await?;
+    assert!(!has_search_overlay(&app, focused));
+    assert!(has_search_overlay(&app, other));
+    let (_, doc) = current_ref!(app.editor);
+    assert_eq!(doc.selection(focused), &selection);
+    assert_eq!(app.editor.first_register_value('/').as_deref(), Some("one"));
+
+    keys(&mut app, "n").await?;
+    assert!(has_search_overlay(&app, focused));
+    let (_, doc) = current_ref!(app.editor);
+    assert_ne!(doc.selection(focused), &selection);
+
+    Ok(())
 }
 
 #[tokio::test(flavor = "multi_thread")]

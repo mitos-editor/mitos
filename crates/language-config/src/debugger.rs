@@ -7,6 +7,7 @@ use serde_json::Value;
 use std::collections::HashMap;
 
 /// How Mitos starts and communicates with a configured adapter.
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum DebugAdapterTransport {
@@ -15,6 +16,7 @@ pub enum DebugAdapterTransport {
 }
 
 /// An interactive value requested while completing a debug template.
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, PartialEq, Eq, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct AdvancedCompletion {
@@ -24,6 +26,7 @@ pub struct AdvancedCompletion {
 }
 
 /// A completion prompt used by a [`DebugTemplate`].
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, PartialEq, Eq, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case", untagged)]
 pub enum DebugConfigCompletion {
@@ -35,6 +38,7 @@ pub enum DebugConfigCompletion {
 ///
 /// `args` is deliberately untyped because its contents are adapter-specific
 /// and become the arguments of the template's DAP request.
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, PartialEq, Eq, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct DebugTemplate {
@@ -42,6 +46,10 @@ pub struct DebugTemplate {
     pub request: dap_types::ConnectionType,
     #[serde(default)]
     pub completion: Vec<DebugConfigCompletion>,
+    #[cfg_attr(
+        feature = "json-schema",
+        schemars(with = "HashMap<String, super::ServerSetting>")
+    )]
     pub args: HashMap<String, Value>,
 }
 
@@ -50,8 +58,10 @@ pub struct DebugTemplate {
 /// `transport` currently accepts `"stdio"` or `"tcp"`. For TCP adapters,
 /// `port_arg` is a format string whose `{}` placeholder is replaced with an
 /// ephemeral local port before the process is spawned.
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, PartialEq, Eq, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
+#[cfg_attr(feature = "json-schema", schemars(transform = super::allow_partial_table))]
 pub struct DebugAdapterConfig {
     pub name: String,
     pub transport: DebugAdapterTransport,
@@ -66,7 +76,9 @@ pub struct DebugAdapterConfig {
 }
 
 /// Workarounds for differences between debug adapters.
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Default, PartialEq, Eq, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", schemars(extend("additionalProperties" = true)))]
 pub struct DebuggerQuirks {
     /// Treat paths received from the adapter as absolute.
     #[serde(default)]

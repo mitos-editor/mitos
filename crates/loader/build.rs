@@ -11,17 +11,9 @@ fn watch(path: impl AsRef<Path>) {
 
 fn main() {
     // Build metadata needs no user configuration, credentials, or Git executable.
-    let options = gix::open::Options::isolated();
-    let repo = gix::ThreadSafeRepository::discover_opts(
-        env!("CARGO_MANIFEST_DIR"),
-        Default::default(),
-        gix::sec::trust::Mapping {
-            full: options.clone(),
-            reduced: options,
-        },
-    )
-    .ok()
-    .map(|repo| repo.to_thread_local());
+    let repo = gix::open::Options::isolated()
+        .discover(env!("CARGO_MANIFEST_DIR"))
+        .ok();
     if let Some(repo) = &repo {
         watch(repo.git_dir().join("HEAD"));
         watch(repo.common_dir().join("packed-refs"));

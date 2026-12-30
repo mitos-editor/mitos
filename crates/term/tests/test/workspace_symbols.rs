@@ -322,6 +322,31 @@ async fn workspace_symbol_picker_refreshes_edited_buffers_and_keeps_its_query() 
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn resuming_the_symbol_picker_reissues_its_query_and_streams_new_rows() -> anyhow::Result<()>
+{
+    let dir = tempfile::tempdir()?;
+    let mut app = fixture(dir.path(), &["--stream-symbols", "--symbol-second-batch"]).await?;
+    super::helpers::keys(&mut app, "<space>Skeep").await?;
+    assert!(screen(&app).contains("symbols:keep:second"));
+    let first = wait_picker_requests(&mut app, dir.path(), "workspace/symbol", 1).await?;
+
+    super::helpers::keys(&mut app, "<esc><space>'").await?;
+    let resumed =
+        wait_picker_requests(&mut app, dir.path(), "workspace/symbol", first.len() + 1).await?;
+    assert_eq!(resumed.last().unwrap()["params"]["query"], "keep");
+    super::helpers::keys(&mut app, "").await?;
+    let current = screen(&app);
+    assert_eq!(
+        current.matches("symbols:keep:second").count(),
+        1,
+        "{current}"
+    );
+    super::helpers::keys(&mut app, "<esc>").await?;
+    assert!(app.close().await.is_empty());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn revisiting_a_picker_query_restarts_its_canceled_request() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
     let mut app = fixture(dir.path(), &["--hold-symbols"]).await?;
@@ -578,19 +603,16 @@ async fn lazy_symbol_resolutions_keep_their_originating_provider_after_focus_mov
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn alt_a_opens_workspace_symbol_files_without_resolving_locations() -> anyhow::Result<()> {
-    let dir = tempfile::tempdir()?;
-    let gate = Gate::new(dir.path().join("symbol-query-ready"));
-    let mut app = fixture(
-        dir.path(),
-        &[
-            "--lazy-symbols",
-            "--symbol-query-gate",
-            gate.path().to_str().unwrap(),
-        ],
-    )
-    .await?;
+async fn hidden_symbol_picker(dir: &Path, extra: &[&str]) -> anyhow::Result<TestApplication> {
+    let gate = Gate::new(dir.join("symbol-query-ready"));
+    let mut args = vec![
+        "--lazy-symbols",
+        "--symbol-query-gate",
+        gate.path().to_str().unwrap(),
+    ];
+    args.extend_from_slice(extra);
+    let mut app = fixture(dir, &args).await?;
+    // Only accepting an item should resolve it. Hide the preview before any rows arrive.
     super::helpers::keys(&mut app, "<space>S<C-t>").await?;
     gate.release()?;
     tokio::time::timeout(Duration::from_secs(5), async {
@@ -600,6 +622,13 @@ async fn alt_a_opens_workspace_symbol_files_without_resolving_locations() -> any
         anyhow::Ok(())
     })
     .await??;
+    Ok(app)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn alt_a_opens_workspace_symbol_files_without_resolving_locations() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut app = hidden_symbol_picker(dir.path(), &[]).await?;
     super::helpers::keys(&mut app, "<A-a>").await?;
     assert!(!screen(&app).contains("Workspace Symbols"));
     let messages = lsp::read_log(&lsp::log_path(dir.path(), "symbols"))?;
@@ -614,20 +643,7 @@ async fn alt_a_opens_workspace_symbol_files_without_resolving_locations() -> any
 async fn hidden_symbol_previews_resolve_only_on_accept_and_keep_split_navigation(
 ) -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
-    let gate = Gate::new(dir.path().join("symbol-query-ready"));
-    let mut app = fixture(
-        dir.path(),
-        &[
-            "--lazy-symbols",
-            "--symbol-query-gate",
-            gate.path().to_str().unwrap(),
-        ],
-    )
-    .await?;
-    // Hold results until preview is hidden, independently of event-loop timing.
-    super::helpers::keys(&mut app, "<space>S<C-t>").await?;
-    gate.release()?;
-    super::helpers::keys(&mut app, "").await?;
+    let mut app = hidden_symbol_picker(dir.path(), &[]).await?;
     let messages = lsp::read_log(&lsp::log_path(dir.path(), "symbols"))?;
     assert!(!messages
         .iter()
@@ -643,6 +659,36 @@ async fn hidden_symbol_previews_resolve_only_on_accept_and_keep_split_navigation
             .cursor(doc.text().slice(..)),
         2
     );
+    assert!(app.close().await.is_empty());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn submitted_symbol_jump_expires_after_view_rebind() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let gate = Gate::new(dir.path().join("resolve-ready"));
+    let mut app = hidden_symbol_picker(
+        dir.path(),
+        &["--symbol-resolve-gate", gate.path().to_str().unwrap()],
+    )
+    .await?;
+    let (view, doc) = current_ref!(app.editor);
+    let id = doc.id();
+    let revision = view.binding_revision();
+    let selection = doc.selection(view.id).clone();
+
+    super::helpers::keys(&mut app, "<ret>").await?;
+    wait_message(dir.path(), "workspaceSymbol/resolve").await?;
+    app.editor.new_file(Action::Replace);
+    app.editor.switch(id, Action::Replace);
+    let (view, doc) = current_ref!(app.editor);
+    assert_ne!(view.binding_revision(), revision);
+    assert_eq!(doc.selection(view.id), &selection);
+
+    gate.release()?;
+    super::helpers::keys(&mut app, "").await?;
+    let (view, doc) = current_ref!(app.editor);
+    assert_eq!(doc.selection(view.id), &selection);
     assert!(app.close().await.is_empty());
     Ok(())
 }

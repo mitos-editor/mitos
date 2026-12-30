@@ -4,12 +4,22 @@
 //! this crate may rewrite checked-in runtime or documentation artifacts; they
 //! are development tooling and are not linked into the editor executable.
 
+#[cfg(feature = "editor")]
+mod config_schema;
+#[cfg(feature = "editor")]
 mod docgen;
 mod grammar_sources;
 mod grammar_updates;
+mod highlight;
+mod indent;
 mod install;
 mod path;
+#[cfg(feature = "editor")]
+mod plugin_pack;
+#[cfg(feature = "editor")]
+mod plugin_reference;
 mod scopes;
+mod ts_query_config;
 
 use std::{env, error::Error};
 
@@ -18,8 +28,8 @@ type DynError = Box<dyn Error>;
 pub mod tasks {
     use crate::DynError;
     use std::collections::HashSet;
-    use stdx::rope::RopeExt;
 
+    #[cfg(feature = "editor")]
     pub fn docgen() -> Result<(), DynError> {
         use crate::docgen::*;
         write("theme-scopes.md", &crate::scopes::generate()?);
@@ -30,6 +40,7 @@ pub mod tasks {
             write(&filename, &contents);
         }
         write("keymap-components.md", &component_keymaps()?);
+        write("plugin-api.md", &crate::plugin_reference::generate()?);
         Ok(())
     }
 
@@ -50,206 +61,6 @@ pub mod tasks {
         println!("Query check succeeded");
 
         Ok(())
-    }
-
-    pub fn indentcheck(languages: impl Iterator<Item = String>) -> Result<(), DynError> {
-        use editor_core::indent::IndentStyle;
-        use language::{
-            indent::{is_opaque_interior, is_outdent_token_at, treesitter_indent_for_pos},
-            Syntax,
-        };
-        use ropey::Rope;
-        use stdx::rope::RopeSliceExt;
-
-        let filter: HashSet<String> = languages.collect();
-        let loader = language::loader::default_lang_loader(loader::syntax::Resources::new(vec![
-            crate::path::runtime(),
-        ]));
-        let corpus = crate::path::tests_indent();
-        let tab_width = 4;
-        let mut errors = 0usize;
-        let mut over_notes = 0usize;
-
-        let mut entries: Vec<_> = std::fs::read_dir(&corpus)?
-            .filter_map(Result::ok)
-            .map(|e| e.path())
-            .filter(|p| p.is_file())
-            .collect();
-        entries.sort();
-
-        for path in entries {
-            let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-            if !filter.is_empty() && !filter.contains(stem) {
-                continue;
-            }
-            let file = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
-
-            // Corpus files are named <language-id>.<ext>; resolve the language by id.
-            let language = match loader
-                .languages()
-                .find(|(_, data)| data.config().language_id == stem)
-            {
-                Some((language, _)) => language,
-                None => {
-                    return Err(format!(
-                        "{file}: no configured language with id '{stem}' (corpus files are named <language-id>.<ext>)"
-                    )
-                    .into())
-                }
-            };
-
-            let config = loader.language(language).config();
-            let indent_style = IndentStyle::from_str(
-                &config
-                    .indent
-                    .as_ref()
-                    .ok_or_else(|| format!("{file}: language '{stem}' has no indent config"))?
-                    .unit,
-            );
-            // Lines that are commented out are skipped: they self-document edge
-            // cases (e.g. known indent limitations) without being asserted on.
-            let comment_tokens: Vec<String> = config.comment_tokens.clone().unwrap_or_default();
-
-            let doc = Rope::from_reader(&mut std::fs::File::open(&path)?)?;
-            let text = doc.slice(..);
-            let syntax = Syntax::new(text, language, &loader)
-                .map_err(|e| format!("{file}: failed to parse: {e:?}"))?;
-            let indent_query = loader
-                .indent_query(language)
-                .ok_or_else(|| format!("{file}: language '{stem}' has no indent query"))?;
-
-            for i in 0..doc.len_lines(stdx::rope::LINE_TYPE) {
-                let line = text.line(i, stdx::rope::LINE_TYPE);
-                let Some(pos) = line.first_non_whitespace_char() else {
-                    continue;
-                };
-
-                let trimmed = line.slice_chars(pos..).to_string();
-                if comment_tokens
-                    .iter()
-                    .any(|tok| trimmed.starts_with(tok.as_str()))
-                {
-                    continue;
-                }
-
-                let suggested = treesitter_indent_for_pos(
-                    indent_query,
-                    &syntax,
-                    &loader,
-                    tab_width,
-                    indent_style.indent_width(tab_width),
-                    text,
-                    i,
-                    text.line_to_char_idx(i) + pos,
-                    false,
-                )
-                .unwrap()
-                .to_string(&indent_style, tab_width);
-
-                let actual = line
-                    .get_slice_chars(..pos)
-                    .map(|s| s.to_string())
-                    .unwrap_or_default();
-
-                if actual != suggested {
-                    errors += 1;
-                    println!(
-                        "{file}:{}: reindent expected {} columns, computed {}",
-                        i + 1,
-                        actual.chars().count(),
-                        suggested.chars().count(),
-                    );
-                }
-
-                // Typing direction: simulate pressing Enter at the end of this line and check the indent computed for the next line.
-                //   - under-indent (computed < canonical) is always a failure: nothing pulls the line further in, so the user is left
-                //     under-indented.
-                //   - over-indent (computed > canonical) is only acceptable when the next line's leading token is @outdent (a closing
-                //     bracket, case/else/except keyword, ...): entering it dedents the line. An over-indent on a plain statement (e.g.
-                //     a line after `return` that should leave the block but doesn't) has nothing to correct it and is a real failure.
-                if i + 1 < doc.len_lines(stdx::rope::LINE_TYPE)
-                    && let Some(next_pos) = text
-                        .line(i + 1, stdx::rope::LINE_TYPE)
-                        .first_non_whitespace_char()
-                {
-                    let next = text.line(i + 1, stdx::rope::LINE_TYPE);
-                    let next_trim = next.slice_chars(next_pos..).to_string();
-                    // Lines inside an @opaque body (string/comment) carry literal leading whitespace, not code indent — don't
-                    // assert a typing indent for them.
-                    let next_byte =
-                        text.char_to_byte_idx(text.line_to_char_idx(i + 1) + next_pos) as u32;
-
-                    let next_is_opaque = is_opaque_interior(indent_query, &syntax, text, next_byte);
-                    let next_is_comment = next_is_opaque
-                        || comment_tokens
-                            .iter()
-                            .any(|tok| next_trim.starts_with(tok.as_str()));
-
-                    if !next_is_comment {
-                        let typed = treesitter_indent_for_pos(
-                            indent_query,
-                            &syntax,
-                            &loader,
-                            tab_width,
-                            indent_style.indent_width(tab_width),
-                            text,
-                            i,
-                            text.line_to_char_idx(i + 1) - 1,
-                            true,
-                        )
-                        .unwrap()
-                        .to_string(&indent_style, tab_width);
-
-                        let next_actual = next
-                            .get_slice_chars(..next_pos)
-                            .map(|s| s.to_string())
-                            .unwrap_or_default();
-
-                        let typed_cols = typed.chars().count();
-                        let want_cols = next_actual.chars().count();
-                        let leading_outdent = || {
-                            let byte =
-                                text.char_to_byte_idx(text.line_to_char_idx(i + 1) + next_pos);
-                            is_outdent_token_at(indent_query, &syntax, text, byte as u32)
-                        };
-
-                        if typed_cols < want_cols {
-                            errors += 1;
-                            println!(
-                                    "{file}:{}: typing under-indents: computed {} columns, expected {} | {}",
-                                    i + 2,
-                                    typed_cols,
-                                    want_cols,
-                                    next_trim.trim_end(),
-                                );
-                        } else if typed_cols > want_cols && !leading_outdent() {
-                            // Over-indents are reported but not failed: every over-indent sits at a legitimate dedent point, and
-                            // for indent-delimited languages (python after a block) the editor genuinely cannot know how far to
-                            // dedent. Surfaced so a regression shows up in the diff; gate on under-indents only.
-                            over_notes += 1;
-                            println!(
-                                    "{file}:{}: note: typing over-indents: computed {} columns, expected {} (no leading outdent; review) | {}",
-                                    i + 2,
-                                    typed_cols,
-                                    want_cols,
-                                    next_trim.trim_end(),
-                                );
-                        }
-                    }
-                }
-            }
-        }
-
-        if over_notes > 0 {
-            println!("Indent check: {over_notes} typing over-indent note(s) (not failures; review for regressions)");
-        }
-        match errors {
-            0 => {
-                println!("Indent check succeeded");
-                Ok(())
-            }
-            n => Err(format!("Indent check failed: {n} line(s) with wrong indentation").into()),
-        }
     }
 
     pub fn themecheck(themes: impl Iterator<Item = String>) -> Result<(), DynError> {
@@ -286,215 +97,6 @@ pub mod tasks {
         }
     }
 
-    pub fn highlightcheck(args: impl Iterator<Item = String>) -> Result<(), DynError> {
-        use editor_core::highlight::HighlightEvent;
-        use language::syntax::{Loader, Syntax};
-        use language::Language;
-        use ropey::Rope;
-
-        // Winning (top-of-stack) capture per byte range, via the real highlighter.
-        fn spans(
-            loader: &Loader,
-            scopes: &[String],
-            language: Language,
-            source: &str,
-        ) -> Option<Vec<(usize, usize, String)>> {
-            let rope = Rope::from_str(source);
-            // None when the grammar isn't built, so callers can skip rather than
-            // panic (a no-language run only needs the corpus' grammars built).
-            let syntax = Syntax::new(rope.slice(..), language, loader).ok()?;
-            let mut hl = syntax.highlighter(rope.slice(..), loader, ..);
-            let mut active: Vec<u32> = Vec::new();
-            let mut start: u32 = 0;
-            let len = source.len() as u32;
-            let mut out = Vec::new();
-            loop {
-                let off = hl.next_event_offset();
-                let cur = if off == u32::MAX { len } else { off };
-                if cur > start
-                    && let Some(idx) = active.last()
-                {
-                    out.push((start as usize, cur as usize, scopes[*idx as usize].clone()));
-                }
-                if off == u32::MAX {
-                    break;
-                }
-                let (event, highlights) = hl.advance();
-                let v: Vec<u32> = highlights.map(|h| h.get()).collect();
-                match event {
-                    HighlightEvent::Refresh => active = v,
-                    HighlightEvent::Push => active.extend(v),
-                }
-                start = off;
-            }
-            Some(out)
-        }
-
-        let scopes: Vec<_> = crate::scopes::inventory()?.into_iter().collect();
-        let loader = language::loader::default_lang_loader(loader::syntax::Resources::new(vec![
-            crate::path::runtime(),
-        ]));
-        loader.set_scopes(scopes.clone());
-
-        let args: Vec<String> = args.collect();
-
-        // `--dump <language> <file>`: print the winning capture per span, for
-        // discovering the exact `@capture` names when authoring assertions.
-        if args.first().map(String::as_str) == Some("--dump") {
-            let lang = args
-                .get(1)
-                .ok_or("usage: highlight-check --dump <language> <file>")?;
-            let file = args
-                .get(2)
-                .ok_or("usage: highlight-check --dump <language> <file>")?;
-            let language = loader
-                .language_for_name(lang.as_str())
-                .ok_or_else(|| format!("unknown language '{lang}'"))?;
-            let source = std::fs::read_to_string(file)?;
-            let sp = spans(&loader, &scopes, language, &source)
-                .ok_or_else(|| format!("could not highlight (grammar for '{lang}' not built?)"))?;
-            for (s, e, scope) in sp {
-                let text = &source[s..e];
-                if !text.trim().is_empty() {
-                    println!("{scope}\t{text:?}");
-                }
-            }
-            return Ok(());
-        }
-
-        // Corpus mode: nvim-treesitter-style highlight tests laid out under
-        // tests/query/highlights/<language-id>/<name>.<ext>. A comment line
-        // below the code carries caret assertions whose columns line up with the
-        // tokens above:
-        //
-        //     foo(bar)
-        //     // ^ @function
-        //     //     ^^^ @variable
-        //
-        // Each `^` checks the *winning* capture at the column above it; the
-        // expected `@capture` must match exactly (a leading `!` negates). This
-        // catches precedence bugs query-check cannot — e.g. a call captured on a
-        // wrapper node that the inner `(identifier) @variable` then wins.
-        let filter: HashSet<String> = args.into_iter().collect();
-        let root = crate::path::tests_highlight();
-        let mut files: Vec<(String, std::path::PathBuf)> = Vec::new();
-        for lang_dir in std::fs::read_dir(&root)?.filter_map(Result::ok) {
-            if !lang_dir.path().is_dir() {
-                continue;
-            }
-            let lang = lang_dir.file_name().to_string_lossy().into_owned();
-            if !filter.is_empty() && !filter.contains(&lang) {
-                continue;
-            }
-            for f in std::fs::read_dir(lang_dir.path())?.filter_map(Result::ok) {
-                if f.path().is_file() {
-                    files.push((lang.clone(), f.path()));
-                }
-            }
-        }
-        files.sort();
-
-        let mut errors = 0usize;
-        let mut checks = 0usize;
-        for (lang, path) in files {
-            let language = match loader
-                .languages()
-                .find(|(_, d)| d.config().language_id == lang)
-            {
-                Some((language, _)) => language,
-                None => {
-                    return Err(
-                        format!("{}: no configured language '{lang}'", path.display()).into(),
-                    )
-                }
-            };
-            let source = std::fs::read_to_string(&path)?;
-            let Some(sp) = spans(&loader, &scopes, language, &source) else {
-                eprintln!("{}: skipped ('{lang}' grammar not built)", path.display());
-                continue;
-            };
-            let at = |byte: usize| -> Option<&str> {
-                sp.iter()
-                    .find(|(s, e, _)| *s <= byte && byte < *e)
-                    .map(|(_, _, n)| n.as_str())
-            };
-
-            let lines: Vec<&str> = source.lines().collect();
-            let mut line_start = Vec::with_capacity(lines.len());
-            let mut off = 0usize;
-            for l in &lines {
-                line_start.push(off);
-                off += l.len() + 1;
-            }
-
-            let rel = path.strip_prefix(&root).unwrap_or(&path).display();
-            let mut base: Option<usize> = None;
-            for (li, line) in lines.iter().enumerate() {
-                // An assertion line is a comment whose first `^` is preceded only
-                // by the comment leader (no alphanumerics), so code like `a ^ b`
-                // is never mistaken for one.
-                let marker = line
-                    .find('^')
-                    .filter(|&c| !line[..c].bytes().any(|b| b.is_ascii_alphanumeric()));
-                let Some(col) = marker else {
-                    if !line.trim().is_empty() {
-                        base = Some(li);
-                    }
-                    continue;
-                };
-                let Some(brow) = base else { continue };
-                let len = line[col..].bytes().take_while(|b| *b == b'^').count();
-                let mut exp = line[col + len..].trim();
-                let negate = exp.starts_with('!');
-                if negate {
-                    exp = exp[1..].trim_start();
-                }
-                // First whitespace-delimited token after the caret, with a
-                // leading `@` stripped — so a trailing comment close (OCaml
-                // `*)`, HTML `-->`) isn't swallowed into the expected name.
-                let exp = exp
-                    .trim_start_matches('@')
-                    .split_whitespace()
-                    .next()
-                    .unwrap_or("");
-                if exp.is_empty() {
-                    continue;
-                }
-                let code = lines[brow];
-                for c in col..col + len {
-                    // Skip carets that fall past the code line or over whitespace.
-                    match code.as_bytes().get(c) {
-                        None => continue,
-                        Some(b) if b.is_ascii_whitespace() => continue,
-                        _ => {}
-                    }
-                    checks += 1;
-                    let got = at(line_start[brow] + c);
-                    if (got == Some(exp)) != negate {
-                        continue;
-                    }
-                    errors += 1;
-                    eprintln!(
-                        "{rel}:{}:{}: expected {}{} but got {}",
-                        brow + 1,
-                        c + 1,
-                        if negate { "not " } else { "" },
-                        exp,
-                        got.unwrap_or("<unhighlighted>")
-                    );
-                }
-            }
-        }
-
-        if errors > 0 {
-            return Err(
-                format!("Highlight check failed: {errors} of {checks} assertion(s) wrong").into(),
-            );
-        }
-        println!("Highlight check succeeded ({checks} assertions)");
-        Ok(())
-    }
-
     pub fn print_help() {
         println!(
             "
@@ -505,6 +107,10 @@ Usage: Run with `cargo xtask <task>`, eg. `cargo xtask docgen`.
                                    Build and copy ms and its runtime into <root>/bin.
                                    Defaults to the Cargo home and the release profile.
         docgen                     Generate files to be included in the mdbook output.
+        plugin-pack <core> <out>   Package a WIT-enabled core module as a WASM component.
+        config-schema <directory>  Generate JSON schemas for the TOML configuration files.
+        generate-ts-query-config [--check]
+                                   Generate .tsqueryrc.json or check that it is up to date.
         query-check [languages]    Check that tree-sitter queries are valid for the given
                                    languages, or all languages if none are specified.
         indent-check [languages]   Check indentation for the corpus files in tests/indent/
@@ -546,14 +152,32 @@ fn main() -> Result<(), DynError> {
     match args.next().as_deref() {
         None => tasks::print_help(),
         Some("install") => install::install(args)?,
+        #[cfg(feature = "editor")]
         Some("docgen") => tasks::docgen()?,
+        #[cfg(feature = "editor")]
+        Some("plugin-pack") => plugin_pack::pack(args)?,
+        #[cfg(feature = "editor")]
+        Some("config-schema") => {
+            let output = args
+                .next()
+                .ok_or("Usage: cargo xtask config-schema <directory>")?;
+            if args.next().is_some() {
+                return Err("Usage: cargo xtask config-schema <directory>".into());
+            }
+            config_schema::generate(std::path::Path::new(&output))?;
+        }
+        Some("generate-ts-query-config") => ts_query_config::run(args)?,
         Some("query-check") => tasks::querycheck(args)?,
-        Some("indent-check") => tasks::indentcheck(args)?,
-        Some("highlight-check") => tasks::highlightcheck(args)?,
+        Some("indent-check") => indent::check(args)?,
+        Some("highlight-check") => highlight::check(args)?,
         Some("scope-check") => scopes::check()?,
         Some("theme-check") => tasks::themecheck(args)?,
         Some("update-nix-grammar-sources") => grammar_sources::update(args)?,
         Some("update-grammars") => grammar_updates::update(args)?,
+        #[cfg(not(feature = "editor"))]
+        Some(command @ ("docgen" | "plugin-pack" | "config-schema")) => {
+            return Err(format!("Run `cargo xtask {command}` with the default features").into());
+        }
         Some(invalid) => return Err(format!("Invalid task name: {invalid}").into()),
     }
     Ok(())

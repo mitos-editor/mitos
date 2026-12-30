@@ -8,6 +8,8 @@ the configuration directory.
 Start with a few preferences:
 
 ```toml
+#:schema https://github.com/mitos-editor/mitos/releases/download/v0.4.0/config.toml.json
+
 theme = "onedark"
 
 [editor]
@@ -19,6 +21,12 @@ insert = "bar"
 [keys.normal]
 C-s = ":write"
 ```
+
+The optional `#:schema` comment lets TOML language servers such as Taplo
+offer completions and flag invalid settings. Keep it on the first line and use
+the release tag that matches your Mitos version (`ms --version`). Stable
+release builds add it when you create a file with `:config-open` or
+`:snippet-open`.
 
 Save the file and run `:config-reload`. Unknown editor settings and invalid
 values are reported when the configuration loads. To try another file, start
@@ -32,10 +40,11 @@ to `config.toml` to keep them for later sessions. For example,
 
 ## Configuration files
 
-| File | Purpose |
+| File or directory | Purpose |
 | --- | --- |
 | `config.toml` | Editor preferences, themes, keybindings, and custom commands |
 | `languages.toml` | Language servers, formatters, and language-specific settings |
+| `plugins/` | [Installed plugins](./plugins.md) in your user configuration directory |
 | `.editorconfig` | Shared conventions for matching file paths |
 
 A project's `.mitos/config.toml` and `.mitos/languages.toml` override your user
@@ -67,6 +76,8 @@ Only the primary cursor can change shape in a terminal.
 To use the terminal's block cursor and cursor colors, set
 `block-rendering = "native"` under `[editor.cursor]`. The default, `"software"`,
 uses the editor theme. Secondary cursors remain software blocks.
+To keep the terminal's cursor animations and use the editor theme's cursor
+colors, set [`native-color = "theme"`](configuration.md#editorcursorshape).
 
 <span id="editorstatusline-section"></span>
 
@@ -204,6 +215,7 @@ skip-levels = 1
 | <span id="editorbuffer-picker-section"></span>Buffer picker | [Initial selection](./configuration.md#editorbuffer-picker) |
 | <span id="editorauto-pairs-section"></span>Delimiter pairing | [Auto-pairs](./configuration.md#editorauto-pairs) |
 | <span id="editorfilesauto-save-section"></span>Saving and reloading | [Files, buffers, and splits](./files.md#changes-made-outside-mitos) |
+| Sessions and recovery | [Reopen a workspace](./sessions.md#reopen-a-workspace) and [choose when to keep drafts](./sessions.md#choose-when-to-keep-drafts) |
 | <span id="editorsearch-section"></span>Search | [Search and replacement](./search.md) |
 | <span id="editorgutters-section"></span><span id="editorguttersline-numbers-section"></span><span id="editorguttersdiagnostics-section"></span><span id="editorguttersdiff-section"></span><span id="editorguttersspacer-section"></span><span id="editorgutterscode-action-hint-section"></span>Gutters | [Gutter layout](./configuration.md#editorgutters) |
 | <span id="editorindentsmart-tab-section"></span><span id="editorcompletionword-section"></span>Completion and Tab | [Completion and snippets](./completion.md) |

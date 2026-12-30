@@ -12,4 +12,11 @@
   (anonymous_function_use_clause)
 ] @rainbow.scope
 
-["(" ")" "[" "]" "{" "}"] @rainbow.bracket
+[
+  "("
+  ")"
+  "["
+  "]"
+  "{"
+  "}"
+] @rainbow.bracket

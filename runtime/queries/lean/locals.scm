@@ -1,7 +1,5 @@
 ; Scope-aware queries for tree-sitter-lean.
-
 ; ---------- scopes -------------------------------------------------------
-
 [
   (def)
   (theorem)
@@ -27,32 +25,65 @@
 ] @local.scope
 
 ; ---------- definitions --------------------------------------------------
+(def
+  name: (identifier) @local.definition.function)
 
-(def       name: (identifier) @local.definition.function)
-(theorem   name: (identifier) @local.definition.function)
-(abbrev    name: (identifier) @local.definition.function)
-(opaque    name: (identifier) @local.definition.function)
-(constant  name: (identifier) @local.definition.function)
-(axiom     name: (identifier) @local.definition.function)
-(instance  name: (identifier) @local.definition.function)
-(structure name: (identifier) @local.definition.type)
-(inductive name: (identifier) @local.definition.type)
+(theorem
+  name: (identifier) @local.definition.function)
 
-(field     name: (identifier) @local.definition.variable.other.member)
-(ctor      name: (identifier) @local.definition.constructor)
-(ctor_alt  name: (identifier) @local.definition.constructor)
+(abbrev
+  name: (identifier) @local.definition.function)
 
-(namespace name: (identifier) @local.definition.namespace)
+(opaque
+  name: (identifier) @local.definition.function)
 
-(let     name: (identifier) @local.definition.variable)
-(have    name: (identifier) @local.definition.variable)
-(named_hole (identifier) @local.definition.variable)
+(constant
+  name: (identifier) @local.definition.function)
 
-(explicit_binder        name: (identifier) @local.definition.variable.parameter)
-(implicit_binder        name: (identifier) @local.definition.variable.parameter)
-(strict_implicit_binder name: (identifier) @local.definition.variable.parameter)
-(instance_binder        name: (identifier) @local.definition.variable.parameter)
+(axiom
+  name: (identifier) @local.definition.function)
+
+(instance
+  name: (identifier) @local.definition.function)
+
+(structure
+  name: (identifier) @local.definition.type)
+
+(inductive
+  name: (identifier) @local.definition.type)
+
+(field
+  name: (identifier) @local.definition.variable.other.member)
+
+(ctor
+  name: (identifier) @local.definition.constructor)
+
+(ctor_alt
+  name: (identifier) @local.definition.constructor)
+
+(namespace
+  name: (identifier) @local.definition.namespace)
+
+(let
+  name: (identifier) @local.definition.variable)
+
+(have
+  name: (identifier) @local.definition.variable)
+
+(named_hole
+  (identifier) @local.definition.variable)
+
+(explicit_binder
+  name: (identifier) @local.definition.variable.parameter)
+
+(implicit_binder
+  name: (identifier) @local.definition.variable.parameter)
+
+(strict_implicit_binder
+  name: (identifier) @local.definition.variable.parameter)
+
+(instance_binder
+  name: (identifier) @local.definition.variable.parameter)
 
 ; ---------- references ---------------------------------------------------
-
 (identifier) @local.reference

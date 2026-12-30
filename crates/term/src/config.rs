@@ -10,7 +10,7 @@ pub use migration::{ConfigMigration, MigrationScope};
 pub use schema::{
     Config, ConfigEvent, ConfigRaw, Context, EditorSettings, KeyboardConfig, TerminalConfig,
 };
-pub use sources::ConfigLoadError;
+pub use sources::{ConfigLoadError, PluginSource};
 
 #[cfg(test)]
 mod tests;

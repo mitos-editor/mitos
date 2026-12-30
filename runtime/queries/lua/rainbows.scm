@@ -6,4 +6,11 @@
   (field)
 ] @rainbow.scope
 
-["(" ")" "[" "]" "{" "}"] @rainbow.bracket
+[
+  "("
+  ")"
+  "["
+  "]"
+  "{"
+  "}"
+] @rainbow.bracket

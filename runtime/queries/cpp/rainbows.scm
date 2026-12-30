@@ -21,7 +21,6 @@
   (subscript_expression)
   (subscript_designator)
   (cast_expression)
-
   ; cpp
   (decltype)
   (explicit_function_specifier)
@@ -36,17 +35,31 @@
   (condition_clause)
   (for_range_loop)
   (new_declarator)
-  (delete_expression "[" "]")
+  (delete_expression
+    "["
+    "]")
   (lambda_capture_specifier)
   (sizeof_expression)
 ] @rainbow.scope
 
 [
-  "(" ")"
-  "{" "}"
-  "[" "]"
+  "("
+  ")"
+  "{"
+  "}"
+  "["
+  "]"
 ] @rainbow.bracket
 
 ; Angle brackets belong to template lists, not comparison expressions.
-(template_argument_list ["<" ">"] @rainbow.bracket)
-(template_parameter_list ["<" ">"] @rainbow.bracket)
+(template_argument_list
+  [
+    "<"
+    ">"
+  ] @rainbow.bracket)
+
+(template_parameter_list
+  [
+    "<"
+    ">"
+  ] @rainbow.bracket)

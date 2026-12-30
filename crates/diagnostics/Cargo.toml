@@ -10,7 +10,11 @@ categories.workspace = true
 repository.workspace = true
 homepage.workspace = true
 
+[features]
+json-schema = ["dep:schemars"]
+
 [dependencies]
+schemars = { workspace = true, optional = true }
 core.workspace = true
 stdx.workspace = true
 slotmap.workspace = true

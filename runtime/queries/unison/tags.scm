@@ -4,7 +4,9 @@
 (type_declaration
   "type"
   (type_constructor
-    (type_name (regular_identifier) @name))) @definition.type
+    (type_name
+      (regular_identifier) @name))) @definition.type
 
 (ability_declaration
-  (ability_name (regular_identifier) @name)) @definition.interface
+  (ability_name
+    (regular_identifier) @name)) @definition.interface

@@ -12,7 +12,7 @@ use view::{
     DocumentId, Editor, View, ViewId,
 };
 
-use crate::job::{Callback, Jobs};
+use crate::{compositor::Context, job::Callback};
 
 const FRAME: Duration = Duration::from_millis(8);
 
@@ -36,7 +36,7 @@ impl SmoothScroll {
                 .tree
                 .try_get(key.0)
                 .is_some_and(|view| view.document_id() == key.1);
-            let doc = editor.documents.get_mut(&key.1)?;
+            let doc = editor.document_mut(key.1)?;
             let shown = if bound && doc.version() == version {
                 let shown = shown(doc, key.0);
                 set_shown(doc, key.0, target);
@@ -85,14 +85,16 @@ fn ease_out(progress: f32) -> f32 {
 }
 
 /// run `scroll`, then glide there
-pub(crate) fn animate(editor: &mut Editor, jobs: &mut Jobs, scroll: impl FnOnce(&mut Editor)) {
+pub(crate) fn animate(cx: &mut Context, scroll: impl FnOnce(&mut Editor)) {
+    let editor = &mut *cx.editor;
     if !editor.config().scroll.smooth {
         return scroll(editor);
     }
 
     let (view, doc) = view::current_ref!(editor);
     let (id, key) = (view.id, (view.id, doc.id()));
-    let from = jobs.smooth_scroll.from(editor, key);
+    let animation = &mut cx.interaction.smooth_scroll;
+    let from = animation.from(editor, key);
 
     scroll(editor);
     editor.ensure_cursor_in_view(editor.tree.focus());
@@ -130,9 +132,9 @@ pub(crate) fn animate(editor: &mut Editor, jobs: &mut Jobs, scroll: impl FnOnce(
     doc.begin_selection_preview(id);
     set_shown(doc, id, from.clone());
     let version = doc.version();
-    jobs.smooth_scroll.target = Some((key, version, target.clone()));
-    let task = jobs.smooth_scroll.task.restart();
-    let sender = jobs.sender();
+    animation.target = Some((key, version, target.clone()));
+    let task = animation.task.restart();
+    let sender = cx.jobs.sender();
 
     tokio::spawn(async move {
         let start = tokio::time::Instant::now();
@@ -163,21 +165,21 @@ pub(crate) fn animate(editor: &mut Editor, jobs: &mut Jobs, scroll: impl FnOnce(
                     }
 
                     let Some((view, doc)) = view_doc(cx.editor, key) else {
-                        cx.jobs.smooth_scroll.finish(cx.editor);
+                        cx.interaction.smooth_scroll.finish(cx.editor);
                         return CallbackOutcome::Frame;
                     };
 
                     // Edits map the live selection and offset. Keep that mapped
                     // state instead of restoring positions from an older text.
                     if doc.version() != version {
-                        cx.jobs.smooth_scroll.finish(cx.editor);
+                        cx.interaction.smooth_scroll.finish(cx.editor);
                         return CallbackOutcome::Frame;
                     }
 
                     if done {
                         set_shown(doc, id, target);
                         doc.finish_selection_preview(id);
-                        cx.jobs.smooth_scroll.target = None;
+                        cx.interaction.smooth_scroll.target = None;
                         return CallbackOutcome::Frame;
                     }
 

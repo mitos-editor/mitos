@@ -11,12 +11,17 @@
 ;    ]
 ;
 (table
-  (bare_key) @table-name (#eq? @table-name "tasks")
-  (pair (_) [
-    ((string) @injection.shebang @injection.content (#set! injection.language "bash"))
-    ((array (string) @injection.shebang @injection.content (#set! injection.language "bash")))
-  ])
-)
+  (bare_key) @table-name
+  (#eq? @table-name "tasks")
+  (pair
+    (_)
+    [
+      ((string) @injection.shebang @injection.content
+        (#set! injection.language "bash"))
+      (array
+        (string) @injection.shebang @injection.content
+        (#set! injection.language "bash"))
+    ]))
 
 ; This part covers advanced tasks which are specified as a table.
 ; Only the "run" key is subject to injections.
@@ -26,9 +31,16 @@
 ;    run = "this is bash"
 ;
 (table
-  (dotted_key (bare_key) @table-name (#eq? @table-name "tasks"))
-  (pair (bare_key) @key-name (#eq? @key-name "run") [
-    ((string) @injection.shebang @injection.content (#set! injection.language "bash"))
-    ((array (string) @injection.shebang @injection.content (#set! injection.language "bash")))
-  ])
-)
+  (dotted_key
+    (bare_key) @table-name
+    (#eq? @table-name "tasks"))
+  (pair
+    (bare_key) @key-name
+    (#eq? @key-name "run")
+    [
+      ((string) @injection.shebang @injection.content
+        (#set! injection.language "bash"))
+      (array
+        (string) @injection.shebang @injection.content
+        (#set! injection.language "bash"))
+    ]))

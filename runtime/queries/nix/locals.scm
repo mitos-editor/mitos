@@ -5,9 +5,7 @@
 ; locals resolver is order-sensitive, so a forward reference simply keeps its
 ; base `@variable` highlight instead of the definition's class — a cosmetic
 ; limitation, never a miscolour.
-
 ; Scopes
-
 [
   (function_expression)
   (let_expression)
@@ -15,7 +13,6 @@
 ] @local.scope
 
 ; Definitions
-
 (formal
   name: (identifier) @local.definition.variable.parameter)
 
@@ -29,11 +26,10 @@
   (binding_set
     (binding
       attrpath: (attrpath
-         .
+        .
         attr: (identifier) @local.definition.variable .))))
 
 ; References
-
 ; Only `variable_expression` names are variable references; a bare `identifier`
 ; elsewhere (attrpath members, binding names) is attribute access, not a local.
 (variable_expression
@@ -50,5 +46,7 @@
 (let_expression
   (binding_set
     (binding
-      attrpath: (attrpath . attr: (identifier) @local.definition.function .)
+      attrpath: (attrpath
+        .
+        attr: (identifier) @local.definition.function .)
       expression: (function_expression))))

@@ -14,10 +14,10 @@ pub use debugger::{
 };
 use serde::{ser::SerializeSeq as _, Deserialize, Serialize};
 use stdx::rope;
+use strum::{Display, VariantArray};
 
 use std::{
     collections::{HashMap, HashSet},
-    fmt::{self, Display},
     num::NonZeroU8,
     path::PathBuf,
     str::FromStr,
@@ -31,19 +31,23 @@ pub struct Configuration {
     pub language_server: HashMap<String, LanguageServerConfiguration>,
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
+#[cfg_attr(feature = "json-schema", schemars(transform = language_override))]
 pub struct LanguageConfiguration {
     #[serde(rename = "name")]
     pub language_id: String, // c-sharp, rust, tsx
     #[serde(rename = "language-id")]
     // see the table under https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#textDocumentItem
     pub language_server_language_id: Option<String>, // csharp, rust, typescriptreact, for the language-server
-    pub scope: String,             // source.rust
+    pub scope: String, // source.rust
+    #[cfg_attr(feature = "json-schema", schemars(with = "Vec<FileTypeInput>"))]
     pub file_types: Vec<FileType>, // filename extension or ends_with? <Gemfile, rb, etc>
     #[serde(default)]
     pub shebangs: Vec<String>, // interpreter(s) associated with language
     #[serde(default)]
+    #[cfg_attr(feature = "json-schema", schemars(with = "Vec<String>"))]
     pub roots: RootMarkers, // these indicate project roots <.git, Cargo.toml>
     #[serde(
         default,
@@ -51,11 +55,16 @@ pub struct LanguageConfiguration {
         deserialize_with = "deserialize_one_or_many",
         alias = "comment-token"
     )]
+    #[cfg_attr(feature = "json-schema", schemars(with = "Option<OneOrMany<String>>"))]
     pub comment_tokens: Option<Vec<String>>,
     #[serde(
         default,
         skip_serializing,
         deserialize_with = "deserialize_one_or_many"
+    )]
+    #[cfg_attr(
+        feature = "json-schema",
+        schemars(with = "Option<OneOrMany<BlockCommentInput>>")
     )]
     pub block_comment_tokens: Option<Vec<BlockCommentToken>>,
     pub text_width: Option<usize>,
@@ -84,6 +93,7 @@ pub struct LanguageConfiguration {
 
     // content_regex
     #[serde(default, skip_serializing, deserialize_with = "deserialize_regex")]
+    #[cfg_attr(feature = "json-schema", schemars(with = "Option<String>"))]
     pub injection_regex: Option<rope::Regex>,
     // first_line_regex
     //
@@ -93,6 +103,7 @@ pub struct LanguageConfiguration {
         serialize_with = "serialize_lang_features",
         deserialize_with = "deserialize_lang_features"
     )]
+    #[cfg_attr(feature = "json-schema", schemars(with = "Vec<LanguageServerEntry>"))]
     pub language_servers: Vec<LanguageServerFeatures>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub indent: Option<IndentationConfiguration>,
@@ -104,6 +115,7 @@ pub struct LanguageConfiguration {
     /// etc. A boolean uses or disables the built-in pairs; a character map
     /// supplies language-specific pairs. Global disablement takes precedence.
     #[serde(default, skip_serializing, deserialize_with = "deserialize_auto_pairs")]
+    #[cfg_attr(feature = "json-schema", schemars(with = "Option<LanguageAutoPairs>"))]
     pub auto_pairs: Option<AutoPairs>,
 
     pub rulers: Option<Vec<u16>>, // if set, override editor's rulers
@@ -201,20 +213,22 @@ impl Serialize for FileType {
     }
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+enum FileTypeInput {
+    Extension(String),
+    Glob { glob: String },
+}
+
 impl<'de> Deserialize<'de> for FileType {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::de::Deserializer<'de>,
     {
-        #[derive(Deserialize)]
-        #[serde(untagged, deny_unknown_fields)]
-        enum Input {
-            Extension(String),
-            Glob { glob: String },
-        }
-        match Input::deserialize(deserializer)? {
-            Input::Extension(extension) => Ok(Self::Extension(extension)),
-            Input::Glob { mut glob } => {
+        match FileTypeInput::deserialize(deserializer)? {
+            FileTypeInput::Extension(extension) => Ok(Self::Extension(extension)),
+            FileTypeInput::Glob { mut glob } => {
                 if !glob.starts_with('/') && !glob.starts_with("*/") {
                     glob.insert_str(0, "*/");
                 }
@@ -226,17 +240,29 @@ impl<'de> Deserialize<'de> for FileType {
     }
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum OneOrMany<T> {
+    Multiple(Vec<T>),
+    Single(T),
+}
+
+// Serde accepts a block comment token as a table or as its two positional fields.
+#[cfg(feature = "json-schema")]
+#[derive(schemars::JsonSchema)]
+#[schemars(untagged)]
+#[allow(dead_code)]
+enum BlockCommentInput {
+    Table(BlockCommentToken),
+    Pair([String; 2]),
+}
+
 fn deserialize_one_or_many<'de, D, T>(deserializer: D) -> Result<Option<Vec<T>>, D::Error>
 where
     D: serde::Deserializer<'de>,
     T: Deserialize<'de>,
 {
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum OneOrMany<T> {
-        Multiple(Vec<T>),
-        Single(T),
-    }
     Ok(
         Option::<OneOrMany<T>>::deserialize(deserializer)?.map(|value| match value {
             OneOrMany::Multiple(values) => values,
@@ -245,7 +271,11 @@ where
     )
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Hash, Display, VariantArray,
+)]
+#[strum(serialize_all = "kebab-case")]
 #[serde(rename_all = "kebab-case")]
 pub enum LanguageServerFeature {
     Format,
@@ -254,7 +284,6 @@ pub enum LanguageServerFeature {
     GotoTypeDefinition,
     GotoReference,
     GotoImplementation,
-    // Goto, use bitflags, combining previous Goto members?
     SignatureHelp,
     Hover,
     DocumentHighlight,
@@ -264,7 +293,6 @@ pub enum LanguageServerFeature {
     WorkspaceCommand,
     DocumentSymbols,
     WorkspaceSymbols,
-    // Symbols, use bitflags, see above?
     Diagnostics,
     PullDiagnostics,
     RenameSymbol,
@@ -283,75 +311,11 @@ pub enum LanguageServerFeature {
 impl LanguageServerFeature {
     /// Configurable features in health-report order.
     pub fn all() -> &'static [Self] {
-        &[
-            Self::Format,
-            Self::GotoDeclaration,
-            Self::GotoDefinition,
-            Self::GotoTypeDefinition,
-            Self::GotoReference,
-            Self::GotoImplementation,
-            Self::SignatureHelp,
-            Self::Hover,
-            Self::DocumentHighlight,
-            Self::Completion,
-            Self::CodeAction,
-            Self::DocumentLinks,
-            Self::WorkspaceCommand,
-            Self::DocumentSymbols,
-            Self::WorkspaceSymbols,
-            Self::Diagnostics,
-            Self::PullDiagnostics,
-            Self::RenameSymbol,
-            Self::InlayHints,
-            Self::InlineValues,
-            Self::DocumentColors,
-            Self::InlineCompletion,
-            Self::CallHierarchy,
-            Self::CodeLens,
-            Self::SemanticTokens,
-            Self::FoldingRanges,
-            Self::SelectionRanges,
-        ]
+        Self::VARIANTS
     }
 }
 
-impl Display for LanguageServerFeature {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        use LanguageServerFeature::*;
-        let feature = match self {
-            Format => "format",
-            GotoDeclaration => "goto-declaration",
-            GotoDefinition => "goto-definition",
-            GotoTypeDefinition => "goto-type-definition",
-            GotoReference => "goto-reference",
-            GotoImplementation => "goto-implementation",
-            SignatureHelp => "signature-help",
-            Hover => "hover",
-            DocumentHighlight => "document-highlight",
-            Completion => "completion",
-            CodeAction => "code-action",
-            DocumentLinks => "document-links",
-            WorkspaceCommand => "workspace-command",
-            DocumentSymbols => "document-symbols",
-            WorkspaceSymbols => "workspace-symbols",
-            Diagnostics => "diagnostics",
-            PullDiagnostics => "pull-diagnostics",
-            RenameSymbol => "rename-symbol",
-            InlayHints => "inlay-hints",
-            InlineValues => "inline-values",
-            DocumentColors => "document-colors",
-            InlineCompletion => "inline-completion",
-            CallHierarchy => "call-hierarchy",
-            CodeLens => "code-lens",
-            SemanticTokens => "semantic-tokens",
-            FoldingRanges => "folding-ranges",
-            SelectionRanges => "selection-ranges",
-            LinkedEditing => "linked-editing",
-        };
-        write!(f, "{feature}",)
-    }
-}
-
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(untagged, rename_all = "kebab-case", deny_unknown_fields)]
 enum LanguageServerFeatureConfiguration {
@@ -366,6 +330,7 @@ enum LanguageServerFeatureConfiguration {
     Simple(String),
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
 enum LanguageServerEntry {
@@ -490,8 +455,10 @@ where
     serializer.end()
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
+#[cfg_attr(feature = "json-schema", schemars(transform = allow_partial_table))]
 pub struct LanguageServerConfiguration {
     pub command: String,
     #[serde(default)]
@@ -500,15 +467,19 @@ pub struct LanguageServerConfiguration {
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub environment: HashMap<String, String>,
     #[serde(default, skip_serializing, deserialize_with = "deserialize_lsp_config")]
+    #[cfg_attr(feature = "json-schema", schemars(with = "Option<ServerSetting>"))]
     pub config: Option<serde_json::Value>,
     #[serde(default = "default_timeout")]
     pub timeout: u64,
     #[serde(default)]
+    #[cfg_attr(feature = "json-schema", schemars(with = "Option<Vec<String>>"))]
     pub required_root_patterns: Option<GlobSet>,
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
+#[cfg_attr(feature = "json-schema", schemars(transform = allow_partial_table))]
 pub struct FormatterConfiguration {
     pub command: String,
     /// Maximum formatter runtime in seconds.
@@ -519,10 +490,13 @@ pub struct FormatterConfiguration {
     pub args: Vec<String>,
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
+#[cfg_attr(feature = "json-schema", schemars(transform = allow_partial_table))]
 pub struct IndentationConfiguration {
     #[serde(deserialize_with = "deserialize_tab_width")]
+    #[cfg_attr(feature = "json-schema", schemars(range(min = 1, max = 16)))]
     pub tab_width: usize,
     pub unit: String,
 }
@@ -530,6 +504,7 @@ pub struct IndentationConfiguration {
 /// How the indentation for a newly inserted line should be determined.
 /// If the selected heuristic is not available (e.g. because the current
 /// language has no tree-sitter indent queries), a simpler one will be used.
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum IndentationHeuristic {
@@ -544,6 +519,7 @@ pub enum IndentationHeuristic {
 }
 
 /// Automatic delimiter pairing, shared by global and language configuration.
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct AutoPairConfig {
@@ -586,6 +562,7 @@ impl FromStr for AutoPairConfig {
     }
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct SoftWrap {
@@ -616,6 +593,7 @@ pub struct SoftWrap {
     pub wrap_at_text_width: Option<bool>,
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct WordCompletion {
@@ -630,6 +608,19 @@ where
     Option::<String>::deserialize(deserializer)?
         .map(|buf| rope::Regex::new(&buf).map_err(serde::de::Error::custom))
         .transpose()
+}
+
+// These values are passed through to language servers and debug adapters.
+#[cfg(feature = "json-schema")]
+#[derive(schemars::JsonSchema)]
+#[schemars(untagged)]
+#[allow(dead_code)]
+enum ServerSetting {
+    Boolean(bool),
+    Number(f64),
+    Text(String),
+    Array(Vec<Self>),
+    Table(std::collections::BTreeMap<String, Self>),
 }
 
 fn deserialize_lsp_config<'de, D>(deserializer: D) -> Result<Option<serde_json::Value>, D::Error>
@@ -656,16 +647,18 @@ where
     })
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum LanguageAutoPairs {
+    Enable(bool),
+    Pairs(HashMap<char, char>),
+}
+
 pub fn deserialize_auto_pairs<'de, D>(deserializer: D) -> Result<Option<AutoPairs>, D::Error>
 where
     D: serde::Deserializer<'de>,
 {
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum LanguageAutoPairs {
-        Enable(bool),
-        Pairs(HashMap<char, char>),
-    }
     Ok(
         Option::<LanguageAutoPairs>::deserialize(deserializer)?.and_then(|config| match config {
             LanguageAutoPairs::Enable(false) => None,
@@ -679,10 +672,40 @@ fn default_timeout() -> u64 {
     20
 }
 
+// Named entries and their nested tables inherit fields from the built-in layer.
+#[cfg(feature = "json-schema")]
+fn language_override(schema: &mut schemars::Schema) {
+    schema.insert("required".into(), serde_json::json!(["name"]));
+    // Schemars uses the canonical Serde name. Both spellings occur in languages.toml.
+    if let Some(properties) = schema
+        .get_mut("properties")
+        .and_then(serde_json::Value::as_object_mut)
+        && let Some(comment_tokens) = properties.get("comment-tokens").cloned()
+    {
+        properties.insert("comment-token".into(), comment_tokens);
+    }
+}
+
+#[cfg(feature = "json-schema")]
+fn allow_partial_table(schema: &mut schemars::Schema) {
+    schema.remove("required");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn health_includes_linked_editing_and_uses_configuration_names() {
+        use LanguageServerFeature as Feature;
+        assert!(Feature::all().contains(&Feature::LinkedEditing));
+        for feature in Feature::all() {
+            let key = serde_json::to_value(feature).unwrap();
+            assert_eq!(key.as_str().unwrap(), feature.to_string());
+            assert_eq!(serde_json::from_value::<Feature>(key).unwrap(), *feature);
+        }
+    }
 
     #[test]
     fn file_types_preserve_extensions_and_normalize_only_relative_globs() {

@@ -72,6 +72,9 @@ pub fn render_text(
     let mut trailing_start = 0;
     let mut tail_skip_line = usize::MAX;
 
+    let first_col = renderer.offset.col;
+    let end_col = first_col.saturating_add(renderer.viewport.width as usize);
+
     loop {
         let Some(mut grapheme) = formatter.next() else {
             break;
@@ -180,16 +183,24 @@ pub fn render_text(
         );
         last_line_end = grapheme.visual_pos.col + grapheme_width;
 
-        // Width-dependent decorations and annotation sessions keep the normal
-        // traversal. Otherwise raw line checkpoints let us avoid formatting an
-        // invisible tail while retaining all following visible document lines.
-        if !text_fmt.soft_wrap
-            && tail_skip_line != grapheme.line_idx
-            && grapheme.visual_pos.col >= renderer.offset.col + renderer.viewport.width as usize
-            && !matches!(grapheme.raw, Grapheme::Newline)
-            && !grapheme.source.is_eof()
-            && (!renderer.draw_indent_guides || !is_in_indent_area)
+        if text_fmt.soft_wrap
+            || matches!(grapheme.raw, Grapheme::Newline)
+            || grapheme.source.is_eof()
+            || (renderer.draw_indent_guides && is_in_indent_area)
         {
+            continue;
+        }
+
+        if grapheme.visual_pos.col < first_col {
+            formatter.skip_plain_text(decorations.next_anchor(), first_col);
+        }
+        if grapheme.visual_pos.col < end_col {
+            continue;
+        }
+
+        // Try the whole tail first. If a decoration needs its width or an
+        // anchor, skip only plain runs between the required graphemes.
+        if tail_skip_line != grapheme.line_idx {
             tail_skip_line = grapheme.line_idx;
             let next_line = grapheme.line_idx + 1;
             let has_next_line = next_line < text.len_lines(stdx::rope::LINE_TYPE);
@@ -198,10 +209,11 @@ pub fn render_text(
             } else {
                 text.len_chars() + 1
             };
-            if decorations.can_skip_unwrapped_tail(end) {
-                formatter.skip_unwrapped_line_tail();
+            if decorations.can_skip_unwrapped_tail(end) && formatter.skip_unwrapped_line_tail() {
+                continue;
             }
         }
+        formatter.skip_plain_text(decorations.next_anchor(), usize::MAX);
     }
 
     renderer.draw_indent_guides(last_line_indent_level, last_line_pos.visual_line);
@@ -413,7 +425,9 @@ impl<'a> TextRenderer<'a> {
         is_in_indent_area: &mut bool,
         mut position: DisplayPosition,
     ) -> usize {
-        if position.row < self.offset.row {
+        if position.row < self.offset.row
+            || matches!(&grapheme.raw, Grapheme::Other { g } if g.is_empty())
+        {
             return 0;
         }
         position.row -= self.offset.row;
@@ -707,6 +721,28 @@ mod whitespace_tests {
         let annotations = [InlineAnnotation::new(1, "\x1b\u{80}")];
         let surface = render_with_annotations("ab", "", 4, false, 0, &annotations);
         assert_eq!(row(&surface, 0), "a��b");
+    }
+
+    #[test]
+    fn hidden_markers_leave_no_space_or_cells_at_the_viewport_edge() {
+        use text_layout::text_annotations::Conceal;
+        let markers = [Conceal::hidden(0..2), Conceal::hidden(4..6)];
+        let mut annotations = TextAnnotations::default();
+        annotations.set_conceals(&markers);
+        for wrap in [false, true] {
+            for offset in [0, 1, 2, 4] {
+                let decorated = render_with_layout_annotations(
+                    "**界a**bc\ntail",
+                    "",
+                    4,
+                    wrap,
+                    offset,
+                    &annotations,
+                    true,
+                );
+                assert_eq!(decorated, render("界abc\ntail", "", 4, wrap, offset));
+            }
+        }
     }
 
     #[test]

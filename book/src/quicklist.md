@@ -11,20 +11,19 @@ While a picker containing files or locations is open, press `Ctrl-q` to copy its
 The entries keep their current picker order, and the picker remains open.
 For example, you can filter global-search, diagnostics, or symbol results and capture only those matches.
 
-The quicklist is shared across all open files and lasts until you quit Mitos.
-Copying picker results replaces the list; copying a picker with no matching
-locations clears it.
+The quicklist is shared across all open files. Copying picker results replaces
+the list. Copying a picker with no matching locations clears it.
 
-## Adding the current location
+## Adding selections
 
-Press `Alt-q` in normal or select mode to add the current location, including
-your selections, to the end of the list.
+Press `Alt-q` in normal or select mode to add each selection as a separate entry
+at the end of the list, in document order.
 The `add_to_quicklist` command is also available in the command palette (`Space ?`).
 Existing entries and the current quicklist position are kept.
 Unsaved buffers are supported too; their entries remain usable while the buffer is open.
 
-Stored locations do not follow later edits. Jumping to an entry restores the
-selection positions saved when you added it.
+Stored locations do not follow later edits. Jumping to an entry restores its
+saved selection.
 
 ## Navigating entries
 
@@ -41,6 +40,12 @@ Quicklist jumps are added to the jumplist, allowing `Ctrl-o` to return to the lo
 
 The quicklist picker shows every captured entry and marks the current one with `*`.
 Selecting an entry opens it and makes it the current quicklist position.
+
+## Reopen a quicklist
+
+When you [reopen a workspace](./sessions.md#reopen-a-workspace), press `Space q`
+to see your previous list or use `]q` to continue from where you left off.
+Mitos remembers the current entry and up to 1,024 locations in workspace files.
 
 ## Removing entries
 

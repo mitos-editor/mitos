@@ -340,18 +340,7 @@ async fn worktree_picker_creates_on_a_branch_and_confirms_removal() -> Result<()
             let updates = tokio::sync::mpsc::unbounded_channel().0;
             compositor.update(
                 view::graphics::Rect::new(0, 0, 80, 24),
-                &mut Context {
-                    config: crate::config::Context {
-                        current: &config,
-                        updates: &updates,
-                    },
-                    editor: &mut app.editor,
-                    interaction: &mut app.interaction,
-                    jobs: &mut jobs,
-                    scroll: None,
-                    image_picker: None,
-                    is_cursor_owner: true,
-                },
+                &mut app.component_context(&config, &updates, &mut jobs),
             );
             tokio::time::sleep(std::time::Duration::from_millis(5)).await;
         }

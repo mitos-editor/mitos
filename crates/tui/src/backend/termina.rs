@@ -1,16 +1,14 @@
-use std::io::{self, Write};
-
 use ratatui::{
     backend::{Backend, ClearType, WindowSize as RatatuiWindowSize},
     buffer::Cell,
     layout::{Position, Size},
     style::{Color as RatatuiColor, Modifier},
 };
+use std::io::{self, Write};
 use termina::{
     escape::{
         csi::{self, Csi, SgrAttributes, SgrModifiers},
         dcs::{self, Dcs},
-        osc::{self, Osc},
     },
     style::{ColorSpec, CursorStyle, RgbColor},
     Event, OneBased, PlatformTerminal, Terminal as _, WindowSize as TerminaWindowSize,
@@ -23,7 +21,7 @@ use ui_core::{
 
 use crate::terminal::Config;
 
-use super::BackendExt;
+use super::{colors::DynamicColor, BackendExt};
 
 // These macros are helpers to set/unset modes like bracketed paste or enter/exit the alternate
 // screen.
@@ -40,17 +38,6 @@ macro_rules! decreset {
             csi::DecPrivateModeCode::$mode,
         )))
     };
-}
-
-fn term_program() -> Option<String> {
-    // Some terminals don't set $TERM_PROGRAM
-    match std::env::var("TERM_PROGRAM") {
-        Err(_) => std::env::var("TERM").ok(),
-        Ok(term_program) => Some(term_program),
-    }
-}
-fn vte_version() -> Option<usize> {
-    std::env::var("VTE_VERSION").ok()?.parse().ok()
 }
 
 // Multiplexers can flatten transparent backgrounds. Ghostty and Rex retain OSC11 overrides
@@ -75,6 +62,7 @@ struct Capabilities {
     extended_underlines: bool,
     /// OSC11 / OSC111 - change the terminal's background color.
     dynamic_background_color: bool,
+    cursor_color: bool,
     theme_mode_updates: bool,
     theme_mode: Option<theme::Mode>,
 }
@@ -96,15 +84,15 @@ enum KittyKeyboardSupport {
 #[derive(Debug)]
 pub struct TerminaBackend {
     hyperlinks: super::output::HyperlinkState,
+    supports_progress: bool,
+    progress_running: bool,
     terminal: PlatformTerminal,
     config: Config,
     capabilities: Capabilities,
     reset_cursor_command: String,
     is_synchronized_output_set: bool,
-    /// The requested terminal background color, set in `Self::set_background_color`.
-    background_color: Option<RgbColor>,
-    /// Whether Mitos currently owns an OSC 11 background override.
-    background_color_is_set: bool,
+    background_color: DynamicColor,
+    cursor_color: DynamicColor,
     /// Whether the alternate screen and input modes still need restoring.
     claimed: bool,
 }
@@ -123,12 +111,15 @@ impl TerminaBackend {
         let mut capabilities = Capabilities::default();
         let start = Instant::now();
 
+        let program = std::env::var("TERM_PROGRAM").ok();
+        let term = std::env::var("TERM").ok();
+        capabilities.cursor_color = term.as_deref() != Some("dumb");
         // HACK: emitting OSC11 / OSC111 seems to break SGR and cause flickering in tmux.
         capabilities.dynamic_background_color = supports_dynamic_background(
             std::env::var_os("TMUX").is_some(),
             std::env::var_os("ZELLIJ").is_some(),
-            std::env::var("TERM_PROGRAM").ok().as_deref(),
-            std::env::var("TERM").ok().as_deref(),
+            program.as_deref(),
+            term.as_deref(),
         );
 
         capabilities.kitty_keyboard = match config.kitty_keyboard_protocol {
@@ -211,24 +202,10 @@ impl TerminaBackend {
             log::debug!("Failed to detect terminal capabilities within {poll_duration:?}. Using default capabilities only");
         }
 
-        capabilities.extended_underlines |= config.force_enable_extended_underlines;
-
         let mut reset_cursor_command = String::new();
-        if let Ok(t) = termini::TermInfo::from_env() {
-            capabilities.extended_underlines |= t.extended_cap("Smulx").is_some()
-                || t.extended_cap("Su").is_some()
-                || vte_version() >= Some(5102)
-                // HACK: once WezTerm can support DECRQSS/DECRPSS for SGR we can remove this line.
-                // <https://github.com/wezterm/wezterm/pull/6856>
-                || matches!(term_program().as_deref(), Some("WezTerm"));
-
-            if let Some(termini::Value::Utf8String(se_str)) = t.extended_cap("Se") {
-                reset_cursor_command.push_str(se_str);
-            };
-            reset_cursor_command.push_str(
-                t.utf8_string_cap(termini::StringCapability::CursorNormal)
-                    .unwrap_or(""),
-            );
+        if let Ok(info) = termini::TermInfo::from_env() {
+            capabilities.extended_underlines |= super::output::supports_extended_underlines(&info);
+            reset_cursor_command = super::output::cursor_reset(&info);
             log::debug!(
                 "Cursor reset escape sequence detected from terminfo: {reset_cursor_command:?}"
             );
@@ -244,10 +221,16 @@ impl TerminaBackend {
         // relied on `Drop`, the backtrace would be lost because it is printed before we would
         // clear and exit the alternate screen.
         let hook_reset_cursor_command = reset_cursor_command.clone();
+        let background_color = DynamicColor::background();
+        let cursor_color = DynamicColor::cursor();
+        let background_reset = background_color.reset_handle();
+        let cursor_reset = cursor_color.reset_handle();
         terminal.set_panic_hook(move |term| {
+            let _ = cursor_reset.release(term);
+            let _ = background_reset.release(term);
             let _ = write!(
                 term,
-                "{}{}{}{}{}{}{}{}{}{}{}{}",
+                "{}{}{}{}{}{}{}{}{}{}{}",
                 Csi::Keyboard(csi::Keyboard::PopFlags(1)),
                 decreset!(MouseTracking),
                 decreset!(ButtonEventMouse),
@@ -257,7 +240,6 @@ impl TerminaBackend {
                 hook_reset_cursor_command,
                 decreset!(BracketedPaste),
                 decreset!(FocusTracking),
-                Osc::ResetDynamicColor(osc::DynamicColorNumber::TextBackgroundColor),
                 Csi::Edit(csi::Edit::EraseInDisplay(csi::EraseInDisplay::EraseDisplay)),
                 decreset!(ClearAndEnableAlternateScreen),
             );
@@ -265,13 +247,15 @@ impl TerminaBackend {
 
         Ok(Self {
             hyperlinks: Default::default(),
+            supports_progress: super::output::supports_progress(),
+            progress_running: false,
             terminal,
             config,
             capabilities,
             reset_cursor_command,
             is_synchronized_output_set: false,
-            background_color: None,
-            background_color_is_set: false,
+            background_color,
+            cursor_color,
             claimed: false,
         })
     }
@@ -280,38 +264,28 @@ impl TerminaBackend {
         &self.terminal
     }
 
-    fn enable_mouse_capture(&mut self) -> io::Result<()> {
-        if self.config.enable_mouse_capture {
+    fn set_mouse_capture(terminal: &mut impl Write, enabled: bool) -> io::Result<()> {
+        if enabled {
             write!(
-                self.terminal,
+                terminal,
                 "{}{}{}{}{}",
                 decset!(MouseTracking),
                 decset!(ButtonEventMouse),
                 decset!(AnyEventMouse),
                 decset!(RXVTMouse),
                 decset!(SGRMouse),
-            )?;
-        }
-        Ok(())
-    }
-
-    fn disable_mouse_capture(&mut self) -> io::Result<()> {
-        if self.config.enable_mouse_capture {
+            )
+        } else {
             write!(
-                self.terminal,
+                terminal,
                 "{}{}{}{}{}",
                 decreset!(MouseTracking),
                 decreset!(ButtonEventMouse),
                 decreset!(AnyEventMouse),
                 decreset!(RXVTMouse),
                 decreset!(SGRMouse),
-            )?;
+            )
         }
-        Ok(())
-    }
-
-    fn reset_background_color(&mut self) -> io::Result<()> {
-        write_reset_background_color(&mut self.terminal)
     }
 
     fn enable_extensions(&mut self) -> io::Result<()> {
@@ -393,14 +367,6 @@ impl TerminaBackend {
     }
 }
 
-fn write_reset_background_color<W: Write>(writer: &mut W) -> io::Result<()> {
-    write!(
-        writer,
-        "{}",
-        Osc::ResetDynamicColor(osc::DynamicColorNumber::TextBackgroundColor)
-    )
-}
-
 impl Backend for TerminaBackend {
     type Error = io::Error;
 
@@ -411,6 +377,9 @@ impl Backend for TerminaBackend {
         let mut fg = RatatuiColor::Reset;
         let mut bg = RatatuiColor::Reset;
         let mut underline_color = RatatuiColor::Reset;
+        let extended_underlines = self
+            .config
+            .extended_underlines(self.capabilities.extended_underlines);
         let mut underline_style = UnderlineStyle::Reset;
         let mut modifier = Modifier::empty();
         let extra = std::mem::take(&mut self.hyperlinks.updates);
@@ -445,7 +414,7 @@ impl Backend for TerminaBackend {
                 modifier = cell.modifier;
             }
 
-            if self.capabilities.extended_underlines && cell.underline_color != underline_color {
+            if extended_underlines && cell.underline_color != underline_color {
                 write!(
                     self.terminal,
                     "{}",
@@ -456,7 +425,7 @@ impl Backend for TerminaBackend {
                 underline_color = cell.underline_color;
             }
             let mut new_underline_style = UnderlineStyle::from_ratatui_modifier(cell.modifier);
-            if !self.capabilities.extended_underlines
+            if !extended_underlines
                 && !matches!(
                     new_underline_style,
                     UnderlineStyle::Reset | UnderlineStyle::Line
@@ -579,12 +548,27 @@ impl Backend for TerminaBackend {
 }
 
 impl BackendExt for TerminaBackend {
+    fn write_control_sequence(&mut self, sequence: &[u8]) -> io::Result<()> {
+        self.terminal.write_all(sequence)?;
+        self.terminal.flush()
+    }
+
     fn set_hyperlinks(
         &mut self,
         links: ui_core::hyperlinks::HyperlinkBuffer,
         buffer: &ratatui::buffer::Buffer,
     ) {
         self.hyperlinks.prepare(links, buffer);
+    }
+
+    fn supports_progress(&self) -> bool {
+        self.supports_progress
+    }
+
+    fn set_progress(&mut self, running: bool) -> io::Result<()> {
+        super::output::terminal_progress(&mut self.terminal, running)?;
+        self.progress_running = running;
+        Ok(())
     }
 
     fn claim(&mut self) -> io::Result<()> {
@@ -603,43 +587,34 @@ impl BackendExt for TerminaBackend {
             // things like mosh are buggy. See <https://github.com/helix-editor/helix/pull/1944>.
             Csi::Edit(csi::Edit::EraseInDisplay(csi::EraseInDisplay::EraseDisplay)),
         )?;
-        if let Some(color) = self.background_color {
-            write!(
-                self.terminal,
-                "{}",
-                Osc::ChangeDynamicColors(
-                    osc::DynamicColorNumber::TextBackgroundColor,
-                    vec![color.into()]
-                )
-            )?;
-            self.background_color_is_set = true;
+        self.background_color.reapply(&mut self.terminal)?;
+        self.cursor_color.reapply(&mut self.terminal)?;
+        if self.config.enable_mouse_capture {
+            Self::set_mouse_capture(&mut self.terminal, true)?;
         }
-        self.enable_mouse_capture()?;
         self.enable_extensions()?;
 
         Ok(())
     }
 
-    fn reconfigure(&mut self, mut config: Config) -> io::Result<()> {
-        std::mem::swap(&mut self.config, &mut config);
-        if self.config.enable_mouse_capture != config.enable_mouse_capture {
-            if self.config.enable_mouse_capture {
-                self.enable_mouse_capture()?;
-            } else {
-                self.disable_mouse_capture()?;
-            }
-        }
-        self.capabilities.extended_underlines |= self.config.force_enable_extended_underlines;
-        Ok(())
+    fn reconfigure(&mut self, config: Config) -> io::Result<()> {
+        self.config.reconfigure(config, |enabled| {
+            Self::set_mouse_capture(&mut self.terminal, enabled)
+        })
     }
 
     fn restore(&mut self) -> io::Result<()> {
         if !self.claimed {
             return Ok(());
         }
+        if self.progress_running {
+            self.set_progress(false)?;
+        }
         self.terminal.write_all(b"\x1b]8;;\x1b\\")?;
         self.disable_extensions()?;
-        self.disable_mouse_capture()?;
+        if self.config.enable_mouse_capture {
+            Self::set_mouse_capture(&mut self.terminal, false)?;
+        }
         write!(
             self.terminal,
             "{}{}{}{}",
@@ -648,10 +623,8 @@ impl BackendExt for TerminaBackend {
             decreset!(FocusTracking),
             decreset!(ClearAndEnableAlternateScreen),
         )?;
-        if self.background_color_is_set {
-            self.reset_background_color()?;
-            self.background_color_is_set = false;
-        }
+        self.cursor_color.release(&mut self.terminal)?;
+        self.background_color.release(&mut self.terminal)?;
         self.terminal.flush()?;
         self.terminal.enter_cooked_mode()?;
         self.claimed = false;
@@ -704,28 +677,14 @@ impl BackendExt for TerminaBackend {
         if !self.capabilities.dynamic_background_color {
             return Ok(());
         }
-        match color {
-            Some(Color::Rgb(r, g, b)) => {
-                let color = RgbColor::new(r, g, b);
-                write!(
-                    self.terminal,
-                    "{}",
-                    Osc::ChangeDynamicColors(
-                        osc::DynamicColorNumber::TextBackgroundColor,
-                        vec![color.into()]
-                    )
-                )?;
-                self.background_color = Some(color);
-                self.background_color_is_set = true;
-            }
-            _ if self.background_color_is_set => {
-                self.reset_background_color()?;
-                self.background_color = None;
-                self.background_color_is_set = false;
-            }
-            _ => {}
+        self.background_color.set(&mut self.terminal, color)
+    }
+
+    fn set_cursor_color(&mut self, color: Option<Color>) -> io::Result<()> {
+        if !self.capabilities.cursor_color {
+            return Ok(());
         }
-        Ok(())
+        self.cursor_color.set(&mut self.terminal, color)
     }
 }
 
@@ -735,7 +694,9 @@ impl Drop for TerminaBackend {
         // `Self::new`.
         if !std::thread::panicking() && self.claimed {
             let _ = self.disable_extensions();
-            let _ = self.disable_mouse_capture();
+            if self.config.enable_mouse_capture {
+                let _ = Self::set_mouse_capture(&mut self.terminal, false);
+            }
             let _ = write!(
                 self.terminal,
                 "{}{}{}{}",
@@ -744,9 +705,8 @@ impl Drop for TerminaBackend {
                 decreset!(FocusTracking),
                 decreset!(ClearAndEnableAlternateScreen),
             );
-            if self.background_color_is_set {
-                let _ = self.reset_background_color();
-            }
+            let _ = self.cursor_color.release(&mut self.terminal);
+            let _ = self.background_color.release(&mut self.terminal);
             // NOTE: Drop for Platform terminal resets the mode and flushes the buffer when not
             // panicking.
         }
@@ -802,7 +762,7 @@ fn color_to_termina(color: RatatuiColor) -> ColorSpec {
 
 #[cfg(test)]
 mod tests {
-    use super::{supports_dynamic_background, write_reset_background_color};
+    use super::*;
 
     #[test]
     fn background_capability_preserves_terminal_managed_backgrounds() {
@@ -830,14 +790,5 @@ mod tests {
                 ));
             }
         }
-    }
-
-    #[test]
-    fn reset_background_color_releases_the_dynamic_background() {
-        let mut output = Vec::new();
-
-        write_reset_background_color(&mut output).unwrap();
-
-        assert_eq!(output, b"\x1b]111\x1b\\");
     }
 }

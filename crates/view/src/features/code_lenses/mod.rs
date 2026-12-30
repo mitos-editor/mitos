@@ -11,3 +11,13 @@ pub use requests::{
 };
 pub use state::CodeLens;
 pub(crate) use state::DocumentCodeLenses;
+
+/// An action in the code lens menu, executed through the originating provider.
+pub enum LensAction {
+    Server(CodeLensCommand),
+    Plugin {
+        title: String,
+        name: String,
+        command: std::sync::Arc<plugins::Command>,
+    },
+}

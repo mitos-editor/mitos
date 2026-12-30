@@ -1,4 +1,4 @@
-;; Simple tokens
+; Simple tokens
 (terminal) @string
 
 (special_sequence) @string.special
@@ -7,28 +7,28 @@
 
 (comment) @comment.block
 
-;; Identifiers
+; Identifiers
 (identifier) @variable
 
-;; Punctuation
+; Punctuation
 [
- ";"
- ","
+  ";"
+  ","
 ] @punctuation.delimiter
 
 [
- "|"
- "*"
- "-"
+  "|"
+  "*"
+  "-"
 ] @operator
 
 "=" @keyword.operator
 
 [
- "("
- ")"
- "["
- "]"
- "{"
- "}"
+  "("
+  ")"
+  "["
+  "]"
+  "{"
+  "}"
 ] @punctuation.bracket

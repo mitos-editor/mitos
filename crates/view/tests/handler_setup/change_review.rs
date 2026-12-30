@@ -812,6 +812,35 @@ async fn review_labels_are_stable_disambiguate_sources_and_number_independent_sn
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn repeating_a_review_motion_after_returning_to_the_source_is_safe() -> anyhow::Result<()> {
+    use editor_core::movement::Direction;
+
+    let mut f = Fixture::new("original\n")?;
+    prepare(&mut f, "initial");
+    let source = current_ref!(f.editor).1;
+    let path = source.path().unwrap().to_owned();
+    let source = source.id();
+    f.replace("unsaved\n");
+    let review = f.editor.open_review(
+        review_request(&f, &path, ReviewComparison::Head),
+        Action::Replace,
+        None,
+    );
+    finish_review(&mut f, review).await?;
+    assert!(f.editor.navigate_review_hunk(Direction::Forward, 1, false));
+    f.editor.switch(source, Action::Replace);
+
+    let (view, doc) = current_ref!(f.editor);
+    let selection = doc.selection(view.id).clone();
+    f.editor.repeat_last_motion(1);
+    let (view, doc) = current_ref!(f.editor);
+    assert_eq!(doc.id(), source);
+    assert_eq!(doc.selection(view.id), &selection);
+    assert_eq!(doc.text(), "unsaved\n");
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn review_motions_preserve_cursors_selection_mode_wrapping_and_jumps() -> anyhow::Result<()> {
     use editor_core::{movement::Direction, Range};
     let original = (0..40).map(|i| format!("line {i}\n")).collect::<String>();
@@ -896,6 +925,21 @@ async fn review_motions_preserve_cursors_selection_mode_wrapping_and_jumps() -> 
     assert!(doc.selection(view.id).primary().head >= last);
     let view_id = view.id;
     f.editor.set_mode(view::document::Mode::Normal);
+    let doc = f.editor.document_mut(id).unwrap();
+    doc.set_selection(view_id, Selection::point(first));
+    f.editor
+        .navigate_review_hunk(Direction::Backward, 99, false);
+    let doc = f.editor.document(id).unwrap();
+    assert_eq!(
+        doc.selection(view_id)
+            .primary()
+            .cursor(doc.text().slice(..)),
+        first
+    );
+    assert_eq!(
+        f.editor.get_status().unwrap().0.as_ref(),
+        "Wrapped around document"
+    );
     let doc = f.editor.document_mut(id).unwrap();
     let origin = doc.text().line_to_char_idx(rows[0] + 1);
     doc.set_selection(view_id, Selection::point(origin));

@@ -38,11 +38,12 @@ impl Resources {
     /// Read and merge theme sources without interpreting palettes or styles.
     /// Built-in names always refer to the embedded defaults.
     pub fn load(&self, name: &str) -> Result<Value> {
-        match name {
-            "default" => Ok(DEFAULT_THEME_DATA.clone()),
-            "base16_default" => Ok(BASE16_DEFAULT_THEME_DATA.clone()),
-            _ => self.load_theme(name, &mut HashSet::new()),
-        }
+        self.load_with_parents(name, |_| {})
+    }
+
+    /// Visit each merged parent, oldest first, before the child replaces its entries.
+    pub fn load_with_parents(&self, name: &str, mut visit: impl FnMut(&Value)) -> Result<Value> {
+        self.load_theme(name, &mut HashSet::new(), &mut visit)
     }
 
     /// Discover names from these same roots, plus built-ins, sorted and deduplicated.
@@ -66,7 +67,17 @@ impl Resources {
     /// so long as the second file is in a themes directory with lower priority.
     /// However, it is not recommended that users do this as it will make tracing
     /// errors more difficult.
-    fn load_theme(&self, name: &str, visited_paths: &mut HashSet<PathBuf>) -> Result<Value> {
+    fn load_theme(
+        &self,
+        name: &str,
+        visited_paths: &mut HashSet<PathBuf>,
+        visit: &mut impl FnMut(&Value),
+    ) -> Result<Value> {
+        match name {
+            "default" => return Ok(DEFAULT_THEME_DATA.clone()),
+            "base16_default" => return Ok(BASE16_DEFAULT_THEME_DATA.clone()),
+            _ => {}
+        }
         let path = self.path(name, visited_paths)?;
 
         let theme_toml = self.load_toml(path)?;
@@ -78,13 +89,8 @@ impl Resources {
                 anyhow!("Expected 'inherits' to be a string: {}", parent_theme_name)
             })?;
 
-            let parent_theme_toml = match parent_theme_name {
-                // load default themes's toml from const.
-                "default" => DEFAULT_THEME_DATA.clone(),
-                "base16_default" => BASE16_DEFAULT_THEME_DATA.clone(),
-                _ => self.load_theme(parent_theme_name, visited_paths)?,
-            };
-
+            let parent_theme_toml = self.load_theme(parent_theme_name, visited_paths, visit)?;
+            visit(&parent_theme_toml);
             self.merge_themes(parent_theme_toml, theme_toml)
         } else {
             theme_toml

@@ -1,5 +1,6 @@
 //! Construct the frontend, bind editor services, and open initial documents.
 use super::configuration::terminal_config;
+use super::session::SessionStore;
 #[cfg(windows)]
 use super::CrosstermBackend;
 #[cfg(not(windows))]
@@ -7,7 +8,7 @@ use super::TerminaBackend;
 use super::TestBackend;
 use super::{render, App, Application, TestApplication};
 use crate::{
-    args::Args,
+    args::{Args, FileSelection},
     compositor::Compositor,
     config::Config,
     handlers,
@@ -33,29 +34,82 @@ use std::{
 };
 use view::{align_view, document::DocumentOpenError, graphics::Rect, tree::Layout, Align, Editor};
 
+/// The packages shared by the startup resource loaders and the editor.
+#[derive(Default)]
+pub struct StartupPlugins {
+    discovered: plugins::Discovery,
+}
+
+impl StartupPlugins {
+    /// Discover assets and component paths before opening the initial documents.
+    pub fn discover() -> Self {
+        Self {
+            discovered: plugins::discover(&crate::commands::plugins::plugin_dir()).unwrap_or_else(
+                |error| plugins::Discovery {
+                    errors: vec![error],
+                    ..Default::default()
+                },
+            ),
+        }
+    }
+
+    /// Add language defaults and fallback queries from the installed packages.
+    pub fn language_resources(&self) -> loader::syntax::Resources {
+        let (roots, mut layers): (Vec<_>, Vec<_>) = self
+            .discovered
+            .assets
+            .iter()
+            .filter_map(|asset| {
+                asset
+                    .languages
+                    .as_ref()
+                    .map(|table| (asset.directory.clone(), table.clone()))
+            })
+            .unzip();
+        // Query lookup uses the first match. Later defaults override earlier ones.
+        layers.reverse();
+        loader::syntax::Resources::default().with_language_overlays(roots, layers)
+    }
+
+    fn extend_theme_roots(&self, roots: &mut Vec<std::path::PathBuf>) {
+        roots.extend(
+            self.discovered
+                .assets
+                .iter()
+                .filter(|asset| asset.themes)
+                .map(|asset| asset.directory.clone()),
+        );
+    }
+}
+
 impl Application {
+    /// Start the terminal editor with a language loader built from the same
+    /// plugin discovery result.
     pub fn new(
         args: Args,
         config: Config,
         lang_loader: syntax::Loader,
         workspace_trust: workspace::trust::WorkspaceTrust,
+        startup_plugins: StartupPlugins,
     ) -> Result<Self, Error> {
         Self::new_with_handler_setup(
             args,
             config,
             lang_loader,
             workspace_trust,
+            startup_plugins,
             event::EventHub::default(),
             |_, _| {},
         )
     }
 
     /// Configure shared services before the editor owns them or opens any documents.
-    pub fn new_with_handler_setup(
+    fn new_with_handler_setup(
         args: Args,
         config: Config,
         lang_loader: syntax::Loader,
         workspace_trust: workspace::trust::WorkspaceTrust,
+        startup_plugins: StartupPlugins,
         events: event::EventHub,
         setup: impl FnOnce(&mut view::handlers::Handlers, &editor_config::Config),
     ) -> Result<Self, Error> {
@@ -64,6 +118,29 @@ impl Application {
             .context("failed to create terminal backend")?;
         #[cfg(windows)]
         let backend = CrosstermBackend::new(std::io::stdout(), terminal_config(&config));
+        let workspace = workspace::ResolvedWorkspace::current();
+        let restore_layout = config
+            .editor
+            .restore_session
+            .unwrap_or_else(|| workspace.is_workspace());
+        let recover_unsaved = config.editor.files.recover_unsaved.unwrap_or(true);
+        let workspace_session = if (restore_layout || recover_unsaved)
+            && !args.no_restore
+            && !args.load_tutor
+            && stdin().is_terminal()
+        {
+            SessionStore::new(&loader::state_dir(), workspace.root())
+                .inspect_err(|error| log::warn!("Could not locate workspace session: {error}"))
+                .ok()
+        } else {
+            None
+        };
+        let recovery = workspace_session.as_ref().and_then(|session| {
+            super::recovery::Recovery::new(session, restore_layout, recover_unsaved)
+                .inspect_err(|error| log::warn!("Could not create workspace checkpoint: {error}"))
+                .ok()
+        });
+        let session = workspace_session.filter(|_| restore_layout && args.files.is_empty());
         Self::build(
             backend,
             args,
@@ -72,7 +149,10 @@ impl Application {
             workspace_trust,
             events,
             setup,
+            startup_plugins,
             Some(super::input::Control::default()),
+            session,
+            recovery,
         )
     }
 }
@@ -103,8 +183,29 @@ impl TestApplication {
         events: event::EventHub,
         setup: impl FnOnce(&mut view::handlers::Handlers, &editor_config::Config),
     ) -> Result<Self, Error> {
+        Self::with_startup_plugins(
+            args,
+            config,
+            lang_loader,
+            workspace_trust,
+            StartupPlugins::default(),
+            events,
+            setup,
+        )
+    }
+
+    /// Test applications start without installed plugins unless a fixture supplies them.
+    pub fn with_startup_plugins(
+        args: Args,
+        config: Config,
+        lang_loader: syntax::Loader,
+        workspace_trust: workspace::trust::WorkspaceTrust,
+        startup_plugins: StartupPlugins,
+        events: event::EventHub,
+        setup: impl FnOnce(&mut view::handlers::Handlers, &editor_config::Config),
+    ) -> Result<Self, Error> {
         setup_integration_logging();
-        Self::with_backend(
+        Self::build(
             TestBackend::new(120, 150),
             args,
             config,
@@ -112,6 +213,10 @@ impl TestApplication {
             workspace_trust,
             events,
             setup,
+            startup_plugins,
+            None,
+            None,
+            None,
         )
     }
 }
@@ -139,12 +244,15 @@ where
             workspace_trust,
             events,
             setup,
+            StartupPlugins::default(),
+            None,
+            None,
             None,
         )
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn build(
+    pub(super) fn build(
         backend: B,
         args: Args,
         config: Config,
@@ -152,12 +260,18 @@ where
         workspace_trust: workspace::trust::WorkspaceTrust,
         events: event::EventHub,
         setup: impl FnOnce(&mut view::handlers::Handlers, &editor_config::Config),
+        startup_plugins: StartupPlugins,
         terminal_input: Option<super::input::Control>,
+        session: Option<SessionStore>,
+        recovery: Option<super::recovery::Recovery>,
     ) -> Result<Self, Error> {
         use view::editor::Action;
+        let session = session.filter(|_| !args.no_restore);
+        let mut recovery = recovery.filter(|_| !args.no_restore);
 
         let mut theme_parent_dirs = vec![loader::config_dir()];
         theme_parent_dirs.extend(loader::runtime_dirs().iter().cloned());
+        startup_plugins.extend_theme_roots(&mut theme_parent_dirs);
         let theme_loader = theme::Loader::new(loader::theme::Resources::new(theme_parent_dirs));
 
         let theme_mode = backend.get_theme_mode();
@@ -188,6 +302,17 @@ where
             handlers,
             workspace_trust,
         );
+        let plugin_errors = startup_plugins.discovered.errors;
+        editor.load_startup_plugins(startup_plugins.discovered.components)?;
+        if terminal_input.is_some() {
+            let state_dir = loader::state_dir();
+            editor.enable_file_history(&state_dir);
+            if editor.config().files.persistent_undo {
+                editor.enable_persistent_undo(&state_dir);
+            }
+            let history = editor.config().history.clone();
+            editor.registers.enable_prompt_history(&state_dir, history);
+        }
         let presentation_hooks =
             handlers::bind_editor(&editor, jobs.sender(), compositor.prompt_sessions());
         editor
@@ -209,87 +334,25 @@ where
             let path = loader::runtime_file(Path::new("tutor"));
             editor.open_scratch(&path, Action::VerticalSplit)?;
         } else if !args.files.is_empty() {
-            let mut files_it = args.files.into_iter().peekable();
-
-            // If the first file is a directory, skip it and open a picker
-            if let Some((first, _)) = files_it.next_if(|(p, _)| p.is_dir()) {
-                let picker = ui::file_picker(&editor, first);
-                compositor.push(Box::new(overlaid(picker)));
-            }
-
-            // If there are any more files specified, open them
-            if files_it.peek().is_some() {
-                let mut nr_of_files = 0;
-                let mut first_view = None;
-                for (file, selections) in files_it {
-                    nr_of_files += 1;
-                    if file.is_dir() {
-                        return Err(anyhow::anyhow!(
-                            "expected a path to file, but found a directory: {file:?}. (to open a directory pass it as first argument)"
-                        ));
-                    } else {
-                        // If the user passes in either `--vsplit` or
-                        // `--hsplit` as a command line argument, all the given
-                        // files will be opened according to the selected
-                        // option. If neither of those two arguments are passed
-                        // in, just load the files normally.
-                        let action = match args.split {
-                            _ if nr_of_files == 1 => Action::VerticalSplit,
-                            Some(Layout::Vertical) => Action::VerticalSplit,
-                            Some(Layout::Horizontal) => Action::HorizontalSplit,
-                            None => Action::Load,
-                        };
-                        let old_id = editor.document_id_by_path(&file);
-                        let doc_id = match editor.open(&file, action) {
-                            // Ignore irregular files during application init.
-                            Err(DocumentOpenError::IrregularFile) => {
-                                nr_of_files -= 1;
-                                continue;
-                            }
-                            Err(err) => return Err(anyhow::anyhow!(err)),
-                            // We can't open more than 1 buffer for 1 file, in this case we already have opened this file previously
-                            Ok(doc_id) if old_id == Some(doc_id) => {
-                                nr_of_files -= 1;
-                                doc_id
-                            }
-                            Ok(doc_id) => doc_id,
-                        };
-                        // with Action::Load all documents have the same view
-                        let view_id = current_ref!(editor).0.id;
-                        first_view.get_or_insert(view_id);
-                        let doc = doc_mut!(editor, &doc_id);
-                        let text = doc.text().slice(..);
-                        let selection = selections
-                            .into_iter()
-                            .map(|selection| selection.into_range(text))
-                            .collect();
-                        doc.set_selection(view_id, selection);
-                    }
-                }
-
-                if let Some(first_view) = first_view {
-                    editor.focus(first_view);
-                }
-
-                // if all files were invalid, replace with empty buffer
-                if nr_of_files == 0 {
-                    editor.new_file(Action::VerticalSplit);
-                } else {
-                    editor.set_status(format!(
-                        "Loaded {} file{}.",
-                        nr_of_files,
-                        if nr_of_files == 1 { "" } else { "s" } // avoid "Loaded 1 files." grammo
-                    ));
-                    // align the view to center after all files are loaded,
-                    // does not affect views without pos since it is at the top
-                    let (view, doc) = current!(editor);
-                    align_view(doc, view, Align::Center);
-                }
-            } else {
-                editor.new_file(Action::VerticalSplit);
-            }
+            open_files(&mut editor, &mut compositor, args)?;
         } else if stdin().is_terminal() || terminal_input.is_none() {
-            editor.new_file_welcome();
+            let resumed = args.resume_session.is_some_and(|id| {
+                let directory = super::program_resume::directory(&loader::state_dir());
+                SessionStore::resume(&directory, id).restore(&mut editor)
+            });
+            if !resumed {
+                let offer = session
+                    .as_ref()
+                    .and_then(|session| recovery.as_ref()?.offer(session.clone(), &mut editor));
+                if let Some(offer) = offer {
+                    compositor.push(Box::new(offer));
+                } else if !session
+                    .as_ref()
+                    .is_some_and(|session| session.restore(&mut editor))
+                {
+                    editor.new_file_welcome();
+                }
+            }
         } else {
             match editor.new_file_from_stdin(Action::VerticalSplit) {
                 Ok(_) => {
@@ -302,6 +365,13 @@ where
                     editor.new_file_welcome();
                 }
             }
+        }
+
+        if let Some(error) = plugin_errors.first() {
+            editor.set_error(|| format!("Plugins: {error:#}"));
+        }
+        for error in plugin_errors {
+            log::warn!("Plugins: {error:#}");
         }
 
         #[cfg(windows)]
@@ -321,12 +391,19 @@ where
             futures_util::stream::pending().boxed()
         };
 
+        let session_hook = session.map(|session| session.bind(&editor));
+        let draft_access = recovery
+            .as_mut()
+            .and_then(|recovery| recovery.bind_drafts(&editor));
         let app = Self {
             compositor,
             terminal,
             render_state: render::RenderState::default(),
             editor,
-            interaction: Default::default(),
+            interaction: crate::compositor::InteractionState {
+                draft_access,
+                ..Default::default()
+            },
             image_picker: None,
             config,
             config_updates,
@@ -334,11 +411,77 @@ where
             jobs,
             terminal_input,
             _presentation_hooks: presentation_hooks,
+            session_hook,
+            program_resume: None,
+            recovery,
             theme_mode,
         };
 
         Ok(app)
     }
+}
+
+fn open_files(editor: &mut Editor, compositor: &mut Compositor, args: Args) -> Result<(), Error> {
+    use view::editor::Action;
+
+    let mut files = args.files.into_iter().peekable();
+    if let Some((directory, _)) = files.next_if(|(path, _)| path.is_dir()) {
+        compositor.push(Box::new(overlaid(ui::file_picker(editor, directory))));
+    }
+
+    let mut loaded = 0;
+    let mut first_view = None;
+    for (file, selections) in files {
+        if file.is_dir() {
+            anyhow::bail!(
+                "expected a path to file, but found a directory: {file:?}. (to open a directory pass it as first argument)"
+            );
+        }
+        let action = match args.split {
+            _ if loaded == 0 => Action::VerticalSplit,
+            Some(Layout::Vertical) => Action::VerticalSplit,
+            Some(Layout::Horizontal) => Action::HorizontalSplit,
+            None => Action::Load,
+        };
+        let existing = editor.document_id_by_path(&file);
+        let id = match editor.open(&file, action) {
+            Err(DocumentOpenError::IrregularFile) => continue,
+            result => result?,
+        };
+        if existing != Some(id) {
+            loaded += 1;
+        }
+
+        // Without splits, loaded documents share the first view.
+        let view_id = current_ref!(editor).0.id;
+        first_view.get_or_insert(view_id);
+        if selections
+            .iter()
+            .any(|selection| *selection != FileSelection::Unspecified)
+        {
+            let doc = doc_mut!(editor, &id);
+            let text = doc.text().slice(..);
+            let selection = selections
+                .into_iter()
+                .map(|selection| selection.into_range(text))
+                .collect();
+            doc.set_open_selection(view_id, selection);
+        }
+    }
+
+    if let Some(first_view) = first_view {
+        editor.focus(first_view);
+    }
+    if loaded == 0 {
+        // A directory alone or a list of irregular files still needs a buffer.
+        editor.new_file(Action::VerticalSplit);
+    } else {
+        let suffix = if loaded == 1 { "" } else { "s" };
+        editor.set_status(format!("Loaded {loaded} file{suffix}."));
+        let (view, doc) = current!(editor);
+        align_view(doc, view, Align::Center);
+    }
+    Ok(())
 }
 
 fn setup_integration_logging() {
@@ -353,15 +496,14 @@ fn setup_integration_logging() {
 mod tests {
     use super::*;
 
-    #[tokio::test]
-    async fn supplied_backend_controls_the_frame_without_process_input() -> anyhow::Result<()> {
+    fn headless_app(args: Args) -> anyhow::Result<TestApplication> {
         let mut config = Config::default();
         config.editor.lsp.enable = false;
         config.editor.files.watch.enable = false;
         config.editor.files.reload.poll.enable = false;
-        let app = App::with_backend(
+        App::with_backend(
             TestBackend::new(37, 9),
-            Args::default(),
+            args,
             config,
             syntax::Loader::new(
                 toml::from_str("language = []")?,
@@ -370,7 +512,32 @@ mod tests {
             workspace::trust::WorkspaceTrust::fully_trusted(loader::workspace_trust_dir()),
             event::EventHub::default(),
             |_, _| {},
-        )?;
+        )
+    }
+
+    #[tokio::test]
+    async fn directory_arguments_only_open_a_picker_in_first_position() -> anyhow::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let mut args = Args::default();
+        args.files.insert(directory.path().to_owned(), vec![]);
+        let mut app = headless_app(args)?;
+        assert_eq!(app.compositor.layer_count(), 2);
+        assert!(doc!(app.editor).path().is_none());
+        assert!(app.close().await.is_empty());
+
+        let mut args = Args::default();
+        args.files.insert(directory.path().join("new.txt"), vec![]);
+        args.files.insert(directory.path().to_owned(), vec![]);
+        let error = headless_app(args)
+            .err()
+            .expect("a later directory should fail");
+        assert!(error.to_string().contains("expected a path to file"));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn supplied_backend_controls_the_frame_without_process_input() -> anyhow::Result<()> {
+        let app = headless_app(Args::default())?;
         assert_eq!(app.terminal_backend().buffer().area, Rect::new(0, 0, 37, 9));
         assert!(app.terminal_input.is_none());
         Ok(())

@@ -5,34 +5,34 @@
   (sym_lit) @_kw
   .
   (sym_lit) @name) @definition.function
- (#any-of? @_kw "defn" "defn-" "defmethod" "defmulti"))
+  (#any-of? @_kw "defn" "defn-" "defmethod" "defmulti"))
 
 ((list_lit
   (sym_lit) @_kw
   .
   (sym_lit) @name) @definition.macro
- (#eq? @_kw "defmacro"))
+  (#eq? @_kw "defmacro"))
 
 ((list_lit
   (sym_lit) @_kw
   .
   (sym_lit) @name) @definition.interface
- (#any-of? @_kw "defprotocol" "definterface"))
+  (#any-of? @_kw "defprotocol" "definterface"))
 
 ((list_lit
   (sym_lit) @_kw
   .
   (sym_lit) @name) @definition.struct
- (#any-of? @_kw "defrecord" "deftype" "defstruct"))
+  (#any-of? @_kw "defrecord" "deftype" "defstruct"))
 
 ((list_lit
   (sym_lit) @_kw
   .
   (sym_lit) @name) @definition.module
- (#eq? @_kw "ns"))
+  (#eq? @_kw "ns"))
 
 ((list_lit
   (sym_lit) @_kw
   .
   (sym_lit) @name) @definition.constant
- (#any-of? @_kw "def" "defonce"))
+  (#any-of? @_kw "def" "defonce"))

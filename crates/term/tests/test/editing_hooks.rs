@@ -256,6 +256,38 @@ async fn on_type_rejects_late_results_after_edits_selection_or_view_changes() ->
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn failed_write_keeps_edits_dirty_and_does_not_notify_the_server() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut f = Fixture::new(dir.path(), &["--no-save-hooks"], false).await?;
+    f.replace("new contents\n")?;
+    let request = f.prepare(false)?;
+    let original = dir.path().join("original");
+    std::fs::rename(&f.path, &original)?;
+    std::fs::create_dir(&f.path)?;
+    f.app.editor.submit_save(request)?;
+    assert!(f.app.editor.flush_writes().await.is_err());
+    assert!(current_ref!(f.app.editor).1.is_modified());
+
+    // A successful retry gives the server a barrier after the failed write.
+    std::fs::remove_dir(&f.path)?;
+    std::fs::rename(original, &f.path)?;
+    let request = f.prepare(false)?;
+    f.app.editor.submit_save(request)?;
+    f.app.editor.flush_writes().await?;
+    assert!(!current_ref!(f.app.editor).1.is_modified());
+    lsp::wait_message(&f.log, "textDocument/didSave").await?;
+    assert!(f.app.close().await.is_empty());
+    assert_eq!(
+        lsp::read_log(&f.log)?
+            .iter()
+            .filter(|message| message["method"] == "textDocument/didSave")
+            .count(),
+        1
+    );
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn presave_runs_after_formatting_and_before_did_save() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
     let mut f = Fixture::new(dir.path(), &["--document-formatting"], false).await?;
@@ -445,5 +477,31 @@ async fn presave_respects_server_interest_and_manual_delay_focus_reasons() -> an
     assert_eq!(reasons, [1, 2, 3]);
     assert_eq!(std::fs::read_to_string(&f.path)?, "😀 saved\n");
     assert!(f.app.close().await.is_empty());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn verbose_logs_omit_document_contents() -> anyhow::Result<()> {
+    let Some(root) = super::helpers::isolation::workspace(
+        "test::editing_hooks::verbose_logs_omit_document_contents",
+    )?
+    else {
+        return Ok(());
+    };
+    let log = root.join("verbose.log");
+    term::logging::init_file(log::LevelFilter::Debug, &log)?;
+    let mut f = Fixture::new(&root, &["--no-save-hooks"], false).await?;
+    f.replace("private-document-marker\n")?;
+    let request = f.prepare(false)?;
+    f.app.editor.submit_save(request)?;
+    f.app.editor.flush_writes().await?;
+    let save = lsp::wait_message(&f.log, "textDocument/didSave").await?;
+    assert_eq!(save["params"]["text"], "private-document-marker\n");
+    assert!(f.app.close().await.is_empty());
+
+    let logs = std::fs::read_to_string(log)?;
+    assert!(logs.contains("-> textDocument/didSave"));
+    assert!(logs.contains("<- response #"));
+    assert!(!logs.contains("private-document-marker"));
     Ok(())
 }

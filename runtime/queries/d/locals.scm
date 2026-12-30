@@ -1,5 +1,4 @@
 ; Scopes
-
 [
   (function_body)
   (function_literal)
@@ -9,7 +8,6 @@
 ] @local.scope
 
 ; Definitions
-
 ; In a `parameter`, the type is wrapped in a `(type)` node while the variable
 ; name is a direct `identifier` child, so this matches only the name.
 (parameter
@@ -19,7 +17,9 @@
 ; nested under expression nodes, so anchor to the first child.
 (variable_declaration
   (declarator
-    . (identifier) @local.definition.variable))
+    .
+    (identifier) @local.definition.variable))
+
 ; `auto name = …;`
 (auto_declaration
   variable: (identifier) @local.definition.variable)
@@ -34,14 +34,13 @@
   (identifier) @local.definition.variable)
 
 ; References
-
 (identifier) @local.reference
 
 ; Discards: identifiers that look like references but aren't variables.
-
 ; `expr.member` — the trailing member name is not a local.
 (property_expression
   (identifier) @_ .)
+
 ; Named argument `foo(name: value)`.
 (named_argument
   (identifier) @_)

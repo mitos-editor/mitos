@@ -457,7 +457,7 @@ pub(crate) fn register_hooks(events: &event::EventHub) {
     });
     register_hook!(events => move |event: &mut ConfigDidChange<'_>| {
         event.editor.handlers.inline_completions.cancel();
-        for doc in event.editor.documents.values_mut() {
+        for doc in event.editor.documents_mut() {
             doc.inline_completions.clear();
         }
         Ok(())

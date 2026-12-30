@@ -1,4 +1,5 @@
 (block) @indent
+
 "}" @outdent
 
 ; Leading whitespace in text blocks and block comments is literal content.

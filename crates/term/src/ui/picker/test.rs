@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use super::*;
+pub(crate) use crate::application::test::with_polling as application;
 use crate::{application::TestApplication, config::Config as AppConfig, job::Jobs};
 
 pub(crate) fn items<T: Send + Sync, D>(picker: &Picker<T, D>) -> impl Iterator<Item = &T> {
@@ -13,28 +14,6 @@ pub(crate) fn items<T: Send + Sync, D>(picker: &Picker<T, D>) -> impl Iterator<I
 pub(crate) fn all_items<T: Send + Sync, D>(picker: &Picker<T, D>) -> impl Iterator<Item = &T> {
     let snapshot = picker.results.matcher.snapshot();
     (0..snapshot.item_count()).filter_map(|index| snapshot.get_item(index).map(|item| item.data))
-}
-
-pub(crate) fn application(poll: bool) -> anyhow::Result<TestApplication> {
-    let mut config = AppConfig::default();
-    config.editor.lsp.enable = false;
-    config.editor.files.watch.enable = false;
-    config.editor.files.watch.watch_vcs = false;
-    config.editor.files.reload.enable = false;
-    config.editor.files.reload.poll.enable = poll;
-    config.editor.files.reload.poll.interval = 100;
-    TestApplication::new(
-        Default::default(),
-        config,
-        language::syntax::Loader::new(
-            language_config::Configuration {
-                language: vec![],
-                language_server: Default::default(),
-            },
-            Default::default(),
-        )?,
-        workspace::trust::WorkspaceTrust::fully_trusted(loader::workspace_trust_dir()),
-    )
 }
 
 pub(crate) fn draw<T: Send + Sync, D: Send + Sync>(
@@ -90,18 +69,7 @@ fn with_context<R>(
 ) -> R {
     let updates = tokio::sync::mpsc::unbounded_channel().0;
     let mut jobs = Jobs::new();
-    run(&mut Context {
-        config: crate::config::Context {
-            current: config,
-            updates: &updates,
-        },
-        editor: &mut app.editor,
-        interaction: &mut app.interaction,
-        jobs: &mut jobs,
-        scroll: None,
-        image_picker: None,
-        is_cursor_owner: true,
-    })
+    run(&mut app.component_context(config, &updates, &mut jobs))
 }
 
 pub(crate) async fn until<T: Send + Sync, D: Send + Sync>(

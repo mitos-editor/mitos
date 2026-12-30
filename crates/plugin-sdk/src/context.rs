@@ -1,0 +1,144 @@
+use crate::__private::bindings::exports::mitos::plugin::callbacks::CommandOptions;
+use crate::__private::bindings::mitos::plugin::editor;
+use crate::{
+    Decorations, Diagnostic, Document, Event, Layer, Process, Result, Selections, Storage, Syntax,
+};
+
+/// An interactive command with the focused document and selection.
+pub struct CommandContext(pub(crate) CommandOptions);
+
+/// A hook with the triggering document.
+#[non_exhaustive]
+pub struct DocumentContext(pub(crate) Event);
+
+/// A workspace or configuration change.
+#[non_exhaustive]
+pub struct WorkspaceContext;
+
+/// A dynamic picker callback.
+#[non_exhaustive]
+pub struct PickerContext(pub(crate) u32);
+
+/// Read settings and saved suggestions without starting external tools.
+#[non_exhaustive]
+pub struct CompletionContext;
+
+/// Workspace activation can start a background process.
+#[non_exhaustive]
+pub struct WorkspaceOpenContext;
+
+impl CommandContext {
+    /// Display a prompt, picker or message.
+    pub fn ui(&self) -> crate::Ui<'_> {
+        crate::Ui::new(self)
+    }
+
+    /// Count supplied with a keybinding.
+    pub fn count(&self) -> Option<u32> {
+        self.0.count
+    }
+
+    /// The register supplied to the keybinding, if any.
+    pub fn register(&self) -> Option<char> {
+        self.0.register
+    }
+
+    pub fn syntax(&self) -> Syntax<'_, Self> {
+        Syntax { _context: self }
+    }
+}
+
+// Keep shared operations visible on each concrete type in Rustdoc and completion.
+macro_rules! impl_context {
+    ($($context:ty),+ => $methods:tt) => {
+        $(impl $context $methods)+
+    };
+}
+
+impl PickerContext {
+    /// The zero-based page for this query.
+    pub fn page(&self) -> u32 {
+        self.0
+    }
+}
+
+impl_context!(CommandContext, DocumentContext, WorkspaceContext, WorkspaceOpenContext => {
+    /// Set the workspace label shown by the optional plugins status line element.
+    /// Pass an empty string to remove it.
+    pub fn set_statusline(&self, label: &str) -> Result {
+        editor::set_statusline(label)
+    }
+
+    /// Refresh this plugin's links, text objects and code lenses after updating cached data.
+    pub fn refresh_providers(&self) -> Result {
+        editor::refresh_providers()
+    }
+});
+
+impl_context!(CommandContext, DocumentContext => {
+    /// Read the selection or change it in a command.
+    pub fn selection(&self) -> Selections<'_, Self> {
+        Selections { _context: self }
+    }
+
+    /// Replace or clear one layer in this document.
+    pub fn decorations(&self, layer: Layer) -> Decorations<'_, Self> {
+        Decorations { _context: self, layer }
+    }
+
+    /// The editor mode for a focused view.
+    pub fn mode(&self) -> Option<String> {
+        editor::mode()
+    }
+
+    /// Replace or clear findings shared by several commands and hooks.
+    pub fn diagnostics(&self, group: crate::DiagnosticGroup) -> crate::Diagnostics<'_, Self> {
+        crate::Diagnostics { _context: self, group }
+    }
+
+    /// Replace this command's or hook's findings. An empty slice clears them.
+    /// For file positions, run a tool first and report against its saved files.
+    pub fn set_diagnostics(&self, findings: &[Diagnostic]) -> Result {
+        editor::set_diagnostics(findings)
+    }
+});
+
+impl_context!(CommandContext, DocumentContext, crate::ProviderContext => {
+    /// Read the original text or queue edits in a command.
+    pub fn document(&self) -> Document<'_, Self> {
+        Document { _context: self }
+    }
+});
+
+impl_context!(CommandContext, PickerContext, WorkspaceOpenContext => {
+    /// Run external programs in a trusted workspace.
+    pub fn process(&self) -> Process<'_, Self> {
+        Process { _context: self }
+    }
+});
+
+impl DocumentContext {
+    /// The closed document can be read but cannot start a tool.
+    pub fn process(&self) -> Option<Process<'_, Self>> {
+        (!matches!(self.0, Event::DocumentClose)).then_some(Process { _context: self })
+    }
+}
+impl_context!(CommandContext, DocumentContext, WorkspaceContext, WorkspaceOpenContext, CompletionContext, PickerContext, crate::ProviderContext => {
+    /// Access private session, workspace or user values.
+    pub fn storage(&self) -> Storage<'_, Self> {
+        Storage { context: self }
+    }
+
+    /// Deserialize this plugin's user settings. With no settings, the input is an empty object.
+    /// Fields come from `[plugins.<name>.config]` in the user's `config.toml`.
+    /// Use `#[serde(default)]` on your settings type to supply defaults.
+    pub fn settings<T: serde::de::DeserializeOwned>(&self) -> Result<T> {
+        serde_json::from_str(&editor::settings()?)
+            .map_err(|error| format!("invalid plugin settings: {error}"))
+    }
+
+    /// Return the workspace root for this invocation.
+    pub fn workspace_root(&self) -> Result<String> {
+        editor::workspace_root()
+    }
+});

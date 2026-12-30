@@ -5,7 +5,9 @@
   (for_statement)
   (for_in_statement)
   (switch_body)
-  (catch_clause "(" ")")
+  (catch_clause
+    "("
+    ")")
   (parenthesized_expression)
   (object)
   (object_pattern)
@@ -20,9 +22,14 @@
 ] @rainbow.scope
 
 [
-  "(" ")"
-  "${" "{" "}"
-  "[" "]"
+  "("
+  ")"
+  "${"
+  "{"
+  "}"
+  "["
+  "]"
 ] @rainbow.bracket
 
-(regex "/" @rainbow.bracket) @rainbow.scope
+(regex
+  "/" @rainbow.bracket) @rainbow.scope

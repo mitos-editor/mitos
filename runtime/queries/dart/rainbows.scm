@@ -14,4 +14,11 @@
   (assertion_arguments)
 ] @rainbow.scope
 
-["(" ")" "[" "]" "{" "}"] @rainbow.bracket
+[
+  "("
+  ")"
+  "["
+  "]"
+  "{"
+  "}"
+] @rainbow.bracket

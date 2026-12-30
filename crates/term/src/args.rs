@@ -24,27 +24,39 @@ pub struct Args {
     pub log_file: Option<PathBuf>,
     pub config_file: Option<PathBuf>,
     pub migrate_config: Option<PathBuf>,
+    pub plugin_operation: Option<PluginOperation>,
     pub stdout: bool,
     pub files: IndexMap<PathBuf, Vec<FileSelection>>,
     pub stdin_position: Position,
     pub working_directory: Option<PathBuf>,
+    pub resume_session: Option<uuid::Uuid>,
+    pub no_restore: bool,
 }
 
+/// A plugin operation that runs without starting the editor.
 #[derive(Debug, PartialEq, Eq)]
+pub enum PluginOperation {
+    Package { directory: PathBuf, output: PathBuf },
+    Install { source: PathBuf },
+    List,
+    Sync,
+    Inspect(String),
+    Update(String),
+    Uninstall(String),
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
 pub enum FileSelection {
+    #[default]
+    Unspecified,
     Point(Position),
     Lines(ops::Range<usize>),
-}
-
-impl Default for FileSelection {
-    fn default() -> Self {
-        Self::Point(Position::default())
-    }
 }
 
 impl FileSelection {
     pub(crate) fn into_range(self, text: RopeSlice<'_>) -> Range {
         match self {
+            Self::Unspecified => Range::point(0),
             Self::Point(position) => Range::point(pos_at_coords(text, position, true)),
             Self::Lines(lines) => {
                 let head = pos_at_coords(text, Position::new(lines.start, 0), true);
@@ -57,7 +69,7 @@ impl FileSelection {
     fn set_row(&mut self, row: usize) {
         match self {
             Self::Point(position) => position.row = row,
-            Self::Lines(_) => *self = Self::Point(Position::new(row, 0)),
+            Self::Lines(_) | Self::Unspecified => *self = Self::Point(Position::new(row, 0)),
         }
     }
 }
@@ -71,7 +83,7 @@ impl Args {
     fn parse_args_from(argv: impl IntoIterator<Item = String>) -> Result<Args> {
         let mut args = Args::default();
         let mut argv = argv.into_iter().peekable();
-        let mut line_number = 0;
+        let mut line_number = None;
 
         let mut insert_file = |arg: &str| {
             let (filename, selection) = parse_file_selection(arg);
@@ -93,6 +105,7 @@ impl Args {
                 "--summary" => args.health_options.summary = true,
                 "--no-color" => args.health_options.no_color = true,
                 "--tutor" => args.load_tutor = true,
+                "--no-restore" => args.no_restore = true,
                 "--vsplit" => match args.split {
                     Some(_) => anyhow::bail!("can only set a split once of a specific type"),
                     None => args.split = Some(Layout::Vertical),
@@ -109,7 +122,42 @@ impl Args {
                     Some(path) => args.migrate_config = Some(path.into()),
                     None => anyhow::bail!("--migrate-config must specify a config file"),
                 },
+                "--package-plugin" | "--install-plugin" | "--list-plugins" | "--inspect-plugin"
+                | "--update-plugin" | "--uninstall-plugin" | "--sync-plugins" => {
+                    anyhow::ensure!(
+                        args.plugin_operation.is_none(),
+                        "choose one plugin operation"
+                    );
+                    let mut value = |what: &str| {
+                        argv.next_if(|value| !value.starts_with("--"))
+                            .ok_or_else(|| anyhow::anyhow!("{arg} requires {what}"))
+                    };
+                    args.plugin_operation = Some(match arg.as_str() {
+                        "--package-plugin" => PluginOperation::Package {
+                            directory: value("a directory and an output path")?.into(),
+                            output: value("an output path")?.into(),
+                        },
+                        "--install-plugin" => PluginOperation::Install {
+                            source: value("an archive path or OWNER/NAME.ms")?.into(),
+                        },
+                        "--list-plugins" => PluginOperation::List,
+                        "--sync-plugins" => PluginOperation::Sync,
+                        "--inspect-plugin" => PluginOperation::Inspect(value("a plugin name")?),
+                        "--update-plugin" => PluginOperation::Update(value("a plugin name")?),
+                        "--uninstall-plugin" => PluginOperation::Uninstall(value("a plugin name")?),
+                        _ => unreachable!(),
+                    });
+                }
                 "--stdout" => args.stdout = true,
+                "--resume-session" => {
+                    let id = argv.next().ok_or_else(|| {
+                        anyhow::anyhow!("--resume-session requires a checkpoint ID")
+                    })?;
+                    args.resume_session = Some(
+                        id.parse()
+                            .map_err(|_| anyhow::anyhow!("invalid resume checkpoint ID"))?,
+                    );
+                }
                 "-g" | "--grammar" => match argv.next().as_deref() {
                     Some("fetch") => args.fetch_grammars = true,
                     Some("build") => args.build_grammars = true,
@@ -156,10 +204,10 @@ impl Args {
                 arg if args.health && args.health_arg.is_none() => {
                     args.health_arg = Some(arg.to_owned())
                 }
-                "+" => line_number = usize::MAX,
+                "+" => line_number = Some(usize::MAX),
                 arg if arg.starts_with('+') => {
                     match arg[1..].parse::<usize>() {
-                        Ok(n) => line_number = n.saturating_sub(1),
+                        Ok(n) => line_number = Some(n.saturating_sub(1)),
                         _ => insert_file(arg),
                     };
                 }
@@ -172,7 +220,7 @@ impl Args {
             insert_file(&arg);
         }
 
-        if line_number != 0 {
+        if let Some(line_number) = line_number {
             if let Some(first_selection) = args
                 .files
                 .first_mut()
@@ -192,6 +240,14 @@ impl Args {
             args.health || !(args.health_options.summary || args.health_options.no_color),
             "--summary and --no-color require --health"
         );
+        anyhow::ensure!(
+            args.resume_session.is_none() || (args.files.is_empty() && !args.load_tutor),
+            "--resume-session cannot be combined with file arguments or --tutor"
+        );
+        anyhow::ensure!(
+            !args.no_restore || args.resume_session.is_none(),
+            "--no-restore cannot be combined with --resume-session"
+        );
         Ok(args)
     }
 }
@@ -201,7 +257,10 @@ fn parse_file_selection(s: &str) -> (PathBuf, FileSelection) {
         return (path, selection);
     }
     let (path, position) = parse_file(s);
-    (path, FileSelection::Point(position))
+    (
+        path,
+        position.map_or(FileSelection::Unspecified, FileSelection::Point),
+    )
 }
 
 fn split_path_line_range(s: &str) -> Option<(PathBuf, FileSelection)> {
@@ -214,13 +273,14 @@ fn split_path_line_range(s: &str) -> Option<(PathBuf, FileSelection)> {
 }
 
 /// Parse arg into [`PathBuf`] and position.
-pub(crate) fn parse_file(s: &str) -> (PathBuf, Position) {
-    let def = || (PathBuf::from(s), Position::default());
+pub(crate) fn parse_file(s: &str) -> (PathBuf, Option<Position>) {
+    let def = || (PathBuf::from(s), None);
     if Path::new(s).exists() {
         return def();
     }
     split_path_row_col(s)
         .or_else(|| split_path_row(s))
+        .map(|(path, position)| (path, Some(position)))
         .unwrap_or_else(def)
 }
 
@@ -253,6 +313,16 @@ mod tests {
     use crate::{application::TestApplication, config::Config};
     use editor_core::Position;
     use std::path::PathBuf;
+
+    #[test]
+    fn plugin_operations_require_one_action_and_its_arguments() {
+        let parse = |args: &[&str]| Args::parse_args_from(args.iter().map(|arg| arg.to_string()));
+        assert!(parse(&["ms", "--list-plugins", "--uninstall-plugin", "go"]).is_err());
+        for flag in ["--inspect-plugin", "--update-plugin", "--uninstall-plugin"] {
+            assert!(parse(&["ms", flag]).is_err());
+            assert!(parse(&["ms", flag, "go"]).is_ok());
+        }
+    }
 
     #[test]
     fn health_options_work_before_and_after_the_category() {
@@ -299,6 +369,24 @@ mod tests {
                 parse_file_selection(path),
                 (PathBuf::from(path), FileSelection::default())
             );
+        }
+    }
+
+    #[test]
+    fn distinguishes_an_explicit_first_line_from_a_file_without_a_position() {
+        for (arguments, expected) in [
+            (vec!["ms", "file.test"], FileSelection::Unspecified),
+            (
+                vec!["ms", "file.test:1"],
+                FileSelection::Point(Position::default()),
+            ),
+            (
+                vec!["ms", "+1", "file.test"],
+                FileSelection::Point(Position::default()),
+            ),
+        ] {
+            let args = Args::parse_args_from(arguments.into_iter().map(str::to_owned)).unwrap();
+            assert_eq!(args.files.first().unwrap().1, &[expected]);
         }
     }
 

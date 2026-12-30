@@ -8,9 +8,56 @@ Linux AppImages, Debian package, SHA-256 checksums, and provenance attestations.
 The release stays in draft until a maintainer publishes it. Artifact uploads
 find the existing draft by ID and refuse to proceed if it is already published.
 
-Mitos has one application version from `workspace.package.version`; internal
-crates inherit it. Independently versioned crates, including the vendored
-`crates/lsp-types`, keep their versions. No crates are published to crates.io.
+Internal crates inherit the application version from `workspace.package.version`.
+The vendored `crates/lsp-types` and the Rust plugin SDK have independent versions.
+
+## Release the plugin SDK
+
+The [Plugin SDK workflow](../.github/workflows/plugin-sdk.yml) builds
+`mitos-plugin` for WebAssembly and uploads the crate and its `plugin.wit`
+as a workflow artifact. Pull requests and manual runs produce previews.
+Pushing a tag such as `mitos-plugin-v0.1.1` publishes the crate to crates.io.
+Editor releases and nightlies use separate tags.
+
+Keep the [Rust SDK](../crates/plugin-sdk/Cargo.toml) and
+[WIT](../crates/plugin-sdk/wit/plugin.wit) versions in sync. Bump the patch
+version for compatible fixes and the minor version for interface changes.
+After each bump, rebuild the [test plugins](../crates/plugins/tests/fixtures/README.md)
+and run `cargo xtask docgen`.
+
+### First publication
+
+Crates.io requires an API token to create the crate. From a clean checkout
+of the reviewed commit, use a short-lived [token](https://crates.io/settings/tokens)
+with the `publish-new` scope. Enter the token at the `cargo login` prompt.
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo publish --dry-run --locked -p mitos-plugin --target wasm32-unknown-unknown
+cargo login
+cargo publish --locked -p mitos-plugin --target wasm32-unknown-unknown
+cargo logout
+```
+
+Revoke the token. In the [crate settings](https://crates.io/crates/mitos-plugin/settings),
+add a [trusted publisher](https://crates.io/docs/trusted-publishing) for GitHub
+repository `mitos-editor/mitos`, workflow `plugin-sdk.yml`, environment `crates-io`.
+The GitHub environment allows only `mitos-plugin-v*` tags. Skip the tag push
+for this first version because you already published it.
+
+### Later versions
+
+Once the version bump is merged, tag the exact merge commit. For example,
+to publish `0.1.1`, replace `MERGED_COMMIT_SHA` with that commit's full SHA.
+
+```sh
+git tag -a mitos-plugin-v0.1.1 MERGED_COMMIT_SHA -m 'mitos-plugin 0.1.1'
+git push origin refs/tags/mitos-plugin-v0.1.1
+```
+
+The workflow checks that the tag, crate and WIT versions match before it
+requests a temporary token from crates.io. Check the **Plugin SDK** run
+and confirm the new version appears on [crates.io](https://crates.io/crates/mitos-plugin).
 
 ## Prepare a release PR
 
@@ -47,9 +94,18 @@ into this repository.
 1. Review `Cargo.toml`, `Cargo.lock`, and `CHANGELOG.md`. Editor crates must share
    `workspace.package.version`; keep vendored versions and external dependency
    versions unchanged.
-2. Curate the changelog in plain English. Add custom notes, link feature
-   documentation and upstream libraries, and explain breaking changes and how
-   to upgrade. The generated entries are a starting point.
+2. Write the highlights and upgrade notes **above the generated commit list**.
+   Give major features their own headings. Explain what changed in plain English,
+   show how to try it, and link to relevant documentation and upstream libraries.
+   Call out changed defaults, breaking changes, and how to upgrade.
+
+   Keep the full git-cliff list, including entries already covered in the
+   highlights. The generated sections are **Features**, **Fixes**,
+   **Performance**, **Documentation**, and **Other changes**. Empty sections
+   are omitted.
+   Before committing, run `git cliff --unreleased --tag "$tag"` without
+   `--prepend` to preview the list. Check that each generated entry appears
+   once in the list with its PR links intact.
 3. Add a release entry to `contrib/Mitos.appdata.xml` following the
    [AppStream release metadata specification](https://www.freedesktop.org/software/appstream/docs/sect-Metadata-Releases.html).
    This metadata and the desktop icon are included in Debian, AppImage, and Nix
@@ -59,15 +115,14 @@ into this repository.
    `nix/grammar-sources.json` against `languages.toml`; regenerate changed pins
    with `cargo xtask update-nix-grammar-sources` on a machine with Nix installed.
 5. Open the release PR, wait for CI, and merge it. Merging does not create a tag
-   or release. If release-plz already opened a PR, it can be curated and merged
-   manually in the same way.
+   or release.
 
 ## Tag and publish
 
 Use the merged release PR's full commit SHA, so later commits on `main` do not
-enter the release accidentally. Save the curated version entry from
-`CHANGELOG.md`, without its heading or older entries, to
-`/tmp/mitos-release-notes.md`.
+enter the release accidentally. Save the full version entry from `CHANGELOG.md`,
+including the highlights, upgrade notes, and generated commit list, to
+`/tmp/mitos-release-notes.md`. Leave out the version heading and older entries.
 
 Set the prepared version and merged commit below, then save the draft release
 before pushing the tag:

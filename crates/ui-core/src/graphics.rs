@@ -3,6 +3,7 @@ pub use ratatui_core::style::{Color, Modifier, Style};
 use serde::{Deserialize, Serialize};
 use std::{fmt, str::FromStr};
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 /// A visible cursor shape. Visibility and rendering ownership are separate.

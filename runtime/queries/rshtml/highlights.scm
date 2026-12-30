@@ -1,37 +1,47 @@
 (start_symbol) @keyword
+
 (hash_symbol) @punctuation.special
 
 (open_paren) @punctuation.bracket
+
 (close_paren) @punctuation.bracket
+
 (open_brace) @punctuation.bracket
+
 (close_brace) @punctuation.bracket
 
 (semicolon) @punctuation.delimiter
+
 (equals) @operator
 
 (string_line) @string
 
 (continue_) @keyword.control.repeat
-(break_) @keyword.control.repeat
 
+(break_) @keyword.control.repeat
 
 (child_content_) @keyword
 
 (as_) @keyword.operator
+
 (as_clause
   alias: (component_tag_identifier) @type)
-(
-  (start_symbol) @keyword.control.import
+
+((start_symbol) @keyword.control.import
   .
-  (use_directive (use_) @keyword.control.import)
-)
+  (use_directive
+    (use_) @keyword.control.import))
 
 (number) @constant.numeric
+
 (bool) @constant.builtin.boolean
 
 (tag_open) @punctuation.bracket
+
 (tag_close) @punctuation.bracket
+
 (tag_end_open) @punctuation.bracket
+
 (tag_self_close) @punctuation.bracket
 
 (component_tag
@@ -43,39 +53,29 @@
 (component_tag_parameter
   name: (rust_identifier) @attribute)
 
-(
-  (start_symbol) @punctuation.special
+((start_symbol) @punctuation.special
   .
-  (rust_expr_simple)
-)
+  (rust_expr_simple))
 
-(
-  (start_symbol) @punctuation.special
+((start_symbol) @punctuation.special
   .
-  (rust_expr_paren)
-)
+  (rust_expr_paren))
 
-(
-  (start_symbol) @keyword.directive
+((start_symbol) @keyword.directive
   .
-  (rust_block)
-)
+  (rust_block))
 
-(
-  (start_symbol) @keyword.control.conditional
+((start_symbol) @keyword.control.conditional
   .
-  (if_stmt)
-)
-(
-  (start_symbol) @keyword.control.repeat
+  (if_stmt))
+
+((start_symbol) @keyword.control.repeat
   .
-  (for_stmt)
-)
-(
-  (start_symbol) @keyword.control.repeat
+  (for_stmt))
+
+((start_symbol) @keyword.control.repeat
   .
-  (while_stmt)
-)
+  (while_stmt))
 
 (param_name) @variable.parameter
 

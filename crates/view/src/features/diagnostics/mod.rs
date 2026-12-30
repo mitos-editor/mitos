@@ -1,6 +1,9 @@
 //! Diagnostic storage, edit mapping, protocol publication, and presentation.
 
 mod document;
+mod files;
+pub use files::UnopenedDiagnostic;
+pub(crate) use files::{register_hooks, FileReport, FileReports, Finding};
 mod protocol;
 pub mod pull;
 
@@ -16,7 +19,8 @@ use event::{send_blocking, AsyncHook};
 use tokio::sync::mpsc::Sender;
 use tokio::time::Instant;
 
-use crate::{Document, DocumentId, ViewId};
+use crate::{events::DiagnosticsDidChange, Document, DocumentId, Editor, ViewId};
+use ::diagnostics::{Diagnostic, DiagnosticProvider, Severity};
 
 #[derive(Debug)]
 pub enum DiagnosticEvent {
@@ -144,5 +148,52 @@ impl DiagnosticsHandler {
             );
             false
         }
+    }
+}
+
+impl Editor {
+    pub(crate) fn notify_diagnostics_changed(
+        &mut self,
+        docs: impl IntoIterator<Item = DocumentId>,
+    ) {
+        let events = self.events().clone();
+        for doc in docs {
+            events
+                .dispatch(DiagnosticsDidChange { editor: self, doc })
+                .report_to(self.status_sender());
+        }
+    }
+}
+
+fn source(provider: &DiagnosticProvider) -> Option<Box<str>> {
+    match provider {
+        DiagnosticProvider::Plugin(name) => Some(name.as_ref().into()),
+        _ => None,
+    }
+}
+
+/// Build a diagnostic from a zero-based line and character offsets.
+/// Equal offsets mark a point.
+pub(crate) fn new_diagnostic(
+    provider: &DiagnosticProvider,
+    line: usize,
+    start: usize,
+    end: usize,
+    severity: Severity,
+    message: Box<str>,
+) -> Diagnostic {
+    Diagnostic {
+        range: diagnostics::Range { start, end },
+        ends_at_word: false,
+        starts_at_word: false,
+        zero_width: start == end,
+        line,
+        message,
+        severity: Some(severity),
+        code: None,
+        provider: provider.clone(),
+        tags: Vec::new(),
+        source: source(provider),
+        data: None,
     }
 }

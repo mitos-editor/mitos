@@ -14,16 +14,34 @@
 ] @rainbow.scope
 
 [
-  "(" ")"
-  "[" "]"
-  "{" "}"
-  "...(" "...[" "...{"
+  "("
+  ")"
+  "["
+  "]"
+  "{"
+  "}"
+  "...("
+  "...["
+  "...{"
 ] @rainbow.bracket
 
-(parameter_pipes "|" @rainbow.bracket)
+(parameter_pipes
+  "|" @rainbow.bracket)
 
 [
-  (collection_type ["<" ">"] @rainbow.bracket)
-  (composite_type ["<" ">"] @rainbow.bracket)
-  (list_type ["<" ">"] @rainbow.bracket)
+  (collection_type
+    [
+      "<"
+      ">"
+    ] @rainbow.bracket)
+  (composite_type
+    [
+      "<"
+      ">"
+    ] @rainbow.bracket)
+  (list_type
+    [
+      "<"
+      ">"
+    ] @rainbow.bracket)
 ] @rainbow.scope

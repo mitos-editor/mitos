@@ -80,15 +80,34 @@ pub fn command_palette(cx: &mut Context) {
                 binding_style: cx.editor.theme.get("markup.raw.inline"),
             };
 
-            let commands = MappableCommand::STATIC_COMMAND_LIST.iter().cloned().chain(
-                catalog::TYPABLE_COMMAND_LIST
-                    .iter()
-                    .map(|cmd| MappableCommand::Typable {
-                        name: cmd.name.to_owned(),
-                        args: String::new(),
-                        doc: cmd.doc.to_owned(),
-                    }),
-            );
+            let catalog = catalog::Catalog::new(cx.editor);
+            let providers = catalog
+                .providers()
+                .filter(|entry| match entry {
+                    catalog::Entry::Plugin(_, spec) => cx.editor.plugin_command_available(spec),
+                    _ => true,
+                })
+                .map(|entry| MappableCommand::Typable {
+                    name: entry.name().to_owned(),
+                    args: String::new(),
+                    doc: entry.description().to_owned(),
+                });
+            let custom = catalog
+                .custom
+                .visible()
+                .map(|cmd| MappableCommand::Typable {
+                    name: cmd.name.clone(),
+                    args: String::new(),
+                    doc: cmd
+                        .description
+                        .clone()
+                        .unwrap_or_else(|| cmd.commands.join(" → ")),
+                });
+            let commands = MappableCommand::STATIC_COMMAND_LIST
+                .iter()
+                .cloned()
+                .chain(providers)
+                .chain(custom);
 
             let columns = [
                 ui::PickerColumn::new("name", command_palette_name),
@@ -123,7 +142,7 @@ pub fn command_palette(cx: &mut Context) {
                             view.sync_changes(doc);
                         }
                     }
-                    let next_key = ctx.on_next_key_callback.take();
+                    let next_key = ctx.pending_key.take();
                     let callback = ctx.take_callback();
                     if callback.is_none() && next_key.is_none() {
                         ui::picker::PickerCallbackResult::Close
@@ -133,10 +152,10 @@ pub fn command_palette(cx: &mut Context) {
                                 if let Some(callback) = callback {
                                     callback(compositor, cx);
                                 }
-                                if let Some(callback) = next_key
+                                if let Some(pending) = next_key
                                     && let Some(editor) = compositor.find::<ui::EditorView>()
                                 {
-                                    editor.set_next_key_callback(callback);
+                                    editor.set_pending_key(pending);
                                 }
                             },
                         ))

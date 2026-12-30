@@ -27,6 +27,21 @@ struct SplitSize<K: Key> {
     manually_sized: bool,
 }
 
+/// A split tree that can be rebuilt in a new terminal with fresh pane keys.
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+pub struct LayoutSnapshot<T> {
+    layout: Layout,
+    manually_sized: bool,
+    children: Vec<(u32, LayoutNode<T>)>,
+}
+
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum LayoutNode<T> {
+    Pane { state: T, focused: bool },
+    Split(LayoutSnapshot<T>),
+}
+
 /// Split topology and geometry over stable keys and caller-owned pane values.
 #[derive(Debug)]
 pub struct Tree<K: Key, P: Pane<K>> {
@@ -71,7 +86,8 @@ impl<K: Key, P: Pane<K>> Node<K, P> {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Layout {
     Horizontal,
     Vertical,
@@ -88,6 +104,7 @@ impl Layout {
 }
 
 /// How space is distributed among panes and nested split groups.
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum SplitStrategy {
@@ -99,7 +116,7 @@ pub enum SplitStrategy {
     Balanced,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Direction {
     Up,
     Down,
@@ -326,6 +343,21 @@ impl<K: Key, P: Pane<K>> Tree<K, P> {
     }
 
     pub fn split(&mut self, pane: P, layout: Layout) -> K {
+        let direction = match layout {
+            Layout::Horizontal => Direction::Down,
+            Layout::Vertical => Direction::Right,
+        };
+        self.split_in_direction(pane, direction)
+    }
+
+    /// Insert a pane next to the focused pane and give the new pane focus.
+    pub fn split_in_direction(&mut self, pane: P, direction: Direction) -> K {
+        let (layout, before) = match direction {
+            Direction::Up => (Layout::Horizontal, true),
+            Direction::Down => (Layout::Horizontal, false),
+            Direction::Left => (Layout::Vertical, true),
+            Direction::Right => (Layout::Vertical, false),
+        };
         let focus = self.focus;
         let parent = self.nodes[focus].parent;
 
@@ -341,7 +373,6 @@ impl<K: Key, P: Pane<K>> Tree<K, P> {
             _ => unreachable!(),
         };
         if container.layout == layout {
-            // insert node after the current item if there is children already
             let pos = if container.children.is_empty() {
                 0
             } else {
@@ -350,7 +381,7 @@ impl<K: Key, P: Pane<K>> Tree<K, P> {
                     .iter()
                     .position(|child| child.id == focus)
                     .unwrap();
-                pos + 1
+                pos + usize::from(!before)
             };
             container.insert_child(pos, node);
             self.nodes[node].parent = parent;
@@ -366,8 +397,9 @@ impl<K: Key, P: Pane<K>> Tree<K, P> {
                 } => container,
                 _ => unreachable!(),
             };
-            container.push_child(focus);
-            container.push_child(node);
+            let (first, second) = if before { (node, focus) } else { (focus, node) };
+            container.push_child(first);
+            container.push_child(second);
             self.nodes[focus].parent = split;
             self.nodes[node].parent = split;
 
@@ -941,6 +973,128 @@ impl<K: Key, P: Pane<K>> Tree<K, P> {
                     })
                 })
                 .collect(),
+        }
+    }
+
+    /// Capture the topology and proportions of the panes accepted by `capture`.
+    pub fn snapshot<T>(
+        &self,
+        mut capture: impl FnMut(&P) -> Option<T>,
+    ) -> Option<LayoutSnapshot<T>> {
+        let snapshot = self.snapshot_split(self.root, &mut capture);
+        (!snapshot.children.is_empty()).then_some(snapshot)
+    }
+
+    fn snapshot_split<T>(
+        &self,
+        id: K,
+        capture: &mut impl FnMut(&P) -> Option<T>,
+    ) -> LayoutSnapshot<T> {
+        let container = self.container_ref(id);
+        let children = container
+            .children
+            .iter()
+            .filter_map(|child| {
+                let node = match &self.nodes[child.id].content {
+                    Content::Pane(pane) => LayoutNode::Pane {
+                        state: capture(pane)?,
+                        focused: child.id == self.focus,
+                    },
+                    Content::Container(_) => {
+                        let split = self.snapshot_split(child.id, capture);
+                        if split.children.is_empty() {
+                            return None;
+                        }
+                        LayoutNode::Split(split)
+                    }
+                };
+                Some((child.weight, node))
+            })
+            .collect();
+        LayoutSnapshot {
+            layout: container.layout,
+            manually_sized: container.manually_sized,
+            children,
+        }
+    }
+
+    /// Rebuild an empty tree, omitting unavailable panes and collapsing their split groups.
+    /// Return the assigned keys with the caller's state for each surviving pane.
+    pub fn restore_snapshot<T, U>(
+        &mut self,
+        snapshot: LayoutSnapshot<T>,
+        mut restore: impl FnMut(T) -> Option<(P, U)>,
+    ) -> Vec<(K, U)> {
+        assert!(self.is_empty(), "a layout snapshot requires an empty tree");
+        let mut panes = Vec::new();
+        let container = self.restore_split(snapshot, &mut restore, &mut panes);
+        if let Some((first, _)) = panes.first() {
+            self.attach_children(self.root, &container);
+            *self.container_mut(self.root) = container;
+            if self.focus == self.root {
+                self.focus = *first;
+            }
+            self.recalculate();
+        }
+        panes
+    }
+
+    fn restore_split<T, U>(
+        &mut self,
+        snapshot: LayoutSnapshot<T>,
+        restore: &mut impl FnMut(T) -> Option<(P, U)>,
+        panes: &mut Vec<(K, U)>,
+    ) -> Container<K> {
+        let mut children: Vec<_> = snapshot
+            .children
+            .into_iter()
+            .filter_map(|(weight, node)| {
+                let id = match node {
+                    LayoutNode::Pane { state, focused } => {
+                        let (mut pane, state) = restore(state)?;
+                        let id = self.nodes.insert_with_key(|id| {
+                            pane.set_id(id);
+                            Node::pane(pane)
+                        });
+                        if focused && self.focus == self.root {
+                            self.focus = id;
+                        }
+                        panes.push((id, state));
+                        id
+                    }
+                    LayoutNode::Split(split) => {
+                        let container = self.restore_split(split, restore, panes);
+                        match container.children.as_slice() {
+                            [] => return None,
+                            [only] => only.id,
+                            _ => {
+                                let id = self.nodes.insert(Node::container(container.layout));
+                                self.attach_children(id, &container);
+                                *self.container_mut(id) = container;
+                                id
+                            }
+                        }
+                    }
+                };
+                Some(Child { id, weight })
+            })
+            .collect();
+        if children.iter().all(|child| child.weight == 0) {
+            for child in &mut children {
+                child.weight = 1;
+            }
+        }
+        Container {
+            layout: snapshot.layout,
+            children,
+            manually_sized: snapshot.manually_sized,
+            area: Rect::default(),
+        }
+    }
+
+    fn attach_children(&mut self, parent: K, container: &Container<K>) {
+        for child in &container.children {
+            self.nodes[child.id].parent = parent;
         }
     }
 

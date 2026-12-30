@@ -4,6 +4,7 @@ use crate::{
     features::{
         auto_reload, auto_save, blame, buffer_search, code_action_hint, code_actions, code_lenses,
         completion::{self, CompletionEvent, CompletionHandler},
+        debounce::debounce_documents,
         diagnostics, document_colors, document_highlight, document_links, document_symbols, hover,
         inlay_hints, inline_completion, navigation, rename, semantic_tokens,
         signature_help::{self, SignatureHelpInvoked},
@@ -24,11 +25,43 @@ mod snippet;
 
 /// Document hooks retain their registration order while services may still be
 /// replaced before editor construction. The hub holds only a weak binding.
-pub(crate) type DocumentHooks = Weak<OnceLock<DocumentServices>>;
+#[derive(Clone)]
+pub(crate) struct DocumentHooks(Weak<OnceLock<DocumentServices>>);
+
+impl DocumentHooks {
+    pub(crate) fn with_services(&self, run: impl FnOnce(&DocumentServices)) {
+        if let Some(binding) = self.0.upgrade()
+            && let Some(services) = binding.get()
+        {
+            run(services);
+        }
+    }
+}
+
+/// Independent destinations for features with the same document refresh lifecycle.
+pub struct DocumentRefresh<T> {
+    pub colors: T,
+    pub links: T,
+}
+
+pub(crate) type RefreshQueues = DocumentRefresh<tokio::sync::mpsc::Sender<DocumentId>>;
+
+impl DocumentRefresh<EditorCallbackSender> {
+    // Start the queues only after the frontend has chosen both callback destinations.
+    fn bind(&self) -> RefreshQueues {
+        DocumentRefresh {
+            colors: debounce_documents(self.colors.clone(), |editor, doc| {
+                document_colors::request_document_colors(editor, doc, None);
+            }),
+            links: debounce_documents(self.links.clone(), |editor, doc| {
+                document_links::request_document_links(editor, doc, None);
+            }),
+        }
+    }
+}
 
 pub(crate) struct DocumentServices {
-    pub document_colors: document_colors::DocumentColorsHandler,
-    pub document_links: document_links::DocumentLinksHandler,
+    pub document_refresh: RefreshQueues,
     pub code_lenses: code_lenses::DocumentCodeLensesHandler,
     pub document_symbols: document_symbols::DocumentSymbolsHandler,
     pub semantic_tokens: semantic_tokens::SemanticTokensHandler,
@@ -46,6 +79,7 @@ pub(crate) struct DocumentServices {
 /// Services configured before an editor takes ownership. Access owned services through
 /// [`Editor::handlers()`]; use explicit editor methods when replacing a running service.
 pub struct Handlers {
+    pub(crate) plugin_changes: crate::features::plugins::Changes,
     /// Host destination consumed at editor construction; absent for a headless event receiver.
     pub config_requests: Option<crate::editor::ConfigRequests>,
     pub(crate) presentations: crate::presentation::Inbox,
@@ -57,8 +91,7 @@ pub struct Handlers {
     pub(crate) status_messages: tokio::sync::mpsc::Receiver<event::status::StatusMessage>,
     pub document_symbols: document_symbols::DocumentSymbolsHandler,
     pub document_highlight: document_highlight::DocumentHighlightHandler,
-    pub document_links: document_links::DocumentLinksHandler,
-    pub document_colors: document_colors::DocumentColorsHandler,
+    pub document_refresh: DocumentRefresh<EditorCallbackSender>,
     pub code_lenses: code_lenses::DocumentCodeLensesHandler,
     pub semantic_tokens: semantic_tokens::SemanticTokensHandler,
     pub syntax: syntax::SyntaxHandler,
@@ -113,10 +146,12 @@ impl Handlers {
         events: event::EventHub,
     ) -> Self {
         let document_hooks = Arc::new(OnceLock::new());
-        register_hooks(&events, Arc::downgrade(&document_hooks));
+        register_hooks(&events, DocumentHooks(Arc::downgrade(&document_hooks)));
+        let plugin_changes = crate::features::plugins::register_hooks(&events);
         let presentations = crate::presentation::Inbox::default();
         let (status, status_messages) = event::status::StatusSender::channel();
         Self {
+            plugin_changes,
             config_requests: None,
             events,
             document_hooks,
@@ -127,8 +162,10 @@ impl Handlers {
             document_highlight: document_highlight::DocumentHighlightHandler::new(
                 callbacks.clone(),
             ),
-            document_links: document_links::DocumentLinksHandler::new(callbacks.clone()),
-            document_colors: document_colors::DocumentColorsHandler::new(callbacks.clone()),
+            document_refresh: DocumentRefresh {
+                colors: callbacks.clone(),
+                links: callbacks.clone(),
+            },
             code_lenses: code_lenses::DocumentCodeLensesHandler::new(callbacks.clone()),
             semantic_tokens: semantic_tokens::SemanticTokensHandler::new(callbacks.clone()),
             syntax: syntax::SyntaxHandler::new(callbacks.clone()),
@@ -169,8 +206,7 @@ impl Handlers {
         assert!(
             self.document_hooks
                 .set(DocumentServices {
-                    document_colors: self.document_colors.clone(),
-                    document_links: self.document_links.clone(),
+                    document_refresh: self.document_refresh.bind(),
                     code_lenses: self.code_lenses.clone(),
                     document_symbols: self.document_symbols.clone(),
                     semantic_tokens: self.semantic_tokens.clone(),
@@ -270,6 +306,7 @@ fn register_hooks(events: &event::EventHub, document_hooks: DocumentHooks) {
     document_highlight::register_hooks(events, document_hooks.clone());
     code_action_hint::register_hooks(events, document_hooks.clone());
     document_symbols::register_hooks(events, document_hooks.clone());
+    diagnostics::register_hooks(events);
     diagnostics::pull::register_hooks(events, document_hooks.clone());
     snippet::register_hooks(events);
     document_colors::register_hooks(events, document_hooks.clone());

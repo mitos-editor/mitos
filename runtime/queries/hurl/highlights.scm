@@ -18,12 +18,17 @@
   (key_string)
   (json_key_string)
 ] @variable.other.member
- 
+
 (value_string) @string
+
 (quoted_string) @string
+
 (json_string) @string
+
 (multiline_string_content) @string
+
 (file_value) @string.special.path
+
 (regex) @string.regexp
 
 [
@@ -38,6 +43,7 @@
 ] @constant.character.escape
 
 (method) @type.builtin
+
 (multiline_string_type) @type
 
 [
@@ -73,13 +79,15 @@
 (filter) @attribute
 
 (version) @string.special
+
 "null" @constant.builtin
 
 ; Option keys (location, max-time, retry, cert, user, … and the many added in
 ; newer hurl): the grammar generalised per-option nodes into boolean/integer/
 ; string/duration options with an `option_key` field — capture that field so
 ; every option key is covered uniformly instead of listing each by name.
-(_ option_key: _ @constant.builtin)
+(_
+  option_key: _ @constant.builtin)
 
 (boolean) @constant.builtin.boolean
 
@@ -116,8 +124,11 @@
 ] @keyword.operator
 
 (integer) @constant.numeric.integer
+
 (float) @constant.numeric.float
+
 (status) @constant.numeric
+
 (json_number) @constant.numeric.float
 
 [

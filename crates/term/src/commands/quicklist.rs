@@ -18,7 +18,7 @@ fn quicklist_entry_line_range(editor: &Editor, entry: &QuicklistEntry) -> Option
         QuicklistTarget::Path(path) => editor
             .document_by_path(path)
             .map(|doc| doc.text().slice(..)),
-        QuicklistTarget::Document(id) => editor.documents.get(id).map(|doc| doc.text().slice(..)),
+        QuicklistTarget::Document(id) => editor.document(*id).map(|doc| doc.text().slice(..)),
     };
 
     entry.position.line_range(text)
@@ -36,7 +36,7 @@ struct QuicklistMeta {
 
 pub(super) fn add_to_quicklist(cx: &mut Context) {
     cx.editor.add_to_quicklist(cx.editor.tree.focus());
-    cx.editor.set_status("Current location added to quicklist");
+    cx.editor.set_status("Added to quicklist");
 }
 
 fn quicklist_items(editor: &Editor) -> Vec<QuicklistMeta> {
@@ -52,8 +52,7 @@ fn quicklist_items(editor: &Editor) -> Vec<QuicklistMeta> {
                     Some(stdx::path::get_relative_path(path).into_owned())
                 }
                 QuicklistTarget::Document(id) => editor
-                    .documents
-                    .get(id)
+                    .document(*id)
                     .and_then(|doc| doc.path())
                     .map(stdx::path::get_relative_path)
                     .map(Cow::into_owned),

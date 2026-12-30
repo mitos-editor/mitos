@@ -11,7 +11,7 @@ use stdx::rope::RopeExt as _;
 use theme::icons::ICONS;
 use theme::Style;
 use tui::{text::Span, widgets::Cell};
-use view::{document::Mode, Editor};
+use view::{document::Mode, features::change_review::HunkMotion, Editor};
 
 #[cfg(all(test, feature = "git"))]
 mod test_support;
@@ -264,147 +264,157 @@ fn display_path(change: &FileChange, worktree_root: &Path) -> String {
     };
 
     match change {
-        FileChange::Untracked { path }
-        | FileChange::Added { path }
-        | FileChange::Modified { path }
-        | FileChange::Conflict { path }
-        | FileChange::Deleted { path } => display_path(path),
         FileChange::Renamed { from_path, to_path } => {
             format!("{} -> {}", display_path(from_path), display_path(to_path))
         }
+        _ => display_path(change.path()),
     }
 }
 
-fn refresh_changed_files(
+/// Capture the current providers and trust decision for each listing.
+struct ChangedFiles {
     providers: vcs::DiffProviderRegistry,
     scope: vcs::ChangedFileScope,
     trust_full: bool,
-    display_root: Option<std::path::PathBuf>,
-    cancel: event::TaskHandle,
-) -> futures_util::future::BoxFuture<'static, anyhow::Result<Vec<ChangedFileEntry>>> {
-    Box::pin(async move {
-        let (tx, mut results) = tokio::sync::mpsc::unbounded_channel();
-        drop(
-            providers.for_each_file_status(scope, trust_full, move |root, change| {
-                if cancel.is_canceled() {
-                    return false;
-                }
-                tx.send(change.map(|change| ChangedFileEntry {
+}
+
+impl ChangedFiles {
+    fn new(editor: &Editor, scope: vcs::ChangedFileScope, workspace_root: &Path) -> Self {
+        Self {
+            providers: editor.diff_providers.clone(),
+            scope,
+            trust_full: editor
+                .workspace_trust
+                .query(workspace_root, workspace::trust::TrustQuery::Git)
+                .is_trusted(),
+        }
+    }
+
+    fn stream(
+        self,
+        send: impl Fn(anyhow::Result<ChangedFileEntry>) -> bool + Send + 'static,
+    ) -> tokio::task::JoinHandle<()> {
+        let display_root = match &self.scope {
+            vcs::ChangedFileScope::Directory(path) => Some(path.clone()),
+            vcs::ChangedFileScope::Repository(_) => None,
+        };
+        self.providers
+            .for_each_file_status(self.scope, self.trust_full, move |root, status| {
+                send(status.map(|status| ChangedFileEntry {
                     display_path: display_path(
-                        change.change(),
+                        status.change(),
                         display_root.as_deref().unwrap_or(root),
                     ),
                     #[cfg(feature = "git")]
                     repository_root: root.to_owned(),
-                    status: change,
+                    status,
                 }))
-                .is_ok()
-            }),
-        );
+            })
+    }
+
+    /// Keep the current rows visible until the replacement list is complete.
+    async fn refresh(self, cancel: event::TaskHandle) -> anyhow::Result<Vec<ChangedFileEntry>> {
+        let (tx, mut results) = tokio::sync::mpsc::unbounded_channel();
+        let load = self.stream(move |entry| !cancel.is_canceled() && tx.send(entry).is_ok());
         let mut entries = Vec::new();
         while let Some(entry) = results.recv().await {
             entries.push(entry?);
         }
+        load.await?;
         entries.sort_by(|left, right| left.status.path().cmp(right.status.path()));
         Ok(entries)
-    })
+    }
 }
 
-fn changed_file_picker_for_scope(cx: &mut Context, scope: vcs::ChangedFileScope) {
-    pub struct FileChangeData {
+struct FileChangeData {
+    scope: vcs::ChangedFileScope,
+    workspace_root: std::path::PathBuf,
+    paths: super::picker::PathStyleConfig,
+    inactive: Style,
+    added: Span<'static>,
+    modified: Span<'static>,
+    conflict: Span<'static>,
+    deleted: Span<'static>,
+    renamed: Span<'static>,
+}
+
+impl FileChangeData {
+    fn new(
+        editor: &Editor,
         scope: vcs::ChangedFileScope,
         workspace_root: std::path::PathBuf,
-        display_root: Option<std::path::PathBuf>,
-        icons: bool,
-        paths: super::picker::PathStyleConfig,
-        style_inactive: Style,
-        style_untracked: Style,
-        style_modified: Style,
-        style_conflict: Style,
-        style_deleted: Style,
-        style_renamed: Style,
-    }
-
-    fn change_cell(change: Option<&FileChange>, data: &FileChangeData) -> Cell<'static> {
-        let Some(change) = change else {
-            return Span::styled("—", data.style_inactive).into();
-        };
-        let (label, style) = match change {
-            FileChange::Untracked { .. } => ("untracked", data.style_untracked),
-            FileChange::Added { .. } => ("added", data.style_untracked),
-            FileChange::Modified { .. } => ("modified", data.style_modified),
-            FileChange::Conflict { .. } => ("conflict", data.style_conflict),
-            FileChange::Deleted { .. } => ("deleted", data.style_deleted),
-            FileChange::Renamed { .. } => ("renamed", data.style_renamed),
-        };
-        Span::styled(label, style).into()
-    }
-
-    fn change_prefix(change: Option<&FileChange>, data: &FileChangeData) -> Option<Span<'static>> {
-        let change = change?;
-        let icons = &*ICONS;
-        let (plain, icon, style) = match change {
-            FileChange::Untracked { .. } | FileChange::Added { .. } => {
-                ("+ ", icons.vcs().added(), data.style_untracked)
+    ) -> Self {
+        let icons = editor.config().icons;
+        let vcs = ICONS.vcs();
+        let prefix = |plain: &'static str, icon: theme::icons::Icon, key: &str| {
+            let style = editor.theme.get(key);
+            if icons {
+                Span::styled(icon.with_no_left_padding().to_string(), style)
+            } else {
+                Span::styled(plain, style)
             }
-            FileChange::Modified { .. } => ("~ ", icons.vcs().modified(), data.style_modified),
-            FileChange::Conflict { .. } => ("x ", icons.vcs().conflict(), data.style_conflict),
-            FileChange::Deleted { .. } => ("- ", icons.vcs().removed(), data.style_deleted),
-            FileChange::Renamed { .. } => ("> ", icons.vcs().renamed(), data.style_renamed),
         };
-        if data.icons {
-            Some(Span::styled(icon.with_no_left_padding().to_string(), style))
-        } else {
-            Some(Span::styled(plain, style))
+        Self {
+            scope,
+            workspace_root,
+            paths: super::picker::PathStyleConfig::new(editor),
+            inactive: editor.theme.get("ui.text.inactive"),
+            added: prefix("+ ", vcs.added(), "diff.plus"),
+            modified: prefix("~ ", vcs.modified(), "diff.delta"),
+            conflict: prefix("x ", vcs.conflict(), "diff.delta.conflict"),
+            deleted: prefix("- ", vcs.removed(), "diff.minus"),
+            renamed: prefix("> ", vcs.renamed(), "diff.delta.moved"),
         }
     }
 
-    fn staged_column<'a>(entry: &'a ChangedFileEntry, data: &FileChangeData) -> Cell<'a> {
-        change_cell(entry.status.staged.as_ref(), data)
-    }
-    fn unstaged_column<'a>(entry: &'a ChangedFileEntry, data: &FileChangeData) -> Cell<'a> {
-        change_cell(entry.status.unstaged.as_ref(), data)
-    }
-
-    fn staged_prefix<'a>(
-        entry: &'a ChangedFileEntry,
-        data: &'a FileChangeData,
-    ) -> Option<Span<'a>> {
-        change_prefix(entry.status.staged.as_ref(), data)
-    }
-    fn unstaged_prefix<'a>(
-        entry: &'a ChangedFileEntry,
-        data: &'a FileChangeData,
-    ) -> Option<Span<'a>> {
-        change_prefix(entry.status.unstaged.as_ref(), data)
+    fn status(&self, change: &FileChange) -> (&'static str, &Span<'static>) {
+        match change {
+            FileChange::Untracked { .. } => ("untracked", &self.added),
+            FileChange::Added { .. } => ("added", &self.added),
+            FileChange::Modified { .. } => ("modified", &self.modified),
+            FileChange::Conflict { .. } => ("conflict", &self.conflict),
+            FileChange::Deleted { .. } => ("deleted", &self.deleted),
+            FileChange::Renamed { .. } => ("renamed", &self.renamed),
+        }
     }
 
-    fn path_column<'a>(entry: &'a ChangedFileEntry, data: &FileChangeData) -> Cell<'a> {
-        data.paths
-            .stylize(Some(Path::new(&entry.display_path)), None)
+    fn cell(&self, change: Option<&FileChange>) -> Cell<'static> {
+        let Some(change) = change else {
+            return Span::styled("—", self.inactive).into();
+        };
+        let (label, prefix) = self.status(change);
+        Span::styled(label, prefix.style).into()
     }
 
+    fn prefix(&self, change: Option<&FileChange>) -> Option<Span<'_>> {
+        let (_, prefix) = self.status(change?);
+        Some(Span::styled(prefix.content.as_ref(), prefix.style))
+    }
+}
+
+fn changed_file_picker_for_scope(cx: &mut Context, scope: vcs::ChangedFileScope) {
     if !scope.path().exists() {
         cx.editor.set_error(|| "Changed file scope does not exist");
         return;
     }
 
     let workspace_root = workspace::ResolvedWorkspace::resolve(scope.path()).into_root();
-    let display_root = match &scope {
-        vcs::ChangedFileScope::Directory(path) => Some(path.clone()),
-        vcs::ChangedFileScope::Repository(_) => None,
-    };
+    let initial = ChangedFiles::new(cx.editor, scope.clone(), &workspace_root);
 
-    let added = cx.editor.theme.get("diff.plus");
-    let modified = cx.editor.theme.get("diff.delta");
-    let conflict = cx.editor.theme.get("diff.delta.conflict");
-    let deleted = cx.editor.theme.get("diff.minus");
-    let renamed = cx.editor.theme.get("diff.delta.moved");
-
+    type Column = PickerColumn<ChangedFileEntry, FileChangeData>;
     let columns = [
-        PickerColumn::new("staged", staged_column).with_prefix(staged_prefix),
-        PickerColumn::new("unstaged", unstaged_column).with_prefix(unstaged_prefix),
-        PickerColumn::new("path", path_column),
+        Column::new("staged", |entry, data| {
+            data.cell(entry.status.staged.as_ref())
+        })
+        .with_prefix(|entry, data| data.prefix(entry.status.staged.as_ref())),
+        Column::new("unstaged", |entry, data| {
+            data.cell(entry.status.unstaged.as_ref())
+        })
+        .with_prefix(|entry, data| data.prefix(entry.status.unstaged.as_ref())),
+        Column::new("path", |entry, data| {
+            data.paths
+                .stylize(Some(Path::new(&entry.display_path)), None)
+        }),
     ];
 
     let picker = Picker::new(
@@ -412,19 +422,7 @@ fn changed_file_picker_for_scope(cx: &mut Context, scope: vcs::ChangedFileScope)
         columns,
         2, // path
         [],
-        FileChangeData {
-            scope: scope.clone(),
-            workspace_root: workspace_root.clone(),
-            display_root: display_root.clone(),
-            icons: cx.editor.config().icons,
-            paths: super::picker::PathStyleConfig::new(cx.editor),
-            style_inactive: cx.editor.theme.get("ui.text.inactive"),
-            style_untracked: added,
-            style_modified: modified,
-            style_conflict: conflict,
-            style_deleted: deleted,
-            style_renamed: renamed,
-        },
+        FileChangeData::new(cx.editor, scope, workspace_root.clone()),
         |cx, entry: &ChangedFileEntry, action| {
             let path_to_open = entry.status.path();
             if let Err(err) = cx.editor.open(path_to_open, action) {
@@ -441,24 +439,15 @@ fn changed_file_picker_for_scope(cx: &mut Context, scope: vcs::ChangedFileScope)
     .with_title("Changed Files")
     .with_preview(|_editor, entry| Some((entry.status.path().into(), None)))
     .with_custom_preview(crate::ui::change_review::ChangeReviewPreview::new(
-        workspace_root.clone(),
+        workspace_root,
         |entry: &ChangedFileEntry| &entry.status,
     ))
     .with_file_updates(
         cx.editor,
         |data| &data.workspace_root,
         |_, editor, data, cancel| {
-            let trust_full = editor
-                .workspace_trust
-                .query(&data.workspace_root, workspace::trust::TrustQuery::Git)
-                .is_trusted();
-            refresh_changed_files(
-                editor.diff_providers.clone(),
-                data.scope.clone(),
-                trust_full,
-                data.display_root.clone(),
-                cancel,
-            )
+            let query = ChangedFiles::new(editor, data.scope.clone(), &data.workspace_root);
+            Box::pin(query.refresh(cancel))
         },
         view::features::workspace_changes::Policy {
             contents: true,
@@ -468,57 +457,33 @@ fn changed_file_picker_for_scope(cx: &mut Context, scope: vcs::ChangedFileScope)
     )
     .with_item_key(|entry| entry.status.path().to_path_buf());
     #[cfg(feature = "git")]
-    let picker = {
-        let action_scope = scope.clone();
-        let action_workspace = workspace_root.clone();
-        picker
-            .with_help(|maps| actions::file_help(&maps.git_picker))
-            .with_refresh_generation(cx.editor, actions::generation)
-            .with_item_actions(
-                |maps| &maps.git_picker,
-                move |cx, entry, action| {
-                    actions::file_action(
-                        cx,
-                        entry.map(|entry| &entry.status),
-                        entry.map(|entry| entry.repository_root.as_path()),
-                        action,
-                        &action_scope,
-                        &action_workspace,
-                    )
-                },
-            )
-    };
+    let picker = picker
+        .with_help(|maps| actions::file_help(&maps.git_picker))
+        .with_refresh_generation(cx.editor, actions::generation)
+        .with_item_data_actions(
+            |maps| &maps.git_picker,
+            |cx, entry, data, action| {
+                actions::file_action(
+                    cx,
+                    entry.map(|entry| &entry.status),
+                    entry.map(|entry| entry.repository_root.as_path()),
+                    action,
+                    &data.scope,
+                    &data.workspace_root,
+                )
+            },
+        );
     let injector = picker.injector();
-
-    let trust_full = cx
-        .editor
-        .workspace_trust
-        .query(&workspace_root, workspace::trust::TrustQuery::Git)
-        .is_trusted();
     let status = cx.editor.status_sender().clone();
     let completion = injector.clone();
-    let load = cx.editor.diff_providers.clone().for_each_file_status(
-        scope,
-        trust_full,
-        move |worktree_root, change| match change {
-            Ok(change) => injector
-                .push(ChangedFileEntry {
-                    display_path: display_path(
-                        change.change(),
-                        display_root.as_deref().unwrap_or(worktree_root),
-                    ),
-                    #[cfg(feature = "git")]
-                    repository_root: worktree_root.to_owned(),
-                    status: change,
-                })
-                .is_ok(),
-            Err(err) => {
-                injector.fail();
-                status.report_blocking(err);
-                true
-            }
-        },
-    );
+    let load = initial.stream(move |entry| match entry {
+        Ok(entry) => injector.push(entry).is_ok(),
+        Err(err) => {
+            injector.fail();
+            status.report_blocking(err);
+            true
+        }
+    });
     tokio::spawn(async move {
         match load.await {
             Ok(()) => completion.complete(),
@@ -529,23 +494,15 @@ fn changed_file_picker_for_scope(cx: &mut Context, scope: vcs::ChangedFileScope)
 }
 
 pub(super) fn goto_first_change(cx: &mut Context) {
-    goto_first_change_impl(cx, false);
+    goto_change_edge(cx, Direction::Backward);
 }
 
 pub(super) fn goto_last_change(cx: &mut Context) {
-    goto_first_change_impl(cx, true);
+    goto_change_edge(cx, Direction::Forward);
 }
 
-fn goto_first_change_impl(cx: &mut Context, reverse: bool) {
-    if cx.editor.navigate_review_hunk(
-        if reverse {
-            Direction::Forward
-        } else {
-            Direction::Backward
-        },
-        1,
-        true,
-    ) {
+fn goto_change_edge(cx: &mut Context, direction: Direction) {
+    if cx.editor.navigate_review_hunk(direction, 1, true) {
         return;
     }
     let editor = &mut cx.editor;
@@ -553,10 +510,9 @@ fn goto_first_change_impl(cx: &mut Context, reverse: bool) {
     if let Some(handle) = doc.diff_handle() {
         let hunk = {
             let diff = handle.load();
-            let idx = if reverse {
-                diff.len().saturating_sub(1)
-            } else {
-                0
+            let idx = match direction {
+                Direction::Forward => diff.len().saturating_sub(1),
+                Direction::Backward => 0,
             };
             diff.nth_hunk(idx)
         };
@@ -577,59 +533,33 @@ pub(super) fn goto_prev_change(cx: &mut Context) {
 }
 
 fn goto_next_change_impl(cx: &mut Context, direction: Direction) {
-    if cx.editor.navigate_review_hunk(direction, cx.count(), false) {
+    let count = cx.count();
+    if cx.editor.navigate_review_hunk(direction, count, false) {
         return;
     }
-    let count = cx.count() as u32 - 1;
-    let wrap_around = cx.editor.config().search.wrap_around;
-    let motion = move |editor: &mut Editor| {
+    let wrap = cx.editor.config().search.wrap_around;
+    cx.editor.apply_motion(move |editor| {
         let mode = editor.mode();
         let (view, doc) = current!(editor);
         let doc_text = doc.text().slice(..);
-        let diff_handle = if let Some(diff_handle) = doc.diff_handle() {
-            diff_handle
-        } else {
+        let Some(handle) = doc.diff_handle() else {
             editor.set_status("Diff is not available in current buffer");
             return;
         };
 
-        let status = std::cell::Cell::new(None);
+        let diff = handle.load();
+        let mut motion = HunkMotion::new(direction, count, wrap);
         let selection = doc.selection(view.id).clone().transform(|range| {
-            let cursor_line = range.cursor_line(doc_text) as u32;
-
-            let diff = diff_handle.load();
-            if diff.is_empty() {
-                status.set(Some("No changes in document"));
-                return range;
-            }
-            let hunk_idx = match direction {
-                Direction::Forward => diff
-                    .next_hunk(cursor_line)
-                    .map(|idx| idx.saturating_add(count).min(diff.len() - 1))
-                    .or_else(|| {
-                        status.set(Some(if wrap_around {
-                            "Wrapped around document"
-                        } else {
-                            "No more changes in document"
-                        }));
-                        wrap_around.then_some(count.min(diff.len() - 1))
-                    }),
-                Direction::Backward => diff
-                    .prev_hunk(cursor_line)
-                    .map(|idx| idx.saturating_sub(count))
-                    .or_else(|| {
-                        status.set(Some(if wrap_around {
-                            "Wrapped around document"
-                        } else {
-                            "No more changes in document"
-                        }));
-                        wrap_around.then_some((diff.len() - 1).saturating_sub(count))
-                    }),
+            let line = range.cursor_line(doc_text) as u32;
+            let adjacent = match direction {
+                Direction::Forward => diff.next_hunk(line),
+                Direction::Backward => diff.prev_hunk(line),
             };
-            let Some(hunk_idx) = hunk_idx else {
+            let Some(index) = motion.target(diff.len() as usize, adjacent.map(|i| i as usize))
+            else {
                 return range;
             };
-            let hunk = diff.nth_hunk(hunk_idx);
+            let hunk = diff.nth_hunk(index as u32);
             let new_range = hunk_range(hunk, doc_text);
             if mode == Mode::Select {
                 let head = if new_range.head < range.anchor {
@@ -644,13 +574,13 @@ fn goto_next_change_impl(cx: &mut Context, direction: Direction) {
             }
         });
 
+        drop(diff);
         push_jump(view, doc);
         doc.set_selection(view.id, selection);
-        if let Some(message) = status.get() {
+        if let Some(message) = motion.status() {
             editor.set_status(message);
         }
-    };
-    cx.editor.apply_motion(motion);
+    });
 }
 
 /// Returns the [Range] for a [Hunk] in the given text.
@@ -903,47 +833,49 @@ mod file_refresh_tests {
             Ok(())
         };
         git(&["init", "-q"])?;
-        let root = stdx::path::normalize(dir.path());
-        let path = root.join("new.txt");
+        let root = stdx::path::canonicalize_existing(dir.path());
+        let nested = root.join("nested");
+        std::fs::create_dir(&nested)?;
+        let path = nested.join("new.txt");
         std::fs::write(&path, "new\n")?;
-        let scope = vcs::ChangedFileScope::Directory(root);
         let mut task = event::TaskController::new();
-        let entries = refresh_changed_files(
-            vcs::DiffProviderRegistry::default(),
-            scope.clone(),
-            false,
-            None,
+        let refresh = |scope, cancel| {
+            ChangedFiles {
+                providers: vcs::DiffProviderRegistry::default(),
+                scope,
+                trust_full: false,
+            }
+            .refresh(cancel)
+        };
+        let entries = refresh(
+            vcs::ChangedFileScope::Repository(nested.clone()),
             task.restart(),
         )
         .await?;
         assert_eq!(entries.len(), 1);
+        assert_eq!(
+            Path::new(&entries[0].display_path),
+            Path::new("nested/new.txt")
+        );
+        assert_eq!(entries[0].repository_root, root);
+
+        let scope = vcs::ChangedFileScope::Directory(nested);
+        let entries = refresh(scope.clone(), task.restart()).await?;
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].display_path, "new.txt");
+        assert_eq!(entries[0].repository_root, root);
         assert!(
             matches!(entries[0].status.change(), FileChange::Untracked { path: found } if found == &path)
         );
-        git(&["add", "new.txt"])?;
-        let entries = refresh_changed_files(
-            vcs::DiffProviderRegistry::default(),
-            scope.clone(),
-            false,
-            None,
-            task.restart(),
-        )
-        .await?;
+        git(&["add", "nested/new.txt"])?;
+        let entries = refresh(scope.clone(), task.restart()).await?;
         assert_eq!(entries.len(), 1);
         assert!(
             matches!(entries[0].status.change(), FileChange::Added { path: found } if found == &path)
         );
-        git(&["rm", "--cached", "new.txt"])?;
+        git(&["rm", "--cached", "nested/new.txt"])?;
         std::fs::remove_file(&path)?;
-        assert!(refresh_changed_files(
-            vcs::DiffProviderRegistry::default(),
-            scope,
-            false,
-            None,
-            task.restart()
-        )
-        .await?
-        .is_empty());
+        assert!(refresh(scope, task.restart()).await?.is_empty());
         Ok(())
     }
 }

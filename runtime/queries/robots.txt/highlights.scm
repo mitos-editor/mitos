@@ -2,7 +2,8 @@
 
 (directive) @attribute
 
-(rule (unknownDirective) @attribute) @error
+(rule
+  (unknownDirective) @attribute) @error
 
 (userAgent) @namespace
 
@@ -18,11 +19,13 @@
   (#match? @operator "\\*"))
 
 (rule
-  (directive (sitemap))
+  (directive
+    (sitemap))
   (value) @string.special.url)
 
 (rule
-  (directive (crawlDelay))
+  (directive
+    (crawlDelay))
   (value) @constant.numeric.integer)
 
 ":" @punctuation.delimiter

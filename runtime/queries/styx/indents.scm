@@ -1,2 +1,5 @@
-(object "}" @end) @indent
-(sequence ")" @end) @indent
+(object
+  "}" @end) @indent
+
+(sequence
+  ")" @end) @indent

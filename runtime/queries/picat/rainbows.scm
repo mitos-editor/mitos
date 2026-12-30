@@ -1,4 +1,11 @@
-["(" ")" "[" "]" "{" "}"] @rainbow.bracket
+[
+  "("
+  ")"
+  "["
+  "]"
+  "{"
+  "}"
+] @rainbow.bracket
 
 [
   (array_expression)

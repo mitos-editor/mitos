@@ -575,6 +575,7 @@ async fn supported_partial_requests_keep_typed_results_with_an_empty_final_respo
         "positions":[{"line":0,"character":0}], "range":range,
         "context":{"triggerKind":1,"includeDeclaration":true,"diagnostics":[]},
         "query":"symbol", "previousResultIds":[], "previousResultId":"old",
+        "color":{"red":1.0,"green":0.0,"blue":0.0,"alpha":1.0},
         "workDoneToken":"work"
     });
     macro_rules! check {
@@ -608,6 +609,12 @@ async fn supported_partial_requests_keep_typed_results_with_an_empty_final_respo
     check!(InlineCompletionRequest, inline.clone(), inline);
     let colors = json!([{"range":range,"color":{"red":1.0,"green":0.0,"blue":0.0,"alpha":1.0}}]);
     check!(DocumentColor, colors.clone(), colors);
+    let presentations = json!([{"label":"#ff0000"}]);
+    check!(
+        ColorPresentationRequest,
+        presentations.clone(),
+        presentations
+    );
     let links = json!([{"range":range,"target":"file:///target.rs"}]);
     check!(DocumentLinkRequest, links.clone(), links);
     let report = json!({"kind":"full","items":[],"resultId":"diagnostics"});

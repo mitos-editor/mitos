@@ -1,7 +1,6 @@
 //! Deferred lifecycle operations must preserve accepted saves and the user's current view.
 use super::*;
 use crate::{
-    args::Args,
     config::Config,
     job::{Callback, Job},
 };
@@ -14,15 +13,7 @@ fn application() -> anyhow::Result<TestApplication> {
     config.editor.format.on_save = false;
     config.editor.files.watch.enable = false;
     config.editor.files.reload.poll.enable = false;
-    TestApplication::new(
-        Args::default(),
-        config,
-        language::syntax::Loader::new(
-            toml::from_str("language = []")?,
-            loader::syntax::Resources::default(),
-        )?,
-        workspace::trust::WorkspaceTrust::fully_trusted(loader::workspace_trust_dir()),
-    )
+    super::test::with_config(config)
 }
 
 async fn keys(app: &mut TestApplication, keys: &str) -> anyhow::Result<()> {
@@ -31,7 +22,7 @@ async fn keys(app: &mut TestApplication, keys: &str) -> anyhow::Result<()> {
     #[cfg(not(windows))]
     use termina::event::Event;
     for key in ui_core::input::parse_macro(keys)? {
-        app.handle_terminal_events(Ok(Event::Key(tui::backend::native::adapt(key))))
+        app.handle_terminal_events(Event::Key(tui::backend::native::adapt(key)))
             .await;
     }
     Ok(())
@@ -39,12 +30,178 @@ async fn keys(app: &mut TestApplication, keys: &str) -> anyhow::Result<()> {
 
 async fn idle(app: &mut TestApplication) -> anyhow::Result<()> {
     assert!(
-        tokio::time::timeout(
-            std::time::Duration::from_secs(5),
-            app.event_loop_until_idle(&mut app.event_stream())
-        )
-        .await?
+        app.wait_until_idle(&mut app.event_stream(), std::time::Duration::from_secs(5))
+            .await?
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn read_failure_drains_writes_preserves_later_edits_and_restores_the_terminal(
+) -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let session = session::SessionStore::new(&dir.path().join("state"), dir.path())?;
+    let mut recovery = recovery::Recovery::new(&session, true, true)?;
+    // Fail before the first periodic checkpoint.
+    recovery
+        .timer
+        .reset_after(std::time::Duration::from_secs(60));
+    let mut app = application()?;
+    app.interaction.draft_access = recovery.bind_drafts(&app.editor);
+    app.recovery = Some(recovery);
+
+    let path = dir.path().join("notes.txt");
+    std::fs::write(&path, "original\n")?;
+    let id = app.editor.open(&path, Action::Replace)?;
+    keys(&mut app, "isaved <esc>").await?;
+    app.editor.save(id, None::<std::path::PathBuf>, false)?;
+    keys(&mut app, "Ilater <esc>").await?;
+    assert!(app.editor.has_pending_writes());
+
+    // Without a cursor owner, only terminal restoration can show the cursor.
+    app.compositor.pop();
+    app.terminal.hide_cursor()?;
+    let failure = std::io::Error::other("synthetic terminal read failure");
+    let mut input = futures_util::stream::iter([Err(failure)]);
+    let error = tokio::time::timeout(std::time::Duration::from_secs(3), app.run(&mut input))
+        .await?
+        .unwrap_err();
+    assert_eq!(
+        error.root_cause().to_string(),
+        "synthetic terminal read failure"
+    );
+    assert!(app.terminal_backend().cursor_visible());
+    assert!(!app.editor.has_pending_writes());
+    assert_eq!(std::fs::read_to_string(path)?, "saved original\n");
+
+    let instance = std::fs::read_dir(session.recovery_directory())?
+        .next()
+        .unwrap()?
+        .path();
+    assert!(session
+        .checkpoint(instance.join("layout.json"))
+        .load()?
+        .is_some());
+    let draft: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(instance.join(format!("draft-{id}.json")))?)?;
+    assert_eq!(draft["text"], "later saved original\n");
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn idle_probe_propagates_read_errors() -> anyhow::Result<()> {
+    use crate::compositor::{Component, Context, DrawContext, Event, EventResult};
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    struct FailAfterIdle(Arc<AtomicBool>);
+    impl Component for FailAfterIdle {
+        fn render(
+            &mut self,
+            _: view::graphics::Rect,
+            _: &mut tui::buffer::Buffer,
+            _: &mut DrawContext,
+        ) {
+        }
+        fn handle_event(&mut self, event: &Event, _: &mut Context) -> EventResult {
+            if matches!(event, Event::IdleTimeout) {
+                self.0.store(true, Ordering::Relaxed);
+            }
+            EventResult::Ignored(None)
+        }
+    }
+
+    let mut app = application()?;
+    let idle = Arc::new(AtomicBool::new(false));
+    app.compositor.push(Box::new(FailAfterIdle(idle.clone())));
+    let mut input = futures_util::stream::poll_fn(|_| {
+        if idle.load(Ordering::Relaxed) {
+            std::task::Poll::Ready(Some(Err(std::io::Error::other("idle probe failure"))))
+        } else {
+            std::task::Poll::Pending
+        }
+    });
+    let error = app
+        .wait_until_idle(&mut input, std::time::Duration::from_secs(3))
+        .await
+        .unwrap_err();
+    assert_eq!(error.to_string(), "idle probe failure");
+    Ok(())
+}
+
+#[tokio::test]
+async fn idle_timeout_reports_an_unfinished_required_job() -> anyhow::Result<()> {
+    let mut app = application()?;
+    idle(&mut app).await?;
+    let (done, wait) = tokio::sync::oneshot::channel();
+    app.jobs.add(
+        Job::new(async move {
+            wait.await?;
+            Ok(())
+        })
+        .wait_before_exiting(),
+    );
+
+    let error = app
+        .wait_until_idle(&mut app.event_stream(), std::time::Duration::ZERO)
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("required job"), "{error}");
+    done.send(()).unwrap();
+    idle(&mut app).await?;
+    assert!(app.pending_work().is_none());
+    Ok(())
+}
+
+#[tokio::test]
+async fn control_c_cancels_pre_save_and_its_close_but_keeps_an_accepted_write() -> anyhow::Result<()>
+{
+    let mut app = application()?;
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("saved.txt");
+    std::fs::write(&path, "original\n")?;
+    let document = app.editor.open(&path, Action::Replace)?;
+    keys(&mut app, "inew <esc>").await?;
+
+    let mut save = view::save::prepare(
+        &mut app.editor,
+        document,
+        None,
+        None,
+        view::save::WriteOptions {
+            force: false,
+            auto_format: true,
+            code_actions: false,
+        },
+    )?;
+    // Exercise the stage between preparation and write admission without a formatter process.
+    save.auto_format = true;
+    app.editor.submit_save(save)?;
+    app.editor
+        .after_writes(Box::new(|_| panic!("cancelled save ran its close barrier")))?;
+    assert_eq!(app.editor.activities().next().unwrap().label, "Writing");
+    keys(&mut app, "<C-c>").await?;
+    idle(&mut app).await?;
+    assert_eq!(std::fs::read_to_string(&path)?, "original\n");
+    assert!(doc!(app.editor).is_modified());
+
+    let save = view::save::prepare(
+        &mut app.editor,
+        document,
+        None,
+        None,
+        view::save::WriteOptions {
+            force: false,
+            auto_format: false,
+            code_actions: false,
+        },
+    )?;
+    app.editor.submit_save(save)?;
+    keys(&mut app, "<C-c>").await?;
+    assert_eq!(app.editor.activities().next().unwrap().label, "Writing");
+    idle(&mut app).await?;
+    assert_eq!(std::fs::read_to_string(&path)?, "new original\n");
+    assert!(app.editor.activities().next().is_none());
+    assert!(app.close().await.is_empty());
     Ok(())
 }
 

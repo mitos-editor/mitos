@@ -1,5 +1,4 @@
-;; From nvim-treesitter, contributed by @ObserverOfTime et al.
-
+; From nvim-treesitter, contributed by @ObserverOfTime et al.
 ; Variables
 (variable) @variable
 
@@ -154,5 +153,11 @@
 (comment) @comment.line
 
 ; Interpolated queries retain code highlighting within strings.
-(string_interp (query) @none)
-(string_interp ["\\(" ")"] @punctuation.special)
+(string_interp
+  (query) @none)
+
+(string_interp
+  [
+    "\\("
+    ")"
+  ] @punctuation.special)

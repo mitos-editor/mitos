@@ -1,7 +1,12 @@
 ; Keywords
-(component_declaration "component" @keyword)
-(fragment_declaration "fragment" @keyword)
-(server_block "#server" @keyword)
+(component_declaration
+  "component" @keyword)
+
+(fragment_declaration
+  "fragment" @keyword)
+
+(server_block
+  "#server" @keyword)
 
 ; Reserved identifiers
 [
@@ -49,9 +54,14 @@
   (identifier) @variable.parameter)
 
 ; Reactive constructs
-(unbox_expression "@" @operator.special)
-(reactive_array "#[" @punctuation.bracket.special)
-(reactive_object "#{" @punctuation.bracket.special)
+(unbox_expression
+  "@" @operator.special)
+
+(reactive_array
+  "#[" @punctuation.bracket.special)
+
+(reactive_object
+  "#{" @punctuation.bracket.special)
 
 ; JSX/Components
 (jsx_opening_element
@@ -71,32 +81,40 @@
 
 ; Override identifier coloring for JSX element names
 ; These must come after the general (identifier) @variable pattern to have higher priority
-
 ; Regular element names (plain identifiers)
 (jsx_opening_element
-  name: (jsx_element_name (identifier) @tag))
+  name: (jsx_element_name
+    (identifier) @tag))
 
 (jsx_closing_element
-  name: (jsx_element_name (identifier) @tag))
+  name: (jsx_element_name
+    (identifier) @tag))
 
 (jsx_self_closing_element
-  name: (jsx_non_namespaced_element_name (identifier) @tag))
+  name: (jsx_non_namespaced_element_name
+    (identifier) @tag))
 
 ; Dynamic element names (unbox expressions)
 (jsx_opening_element
   name: (jsx_element_name
-    (unbox_expression (identifier) @tag)))
+    (unbox_expression
+      (identifier) @tag)))
 
 (jsx_closing_element
   name: (jsx_element_name
-    (unbox_expression (identifier) @tag)))
+    (unbox_expression
+      (identifier) @tag)))
 
 (jsx_self_closing_element
   name: (jsx_non_namespaced_element_name
-    (unbox_expression (identifier) @tag)))
+    (unbox_expression
+      (identifier) @tag)))
 
 (jsx_attribute
-  name: [(identifier) (jsx_namespace_name)] @attribute)
+  name: [
+    (identifier)
+    (jsx_namespace_name)
+  ] @attribute)
 
 (jsx_expression
   "{" @punctuation.bracket
@@ -113,38 +131,55 @@
 
 ; Types
 (type_identifier) @type
+
 (predefined_type) @type.builtin
-(type_parameter (identifier) @type.parameter)
+
+(type_parameter
+  (identifier) @type.parameter)
 
 ; Type annotations (commented out - _type_annotation is hidden)
 ; The colon will be captured as punctuation.delimiter via other rules
-
 ; Literals
 (string) @string
+
 (template_string) @string
+
 (template_substitution
   "${" @punctuation.special
   "}" @punctuation.special)
 
 (number) @constant.numeric
+
 (true) @constant.builtin.boolean
+
 (false) @constant.builtin.boolean
+
 (null) @constant.builtin
+
 (undefined) @constant.builtin
 
 ; Regex
 (regex) @string.regexp
+
 (regex_pattern) @string.regexp
+
 (regex_flags) @string.regexp
 
 ; Comments
 (comment) @comment
 
 ; Operators
-(unary_expression operator: _ @operator)
-(binary_expression operator: _ @operator)
-(ternary_expression ":" @operator)
-(update_expression operator: _ @operator)
+(unary_expression
+  operator: _ @operator)
+
+(binary_expression
+  operator: _ @operator)
+
+(ternary_expression
+  ":" @operator)
+
+(update_expression
+  operator: _ @operator)
 
 [
   "="
@@ -282,16 +317,31 @@
   key: (property_name) @variable.other.member)
 
 (shorthand_property_identifier) @variable.other.member
+
 (shorthand_property_identifier_pattern) @variable.other.member
 
 ; Private properties
 (private_property_identifier) @variable.other.member
 
 ; Punctuation
-["(" ")" "[" "]" "{" "}"] @punctuation.bracket
-["." "," ";" ":" "..."] @punctuation.delimiter
-; Note: < and > are handled separately in JSX contexts as @tag.delimiter
+[
+  "("
+  ")"
+  "["
+  "]"
+  "{"
+  "}"
+] @punctuation.bracket
 
+[
+  "."
+  ","
+  ";"
+  ":"
+  "..."
+] @punctuation.delimiter
+
+; Note: < and > are handled separately in JSX contexts as @tag.delimiter
 ; Special: Arrow function
 "=>" @operator
 

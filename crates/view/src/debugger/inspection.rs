@@ -85,6 +85,23 @@ impl DebuggerVariables {
         self.more
     }
 
+    fn current_cache(&self, editor: &Editor) -> Result<Arc<InspectionCache>> {
+        anyhow::ensure!(
+            self.is_current(editor),
+            "Debugger variables are no longer current"
+        );
+        self.inspection_cache(editor)
+    }
+
+    // Refresh can reuse the selected frame after its previous data expires.
+    fn inspection_cache(&self, editor: &Editor) -> Result<Arc<InspectionCache>> {
+        editor
+            .debugger
+            .get_session(self.context.id)
+            .and_then(|session| session.requests.inspection.clone())
+            .context("Debugger variable inspection is unavailable")
+    }
+
     fn task_context(&self) -> DebuggerContext {
         self.context.clone().with_dependency(self.data.clone())
     }
@@ -330,21 +347,12 @@ impl Editor {
         page: &DebuggerVariables,
         index: usize,
     ) -> Result<DebuggerTask<DebuggerVariables>> {
-        anyhow::ensure!(
-            page.is_current(self),
-            "Debugger variables are no longer current"
-        );
+        let cache = page.current_cache(self)?;
         let entry = page
             .entries
             .get(index)
             .context("Unknown debugger variable")?;
         anyhow::ensure!(entry.is_expandable(), "Debugger variable has no children");
-        let cache = self.debugger.sessions[page.context.id]
-            .requests
-            .inspection
-            .as_ref()
-            .context("Debugger variable inspection is unavailable")?
-            .clone();
         let page = page.clone();
         Ok(DebuggerTask::new(page.task_context(), async move {
             cache.children(&page, index).await
@@ -356,17 +364,8 @@ impl Editor {
         &self,
         page: &DebuggerVariables,
     ) -> Result<DebuggerTask<DebuggerVariables>> {
-        anyhow::ensure!(
-            page.is_current(self),
-            "Debugger variables are no longer current"
-        );
+        let cache = page.current_cache(self)?;
         anyhow::ensure!(page.more, "All debugger variables are already loaded");
-        let cache = self.debugger.sessions[page.context.id]
-            .requests
-            .inspection
-            .as_ref()
-            .context("Debugger variable inspection is unavailable")?
-            .clone();
         let page = page.clone();
         Ok(DebuggerTask::new(page.task_context(), async move {
             cache.more(&page).await
@@ -386,12 +385,7 @@ impl Editor {
             page.refresh == Refresh::Scopes,
             "Evaluate the expression again to refresh its result"
         );
-        let cache = self.debugger.sessions[page.context.id]
-            .requests
-            .inspection
-            .as_ref()
-            .context("Debugger variable inspection is unavailable")?
-            .clone();
+        let cache = page.inspection_cache(self)?;
         let context = page.context.clone();
         let data = cache.current();
         let path = page.path.clone();

@@ -41,18 +41,20 @@ fn write_status_cell(stdout: &mut Output<impl Write>, value: &str) -> std::io::R
     Ok(())
 }
 
-fn language_sources() -> std::io::Result<loader::config::LanguageSources> {
+fn language_sources() -> std::io::Result<(loader::config::LanguageSources, Resources)> {
     let workspace = workspace::ResolvedWorkspace::current();
     let config = Config::load_for(&workspace).unwrap_or_default();
     let trust = workspace::trust::WorkspaceTrust::new(
         (&config.editor.workspace_trust).into(),
         loader::workspace_trust_dir(),
     );
-    let sources = loader::config::ConfigSources::new(&workspace, &trust).languages();
+    let resources = crate::application::StartupPlugins::discover().language_resources();
+    let sources = loader::config::ConfigSources::new(&workspace, &trust)
+        .languages_with_defaults(resources.language_layers());
     if let Some(diagnostic) = &sources.skipped {
         writeln!(std::io::stderr().lock(), "{diagnostic}")?;
     }
-    Ok(sources)
+    Ok((sources, resources))
 }
 
 /// Display general diagnostics.
@@ -65,6 +67,7 @@ fn general(stdout: &mut Output<impl Write>) -> std::io::Result<()> {
     stdout.heading(&format!("Mitos {}", loader::VERSION_AND_GIT_HASH))?;
     writeln!(stdout)?;
     stdout.heading("Configuration")?;
+    stdout.row(Status::Info, "plugin API", plugins::API_VERSION)?;
     if config_file.exists() {
         stdout.row(
             Status::Info,
@@ -186,29 +189,30 @@ fn clipboard(stdout: &mut Output<impl Write>) -> std::io::Result<()> {
 }
 
 fn languages_all(stdout: &mut Output<impl Write>) -> std::io::Result<()> {
-    languages(stdout, None, language_sources()?.value)
+    let (sources, resources) = language_sources()?;
+    languages(stdout, None, sources.value, &resources)
 }
 
 fn languages_selection(stdout: &mut Output<impl Write>) -> std::io::Result<()> {
-    let mut value = language_sources()?.value;
+    let (sources, resources) = language_sources()?;
+    let mut value = sources.value;
     let selection = value
         .as_mut()
         .ok()
         .and_then(|value| loader::grammar::get_grammar_names(value).ok())
         .flatten();
-    languages(stdout, selection, value)
+    languages(stdout, selection, value, &resources)
 }
 
-fn languages(
-    stdout: &mut Output<impl Write>,
-    selection: Option<HashSet<String>>,
+fn language_config(
+    stdout: &Output<impl Write>,
     value: Result<toml::Value, toml::de::Error>,
-) -> std::io::Result<()> {
-    let mut syn_loader_conf = match value
+) -> std::io::Result<language_config::Configuration> {
+    match value
         .map_err(language::loader::LanguageLoaderError::DeserializeError)
         .and_then(parse_lang_config)
     {
-        Ok(conf) => conf,
+        Ok(conf) => Ok(conf),
         Err(err) => {
             let stderr = std::io::stderr();
             let mut stderr = stderr.lock();
@@ -224,11 +228,19 @@ fn languages(
                 "{}",
                 stdout.styled("Using default language config", ColorSpec::BRIGHT_YELLOW)
             )?;
-            default_lang_config()
+            Ok(default_lang_config())
         }
-    };
+    }
+}
 
-    let resources = Resources::default();
+fn languages(
+    stdout: &mut Output<impl Write>,
+    selection: Option<HashSet<String>>,
+    value: Result<toml::Value, toml::de::Error>,
+    resources: &Resources,
+) -> std::io::Result<()> {
+    let mut syn_loader_conf = language_config(stdout, value)?;
+
     syn_loader_conf
         .language
         .sort_unstable_by(|a, b| a.language_id.cmp(&b.language_id));
@@ -269,7 +281,7 @@ fn languages(
             }
             .to_owned()
         };
-        let queries = LanguageSupport::inspect(&resources, &lang.language_id)
+        let queries = LanguageSupport::inspect(resources, &lang.language_id)
             .queries
             .into_iter()
             .map(|(_, source)| if source.is_readable() { "✓" } else { "✘" })
@@ -377,30 +389,8 @@ fn write_table(
 /// Display diagnostics pertaining to a particular language (LSP,
 /// highlight queries, etc).
 async fn language(stdout: &mut Output<impl Write>, lang_str: String) -> std::io::Result<()> {
-    let syn_loader_conf = match language_sources()?
-        .value
-        .map_err(language::loader::LanguageLoaderError::DeserializeError)
-        .and_then(parse_lang_config)
-    {
-        Ok(conf) => conf,
-        Err(err) => {
-            let stderr = std::io::stderr();
-            let mut stderr = stderr.lock();
-
-            writeln!(
-                stderr,
-                "{}: {}",
-                stdout.styled("Error parsing user language config", ColorSpec::BRIGHT_RED),
-                err
-            )?;
-            writeln!(
-                stderr,
-                "{}",
-                stdout.styled("Using default language config", ColorSpec::BRIGHT_YELLOW)
-            )?;
-            default_lang_config()
-        }
-    };
+    let (sources, resources) = language_sources()?;
+    let syn_loader_conf = language_config(stdout, sources.value)?;
 
     let lang = match syn_loader_conf
         .language
@@ -468,7 +458,7 @@ async fn language(stdout: &mut Output<impl Write>, lang_str: String) -> std::io:
     stdout.heading("Tree-sitter")?;
     probe_parser(stdout, lang.grammar.as_ref().unwrap_or(&lang.language_id))?;
 
-    for (feature, source) in LanguageSupport::inspect(&Resources::default(), &lang_str).queries {
+    for (feature, source) in LanguageSupport::inspect(&resources, &lang_str).queries {
         let (status, state) = if source.is_readable() {
             (Status::Ok, "queries found")
         } else {

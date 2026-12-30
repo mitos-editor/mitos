@@ -385,7 +385,7 @@ impl PaneRenderer {
         }
 
         // Set DAP highlights, if needed.
-        if let Some(frame) = editor.debugger_frame_in_document(doc.source())
+        if let Some(frame) = doc.debugger_frame(editor)
             && let Some(dap_line) = view::debugger::source::line_index(frame.line)
         {
             let style = theme.get("ui.highlight.frameline");
@@ -513,6 +513,9 @@ impl PaneRenderer {
             overlays.push(overlay);
         }
 
+        if doc.is_live() {
+            doc.source().plugin_highlights(theme, &mut overlays);
+        }
         overlays.push(highlights::overlay_highlights(layout, ranges));
 
         // Diagnostics and search matches take precedence over symbol references.
@@ -524,7 +527,8 @@ impl PaneRenderer {
         }
 
         highlights::diagnostic_highlights(doc, theme, &mut overlays);
-        if let Some(query) = doc.search_highlight(view.id)
+        if let Some(highlight) = doc.search_highlight(view.id)
+            && let Some(query) = highlight.visible_query(config.search.highlight)
             && let Some(overlay) = highlights::search_highlights(query, layout, ranges, theme)
         {
             overlays.push(overlay);
@@ -1017,7 +1021,7 @@ mod tests {
 
     #[tokio::test]
     async fn breadcrumb_clips_at_segment_boundaries() -> anyhow::Result<()> {
-        let mut app = crate::ui::picker::test::application(false)?;
+        let mut app = crate::application::test::with_polling(false)?;
         let workspace = tempfile::tempdir()?;
         let root = stdx::path::canonicalize(workspace.path());
         std::fs::create_dir(root.join(".git"))?;

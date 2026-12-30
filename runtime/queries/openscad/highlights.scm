@@ -6,49 +6,75 @@
 (include_path) @string.special.path
 
 ; Functions
+(function_item
+  (identifier) @function.definition)
 
 (function_item
-  (identifier) @function.definition
-)
-(function_item
-  parameters: (parameters (parameter (assignment value: (_) @constant)))
-)
-(function_call name: (identifier) @function.call)
+  parameters: (parameters
+    (parameter
+      (assignment
+        value: (_) @constant))))
+
 (function_call
-  arguments: (arguments (assignment name: _ @variable.parameter))
-)
+  name: (identifier) @function.call)
+
+(function_call
+  arguments: (arguments
+    (assignment
+      name: _ @variable.parameter)))
+
 ; for the puroposes of distintion since modules are "coloured" impure functions, we will treat them as methods
-(module_item (identifier) @function.method)
 (module_item
-  parameters: (parameters (parameter (assignment value: (_) @constant)))
-)
-(module_call name: (identifier) @function.method)
+  (identifier) @function.method)
+
+(module_item
+  parameters: (parameters
+    (parameter
+      (assignment
+        value: (_) @constant))))
+
 (module_call
-  arguments: (arguments (assignment name: _ @variable.parameter))
-)
+  name: (identifier) @function.method)
+
+(module_call
+  arguments: (arguments
+    (assignment
+      name: _ @variable.parameter)))
 
 ; assertion statements/expression arguments behave similar to function calls
 (assert_expression
-  arguments: (arguments (assignment name: _ @variable.parameter))
-)
+  arguments: (arguments
+    (assignment
+      name: _ @variable.parameter)))
+
 (assert_statement
-  arguments: (arguments (assignment name: _ @variable.parameter))
-)
+  arguments: (arguments
+    (assignment
+      name: _ @variable.parameter)))
 
 (echo_expression
-  arguments: (arguments (assignment name: _ @variable.parameter))
-)
-(echo_expression "echo" @function.builtin)
+  arguments: (arguments
+    (assignment
+      name: _ @variable.parameter)))
+
+(echo_expression
+  "echo" @function.builtin)
 
 ; Variables
 (parameter
-  [_ @variable.parameter (assignment name: _ @variable.parameter)]
-)
+  [
+    _ @variable.parameter
+    (assignment
+      name: _ @variable.parameter)
+  ])
+
 (special_variable) @variable.builtin
+
 (undef) @constant.builtin
 
 ; Types/Properties/
-(dot_index_expression index: (_) @variable.other.member)
+(dot_index_expression
+  index: (_) @variable.other.member)
 
 ; Keywords
 [
@@ -58,8 +84,10 @@
   "assign"
   "use"
   "each"
-  (assert_statement "assert")
-  (assert_expression "assert")
+  (assert_statement
+    "assert")
+  (assert_expression
+    "assert")
 ] @keyword
 
 ; Operators
@@ -87,45 +115,24 @@
 (module_call
   name: (identifier) @function.builtin
   (#any-of? @function.builtin
-    "circle"
-    "color"
-    "cube"
-    "cylinder"
-    "difference"
-    "hull"
-    "intersection"
-    "linear_extrude"
-    "minkowski"
-    "mirror"
-    "multmatrix"
-    "offset"
-    "polygon"
-    "polyhedron"
-    "projection"
-    "resize"
-    "rotate"
-    "rotate_extrude"
-    "scale"
-    "sphere"
-    "square"
-    "surface"
-    "text"
-    "translate"
-    "union"
-    "echo"
-  )
-)
+    "circle" "color" "cube" "cylinder" "difference" "hull" "intersection" "linear_extrude"
+    "minkowski" "mirror" "multmatrix" "offset" "polygon" "polyhedron" "projection" "resize" "rotate"
+    "rotate_extrude" "scale" "sphere" "square" "surface" "text" "translate" "union" "echo"))
+
 ((identifier) @constant.builtin
- (#eq? @constant.builtin "PI"))
+  (#eq? @constant.builtin "PI"))
 
 ; Conditionals
 [
   "if"
   "else"
 ] @keyword.control.conditional
+
 (ternary_expression
-  ["?" ":"] @keyword.control.conditional
-)
+  [
+    "?"
+    ":"
+  ] @keyword.control.conditional)
 
 ; Repeats
 [
@@ -135,9 +142,13 @@
 
 ; Literals
 (integer) @constant.numeric.integer
+
 (float) @constant.numeric.float
+
 (string) @string
+
 (escape_sequence) @constant.character.escape
+
 (boolean) @constant.builtin.boolean
 
 ; Misc
@@ -147,11 +158,23 @@
     "!"
     "#"
     "%"
-  ] @keyword.storage.modifier
-)
-["{" "}"] @punctuation.bracket
-["(" ")"] @punctuation.bracket
-["[" "]"] @punctuation.bracket
+  ] @keyword.storage.modifier)
+
+[
+  "{"
+  "}"
+] @punctuation.bracket
+
+[
+  "("
+  ")"
+] @punctuation.bracket
+
+[
+  "["
+  "]"
+] @punctuation.bracket
+
 [
   ";"
   ","
@@ -159,4 +182,7 @@
 ] @punctuation.delimiter
 
 ; Comments
-[(line_comment) (block_comment)] @comment
+[
+  (line_comment)
+  (block_comment)
+] @comment

@@ -1,11 +1,12 @@
 use crate::compositor::DrawContext;
 use crate::keymap::KeyTrieNodeExt as _;
+mod mouse;
 mod render;
 mod resize;
 use super::highlights::primary_native_cursor_kind;
 use crate::repeat::InsertEvent;
 use crate::{
-    commands::{self, OnKeyCallback},
+    commands::{self, PendingKey},
     compositor::{Component, Context, Cursor, Event, EventResult},
     events::OnModeSwitch,
     key,
@@ -13,14 +14,13 @@ use crate::{
     ui::{layout::ApplicationLayout, Completion},
 };
 use render::{PaneOptions, PaneRenderer};
-use stdx::rope::RopeExt as _;
 
 use editor_config::BufferLine;
-use editor_core::{movement::Direction, unicode::width::UnicodeWidthStr, Range, Selection};
+use editor_core::unicode::width::UnicodeWidthStr;
 use std::num::NonZeroUsize;
 use tokio::time::Instant;
 use ui_core::{
-    input::{KeyEvent, MouseButton, MouseEvent, MouseEventKind},
+    input::KeyEvent,
     keyboard::{KeyCode, KeyModifiers},
 };
 use view::{
@@ -36,13 +36,69 @@ use tui::{
     widgets::{Paragraph, Widget},
 };
 
+/// A non-character that dismisses pending keys without triggering a key binding.
+const DISMISS_KEY: KeyEvent = KeyEvent {
+    code: KeyCode::Null,
+    modifiers: KeyModifiers::empty(),
+};
+
+/// Keymap actions following a deferred command run through the same mode and repeat handling.
+#[derive(Default)]
+pub(crate) struct RemainingKeys {
+    pub commands: std::vec::IntoIter<commands::MappableCommand>,
+    pub count: Option<NonZeroUsize>,
+    pub register: Option<char>,
+}
+
+impl RemainingKeys {
+    pub(crate) fn resume(
+        mut self,
+        compositor: &mut crate::compositor::Compositor,
+        cx: &mut Context,
+    ) {
+        let Some(first) = self.commands.next() else {
+            return;
+        };
+        if cx.editor.should_close() {
+            return;
+        }
+        let Some(editor) = compositor.find::<EditorView>() else {
+            return;
+        };
+        let mut context = commands::Context::from_ui(cx);
+        context.count = self.count;
+        context.register = self.register;
+        editor.execute_keys(&mut context, first, self.commands);
+        if let Some(next) = context.pending_key.take() {
+            editor.set_pending_key(next);
+        }
+        let callback = context.take_callback();
+        if !cx.editor.should_close() {
+            finish_input(cx.editor);
+            if let Some(callback) = callback {
+                callback(compositor, cx);
+            }
+        }
+    }
+}
+
+/// Keep insert-mode edits together until the user leaves insert mode.
+fn finish_input(editor: &mut Editor) {
+    editor.ensure_cursor_in_view(editor.tree.focus());
+    if editor.mode() != Mode::Insert {
+        editor.commit_changes();
+    }
+}
+
 pub struct EditorView {
     pub(super) sidebar: Option<super::sidebar::Sidebar>,
     sidebar_area: Option<Rect>,
+    /// Opaque regions drawn above editor panes in the last frame.
+    mouse_overlays: Vec<Rect>,
     resizing: Option<resize::Resize>,
     pub keymaps: Keymaps,
     pending_auto_info_since: Option<Instant>,
-    on_next_key: Option<OnKeyCallback>,
+    pending_key: Option<PendingKey>,
     pseudo_pending: Vec<KeyEvent>,
     pub(crate) repeat: crate::repeat::RepeatController,
     pub(crate) completion: Option<Completion>,
@@ -56,10 +112,11 @@ impl EditorView {
         Self {
             sidebar: None,
             sidebar_area: None,
+            mouse_overlays: Vec::new(),
             resizing: None,
             keymaps,
             pending_auto_info_since: None,
-            on_next_key: None,
+            pending_key: None,
             pseudo_pending: Vec::new(),
             repeat: crate::repeat::RepeatController::default(),
             completion: None,
@@ -68,51 +125,57 @@ impl EditorView {
         }
     }
 
-    pub(crate) fn focus_sidebar(&mut self, editor: &mut Editor) {
-        editor.cancel_completions();
-        self.clear_completion(editor);
+    pub(crate) fn focus_sidebar(&mut self, cx: &mut Context) {
+        self.run_pending_key(&mut commands::Context::from_ui(cx), DISMISS_KEY);
+        cx.editor.cancel_completions();
+        self.clear_completion(cx.editor);
         self.keymaps.reset();
         self.pending_auto_info_since = None;
-        self.on_next_key = None;
         self.pseudo_pending.clear();
-        editor.autoinfo = None;
+        cx.editor.autoinfo = None;
+        self.open_sidebar(cx.editor);
         if let Some(sidebar) = &mut self.sidebar {
             sidebar.focus();
-        } else {
+        }
+    }
+
+    fn open_sidebar(&mut self, editor: &mut Editor) {
+        if self.sidebar.is_none() {
             match super::sidebar::Sidebar::new(editor) {
                 Ok(sidebar) => self.sidebar = Some(sidebar),
                 Err(error) => editor.set_error(|| error.to_string()),
             }
         }
+        editor.sidebar_open = self.sidebar.is_some();
     }
 
-    pub(crate) fn focus_visible_sidebar(&mut self, editor: &mut Editor) -> bool {
+    pub(crate) fn focus_visible_sidebar(&mut self, cx: &mut Context) -> bool {
         if let Some(sidebar) = &mut self.sidebar
             && sidebar.visible()
             && self.sidebar_area.is_some()
         {
-            self.focus_sidebar(editor);
+            self.focus_sidebar(cx);
             true
         } else {
             false
         }
     }
 
-    pub(crate) fn switch_sidebar_focus(&mut self, editor: &mut Editor) {
+    pub(crate) fn switch_sidebar_focus(&mut self, cx: &mut Context) {
         if self.sidebar_focused() {
             self.sidebar.as_mut().unwrap().focus_buffer();
         } else {
-            self.focus_sidebar(editor);
+            self.focus_sidebar(cx);
         }
     }
 
-    pub(crate) fn toggle_sidebar(&mut self, editor: &mut Editor) {
+    pub(crate) fn toggle_sidebar(&mut self, cx: &mut Context) {
         if let Some(sidebar) = &mut self.sidebar
             && sidebar.visible()
         {
-            sidebar.hide();
+            sidebar.hide(cx.editor);
         } else {
-            self.focus_sidebar(editor);
+            self.focus_sidebar(cx);
         }
     }
 
@@ -131,8 +194,8 @@ impl EditorView {
             .is_some_and(|sidebar| sidebar.focused())
     }
 
-    pub(crate) fn set_next_key_callback(&mut self, callback: commands::OnKeyCallback) {
-        self.on_next_key = Some(callback);
+    pub(crate) fn set_pending_key(&mut self, pending: PendingKey) {
+        self.pending_key = Some(pending);
     }
 
     pub(crate) fn record_insert_event(&mut self, event: InsertEvent) {
@@ -149,16 +212,62 @@ impl EditorView {
         cxt: &mut commands::Context,
         event: KeyEvent,
     ) -> Option<KeymapResult> {
-        let mut last_mode = mode;
         self.pseudo_pending.extend(self.keymaps.pending());
         let key_result = self.keymaps.get(mode, event);
         cxt.editor.autoinfo = self.keymaps.sticky();
         self.pending_auto_info_since = None;
 
-        let mut execute_command = |command: &commands::MappableCommand| {
-            command.execute(cxt);
+        match key_result {
+            KeymapResult::Matched(command) => {
+                self.execute_keys(cxt, command, Default::default());
+            }
+            KeymapResult::Pending(node) => {
+                if !node.is_sticky {
+                    self.pending_auto_info_since = Some(Instant::now());
+                }
+                cxt.editor.autoinfo = Some(node.infobox());
+            }
+            KeymapResult::MatchedSequence(commands) => {
+                let mut commands = commands.into_iter();
+                if let Some(first) = commands.next() {
+                    self.execute_keys(cxt, first, commands);
+                }
+            }
+            KeymapResult::NotFound if mode == Mode::Normal => {
+                let key = event.to_string();
+                let mut matches = cxt.editor.plugin_commands().iter().filter(|(_, spec)| {
+                    spec.rules.key.as_ref() == Some(&key)
+                        && cxt.editor.plugin_command_available(spec)
+                });
+                let Some((name, spec)) = matches.next() else {
+                    return Some(key_result);
+                };
+                if matches.next().is_some() {
+                    return Some(key_result);
+                }
+                let command = commands::MappableCommand::Typable {
+                    name: name.clone(),
+                    args: String::new(),
+                    doc: spec.description.clone(),
+                };
+                self.execute_keys(cxt, command, Default::default());
+            }
+            KeymapResult::NotFound | KeymapResult::Cancelled(_) => return Some(key_result),
+        }
+        None
+    }
+
+    fn execute_keys(
+        &mut self,
+        cxt: &mut commands::Context,
+        mut command: commands::MappableCommand,
+        mut commands: std::vec::IntoIter<commands::MappableCommand>,
+    ) {
+        let mut last_mode = cxt.editor.mode();
+        loop {
+            command.execute_in_sequence(cxt, &mut commands);
             if cxt.editor.should_close() {
-                return false;
+                return;
             }
 
             let current_mode = cxt.editor.mode();
@@ -178,34 +287,14 @@ impl EditorView {
                 if current_mode == Mode::Insert {
                     // how we entered insert mode is important, and we should track that so
                     // we can repeat the side effect.
-                    self.repeat.start_insert(command.clone());
+                    self.repeat.start_insert(command);
                 }
             }
 
             last_mode = current_mode;
-            true
-        };
-
-        match &key_result {
-            KeymapResult::Matched(command) => {
-                execute_command(command);
-            }
-            KeymapResult::Pending(node) => {
-                if !node.is_sticky {
-                    self.pending_auto_info_since = Some(Instant::now());
-                }
-                cxt.editor.autoinfo = Some(node.infobox());
-            }
-            KeymapResult::MatchedSequence(commands) => {
-                for command in commands {
-                    if !execute_command(command) {
-                        break;
-                    }
-                }
-            }
-            KeymapResult::NotFound | KeymapResult::Cancelled(_) => return Some(key_result),
+            let Some(next) = commands.next() else { break };
+            command = next;
         }
-        None
     }
 
     pub(crate) fn insert_mode(
@@ -329,259 +418,13 @@ impl EditorView {
     fn handle_non_key_input(&mut self, cxt: &mut commands::Context) {
         cxt.editor.status_msg = None;
         cxt.editor.reset_idle_timer();
-        // HACKS: create a fake key event that will never trigger any actual map
-        // and therefore simply acts as "dismiss"
-        let null_key_event = KeyEvent {
-            code: KeyCode::Null,
-            modifiers: KeyModifiers::empty(),
-        };
-        // dismiss any pending keys
-        if let Some(on_next_key) = self.on_next_key.take() {
-            on_next_key(cxt, null_key_event);
-        }
-        self.handle_keymap_event(cxt.editor.mode(), cxt, null_key_event);
+        self.run_pending_key(cxt, DISMISS_KEY);
+        self.handle_keymap_event(cxt.editor.mode(), cxt, DISMISS_KEY);
         self.pseudo_pending.clear();
     }
 
-    fn handle_mouse_event(
-        &mut self,
-        event: &MouseEvent,
-        cxt: &mut commands::Context,
-    ) -> EventResult {
-        if event.kind != MouseEventKind::Moved {
-            self.handle_non_key_input(cxt)
-        }
-
-        let config = cxt.editor.config();
-        let MouseEvent {
-            kind,
-            row,
-            column,
-            modifiers,
-            ..
-        } = *event;
-
-        let pos_and_view = |editor: &Editor, row, column, ignore_virtual_text| {
-            editor.tree.views().find_map(|(view, _focus)| {
-                view.pos_at_screen_coords(
-                    &editor.documents[&view.document_id()],
-                    row,
-                    column,
-                    ignore_virtual_text,
-                )
-                .map(|pos| (pos, view.id))
-            })
-        };
-
-        let gutter_coords_and_view = |editor: &Editor, row, column| {
-            editor.tree.views().find_map(|(view, _focus)| {
-                view.gutter_coords_at_screen_coords(
-                    &editor.documents[&view.document_id()],
-                    row,
-                    column,
-                )
-                .map(|coords| (coords, view.id))
-            })
-        };
-
-        match kind {
-            MouseEventKind::Down(MouseButton::Left) => {
-                let editor = &mut cxt.editor;
-
-                if let Some((pos, view_id)) = pos_and_view(editor, row, column, true) {
-                    editor.focus(view_id);
-
-                    let prev_view_id = view!(editor).id;
-                    let mode = editor.mode();
-                    let doc = doc_mut!(editor, &view!(editor, view_id).document_id());
-
-                    if modifiers == KeyModifiers::ALT {
-                        let selection = doc.selection(view_id).clone();
-                        doc.set_selection(view_id, selection.push(Range::point(pos)));
-                    } else if mode == Mode::Select {
-                        // Discards non-primary selections for consistent UX with normal mode
-                        let primary = doc.selection(view_id).primary().put_cursor(
-                            doc.text().slice(..),
-                            pos,
-                            true,
-                        );
-                        cxt.interaction.mouse_down_range = Some(primary);
-                        doc.set_selection(view_id, Selection::single(primary.anchor, primary.head));
-                    } else {
-                        doc.set_selection(view_id, Selection::point(pos));
-                    }
-
-                    if view_id != prev_view_id {
-                        self.clear_completion(editor);
-                    }
-
-                    editor.ensure_cursor_in_view(view_id);
-
-                    return EventResult::Consumed(None);
-                }
-
-                if let Some((coords, view_id)) = gutter_coords_and_view(editor, row, column) {
-                    editor.focus(view_id);
-
-                    let (view, doc) = current!(cxt.editor);
-
-                    let Some(path) = doc.path().map(ToOwned::to_owned) else {
-                        return EventResult::Ignored(None);
-                    };
-
-                    if let Some(char_idx) =
-                        view.pos_at_visual_coords(doc, coords.row as u16, coords.col as u16, true)
-                    {
-                        let line = doc.text().char_to_line_idx(char_idx);
-                        commands::dap_toggle_breakpoints_impl(cxt, path, &[line]);
-                        return EventResult::Consumed(None);
-                    }
-                }
-
-                EventResult::Ignored(None)
-            }
-
-            MouseEventKind::Drag(MouseButton::Left) => {
-                let (view, doc) = current!(cxt.editor);
-
-                let pos = match view.pos_at_screen_coords(doc, row, column, true) {
-                    Some(pos) => pos,
-                    None => return EventResult::Ignored(None),
-                };
-
-                let mut selection = doc.selection(view.id).clone();
-                let primary = selection.primary_mut();
-                *primary = primary.put_cursor(doc.text().slice(..), pos, true);
-                doc.set_selection(view.id, selection);
-                let view_id = view.id;
-                cxt.editor.ensure_cursor_in_view(view_id);
-                EventResult::Consumed(None)
-            }
-
-            MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
-                let direction = match event.kind {
-                    MouseEventKind::ScrollUp => Direction::Backward,
-                    MouseEventKind::ScrollDown => Direction::Forward,
-                    _ => unreachable!(),
-                };
-
-                let Some((_, view_id)) = pos_and_view(cxt.editor, row, column, false) else {
-                    return EventResult::Ignored(None);
-                };
-                let behaviour = if cxt.editor.mode() == Mode::Select {
-                    editor_core::movement::Movement::Extend
-                } else {
-                    editor_core::movement::Movement::Move
-                };
-                cxt.editor.scroll_view(
-                    view_id,
-                    config.scroll.wheel_lines.unsigned_abs(),
-                    direction,
-                    view::editing::movement::ScrollCursor::KeepVisible,
-                    behaviour,
-                );
-
-                EventResult::Consumed(None)
-            }
-
-            MouseEventKind::Up(MouseButton::Left) => {
-                if !config.mouse.middle_click_paste {
-                    return EventResult::Ignored(None);
-                }
-
-                let (view, doc) = current!(cxt.editor);
-
-                let should_yank = match cxt.interaction.mouse_down_range.take() {
-                    Some(down_range) => doc.selection(view.id).primary() != down_range,
-                    None => {
-                        // This should not happen under normal cases. We fall back to the original
-                        // behavior of yanking on non-single-char selections.
-                        doc.selection(view.id)
-                            .primary()
-                            .slice(doc.text().slice(..))
-                            .len_chars()
-                            > 1
-                    }
-                };
-
-                if should_yank {
-                    commands::yank_main_selection_to_register(
-                        cxt.editor,
-                        config.mouse.yank_register,
-                    );
-                    EventResult::Consumed(None)
-                } else {
-                    EventResult::Ignored(None)
-                }
-            }
-
-            MouseEventKind::Up(MouseButton::Right) => {
-                if let Some((pos, view_id)) = gutter_coords_and_view(cxt.editor, row, column) {
-                    cxt.editor.focus(view_id);
-
-                    if let Some((pos, _)) = pos_and_view(cxt.editor, row, column, true) {
-                        doc_mut!(cxt.editor).set_selection(view_id, Selection::point(pos));
-                    } else {
-                        let (view, doc) = current!(cxt.editor);
-
-                        if let Some(pos) = view.pos_at_visual_coords(doc, pos.row as u16, 0, true) {
-                            doc.set_selection(view_id, Selection::point(pos));
-                            match modifiers {
-                                KeyModifiers::ALT => {
-                                    commands::MappableCommand::debug_edit_breakpoint_log_message
-                                        .execute(cxt)
-                                }
-                                _ => commands::MappableCommand::debug_edit_breakpoint_condition
-                                    .execute(cxt),
-                            };
-                        }
-                    }
-
-                    cxt.editor.ensure_cursor_in_view(view_id);
-                    return EventResult::Consumed(None);
-                }
-                EventResult::Ignored(None)
-            }
-
-            MouseEventKind::Up(MouseButton::Middle) => {
-                let editor = &mut cxt.editor;
-                if !config.mouse.middle_click_paste {
-                    return EventResult::Ignored(None);
-                }
-
-                if modifiers == KeyModifiers::ALT {
-                    commands::replace_selections_with_register(
-                        cxt.editor,
-                        config.mouse.yank_register,
-                        cxt.count(),
-                    );
-
-                    return EventResult::Consumed(None);
-                }
-
-                if let Some((pos, view_id)) = pos_and_view(editor, row, column, true) {
-                    let doc = doc_mut!(editor, &view!(editor, view_id).document_id());
-                    doc.set_selection(view_id, Selection::point(pos));
-                    cxt.editor.focus(view_id);
-
-                    commands::paste(
-                        cxt.editor,
-                        config.mouse.yank_register,
-                        editor_core::transform::PastePosition::Before,
-                        cxt.count(),
-                    );
-
-                    return EventResult::Consumed(None);
-                }
-
-                EventResult::Ignored(None)
-            }
-
-            _ => EventResult::Ignored(None),
-        }
-    }
-    fn on_next_key(&mut self, ctx: &mut commands::Context, event: KeyEvent) -> bool {
-        if let Some(callback) = self.on_next_key.take() {
+    fn run_pending_key(&mut self, ctx: &mut commands::Context, event: KeyEvent) -> bool {
+        if let Some(PendingKey { callback, .. }) = self.pending_key.take() {
             callback(ctx, event);
             true
         } else {
@@ -614,35 +457,6 @@ impl Component for EditorView {
         if self.handle_resize_event(event, context) {
             return EventResult::Consumed(None);
         }
-        if let Event::Mouse(mouse) = event {
-            let in_sidebar = self.sidebar_area.is_some_and(|area| {
-                mouse.column >= area.x
-                    && mouse.column < area.right()
-                    && mouse.row >= area.y
-                    && mouse.row < area.bottom()
-            });
-            if !context.editor.config().mouse.enable {
-                return EventResult::Consumed(None);
-            }
-            if matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left)) {
-                if in_sidebar && !self.sidebar_focused() {
-                    let callback = {
-                        let mut cx = commands::Context::from_ui(context);
-                        self.handle_non_key_input(&mut cx);
-                        cx.interaction.count = None;
-                        cx.interaction.selected_register = None;
-                        cx.take_callback()
-                    };
-                    self.focus_visible_sidebar(context.editor);
-                    return EventResult::Consumed(callback);
-                } else if !in_sidebar && let Some(sidebar) = &mut self.sidebar {
-                    sidebar.focus_buffer();
-                }
-            }
-            if in_sidebar {
-                return self.sidebar.as_mut().unwrap().handle_event(event, context);
-            }
-        }
         if self.sidebar_focused() && matches!(event, Event::Key(_) | Event::Paste(_)) {
             return self.sidebar.as_mut().unwrap().handle_event(event, context);
         }
@@ -660,17 +474,7 @@ impl Component for EditorView {
                 cx.count = cx.interaction.count.take();
                 commands::paste_bracketed_value(&mut cx, contents.clone());
 
-                let config = cx.editor.config();
-                let mode = cx.editor.mode();
-                let (view, doc) = current!(cx.editor);
-                view.ensure_cursor_in_view(doc, config.scroll.padding);
-
-                // Store a history state if not in insert mode. Otherwise wait till we exit insert
-                // to include any edits to the paste in the history state.
-                if mode != Mode::Insert {
-                    cx.editor.commit_changes();
-                }
-
+                finish_input(cx.editor);
                 EventResult::Consumed(None)
             }
             Event::Resize(_width, _height) => {
@@ -689,12 +493,36 @@ impl Component for EditorView {
                     return EventResult::Consumed(None);
                 }
 
+                if key == crate::ctrl!('c') {
+                    if self.run_pending_key(&mut cx, DISMISS_KEY)
+                        || !self.keymaps.pending().is_empty()
+                        || self.keymaps.sticky().is_some()
+                        || cx.interaction.count.is_some()
+                        || cx.interaction.selected_register.is_some()
+                    {
+                        self.keymaps.reset();
+                        self.pseudo_pending.clear();
+                        self.pending_auto_info_since = None;
+                        cx.editor.autoinfo = None;
+                        cx.interaction.count = None;
+                        cx.interaction.selected_register = None;
+                        return EventResult::Consumed(None);
+                    }
+                    if self.completion.is_some() {
+                        self.clear_completion(cx.editor);
+                        return EventResult::Consumed(None);
+                    }
+                    if cx.editor.cancel_activity(view::doc!(cx.editor).id()) {
+                        return EventResult::Consumed(None);
+                    }
+                }
+
                 // clear status
                 cx.editor.status_msg = None;
 
                 let mode = cx.editor.mode();
 
-                if !self.on_next_key(&mut cx, key) {
+                if !self.run_pending_key(&mut cx, key) {
                     match mode {
                         Mode::Insert => {
                             // let completion swallow the event if necessary
@@ -746,8 +574,8 @@ impl Component for EditorView {
                     }
                 }
 
-                self.on_next_key = cx.on_next_key_callback.take();
-                if self.on_next_key.is_some() {
+                self.pending_key = cx.pending_key.take();
+                if self.pending_key.is_some() {
                     self.pseudo_pending.push(key);
                 } else {
                     self.pseudo_pending.clear();
@@ -762,21 +590,11 @@ impl Component for EditorView {
                     return EventResult::Ignored(None);
                 }
 
-                let config = cx.editor.config();
-                let mode = cx.editor.mode();
-                let (view, doc) = current!(cx.editor);
-
-                view.ensure_cursor_in_view(doc, config.scroll.padding);
-
-                // Store a history state if not in insert mode. This also takes care of
-                // committing changes when leaving insert mode.
-                if mode != Mode::Insert {
-                    cx.editor.commit_changes();
-                }
+                finish_input(cx.editor);
                 EventResult::Consumed(callback)
             }
 
-            Event::Mouse(event) => self.handle_mouse_event(event, &mut cx),
+            Event::Mouse(event) => self.handle_mouse_event(event, context),
             Event::IdleTimeout => self.handle_idle_timeout(&mut cx),
             Event::FocusGained => {
                 self.terminal_focused = true;
@@ -792,6 +610,10 @@ impl Component for EditorView {
     }
 
     fn update(&mut self, area: Rect, cx: &mut Context) {
+        // Restore the explorer without moving focus out of the active pane.
+        if cx.editor.sidebar_open && self.sidebar.is_none() {
+            self.open_sidebar(cx.editor);
+        }
         let (layout, sidebar_area) = self.layout(cx.editor, area);
         if sidebar_area.is_none() && self.resizing.as_ref().is_some_and(|resize| resize.sidebar) {
             self.finish_resize(cx.editor, true);
@@ -844,6 +666,7 @@ impl Component for EditorView {
             cx.is_cursor_owner = owner;
         }
 
+        let overlay_start = cx.cursor_exclusions.len();
         let sidebar_info = self
             .sidebar
             .as_ref()
@@ -853,6 +676,12 @@ impl Component for EditorView {
             None
         } else if sidebar_focused && self.resizing.is_none() {
             sidebar_info.as_ref()
+        } else if let Some(help) = self
+            .pending_key
+            .as_ref()
+            .and_then(|pending| pending.help.as_ref())
+        {
+            Some(help)
         } else if let Some(since) = self.pending_auto_info_since
             && since.elapsed() < config.auto_info_delay
         {
@@ -996,6 +825,9 @@ impl Component for EditorView {
         if let Some(completion) = self.completion.as_mut() {
             completion.render(area, surface, cx);
         }
+        self.mouse_overlays.clear();
+        self.mouse_overlays
+            .extend_from_slice(&cx.cursor_exclusions[overlay_start..]);
     }
 
     fn owns_cursor(&self) -> bool {
@@ -1009,7 +841,7 @@ impl Component for EditorView {
         if self.sidebar_focused() {
             self.sidebar.as_ref().unwrap().has_pending_keys()
         } else {
-            self.on_next_key.is_some() || !self.keymaps.pending().is_empty()
+            self.pending_key.is_some() || !self.keymaps.pending().is_empty()
         }
     }
 
@@ -1031,18 +863,25 @@ impl Component for EditorView {
         if current_ref!(editor).1.is_binary() {
             return Cursor::Hidden;
         }
-        let kind = editor.mode().cursor_shape(&editor.config().cursor.shape);
+        let config = editor.config();
+        let kind = editor.mode().cursor_shape(&config.cursor.shape);
         let Some(pos) = cx.editor_cursor else {
             return Cursor::Hidden;
         };
         let pos = (pos.col as u16, pos.row as u16).into();
         if let Some(kind) = primary_native_cursor_kind(
             kind,
-            editor.config().cursor.block_rendering,
+            config.cursor.block_rendering,
             self.terminal_focused,
             true,
         ) {
-            Cursor::Native(pos, kind)
+            let color = match config.cursor.native_color {
+                editor_config::NativeCursorColor::Terminal => None,
+                editor_config::NativeCursorColor::Theme => {
+                    super::highlights::native_cursor_color(&editor.theme, editor.mode())
+                }
+            };
+            Cursor::Native(pos, kind, color)
         } else {
             Cursor::Software(pos)
         }

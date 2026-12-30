@@ -68,7 +68,7 @@ pub(super) mod typed {
             if !FORCE && editor.tree.views().count() == 1 {
                 buffers_remaining_impl(editor)?;
             }
-            editor.close(view_id);
+            editor.close_view_or_quit(view_id);
             Ok(())
         })
     }
@@ -103,7 +103,7 @@ pub(super) mod typed {
                 anyhow::bail!("Buffer changed while saving; write again before quitting");
             }
             if editor.tree.contains(view_id) {
-                editor.close(view_id);
+                editor.close_view_or_quit(view_id);
             }
             Ok(())
         })
@@ -127,10 +127,7 @@ pub(super) mod typed {
             if !FORCE {
                 buffers_remaining_impl(editor)?;
             }
-            let views: Vec<_> = editor.tree.views().map(|(view, _)| view.id).collect();
-            for view_id in views {
-                editor.close(view_id);
-            }
+            editor.quit();
             Ok(())
         })
     }

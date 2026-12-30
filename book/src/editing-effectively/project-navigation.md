@@ -18,6 +18,7 @@ Choose the picker based on what you know:
 | --- | --- |
 | Part of a filename or path | `Space f`, then type part of the path |
 | A file is already open | `Space b` to choose its buffer |
+| A file you visited before | [`:recent-files`](../files.md#reopen-a-recent-file) |
 | Some text, but not its file | `Space /`, then type a regular expression |
 | A function or type in the current file | `Space s` for file symbols |
 | A symbol elsewhere in the project | `Space S` for workspace symbols |
@@ -55,7 +56,7 @@ position within the same file.
 To keep the caller visible while reading another file:
 
 1. Open a file, symbol, or search picker and choose the result.
-2. Press `Ctrl-v` to open it in a vertical split.
+2. Press `Ctrl-v` to open it in a split to the right.
 3. Use `Ctrl-w h` and `Ctrl-w l` to move between the left and right views.
 4. Press `Ctrl-w q` to close the focused view when you are finished.
 

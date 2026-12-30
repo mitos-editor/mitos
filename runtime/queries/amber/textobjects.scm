@@ -8,11 +8,18 @@
 
 ; Function call arguments
 (parameter_list
-  ((_) @parameter.inside . ","? @parameter.around) @parameter.around)
+  ((_) @parameter.inside
+    .
+    ","? @parameter.around) @parameter.around)
 
 ; Comments
 (comment) @comment.inside
+
 (comment)+ @comment.around
+
+(doc_comment) @comment.inside
+
+(doc_comment)+ @comment.around
 
 ; Arrays
 (array

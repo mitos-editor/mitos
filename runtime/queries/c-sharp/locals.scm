@@ -1,5 +1,4 @@
 ; Scopes
-
 [
   (method_declaration)
   (local_function_statement)
@@ -12,7 +11,6 @@
 ] @local.scope
 
 ; Definitions
-
 (parameter
   name: (identifier) @local.definition.variable.parameter)
 
@@ -23,11 +21,9 @@
   left: (identifier) @local.definition.variable)
 
 ; References
-
 (identifier) @local.reference
 
 ; Discards: identifiers that look like references but aren't variables.
-
 ; `obj.Member` — the member name is not a local.
 (member_access_expression
   name: (identifier) @_)
@@ -37,4 +33,6 @@
   name: (identifier) @_)
 
 (extension_declaration) @local.scope
-(receiver_parameter name: (identifier) @local.definition.variable.parameter)
+
+(receiver_parameter
+  name: (identifier) @local.definition.variable.parameter)

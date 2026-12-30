@@ -1,3 +1,6 @@
 (node_children) @rainbow.scope
 
-["{" "}"] @rainbow.bracket
+[
+  "{"
+  "}"
+] @rainbow.bracket

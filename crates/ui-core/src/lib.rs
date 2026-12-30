@@ -28,6 +28,7 @@ pub mod theme {
 pub mod terminal {
     use serde::{Deserialize, Serialize};
 
+    #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
     #[derive(
         Debug, Default, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize, Clone, Copy,
     )]

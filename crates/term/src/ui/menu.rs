@@ -26,6 +26,7 @@ pub trait Item: Sync + Send + 'static {
 }
 
 pub type MenuCallback<T> = Box<dyn Fn(&mut Editor, Option<&T>, MenuEvent)>;
+type Accept<T> = Box<dyn FnOnce(T, &mut Compositor, &mut Context)>;
 
 fn close_callback() -> Option<Callback> {
     Some(Box::new(|compositor: &mut Compositor, _| {
@@ -46,6 +47,7 @@ pub struct Menu<T: Item> {
     widths: Vec<Constraint>,
 
     callback_fn: MenuCallback<T>,
+    accept: Option<Accept<T>>,
 
     scroll: usize,
     size: (u16, u16),
@@ -74,6 +76,7 @@ impl<T: Item> Menu<T> {
             keys: KeymapState::default(),
             widths: Vec::new(),
             callback_fn: Box::new(callback_fn),
+            accept: None,
             scroll: 0,
             size: (0, 0),
             viewport: (0, 0),
@@ -93,6 +96,16 @@ impl<T: Item> Menu<T> {
                 return EventResult::Consumed(close_callback());
             }
             MenuAction::Accept => {
+                if let Some((index, _)) = self.cursor.and_then(|cursor| self.matches.get(cursor))
+                    && let Some(accept) = self.accept.take()
+                {
+                    let item = self.options.swap_remove(*index as usize);
+                    return EventResult::Consumed(Some(Box::new(move |compositor, cx| {
+                        compositor.pop();
+                        accept(item, compositor, cx);
+                    })));
+                }
+
                 if let Some(selection) = self.selection() {
                     (self.callback_fn)(cx.editor, Some(selection), MenuEvent::Validate);
                     return EventResult::Consumed(close_callback());
@@ -108,6 +121,17 @@ impl<T: Item> Menu<T> {
         }
         (self.callback_fn)(cx.editor, self.selection(), MenuEvent::Update);
         EventResult::Consumed(None)
+    }
+
+    /// Deliver the accepted item after closing the menu, so it can open another layer.
+    pub fn on_accept(
+        options: Vec<T>,
+        data: T::Data,
+        accept: impl FnOnce(T, &mut Compositor, &mut Context) + 'static,
+    ) -> Self {
+        let mut menu = Self::new(options, data, |_, _, _| {});
+        menu.accept = Some(Box::new(accept));
+        menu
     }
 
     pub fn reset_cursor(&mut self) {

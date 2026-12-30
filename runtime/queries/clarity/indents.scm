@@ -49,4 +49,7 @@
 ] @indent
 
 ; Closing delimiters
-[")" "}"] @outdent
+[
+  ")"
+  "}"
+] @outdent

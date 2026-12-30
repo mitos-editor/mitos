@@ -12,5 +12,9 @@
 ; attributes wrap onto their own lines. Each only fires when the token begins a
 ; line, so single-line tags are unaffected.
 (jsx_closing_element) @outdent
-(jsx_self_closing_element "/>" @outdent)
-(jsx_opening_element ">" @outdent)
+
+(jsx_self_closing_element
+  "/>" @outdent)
+
+(jsx_opening_element
+  ">" @outdent)

@@ -4,7 +4,8 @@
 
 ; These elements contain code even when the grammar represents it as text.
 ((element
-  (start_tag (tag_name) @_tag)) @nospell
+  (start_tag
+    (tag_name) @_tag)) @nospell
   (#match? @_tag "(?i)^(code|pre|kbd|samp)$"))
 
 ; Also exclude any prose captures contributed by injected script/style grammars.

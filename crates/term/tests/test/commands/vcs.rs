@@ -200,7 +200,7 @@ async fn press_keys(app: &mut TestApplication, keys: &str) -> anyhow::Result<()>
         sender.send(Ok(Event::Key(tui::backend::native::adapt(key))))?;
     }
     let mut input = UnboundedReceiverStream::new(receiver);
-    assert!(app.event_loop_until_idle(&mut input).await);
+    assert!(app.event_loop_until_idle(&mut input).await?);
     Ok(())
 }
 
@@ -571,7 +571,7 @@ async fn open_blame_commit_files(from_popup: bool) -> anyhow::Result<()> {
             if screen.contains("file.txt")
                 && screen.contains(&id[..12])
                 && screen.contains(&heading)
-                && screen.contains("Enter review")
+                && screen.contains("Enter version")
             {
                 break;
             }
@@ -637,11 +637,27 @@ async fn changed_file_pickers_include_staged_only_files() -> anyhow::Result<()> 
     git(&repo, &["add", "existing.txt", "staged-only.txt"]);
     std::fs::write(repo.join("untracked.txt"), "untracked\n")?;
 
+    for icons in [false, true] {
+        check_changed_file_pickers(&existing, icons).await?;
+    }
+    Ok(())
+}
+
+async fn check_changed_file_pickers(existing: &Path, icons: bool) -> anyhow::Result<()> {
+    let (added, modified) = if icons {
+        let vcs = theme::icons::ICONS.vcs();
+        (
+            vcs.added().with_no_left_padding().to_string(),
+            vcs.modified().with_no_left_padding().to_string(),
+        )
+    } else {
+        ("+ ".to_owned(), "~ ".to_owned())
+    };
     let mut config = test_config();
-    config.editor.icons = false;
+    config.editor.icons = icons;
     let mut app = AppBuilder::new()
         .with_config(config)
-        .with_file(&existing, None)
+        .with_file(existing, None)
         .build()?;
     run_event_loop_until_idle(&mut app).await;
     for keys in [
@@ -654,13 +670,7 @@ async fn changed_file_pickers_include_staged_only_files() -> anyhow::Result<()> 
         press_keys(&mut app, keys).await?;
         let screen = tokio::time::timeout(Duration::from_secs(10), async {
             loop {
-                let screen: String = app
-                    .terminal_backend()
-                    .buffer()
-                    .content
-                    .iter()
-                    .map(|cell| cell.symbol())
-                    .collect();
+                let screen = review_screen(&app);
                 if screen.contains("3/3") {
                     break screen;
                 }
@@ -672,11 +682,12 @@ async fn changed_file_pickers_include_staged_only_files() -> anyhow::Result<()> 
             "existing.txt",
             "staged-only.txt",
             "untracked.txt",
-            "+ added",
-            "~ modified",
-            "+ untracked",
+            &format!("{added}added"),
+            &format!("{modified}modified"),
+            &format!("{added}untracked"),
+            "—",
         ] {
-            assert!(screen.contains(text), "missing {text}: {screen}");
+            assert!(screen.contains(text), "missing {text:?}: {screen}");
         }
         press_keys(&mut app, "<esc>").await?;
     }
@@ -723,6 +734,8 @@ async fn change_navigation_respects_wrap_policy_and_counts() -> anyhow::Result<(
             ("[g", 0, if wrap { 4 } else { 0 }),
             ("2]g", 6, if wrap { 4 } else { 6 }),
             ("2[g", 0, if wrap { 1 } else { 0 }),
+            ("99]g", 6, if wrap { 4 } else { 6 }),
+            ("99[g", 0, if wrap { 1 } else { 0 }),
         ] {
             let (view, doc) = current!(app.editor);
             let position = doc.text().line_to_char_idx(start);
@@ -880,7 +893,10 @@ async fn picker_reviews_toggle_comparisons_open_buffers_and_keep_invalid_syntax_
     wait_for_review_buffer(&mut app, "\"value\": 3").await?;
     press_keys(&mut app, "<space>'").await?;
     wait_for_review_screen(&mut app, "Unstaged", "\"value\": 3").await?;
-    press_keys(&mut app, "<A-p>").await?;
+    press_keys(&mut app, "<ret>").await?;
+    assert!(current_ref!(app.editor).1.review().is_none());
+    assert_eq!(current_ref!(app.editor).1.path(), Some(path.as_path()));
+    press_keys(&mut app, "<space>'<A-p>").await?;
     wait_for_review_screen(&mut app, "Staged", "\"value\": 1").await?;
     press_keys(&mut app, "<A-o>").await?;
     wait_for_review_buffer(&mut app, "\"value\": 2").await?;
@@ -1108,6 +1124,7 @@ async fn conflict_actions_resolve_each_choice_without_a_language_server() -> any
         ("Accept current", "ours\r\n"),
         ("Accept incoming", "theirs\r\n"),
         ("Accept both (current then incoming)", "ours\r\ntheirs\r\n"),
+        ("Accept base", "old\r\n"),
     ] {
         let mut config = test_config();
         config.editor.lsp.enable = false;
@@ -1117,7 +1134,7 @@ async fn conflict_actions_resolve_each_choice_without_a_language_server() -> any
             .build()?;
         press_keys(&mut app, "]m").await?;
         let actions = requested_actions(&mut app).await?;
-        assert_eq!(actions.len(), 3);
+        assert_eq!(actions.len(), 4);
         actions
             .iter()
             .find(|action| action.title() == title)
@@ -1131,6 +1148,93 @@ async fn conflict_actions_resolve_each_choice_without_a_language_server() -> any
         assert_eq!(current_ref!(app.editor).1.text().to_string(), original);
         assert!(app.close().await.is_empty());
     }
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn conflict_commands_resolve_jujutsu_sections_and_the_section_at_the_cursor(
+) -> anyhow::Result<()> {
+    let conflict = "\
+<<<<<<< conflict 1 of 1
++++++++ side #1
+one
+------- base #1
+old
++++++++ side #2
+two
+------- base #2
+older
++++++++ side #3
+three
+>>>>>>> conflict 1 of 1 ends
+";
+    let original = format!("prefix\n{conflict}suffix\n");
+    let mut app = AppBuilder::new()
+        .with_input_text(format!("#[|]#{original}"))
+        .build()?;
+    press_keys(&mut app, "]m").await?;
+    let titles: Vec<_> = requested_actions(&mut app)
+        .await?
+        .iter()
+        .map(|action| action.title().to_owned())
+        .collect();
+    assert_eq!(
+        titles,
+        [
+            "Accept current",
+            "Accept incoming",
+            "Accept all sides",
+            "Accept base"
+        ]
+    );
+    // The cursor starts on the opening marker, which belongs to no section.
+    for (keys, replacement) in [
+        (":vcs-conflict-resolve cursor<ret>", None),
+        (":vcs-conflict-resolve current<ret>", Some("one\n")),
+        (":vcs-conflict-resolve incoming<ret>", Some("three\n")),
+        (":vcs-conflict-resolve base<ret>", Some("old\n")),
+        (":vcs-conflict-resolve both<ret>", Some("one\ntwo\nthree\n")),
+        ("6j:vcs-conflict-resolve cursor<ret>", Some("two\n")),
+        ("7j:vcs-conflict-resolve cursor<ret>", Some("older\n")),
+        ("11j:vcs-conflict-resolve cursor<ret>", Some("three\n")),
+    ] {
+        press_keys(&mut app, keys).await?;
+        let expected = replacement.map_or_else(
+            || original.clone(),
+            |replacement| format!("prefix\n{replacement}suffix\n"),
+        );
+        assert_eq!(
+            current_ref!(app.editor).1.text().to_string(),
+            expected,
+            "{keys}"
+        );
+        if replacement.is_some() {
+            press_keys(&mut app, "u").await?;
+        }
+        press_keys(&mut app, "gg]m").await?;
+    }
+    assert!(app.close().await.is_empty());
+
+    // Without a base there is none to keep, and the separator is on neither side.
+    let original = "<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> topic\n";
+    let mut app = AppBuilder::new()
+        .with_input_text(format!("#[|]#{original}"))
+        .build()?;
+    assert_eq!(requested_actions(&mut app).await?.len(), 3);
+    for keys in [
+        ":vcs-conflict-resolve base<ret>",
+        "2j:vcs-conflict-resolve cursor<ret>",
+    ] {
+        press_keys(&mut app, keys).await?;
+        assert_eq!(current_ref!(app.editor).1.text().to_string(), original);
+        assert!(app
+            .editor
+            .get_status()
+            .is_some_and(|(_, severity)| { *severity == ::diagnostics::Severity::Error }));
+    }
+    press_keys(&mut app, "j:vcs-conflict-resolve cursor<ret>").await?;
+    assert_eq!(current_ref!(app.editor).1.text().to_string(), "theirs\n");
+    assert!(app.close().await.is_empty());
     Ok(())
 }
 
@@ -1287,7 +1391,7 @@ async fn conflict_actions_ignore_malformed_and_immutable_documents() -> anyhow::
     assert!(requested_actions(&mut app).await?.is_empty());
     assert!(view::features::conflicts::resolve(
         &mut app.editor,
-        vcs::conflict::Resolution::Current
+        Some(vcs::conflict::Resolution::Current)
     )
     .is_err());
     assert_eq!(current_ref!(app.editor).1.text().to_string(), original);
@@ -1457,6 +1561,39 @@ async fn conflict_navigation_counts_wrap_and_resolution_macros_replay() -> anyho
     );
     press_keys(&mut app, "uu").await?;
     assert_eq!(current_ref!(app.editor).1.text().to_string(), original);
+    assert!(app.close().await.is_empty());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn conflict_navigation_places_the_opening_marker_at_the_top() -> anyhow::Result<()> {
+    let prefix = "before\n".repeat(20);
+    let conflict = "<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> topic\n";
+    let mut config = test_config();
+    config.editor.scroll.padding = 5;
+    config.keys = toml::from_str("[normal]\nF5 = ':vcs-conflict-next'")?;
+    let mut app = AppBuilder::new()
+        .with_config(config)
+        .with_input_text(format!("#[|]#{prefix}{conflict}"))
+        .build()?;
+
+    for keys in ["]m", "[m", ":vcs-conflict-next<ret>", "<F5>"] {
+        press_keys(&mut app, keys).await?;
+        let (view, doc) = current_ref!(app.editor);
+        let cursor = doc
+            .selection(view.id)
+            .primary()
+            .cursor(doc.text().slice(..));
+        let offset = doc.view_offset(view.id);
+        assert_eq!(cursor, prefix.len(), "{keys}");
+        assert_eq!(
+            (offset.anchor, offset.vertical_offset),
+            (cursor, 0),
+            "{keys}"
+        );
+        press_keys(&mut app, "gg").await?;
+    }
+
     assert!(app.close().await.is_empty());
     Ok(())
 }

@@ -58,6 +58,7 @@
 
 ; Comments
 (comment) @comment.inside
+
 (comment)+ @comment.around
 
 ; Discard expressions (also treated as comments)

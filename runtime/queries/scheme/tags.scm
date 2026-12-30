@@ -8,8 +8,17 @@
     [
       (symbol) @name
       ; for curried functions
-      (list . (symbol) @name)
-      (list . (list . [(symbol) (list)] @name))
+      (list
+        .
+        (symbol) @name)
+      (list
+        .
+        (list
+          .
+          [
+            (symbol)
+            (list)
+          ] @name))
     ])
   (#eq? @_define "define")) @definition.function
 

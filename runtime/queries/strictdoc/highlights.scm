@@ -1,8 +1,7 @@
-;; Tree-sitter highlight queries for strictdoc
-
-;; —————————————————————————————————————————
-;; Keywords “blok” del documento
-;; —————————————————————————————————————————
+; Tree-sitter highlight queries for strictdoc
+; —————————————————————————————————————————
+; Keywords “blok” del documento
+; —————————————————————————————————————————
 [
   "[DOCUMENT]"
   "[DOCUMENT_FROM_FILE]"
@@ -55,25 +54,24 @@
   "VISIBLE_FIELDS"
 ] @type.builtin
 
-;; Operators
+; Operators
 [
   (multiline_opening_token)
   (multiline_closing_token)
 ] @operator
 
-;; Punctuation
+; Punctuation
 [
   ":" @punctuation.delimiter
   "," @punctuation.delimiter
   "-" @punctuation.delimiter
 ]
 
-;; Boolean literals
+; Boolean literals
 (boolean_choice) @constant.builtin.boolean
 
-;; Requirement types and file formats
-
-;; Config option values
+; Requirement types and file formats
+; Config option values
 [
   "Child"
   "Default"
@@ -93,21 +91,29 @@
   "Zebra"
 ] @constant.builtin
 
-
-;; Strings
+; Strings
 (single_line_string) @string
-[ (uid_string) (req_reference_value_id) ] @string.special.symbol
-(date) @string.special
-
-;; Fields
-(document_custom_metadata_key) @type.parameter
-[ "RELATIONS" (field_name) ] @variable.other.member
-(choice_option) @variable.parameter
-
-;; Anchors and links
-(anchor) @label
-(inline_link) @string.special.url
 
 [
- (role_id)
-] @variable
+  (uid_string)
+  (req_reference_value_id)
+] @string.special.symbol
+
+(date) @string.special
+
+; Fields
+(document_custom_metadata_key) @type.parameter
+
+[
+  "RELATIONS"
+  (field_name)
+] @variable.other.member
+
+(choice_option) @variable.parameter
+
+; Anchors and links
+(anchor) @label
+
+(inline_link) @string.special.url
+
+(role_id) @variable

@@ -1,7 +1,25 @@
 ; Keywords and delimiters
-[ "$c" "$v" "$d" "$f" "$e" "$a" "$p" "$=" ] @keyword
-[ "${" "$}" ] @punctuation.bracket
-[ "$[" "$]" ] @keyword.control.import
+[
+  "$c"
+  "$v"
+  "$d"
+  "$f"
+  "$e"
+  "$a"
+  "$p"
+  "$="
+] @keyword
+
+[
+  "${"
+  "$}"
+] @punctuation.bracket
+
+[
+  "$["
+  "$]"
+] @keyword.control.import
+
 "$." @punctuation.delimiter
 
 ; Markup (update grammar.js to support)
@@ -9,29 +27,47 @@
 ; "#*#*" @markup.heading.2
 ; "=-=-" @markup.heading.3
 ; "-.-." @markup.heading.4
-
 ; Builtin typecodes
-[ "|-" "wff" "setvar" "class" ] @type.builtin
+[
+  "|-"
+  "wff"
+  "setvar"
+  "class"
+] @type.builtin
 
 ; Labels
-(floating_stmt (label) @function)
-(essential_stmt (label) @function)
-(axiom_stmt (label) @function)
-(provable_stmt (label) @function)
+(floating_stmt
+  (label) @function)
+
+(essential_stmt
+  (label) @function)
+
+(axiom_stmt
+  (label) @function)
+
+(provable_stmt
+  (label) @function)
 
 ; Types
 (typecode) @type
 
 ; Variables and constants in declarations
-(constant_stmt (constant) @constant)
-(variable_stmt (variable) @variable)
+(constant_stmt
+  (constant) @constant)
+
+(variable_stmt
+  (variable) @variable)
 
 ; Math symbols
 (mathsymbol) @variable
 
 ; Proofs
-(uncompressed_proof (label) @function)
-(compressed_proof (label) @function)
+(uncompressed_proof
+  (label) @function)
+
+(compressed_proof
+  (label) @function)
+
 (compressed_proof_block) @string
 
 ; Comments
@@ -39,6 +75,7 @@
 
 ; Parentheses in math expressions
 "(" @punctuation.bracket
+
 ")" @punctuation.bracket
 
 ; File includes

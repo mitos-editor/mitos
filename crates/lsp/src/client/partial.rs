@@ -99,6 +99,7 @@ partial_params!(
     lsp::CompletionParams,
     lsp::InlineCompletionParams,
     lsp::DocumentColorParams,
+    lsp::ColorPresentationParams,
     lsp::DocumentLinkParams,
     lsp::DocumentDiagnosticParams,
     lsp::DocumentHighlightParams,

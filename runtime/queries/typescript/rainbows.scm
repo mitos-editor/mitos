@@ -12,8 +12,13 @@
   (tuple_type)
 ] @rainbow.scope
 
-(type_arguments ["<" ">"] @rainbow.bracket) @rainbow.scope
+(type_arguments
+  [
+    "<"
+    ">"
+  ] @rainbow.bracket) @rainbow.scope
 
 [
-  "{|" "|}"
+  "{|"
+  "|}"
 ] @rainbow.bracket

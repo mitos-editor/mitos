@@ -75,8 +75,7 @@ pub(crate) fn request(editor: &mut Editor, character: Option<char>) {
         .boxed(),
     };
     let cancel = editor
-        .documents
-        .get_mut(&doc_id)
+        .document_mut(doc_id)
         .unwrap()
         .view_state_mut(view_id)
         .on_type_formatting

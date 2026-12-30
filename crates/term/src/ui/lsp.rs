@@ -65,6 +65,22 @@ pub(crate) fn symbol_kind_icon_name(kind: lsp_client::lsp::SymbolKind) -> &'stat
     }
 }
 
+pub(crate) fn symbol_kind_label(kind: lsp_client::lsp::SymbolKind) -> &'static str {
+    use lsp_client::lsp::SymbolKind;
+    match kind {
+        SymbolKind::CONSTRUCTOR => "construct",
+        SymbolKind::ENUM_MEMBER => "enummem",
+        SymbolKind::TYPE_PARAMETER => "typeparam",
+        _ => {
+            let name = symbol_kind_icon_name(kind);
+            if name.is_empty() {
+                log::warn!("Unknown symbol kind: {kind:?}");
+            }
+            name
+        }
+    }
+}
+
 #[derive(Default)]
 struct PageSelection {
     keys: ui_core::keymap::KeymapState,

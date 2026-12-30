@@ -16,7 +16,6 @@
   call: (multi_symbol
     member: (symbol_fragment) @function .))
 
-
 (fn_form
   name: [
     (symbol) @function
@@ -64,7 +63,6 @@
   imports: (table_binding
     (table_binding_pair
       value: (symbol_binding) @function.macro)))
-
 
 ((symbol) @keyword.function
   (#any-of? @keyword.function "fn" "lambda" "λ" "hashfn"))
@@ -116,6 +114,7 @@
     (symbol_fragment) @variable.builtin)
 ]
   (#eq? @variable.builtin "arg"))
+
 (symbol_option) @keyword.directive
 
 (escape_sequence) @constant.character.escape

@@ -23,13 +23,48 @@ a good overview of the internals.
 
 # Philosophy
 
-Mitos aims to be a fast, robust, and batteries-included editor. It should work well out-of-the-box (i.e. have sane defaults), be moderately configurable, and eventually extensible through plugins. Mitos is language-agnostic, language support comes from [Tree-sitter](https://tree-sitter.github.io/tree-sitter/) and [Language Server Protocol](https://microsoft.github.io/language-server-protocol/). Language-specific features **don't** belong into Mitos and should, once supported, be provided by plugins.
+Mitos aims to be fast and useful out of the box. We use
+[Tree-sitter](https://tree-sitter.github.io/tree-sitter/) and the
+[Language Server Protocol](https://microsoft.github.io/language-server-protocol/)
+for language support. For language-specific behavior, start with the
+[plugin guide](book/src/writing-plugins.md) and the [Rust SDK](crates/plugin-sdk/README.md).
 
 # AI Use
 
 AI-assisted code is welcome. Understand, review, and test your changes, and communicate in your own voice. Read the [AI policy](./AI_POLICY.md) before contributing.
 
 If you are new to Rust or this project, consider first opening an issue or discussion so we can discuss the desired changes before you commit your time.
+
+# Changing a plugin provider
+
+Follow the [Markdown code lens fixture](crates/plugins/tests/fixtures/interactions.rs).
+It adds “Ask about project” at character offset zero. Selecting the lens
+runs the plugin's `ask` command.
+
+1. The [WIT interface](crates/plugin-sdk/wit/plugin.wit) defines the provider
+   kind and result. The [Rust SDK](crates/plugin-sdk/src/language.rs) assigns
+   the callback a slot and wraps its result in `Contribution::Lenses`.
+2. During setup the [runtime](crates/plugins/src/runtime.rs) passes the slot,
+   language and kind to [Registrations::provider](crates/plugins/src/registrations.rs).
+   Slots are unique within one plugin.
+3. [The editor](crates/view/src/features/plugins/language.rs) requests lenses
+   for matching documents. [The host](crates/plugins/src/language.rs) validates
+   offsets, titles and command names before returning a sorted list.
+   The editor checks the provider, document version and language again before
+   publishing a result. An edit or plugin reload can invalidate it in flight.
+4. [Pane decorations](crates/term/src/ui/editor/render/decorations.rs) display the
+   lenses. [The code lens menu](crates/term/src/commands/lsp.rs) combines plugin
+   actions with actions from language servers.
+
+Run `cargo test -p plugins --lib language_providers_run_independently` for the
+provider and reload test. After changing WIT, run `cargo xtask docgen` to refresh
+the [generated API reference](book/src/generated/plugin-api.md).
+
+# Releasing the plugin SDK
+
+Run the **Plugin SDK** workflow manually to build a preview of the crate
+and its `plugin.wit` file. To publish to crates.io, follow the
+[plugin SDK release instructions](docs/releases.md#release-the-plugin-sdk).
 
 # Documentation
 
@@ -92,16 +127,41 @@ the PR triggers normal CI without GitHub Actions token approval requirements.
 
 ## Unit Tests/Documentation Tests
 
+Start with the package you changed. These commands work before fetching any
+grammars. The first runs just the movement tests, the second checks the snippet
+parser, and the last checks the generated query configuration without building
+the editor or the plugin runtime.
+
+```sh
+cargo test --locked -p core --lib movement::
+cargo test --locked -p snippets --lib
+cargo run --locked -p xtask --no-default-features -- generate-ts-query-config --check
+```
+
+You can use the same `--no-default-features` command for grammar updates and
+query checks. Checks that parse source still need the corresponding grammar.
+Use the usual `cargo xtask` commands for doc generation, configuration schemas
+and plugin packaging.
+
 `cargo test -p term --lib` runs the terminal unit tests without compiled runtime
 grammars. Tests that assert syntax highlighting are marked ignored unless the
 `runtime-grammars` feature is enabled.
 
-Prepare the pinned runtime grammars before running the full workspace suite:
+Build the pinned runtime grammars from the repository root before running the
+full workspace suite. The `ts_query_ls` language server included in `nix develop`
+also uses these grammars to check query nodes and fields in `runtime/queries`.
 
 ```shell
 cargo run --locked --package grammar-build --bin grammar-fetch
 cargo run --locked --package grammar-build --bin grammar-build
 ```
+
+From the repository root, run `ts_query_ls check runtime/queries/toml` to check
+the TOML queries with the project configuration.
+
+Run `cargo xtask generate-ts-query-config` after changing query captures,
+grammar aliases, or the [language server settings](xtask/ts-query-config.json).
+The Grammar workflow checks that `.tsqueryrc.json` matches the generator output.
 
 Run `cargo test --workspace --features term/runtime-grammars` to run unit tests
 and documentation tests in all packages, including the terminal syntax tests.
@@ -111,14 +171,13 @@ Cargo builds and checks leave grammar sources and compiled runtime assets alone.
 
 ## Integration Tests
 
-Integration tests for term and workspace unit tests with integration support can
-be run together with `cargo integration-test`. Code
-contributors are strongly encouraged to write integration tests for their code.
-Existing tests can be used as examples. Helpers can be found in
-[helpers.rs][helpers.rs]. The log level can be set with the `MITOS_LOG_LEVEL`
-environment variable, e.g. `MITOS_LOG_LEVEL=debug cargo integration-test`.
+Run `cargo integration-test` to exercise the terminal integration target.
+This alias selects `--test integration`. Run the unit tests separately.
+For a first test, see the [integration helpers][helpers.rs] and the
+[example in the test entry point](crates/term/tests/integration.rs).
+Use `MITOS_LOG_LEVEL=debug cargo integration-test` to enable debug logging.
 
-Contributors using MacOS might encounter `Too many open files (os error 24)`
+Contributors using macOS might encounter `Too many open files (os error 24)`
 failures while running integration tests. This can be resolved by increasing
 the default value (e.g. to `10240` from `256`) by running `ulimit -n 10240`.
 
@@ -135,9 +194,9 @@ package the new MSRV version. When increasing the MSRV, update these three place
 
 [Firefox's MSRV policy]: https://firefox-source-docs.mozilla.org/writing-rust-code/update-policy.html
 [good-first-issue]: https://github.com/mitos-editor/mitos/labels/E-easy
-[log-file]: https://github.com/helix-editor/helix/wiki/FAQ#access-the-log-file
-[architecture.md]: ./architecture.md
-[docs]: https://docs.helix-editor.com/
+[log-file]: book/src/troubleshooting.md#collect-logs
+[architecture.md]: docs/architecture.md
+[docs]: https://mitos.computer/docs/
 [xtask]: https://github.com/matklad/cargo-xtask
 [mdbook]: https://rust-lang.github.io/mdBook/guide/installation.html
-[helpers.rs]: ../crates/term/tests/test/helpers.rs
+[helpers.rs]: crates/term/tests/test/helpers.rs

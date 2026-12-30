@@ -10,6 +10,8 @@ Run `:snippet-open` to open `snippets.toml` in your Mitos configuration director
 Add a definition, save the file, and run `:snippet-reload`:
 
 ```toml
+#:schema https://github.com/mitos-editor/mitos/releases/download/v0.4.0/snippets.toml.json
+
 [[snippet]]
 name = "Error check"
 prefix = ["err", "iferr"]

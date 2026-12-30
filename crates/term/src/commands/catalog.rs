@@ -14,7 +14,7 @@ use std::{collections::HashMap, sync::LazyLock};
 macro_rules! static_commands {
     (@preserve keep_completion) => { true };
     (@preserve) => { false };
-    ( $($name:ident => $handler:path, $doc:literal $(; $preserve:ident)?,)* ) => {
+    ( $($name:ident => $handler:path, $doc:literal $(; $preserve:ident)? $(=> [$($alias:literal),+])?,)* ) => {
         $(
             #[allow(non_upper_case_globals)]
             pub const $name: Self = Self::Static {
@@ -28,6 +28,13 @@ macro_rules! static_commands {
         pub const STATIC_COMMAND_LIST: &'static [Self] = &[
             $( Self::$name, )*
         ];
+
+        pub(super) fn static_command_alias(name: &str) -> Option<Self> {
+            match name {
+                $( $( $($alias)|+ => Some(Self::$name), )? )*
+                _ => None,
+            }
+        }
     }
 }
 
@@ -154,6 +161,7 @@ impl MappableCommand {
         append_mode => super::mode::append_mode, "Append after selection"; keep_completion,
         command_mode => super::command_line::command_mode, "Enter command mode",
         file_picker => super::files::file_picker, "Open file picker",
+        recent_file_picker => super::files::pick_recent_files, "Open recent files picker",
         file_picker_in_current_buffer_directory => super::files::file_picker_in_current_buffer_directory, "Open file picker at current buffer's directory",
         file_picker_in_current_working_directory => super::files::file_picker_in_current_directory, "Open file picker at current working directory",
         file_explorer => super::files::file_explorer, "Open file explorer in workspace root",
@@ -163,7 +171,7 @@ impl MappableCommand {
         buffer_picker => super::buffers::buffer_picker, "Open buffer picker",
         jumplist_picker => super::navigation::jumplist_picker, "Open jumplist picker",
         quicklist_picker => super::quicklist::quicklist_picker, "Open quicklist picker",
-        add_to_quicklist => super::quicklist::add_to_quicklist, "Add current location to quicklist",
+        add_to_quicklist => super::quicklist::add_to_quicklist, "Add each selection to quicklist",
         symbol_picker => super::lsp::symbol_picker, "Open symbol picker",
         syntax_symbol_picker => super::syntax::syntax_symbol_picker, "Open symbol picker from syntax information",
         lsp_or_syntax_symbol_picker => super::symbols::lsp_or_syntax_symbol_picker, "Open symbol picker from LSP or syntax information",
@@ -210,8 +218,8 @@ impl MappableCommand {
         extend_to_file_start => super::navigation::extend_to_file_start, "Extend to line number `<n>` else file start",
         extend_to_file_end => super::navigation::extend_to_file_end, "Extend to file end",
         goto_file => super::files::goto_file, "Go to files/URLs in selections",
-        goto_file_in_horizontal_split => super::files::goto_file_hsplit, "Open files in selections in a horizontal split",
-        goto_file_in_vertical_split => super::files::goto_file_vsplit, "Open files in selections in a vertical split",
+        goto_file_in_split_down => super::files::goto_file_hsplit, "Open files in selections below" => ["goto_file_in_horizontal_split"],
+        goto_file_in_split_right => super::files::goto_file_vsplit, "Open files in selections to the right" => ["goto_file_in_vertical_split"],
         goto_reference => super::lsp::goto_reference, "Go to references",
         goto_window_top => super::movement::goto_window_top, "Go to window top",
         goto_window_center => super::movement::goto_window_center, "Go to window center",
@@ -219,6 +227,8 @@ impl MappableCommand {
         goto_last_accessed_file => super::navigation::goto_last_accessed_file, "Go to last accessed file",
         goto_last_modified_file => super::navigation::goto_last_modified_file, "Go to last modified file",
         goto_last_modification => super::navigation::goto_last_modification, "Go to last modification",
+        goto_older_edit => super::navigation::goto_older_edit, "Go to an older edit location",
+        goto_newer_edit => super::navigation::goto_newer_edit, "Go to a newer edit location",
         goto_line => super::navigation::goto_line, "Go to line",
         goto_last_line => super::navigation::goto_last_line, "Go to last line",
         extend_to_last_line => super::navigation::extend_to_last_line, "Extend to last line",
@@ -362,10 +372,14 @@ impl MappableCommand {
         equalize_views => super::windows::equalize_views, "Make all splits the same size",
         rotate_view => super::windows::rotate_view, "Go to next window",
         rotate_view_reverse => super::windows::rotate_view_reverse, "Go to previous window",
-        split_horizontal => super::windows::hsplit, "Horizontal bottom split",
-        split_horizontal_new => super::windows::hsplit_new, "Horizontal bottom split scratch buffer",
-        split_vertical => super::windows::vsplit, "Vertical right split",
-        split_vertical_new => super::windows::vsplit_new, "Vertical right split scratch buffer",
+        split_down => super::windows::hsplit, "Split down" => ["split_horizontal"],
+        split_down_new => super::windows::hsplit_new, "Open a scratch buffer below" => ["split_horizontal_new"],
+        split_right => super::windows::vsplit, "Split right" => ["split_vertical"],
+        split_right_new => super::windows::vsplit_new, "Open a scratch buffer to the right" => ["split_vertical_new"],
+        split_left => super::windows::split_left, "Split left",
+        split_left_new => super::windows::split_left_new, "Open a scratch buffer to the left",
+        split_up => super::windows::split_up, "Split up",
+        split_up_new => super::windows::split_up_new, "Open a scratch buffer above",
         close_view => super::windows::wclose, "Close current view",
         close_other_views => super::windows::wonly, "Close views except current",
         select_register => super::registers::select_register, "Select register",
@@ -442,6 +456,80 @@ impl MappableCommand {
     );
 }
 
+/// A consistent snapshot for command lookup, help, completion and the palette.
+#[derive(Default)]
+pub(super) struct Catalog {
+    pub custom: editor_config::CustomCommands,
+    pub plugins: plugins::Commands,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Entry<'a> {
+    Builtin(&'static TypableCommand),
+    Plugin(&'a str, &'a std::sync::Arc<plugins::Command>),
+}
+
+impl<'a> Entry<'a> {
+    pub fn name(self) -> &'a str {
+        match self {
+            Self::Builtin(command) => command.name,
+            Self::Plugin(name, _) => name,
+        }
+    }
+
+    pub fn description(self) -> &'a str {
+        match self {
+            Self::Builtin(command) => command.doc,
+            Self::Plugin(_, command) => &command.description,
+        }
+    }
+}
+
+impl Catalog {
+    pub fn new(editor: &view::Editor) -> Self {
+        Self {
+            custom: editor.config().commands.clone(),
+            plugins: editor.plugin_commands().clone(),
+        }
+    }
+
+    /// Custom commands may shadow a provider. Their own definitions resolve
+    /// directly against providers so a custom command can call its namesake.
+    pub fn custom(&self, name: &str) -> Option<&editor_config::CustomCommand> {
+        if name.starts_with(editor_config::CustomCommand::ESCAPE) {
+            return None;
+        }
+        self.custom.get(name)
+    }
+
+    pub fn provider(&self, name: &str) -> Option<Entry<'_>> {
+        let builtin = name.strip_prefix(editor_config::CustomCommand::ESCAPE);
+        if let Some(command) = TYPABLE_COMMAND_MAP.get(builtin.unwrap_or(name)) {
+            return Some(Entry::Builtin(command));
+        }
+        let (name, command) = self.plugins.get_key_value(name).or_else(|| {
+            let (package, alias) = name.split_once('.')?;
+            self.plugins.iter().find(|(key, spec)| {
+                plugins::belongs_to_package(key, package)
+                    && spec.rules.aliases.iter().any(|s| s == alias)
+            })
+        })?;
+        Some(Entry::Plugin(name, command))
+    }
+
+    pub fn providers(&self) -> impl Iterator<Item = Entry<'_>> {
+        TYPABLE_COMMAND_LIST
+            .iter()
+            .map(Entry::Builtin)
+            .chain(
+                self.plugins
+                    .iter()
+                    .map(|(name, command)| Entry::Plugin(name, command)),
+            )
+            .filter(|entry| self.custom(entry.name()).is_none())
+    }
+}
+
 #[derive(Clone)]
 pub struct TypableCommand {
     pub name: &'static str,
@@ -455,6 +543,16 @@ pub struct TypableCommand {
 #[derive(Clone, Copy)]
 pub enum CommandAction {
     Committed(fn(&mut compositor::Context, Args) -> anyhow::Result<()>),
+    CommittedWithCallback(
+        fn(&mut compositor::Context, Args) -> anyhow::Result<compositor::Callback>,
+    ),
+    Deferred(
+        fn(
+            &mut compositor::Context,
+            Args,
+            compositor::Callback,
+        ) -> anyhow::Result<compositor::Callback>,
+    ),
     Preview(fn(&mut compositor::Context, Args, PromptEvent) -> anyhow::Result<()>),
 }
 
@@ -464,11 +562,14 @@ impl CommandAction {
         cx: &mut compositor::Context,
         args: Args,
         event: PromptEvent,
-    ) -> anyhow::Result<()> {
+    ) -> anyhow::Result<Option<compositor::Callback>> {
         match self {
-            Self::Committed(run) if event == PromptEvent::Validate => run(cx, args),
-            Self::Committed(_) => Ok(()),
-            Self::Preview(run) => run(cx, args, event),
+            Self::Committed(run) if event == PromptEvent::Validate => run(cx, args).map(|()| None),
+            Self::CommittedWithCallback(run) if event == PromptEvent::Validate => {
+                run(cx, args).map(Some)
+            }
+            Self::Committed(_) | Self::CommittedWithCallback(_) | Self::Deferred(_) => Ok(None),
+            Self::Preview(run) => run(cx, args, event).map(|()| None),
         }
     }
 }
@@ -614,8 +715,29 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         name: "open",
         aliases: &["o", "edit", "e"],
         doc: "Open a file from disk into the current view.",
-        action: CommandAction::Committed(super::files::typed::open),
+        action: CommandAction::Deferred(super::files::typed::open),
         args: CommandArgs::new(&[completers::filename], &[]).rest(completers::filename),
+    },
+    TypableCommand {
+        name: "recent-files",
+        aliases: &["oldfiles"],
+        doc: "Open the recent files picker.",
+        action: CommandAction::CommittedWithCallback(super::files::typed::recent_files),
+        args: CommandArgs::new(&[], &[]),
+    },
+    TypableCommand {
+        name: "recover",
+        aliases: &[],
+        doc: "Review and recover unsaved file edits from a previous editor run.",
+        action: CommandAction::Committed(crate::application::recover),
+        args: CommandArgs::new(&[], &[]),
+    },
+    TypableCommand {
+        name: "recover-policy",
+        aliases: &[],
+        doc: "Choose whether to keep recovery drafts for this workspace.",
+        action: CommandAction::CommittedWithCallback(crate::application::recover_policy),
+        args: CommandArgs::new(&[], &[]),
     },
     TypableCommand {
         name: "buffer-close",
@@ -1020,6 +1142,13 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         args: CommandArgs::new(&[], &[]).flags(&[WRITE_NO_FORMAT_FLAG]),
     },
     TypableCommand {
+        name: "color-presentation",
+        aliases: &[],
+        doc: "Choose an alternate representation of the color under the cursor.",
+        action: CommandAction::CommittedWithCallback(super::lsp::typed::color_presentation),
+        args: CommandArgs::new(&[], &[]),
+    },
+    TypableCommand {
         name: "lsp-workspace-command",
         aliases: &[],
         doc: "Open workspace command picker",
@@ -1083,31 +1212,59 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         args: CommandArgs::new(&[completers::none], &[]),
     },
     TypableCommand {
-        name: "split-vertical",
-        aliases: &["vs"],
-        doc: "Open the file in a vertical split.",
-        action: CommandAction::Committed(super::windows::typed::vsplit),
+        name: "split-right",
+        aliases: &["vs", "split-vertical"],
+        doc: "Split right, optionally opening a file.",
+        action: CommandAction::Deferred(super::windows::typed::vsplit),
         args: CommandArgs::new(&[], &[]).rest(completers::filename),
     },
     TypableCommand {
-        name: "split-vertical-new",
-        aliases: &["vnew"],
-        doc: "Open a scratch buffer in a vertical split.",
+        name: "split-right-new",
+        aliases: &["vnew", "split-vertical-new"],
+        doc: "Open a scratch buffer to the right.",
         action: CommandAction::Committed(super::windows::typed::vsplit_new),
         args: CommandArgs::new(&[], &[]),
     },
     TypableCommand {
-        name: "split-horizontal",
-        aliases: &["hs", "sp"],
-        doc: "Open the file in a horizontal split.",
-        action: CommandAction::Committed(super::windows::typed::hsplit),
+        name: "split-down",
+        aliases: &["hs", "sp", "split-horizontal"],
+        doc: "Split down, optionally opening a file.",
+        action: CommandAction::Deferred(super::windows::typed::hsplit),
         args: CommandArgs::new(&[], &[]).rest(completers::filename),
     },
     TypableCommand {
-        name: "split-horizontal-new",
-        aliases: &["hnew"],
-        doc: "Open a scratch buffer in a horizontal split.",
+        name: "split-down-new",
+        aliases: &["hnew", "split-horizontal-new"],
+        doc: "Open a scratch buffer below.",
         action: CommandAction::Committed(super::windows::typed::hsplit_new),
+        args: CommandArgs::new(&[], &[]),
+    },
+    TypableCommand {
+        name: "split-left",
+        aliases: &[],
+        doc: "Split left, optionally opening a file.",
+        action: CommandAction::Deferred(super::windows::typed::split_left),
+        args: CommandArgs::new(&[], &[]).rest(completers::filename),
+    },
+    TypableCommand {
+        name: "split-left-new",
+        aliases: &[],
+        doc: "Open a scratch buffer to the left.",
+        action: CommandAction::Committed(super::windows::typed::split_left_new),
+        args: CommandArgs::new(&[], &[]),
+    },
+    TypableCommand {
+        name: "split-up",
+        aliases: &[],
+        doc: "Split up, optionally opening a file.",
+        action: CommandAction::Deferred(super::windows::typed::split_up),
+        args: CommandArgs::new(&[], &[]).rest(completers::filename),
+    },
+    TypableCommand {
+        name: "split-up-new",
+        aliases: &[],
+        doc: "Open a scratch buffer above.",
+        action: CommandAction::Committed(super::windows::typed::split_up_new),
         args: CommandArgs::new(&[], &[]),
     },
     TypableCommand {
@@ -1159,6 +1316,13 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         doc: "Get the current value of a config option.",
         action: CommandAction::Committed(super::config::get_option),
         args: CommandArgs::new(&[completers::setting], &[]),
+    },
+    TypableCommand {
+        name: "clear-search-highlights",
+        aliases: &[],
+        doc: "Clear search highlights in the focused split.",
+        action: CommandAction::Committed(super::search::clear_search_highlights),
+        args: CommandArgs::new(&[], &[]),
     },
     TypableCommand {
         name: "sort",
@@ -1241,6 +1405,27 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         action: CommandAction::Committed(super::snippets::typed::open_workspace), args: CommandArgs::new(&[], &[completers::none]),
     },
     TypableCommand {
+        name: "plugins",
+        aliases: &[],
+        doc: "Browse installed plugins, inspect commands and loading errors, or reload a plugin.",
+        action: CommandAction::Committed(super::plugins::browse),
+        args: CommandArgs::new(&[], &[]),
+    },
+    TypableCommand {
+        name: "plugin-reload",
+        aliases: &[],
+        doc: "Reload all installed plugins or one named plugin.",
+        action: CommandAction::Committed(super::plugins::reload),
+        args: CommandArgs::new(&[], &[completers::none]),
+    },
+    TypableCommand {
+        name: "plugin-dev",
+        aliases: &[],
+        doc: "Build and load a Rust plugin from a directory for this session. Optionally supply a plugin name.",
+        action: CommandAction::Committed(super::plugins::develop),
+        args: CommandArgs::new(&[completers::directory], &[completers::none]),
+    },
+    TypableCommand {
         name: "config-reload",
         aliases: &[],
         doc: "Refresh user config.",
@@ -1321,13 +1506,13 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         name: "vcs-conflict-next",
         aliases: &[],
         doc: "Move to the next conflict; pass previous to move backwards.",
-        action: CommandAction::Committed(super::conflicts::navigate),
+        action: CommandAction::CommittedWithCallback(super::conflicts::navigate),
         args: CommandArgs::new(&[], &[completers::none]),
     },
     TypableCommand {
         name: "vcs-conflict-resolve",
         aliases: &[],
-        doc: "Keep the current side, incoming side, or both sides of the conflict at the cursor.",
+        doc: "Resolve the conflict at the cursor by keeping its current side, incoming side, base, both sides, or the section under the cursor.",
         action: CommandAction::Committed(super::conflicts::resolve),
         args: CommandArgs::new(&[completers::none], &[]),
     },
@@ -1432,14 +1617,14 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
     TypableCommand {
         name: "vcs-history",
         aliases: &[],
-        doc: "Browse repository commits. Select a commit, then a file to review its changes.",
+        doc: "Browse repository commits and their files.",
         action: CommandAction::Committed(super::vcs::typed::git_history),
         args: CommandArgs::new(&[], &[]),
     },
     TypableCommand {
         name: "vcs-file-history",
         aliases: &[],
-        doc: "Browse commits that changed the current file, following renames. Enter reviews the selected change; Alt-a offers more comparisons.",
+        doc: "Browse commits that changed the current file.",
         action: CommandAction::Committed(super::vcs::typed::file_history),
         args: CommandArgs::new(&[], &[]),
     },

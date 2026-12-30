@@ -30,22 +30,11 @@ impl Comparison {
         self.counts
             .entry(tip)
             .or_insert_with(|| {
-                let count = |tip, hidden| -> Result<usize> {
-                    repo.rev_walk([tip])
-                        .with_hidden([hidden])
-                        .all()?
-                        .try_fold(0, |count, commit| commit.map(|_| count + 1))
-                        .map_err(Into::into)
-                };
-                let (ahead, behind) = if tip == self.base {
-                    (0, 0)
-                } else {
-                    (count(tip, self.base).ok()?, count(self.base, tip).ok()?)
-                };
+                let counts = repo.ahead_behind_counts(tip, self.base).ok()?;
                 Some(Divergence {
                     base: self.name.clone(),
-                    ahead,
-                    behind,
+                    ahead: counts.ahead,
+                    behind: counts.behind,
                 })
             })
             .clone()
@@ -75,11 +64,10 @@ fn local_default(
         .map(|spec| gix::refspec::parse(spec.as_ref(), gix::refspec::parse::Operation::Fetch))
         .collect::<std::result::Result<Vec<_>, _>>()
         .ok()?;
-    let null = repo.object_hash().null();
     let mappings = gix::refspec::MatchGroup::from_fetch_specs(specs).match_rhs(
         [gix::refspec::match_group::Item {
             full_ref_name: target.as_bstr(),
-            target: &null,
+            target: None,
             object: None,
         }]
         .into_iter(),

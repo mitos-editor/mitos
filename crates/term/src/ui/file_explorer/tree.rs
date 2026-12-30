@@ -115,30 +115,18 @@ pub struct ExplorerTree {
 #[derive(Default)]
 struct Index {
     generation: u64,
-    state: IndexState,
-}
-
-#[derive(Default)]
-enum IndexState {
-    #[default]
-    Empty,
-    Ready(Arc<SearchIndex>),
-    Failed,
+    cached: Option<Arc<SearchIndex>>,
 }
 
 impl ExplorerTree {
     pub fn clear_index(&self) {
         let mut index = self.index.lock().unwrap();
         index.generation = index.generation.wrapping_add(1);
-        index.state = IndexState::Empty;
+        index.cached = None;
     }
 
     pub fn reset_index(&mut self) {
         self.index = Default::default();
-    }
-
-    pub fn search_failed(&self) -> bool {
-        matches!(self.index.lock().unwrap().state, IndexState::Failed)
     }
 
     fn load_index(
@@ -158,21 +146,18 @@ impl ExplorerTree {
         load: impl FnOnce() -> std::io::Result<Arc<SearchIndex>>,
     ) -> std::io::Result<Arc<SearchIndex>> {
         let generation = {
-            let cached = self.index.lock().unwrap();
-            if let IndexState::Ready(index) = &cached.state {
-                return Ok(index.clone());
+            let index = self.index.lock().unwrap();
+            if let Some(cached) = &index.cached {
+                return Ok(cached.clone());
             }
-            cached.generation
+            index.generation
         };
-        let result = load();
-        let mut cached = self.index.lock().unwrap();
-        if cached.generation == generation && !cancel.is_canceled() {
-            cached.state = match &result {
-                Ok(index) => IndexState::Ready(index.clone()),
-                Err(_) => IndexState::Failed,
-            };
+        let loaded = load()?;
+        let mut index = self.index.lock().unwrap();
+        if index.generation == generation && !cancel.is_canceled() {
+            index.cached = Some(loaded.clone());
         }
-        result
+        Ok(loaded)
     }
 
     pub fn is_expanded(&self, path: &PathBuf) -> bool {
@@ -273,11 +258,7 @@ pub(super) fn query_async(
     let query = query.to_owned();
     let mut data = data.clone();
     let selected = selected.cloned();
-    let tree = data.tree.as_mut().unwrap();
-    tree.searching = true;
-    if tree.search_failed() {
-        tree.clear_index();
-    }
+    data.tree.as_mut().unwrap().searching = true;
     let config = editor.config().file_explorer.clone();
     Box::pin(async move {
         tokio::task::spawn_blocking(move || {
@@ -338,26 +319,19 @@ mod tests {
             Ok(old.clone())
         })
         .unwrap();
-        assert!(matches!(
-            tree.index.lock().unwrap().state,
-            IndexState::Empty
-        ));
+        assert!(tree.index.lock().unwrap().cached.is_none());
         assert!(tree
             .load_index_with(&cancel, || {
                 tree.clear_index();
                 Err(std::io::Error::other("failed stale scan"))
             })
             .is_err());
-        assert!(matches!(
-            tree.index.lock().unwrap().state,
-            IndexState::Empty
-        ));
+        assert!(tree.index.lock().unwrap().cached.is_none());
         let fresh = Arc::new(SearchIndex::new(Path::new("root"), Vec::new()));
         let loaded = tree.load_index_with(&cancel, || Ok(fresh.clone())).unwrap();
         assert!(Arc::ptr_eq(&loaded, &fresh));
-        assert!(
-            matches!(&tree.index.lock().unwrap().state, IndexState::Ready(index) if Arc::ptr_eq(index, &fresh))
-        );
+        let index = tree.index.lock().unwrap();
+        assert!(Arc::ptr_eq(index.cached.as_ref().unwrap(), &fresh));
     }
 
     #[test]
@@ -460,6 +434,24 @@ mod tests {
             let (options, cursor) = matches(root, &query, &rows);
             assert_eq!(options.len(), 2, "query: {query}");
             assert_eq!(options[cursor].0, root.join("alpha").join("a_test.rs"));
+        }
+    }
+
+    #[test]
+    fn search_keeps_only_matches_and_their_ancestors() {
+        let root = Path::new("workspace");
+        let rows = [
+            ((root.join("src"), true), 0),
+            ((root.join("src/left"), true), 1),
+            ((root.join("src/left/match"), false), 2),
+            ((root.join("src/left/other"), false), 2),
+            ((root.join("src/right"), true), 1),
+            ((root.join("src/right/unrelated"), false), 2),
+        ];
+        for (query, count) in [("^match$", 3), ("^left$", 2), ("^missing$", 0)] {
+            let (options, _) = matches(root, query, &rows);
+            let expected = rows[..count].iter().map(|(item, _)| item);
+            assert!(options.iter().eq(expected), "{query}: {options:?}");
         }
     }
 

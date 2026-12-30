@@ -4,7 +4,7 @@ use super::Document;
 use crate::editing::EditError;
 use crate::{events::DocumentDidChange, ViewId};
 use buffer::AppliedChange;
-use editor_core::{ChangeSet, Selection, Transaction};
+use editor_core::{Assoc, ChangeSet, Selection, Transaction};
 
 impl Document {
     /// Coordinator-only replacement of derived content. Editing remains disabled
@@ -78,22 +78,14 @@ impl Document {
         view_id: Option<ViewId>,
     ) {
         let changes = change.changes();
-        if !changes.is_empty() {
-            self.invalidate_search_counts();
-        }
+        self.invalidate_search_counts();
+        let mut previous = None;
+        self.edit_locations.retain_mut(|position| {
+            *position = changes.map_pos(*position, Assoc::Before);
+            previous.replace(*position) != Some(*position)
+        });
         for state in self.view_states.values_mut() {
-            state.expansion_history.clear();
-            state.inlay_hints.apply_changes(changes);
-            state
-                .document_highlights
-                .apply_changes(changes, self.buffer.text().len_chars());
-            super::presentation::map_view(
-                &mut state.selection,
-                &mut state.folds,
-                &mut state.position,
-                changes,
-                self.buffer.text(),
-            );
+            state.apply_changes(changes, self.buffer.text());
         }
 
         super::presentation::map_syntax(

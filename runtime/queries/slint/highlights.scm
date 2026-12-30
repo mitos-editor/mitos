@@ -1,11 +1,14 @@
-[(line_comment) (block_comment)] @comment
+[
+  (line_comment)
+  (block_comment)
+] @comment
 
 ; Different types:
 (string_value) @string
+
 (bool_value) @constant.builtin.boolean
 
 ; Constants
-
 (escape_sequence) @constant.character.escape
 
 (color_value) @constant
@@ -49,8 +52,6 @@
 (user_type_identifier) @type
 
 ; Functions and callbacks
-
-
 (function_call
   name: (_) @function.call)
 
@@ -124,7 +125,10 @@
   ] @punctuation.bracket)
 
 (slot_declaration
-  ["<" ">"] @punctuation.bracket)
+  [
+    "<"
+    ">"
+  ] @punctuation.bracket)
 
 ; Properties, constants and variables
 (component
@@ -226,7 +230,8 @@
 (component_modifier
   "inherits" @keyword.storage.type)
 
-(implement_statement "implement" @keyword.storage.type)
+(implement_statement
+  "implement" @keyword.storage.type)
 
 (changed_event
   "changed" @keyword)
@@ -288,10 +293,20 @@
     "out"
   ] @keyword)
 
-(closure_expression argument: (simple_identifier) @variable.parameter)
-(slot_declaration name: (simple_identifier) @variable.other.member)
-(slot_declaration "slot" @keyword.storage.type)
-(match_element "match" @keyword.control.conditional)
+(closure_expression
+  argument: (simple_identifier) @variable.parameter)
+
+(slot_declaration
+  name: (simple_identifier) @variable.other.member)
+
+(slot_declaration
+  "slot" @keyword.storage.type)
+
+(match_element
+  "match" @keyword.control.conditional)
+
 (shadowable) @attribute
+
 (property_deprecation) @attribute
+
 (testable) @attribute

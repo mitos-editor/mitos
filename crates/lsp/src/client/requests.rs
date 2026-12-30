@@ -213,6 +213,20 @@ impl Client {
         Some(self.call_partial::<lsp::request::DocumentColor>(params))
     }
 
+    pub fn color_presentations(
+        &self,
+        text_document: lsp::TextDocumentIdentifier,
+        color: lsp::ColorInformation,
+    ) -> impl Future<Output = Result<Vec<lsp::ColorPresentation>>> + use<> {
+        self.call_partial::<lsp::request::ColorPresentationRequest>(lsp::ColorPresentationParams {
+            text_document,
+            color: color.color,
+            range: color.range,
+            work_done_progress_params: Default::default(),
+            partial_result_params: Default::default(),
+        })
+    }
+
     pub fn text_document_document_link(
         &self,
         text_document: lsp::TextDocumentIdentifier,

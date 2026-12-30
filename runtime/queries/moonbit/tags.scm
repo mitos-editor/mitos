@@ -1,11 +1,13 @@
 (function_definition
-  (function_identifier (lowercase_identifier) @name)) @definition.function
+  (function_identifier
+    (lowercase_identifier) @name)) @definition.function
 
 (struct_constructor_declaration
   (lowercase_identifier) @name) @definition.function
 
 (trait_method_declaration
-  (function_identifier (lowercase_identifier) @name)) @definition.function
+  (function_identifier
+    (lowercase_identifier) @name)) @definition.function
 
 (struct_definition
   (identifier) @name) @definition.struct
@@ -14,6 +16,9 @@
   (identifier) @name) @definition.struct
 
 (enum_definition
+  (identifier) @name) @definition.enum
+
+(enumview_definition
   (identifier) @name) @definition.enum
 
 (type_definition

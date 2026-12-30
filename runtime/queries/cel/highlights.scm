@@ -1,5 +1,4 @@
 ; Operators
-
 [
   "-"
   "!"
@@ -17,24 +16,26 @@
 ] @operator
 
 ; Keywords
-
-[
-"in"
-] @keyword.operator
+"in" @keyword.operator
 
 ; Identifiers
-
 (identifier) @variable
+
 (reserved_keyword) @keyword
 
 (select_expression
-  member: [(identifier) (reserved_keyword)] @variable.other.member)
+  member: [
+    (identifier)
+    (reserved_keyword)
+  ] @variable.other.member)
 
 (field_initializer
-  key: [(identifier) (reserved_keyword)] @variable.other.member)
+  key: [
+    (identifier)
+    (reserved_keyword)
+  ] @variable.other.member)
 
 ; Function calls
-
 (call_expression
   function: (identifier) @function.call)
 
@@ -42,7 +43,6 @@
   function: (identifier) @function.method)
 
 ; Literals
-
 [
   (bytes_literal)
   (double_quote_string_literal)
@@ -55,6 +55,7 @@
   (int_literal)
   (uint_literal)
 ] @constant.numeric.integer
+
 (float_literal) @constant.numeric.float
 
 [
@@ -66,5 +67,9 @@
 
 (comment) @comment
 
-(struct_expression type: (identifier) @type)
-(struct_expression type: (select_expression member: (identifier) @type))
+(struct_expression
+  type: (identifier) @type)
+
+(struct_expression
+  type: (select_expression
+    member: (identifier) @type))

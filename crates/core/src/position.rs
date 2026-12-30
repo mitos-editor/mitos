@@ -92,7 +92,14 @@ pub fn coords_at_pos(text: RopeSlice, pos: usize) -> Position {
 
     let line_start = text.line_to_char_idx(line);
     let pos = ensure_grapheme_boundary_prev(text, pos);
-    let col = text.slice_chars(line_start..pos).graphemes().count();
+    let prefix = text.slice_chars(line_start..pos);
+    // CRLF is the only multi-character ASCII grapheme, and the prefix
+    // excludes the line ending. Rope metadata tells us if it is all ASCII.
+    let col = if prefix.len() == prefix.len_chars() {
+        prefix.len_chars()
+    } else {
+        prefix.graphemes().count()
+    };
 
     Position::new(line, col)
 }
@@ -262,6 +269,15 @@ mod test {
         assert_eq!(coords_at_pos(slice, 0), (0, 0).into());
         assert_eq!(coords_at_pos(slice, 1), (0, 1).into());
         assert_eq!(coords_at_pos(slice, 2), (0, 2).into());
+    }
+
+    #[test]
+    fn ascii_columns_across_chunks_stop_before_crlf() {
+        let text = Rope::from_str(&format!("é\n{}\t\r\n", "a".repeat(4000)));
+        let slice = text.slice(..);
+        assert_eq!(coords_at_pos(slice, 4003), (1, 4001).into());
+        assert_eq!(coords_at_pos(slice, 4004), (1, 4001).into());
+        assert_eq!(coords_at_pos(slice, 4005), (2, 0).into());
     }
 
     #[test]

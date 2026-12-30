@@ -24,11 +24,23 @@
   (while_statement)
 ] @rainbow.scope
 
-(type_arguments ["<" ">"] @rainbow.bracket) @rainbow.scope
-(type_parameters ["<" ">"] @rainbow.bracket) @rainbow.scope
+(type_arguments
+  [
+    "<"
+    ">"
+  ] @rainbow.bracket) @rainbow.scope
+
+(type_parameters
+  [
+    "<"
+    ">"
+  ] @rainbow.bracket) @rainbow.scope
 
 [
-  "(" ")"
-  "{" "}"
-  "[" "]"
+  "("
+  ")"
+  "{"
+  "}"
+  "["
+  "]"
 ] @rainbow.bracket

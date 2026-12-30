@@ -6,5 +6,10 @@
   (complex_num_lit)
 ] @rainbow.scope
 
-(vec_lit "#" @rainbow.bracket)
-["(" ")"] @rainbow.bracket
+(vec_lit
+  "#" @rainbow.bracket)
+
+[
+  "("
+  ")"
+] @rainbow.bracket

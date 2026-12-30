@@ -28,6 +28,7 @@ impl Editor {
             }));
         crate::features::auto_reload::handle_file_events(self, events);
         crate::features::change_review::handle_file_events(self, events);
+        self.queue_plugin_file_events(events);
         let _ = self.file_watcher.events.send(events.clone());
         self.redraw().request();
     }

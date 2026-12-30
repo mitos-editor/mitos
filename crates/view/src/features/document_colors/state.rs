@@ -1,6 +1,6 @@
 //! Document color annotations and their request lifetime.
 
-use editor_core::{Assoc, ChangeSet};
+use editor_core::ChangeSet;
 use event::TaskController;
 use text_layout::text_annotations::InlineAnnotation;
 
@@ -8,11 +8,15 @@ use crate::Document;
 
 #[derive(Default)]
 pub(crate) struct DocumentColors {
-    pub(super) cache: Option<DocumentColorSwatches>,
+    cache: Option<DocumentColorSwatches>,
     pub(super) request: TaskController,
 }
 
 impl DocumentColors {
+    pub(crate) fn set(&mut self, swatches: DocumentColorSwatches) {
+        self.cache = Some(swatches);
+    }
+
     pub(crate) fn invalidate(&mut self) {
         self.request.cancel();
         self.clear_cache();
@@ -41,11 +45,7 @@ pub struct DocumentColorSwatches {
 impl DocumentColorSwatches {
     pub(crate) fn apply_changes(&mut self, changes: &ChangeSet) {
         for annotations in [&mut self.color_swatches, &mut self.color_swatches_padding] {
-            changes.update_positions(
-                annotations
-                    .iter_mut()
-                    .map(|annotation| (&mut annotation.char_idx, Assoc::After)),
-            );
+            crate::annotations::map_inline(annotations, changes);
         }
     }
 }

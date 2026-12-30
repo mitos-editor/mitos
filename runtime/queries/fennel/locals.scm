@@ -1,5 +1,4 @@
 ; Scopes
-
 [
   (fn_form)
   (lambda_form)
@@ -15,10 +14,10 @@
 ] @local.scope
 
 ; Definitions
-
 ; Function parameters; rest_binding covers the trailing `& rest` form.
 (sequence_arguments
   (symbol_binding) @local.definition.variable.parameter)
+
 (sequence_arguments
   (rest_binding
     rhs: (symbol_binding) @local.definition.variable.parameter))
@@ -34,17 +33,19 @@
   (var_form)
   (global_form)
 ]
-  (binding_pair
-    lhs: (symbol_binding) @local.definition.variable)
+
+(binding_pair
+  lhs: (symbol_binding) @local.definition.variable)
 
 ; Loop bindings
 (iter_body
   binding: (symbol_binding) @local.definition.variable)
+
 (for_iter_body
   index: (symbol_binding) @local.definition.variable)
+
 (accumulator_pair
   accumulator_binding: (symbol_binding) @local.definition.variable)
 
 ; References
-
 (symbol) @local.reference

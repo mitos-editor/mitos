@@ -10,6 +10,7 @@
   (curly_group)
   (brack_group)
 ] @indent
+
 [
   (end)
   "}"

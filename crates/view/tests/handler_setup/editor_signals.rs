@@ -140,3 +140,37 @@ async fn editors_in_one_runtime_route_document_hooks_and_release_their_hubs() ->
     assert_eq!(second_calls.load(std::sync::atomic::Ordering::Relaxed), 2);
     Ok(())
 }
+
+#[tokio::test]
+async fn document_refresh_uses_final_callbacks_and_releases_them_with_the_editor(
+) -> anyhow::Result<()> {
+    let (colors, mut color_requests) = super::support::callback_channel();
+    let (links, mut link_requests) = super::support::callback_channel();
+    let mut fixture = Fixture::with_handler_setup(
+        "before\n",
+        "language = []",
+        Default::default(),
+        |_| {},
+        |handlers, _| {
+            handlers.document_refresh.colors = colors;
+            handlers.document_refresh.links = links;
+        },
+    )?;
+    let document_events = view::current_ref!(fixture.editor).1.events().clone();
+    fixture.replace("after\n");
+    tokio::time::timeout(Duration::from_secs(3), async {
+        assert!(color_requests.recv().await.is_some());
+        assert!(link_requests.recv().await.is_some());
+    })
+    .await?;
+
+    // A surviving document can retain the hub but must not retain its editor's queues.
+    drop(fixture);
+    tokio::time::timeout(Duration::from_secs(3), async {
+        assert!(color_requests.recv().await.is_none());
+        assert!(link_requests.recv().await.is_none());
+    })
+    .await?;
+    drop(document_events);
+    Ok(())
+}

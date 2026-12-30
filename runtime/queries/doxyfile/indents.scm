@@ -1,3 +1,2 @@
 (option
-  value: (_) @anchor
-  ) @align
+  value: (_) @anchor) @align

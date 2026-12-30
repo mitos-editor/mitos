@@ -259,26 +259,21 @@ pub(crate) fn register_hooks(events: &event::EventHub, hooks: crate::handlers::D
 
     let change_hooks = hooks.clone();
     register_hook!(events => move |event: &mut DocumentDidChange<'_>| {
-        if event.doc.word_completion_enabled()
-            && !event.doc.is_content_readonly()
-            && let Some(services) = change_hooks.upgrade()
-            && let Some(services) = services.get()
-        {
-            services.word_index.event(Event::Edit {
-                document: event.doc.id(),
-                text: event.doc.text().clone(),
-                significant: is_changeset_significant(event.changes),
+        if event.doc.word_completion_enabled() && !event.doc.is_content_readonly() {
+            change_hooks.with_services(|services| {
+                services.word_index.event(Event::Edit {
+                    document: event.doc.id(),
+                    text: event.doc.text().clone(),
+                    significant: is_changeset_significant(event.changes),
+                });
             });
         }
         Ok(())
     });
 
     register_hook!(events => move |event: &mut DocumentDidClose<'_>| {
-        if !event.doc.is_content_readonly()
-            && let Some(services) = hooks.upgrade()
-            && let Some(services) = services.get()
-        {
-            services.word_index.event(Event::Close(event.doc.id()));
+        if !event.doc.is_content_readonly() {
+            hooks.with_services(|services| services.word_index.event(Event::Close(event.doc.id())));
         }
         Ok(())
     });

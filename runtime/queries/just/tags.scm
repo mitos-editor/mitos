@@ -1,5 +1,4 @@
 ; Symbols that can be considered definitions in a Just file.
-
 (alias
   alias_name: (identifier) @name) @definition.function
 

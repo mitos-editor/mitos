@@ -1,6 +1,8 @@
 [
   ; ()
-  (arguments "(" ")")
+  (arguments
+    "("
+    ")")
   (parenthesized_expression)
   (function_type)
   ; #{}
@@ -17,8 +19,12 @@
 
 [
   "#"
-  "{" "}"
-  "(" ")"
-  "[" "]"
-  "<<" ">>"
+  "{"
+  "}"
+  "("
+  ")"
+  "["
+  "]"
+  "<<"
+  ">>"
 ] @rainbow.bracket

@@ -1,1 +1,4 @@
-[(object) (array)] @fold
+[
+  (object)
+  (array)
+] @fold

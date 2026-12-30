@@ -2,18 +2,14 @@
 use crate::{
     compositor::{Context, DrawContext, EventResult},
     keymap::component::{action_hint, PickerAction},
-    ui::picker::{
-        scroll::{self, PreviewScroll},
-        PickerPreview, PreviewAction,
-    },
+    ui::picker::{scroll::PreviewScroll, PickerPreview, PreviewAction},
 };
 use event::TaskController;
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 use tokio::sync::oneshot;
 use tui::{
     buffer::Buffer,
     text::{Line, Text},
-    widgets::Widget,
 };
 use vcs::operations::{
     history::{CommitEntry, HistoryFile, RevisionId},
@@ -215,23 +211,16 @@ impl PickerPreview<Arc<CommitEntry>> for CommitReviewPreview {
             let repository = self.repository.clone();
             let commit = commit.clone();
             let cancel = self.task.restart();
-            let redraw = cx.editor.redraw().clone();
-            let (tx, rx) = oneshot::channel();
-            self.details = Some(rx);
-            tokio::spawn(async move {
-                let work = async {
-                    tokio::time::sleep(Duration::from_millis(60)).await;
-                    let result = tokio::try_join!(
+            self.details = Some(super::delayed_preview(
+                cancel,
+                cx.editor.redraw().clone(),
+                async move {
+                    tokio::try_join!(
                         repository.commit_message(&commit.id),
                         repository.commit_files(&commit, 0)
-                    );
-                    if !cancel.is_canceled() {
-                        let _ = tx.send(result);
-                        redraw.request();
-                    }
-                };
-                event::cancelable_future(work, &cancel).await;
-            });
+                    )
+                },
+            ));
         }
         if let Some(pending) = &mut self.details {
             match pending.try_recv() {
@@ -285,13 +274,9 @@ impl PickerPreview<Arc<CommitEntry>> for CommitReviewPreview {
             height: area.height.saturating_sub(1),
             ..area
         };
-        let text_area = scroll::text_area(content);
-        let text = crate::ui::text::paragraph(self.text(commit, &cx.editor.theme));
+        let text = self.text(commit, &cx.editor.theme);
         self.scroll
-            .update(content.height, text.line_count(text_area.width));
-        text.scroll((self.scroll.offset.min(u16::MAX as usize) as u16, 0))
-            .render(text_area, surface);
-        self.scroll.render(content, surface, &cx.editor.theme);
+            .render_text(text, content, surface, &cx.editor.theme);
         if area.height > 1 {
             let keys = &cx.config.component_keys.history_picker;
             surface.set_stringn(
@@ -339,7 +324,7 @@ impl PickerPreview<Arc<CommitEntry>> for CommitReviewPreview {
 mod tests {
     use super::*;
     use crate::{application::TestApplication, job::Jobs, ui::picker::test::application};
-    use std::path::Path;
+    use std::{path::Path, time::Duration};
 
     fn git(root: &Path, args: &[&str]) {
         let output = std::process::Command::new("git")
@@ -379,18 +364,7 @@ mod tests {
         let config = crate::config::Config::default();
         let updates = tokio::sync::mpsc::unbounded_channel().0;
         let mut jobs = Jobs::new();
-        let mut cx = Context {
-            config: crate::config::Context {
-                current: &config,
-                updates: &updates,
-            },
-            editor: &mut app.editor,
-            interaction: &mut app.interaction,
-            jobs: &mut jobs,
-            scroll: None,
-            image_picker: None,
-            is_cursor_owner: true,
-        };
+        let mut cx = app.component_context(&config, &updates, &mut jobs);
         let mut surface = Buffer::empty(area);
         preview.update(commit, area, &mut cx);
         if let Some(action) = action {

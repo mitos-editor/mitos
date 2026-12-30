@@ -7,7 +7,7 @@
     return;
   }
 
-  const headings = Array.from(main.querySelectorAll("h2, h3"));
+  const headings = Array.from(main.querySelectorAll("h2, h3:not(.plugin-api-symbol)"));
   if (headings.length === 0) {
     container.hidden = true;
     return;

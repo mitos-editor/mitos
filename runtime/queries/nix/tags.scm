@@ -4,9 +4,7 @@
 ; functions and values share the same binding form. We capture
 ; definitions broadly and mark function-valued bindings as
 ; @definition.function specifically so code navigation can distinguish them.
-
 ; ----- Definitions -----
-
 ; Generic binding - any top-level or nested attrset attribute.
 ; Anchor @name to the leaf of the attrpath so `foo.bar.baz = ...`
 ; tags `baz` rather than the whole dotted path.
@@ -23,13 +21,14 @@
 
 ; inherit - definitions brought from another scope.
 (inherit
-  attrs: (inherited_attrs attr: (identifier) @name)) @definition.constant
+  attrs: (inherited_attrs
+    attr: (identifier) @name)) @definition.constant
 
 (inherit_from
-  attrs: (inherited_attrs attr: (identifier) @name)) @definition.constant
+  attrs: (inherited_attrs
+    attr: (identifier) @name)) @definition.constant
 
 ; ----- References -----
-
 ; Any bare identifier used as a value expression is a reference.
 (variable_expression
   name: (identifier) @name) @reference.constant

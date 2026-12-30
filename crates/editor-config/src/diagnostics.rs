@@ -8,6 +8,19 @@ pub enum DiagnosticFilter {
     Enable(Severity),
 }
 
+const FILTER_NAMES: &[&str] = &["disable", "hint", "info", "warning", "error"];
+
+#[cfg(feature = "json-schema")]
+impl schemars::JsonSchema for DiagnosticFilter {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "DiagnosticFilter".into()
+    }
+
+    fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({"type": "string", "enum": FILTER_NAMES})
+    }
+}
+
 impl<'de> Deserialize<'de> for DiagnosticFilter {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
@@ -19,10 +32,7 @@ impl<'de> Deserialize<'de> for DiagnosticFilter {
             "info" => Ok(DiagnosticFilter::Enable(Severity::Info)),
             "warning" => Ok(DiagnosticFilter::Enable(Severity::Warning)),
             "error" => Ok(DiagnosticFilter::Enable(Severity::Error)),
-            variant => Err(serde::de::Error::unknown_variant(
-                variant,
-                &["disable", "hint", "info", "warning", "error"],
-            )),
+            variant => Err(serde::de::Error::unknown_variant(variant, FILTER_NAMES)),
         }
     }
 }
@@ -43,6 +53,7 @@ impl Serialize for DiagnosticFilter {
     }
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct InlineDiagnosticsConfig {

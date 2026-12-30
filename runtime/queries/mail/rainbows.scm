@@ -1,6 +1,4 @@
-[
-  (quoted_block)
-] @rainbow.scope
+(quoted_block) @rainbow.scope
 
 [
   (quote_marker)

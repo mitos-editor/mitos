@@ -1,12 +1,10 @@
 ; Scopes
-
 [
   (declProc)
   (block)
 ] @local.scope
 
 ; Definitions
-
 (declArg
   name: (identifier) @local.definition.variable.parameter)
 
@@ -14,7 +12,6 @@
   name: (identifier) @local.definition.variable)
 
 ; References
-
 (identifier) @local.reference
 
 ; The rhs of `a.b` is a member access, not a variable reference.

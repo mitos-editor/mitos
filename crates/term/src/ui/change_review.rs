@@ -318,6 +318,30 @@ fn source_spans(
     spans
 }
 
+const PREVIEW_DELAY: Duration = Duration::from_millis(60);
+
+/// Delay reads while the user moves through history, then wake the picker on completion.
+#[cfg(feature = "git")]
+fn delayed_preview<T: Send + 'static>(
+    cancel: TaskHandle,
+    redraw: event::Redraw,
+    read: impl Future<Output = T> + Send + 'static,
+) -> oneshot::Receiver<T> {
+    let (tx, rx) = oneshot::channel();
+    tokio::spawn(async move {
+        let work = async {
+            tokio::time::sleep(PREVIEW_DELAY).await;
+            let result = read.await;
+            if !cancel.is_canceled() {
+                let _ = tx.send(result);
+                redraw.request();
+            }
+        };
+        event::cancelable_future(work, &cancel).await;
+    });
+    rx
+}
+
 struct Pending {
     request: Arc<ReviewRequest>,
     result: oneshot::Receiver<anyhow::Result<Arc<ReviewSnapshot>>>,
@@ -334,7 +358,7 @@ fn load(
     tokio::spawn(async move {
         let work = async {
             if previous.is_none() {
-                tokio::time::sleep(Duration::from_millis(60)).await;
+                tokio::time::sleep(PREVIEW_DELAY).await;
             }
             let Ok(permit) = worker.acquire_owned().await else {
                 return;

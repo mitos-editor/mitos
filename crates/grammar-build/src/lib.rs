@@ -267,7 +267,7 @@ impl VendoredGrammar {
                 outcome.collisions
             );
         }
-        index.write(Default::default())?;
+        index.write(Default::default(), Default::default())?;
         repo.reference(
             "HEAD",
             commit.id,

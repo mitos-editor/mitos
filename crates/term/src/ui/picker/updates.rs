@@ -60,6 +60,11 @@ pub(crate) enum Invalidation {
 /// Suspension releases source resources; the next update resumes or rebuilds them.
 pub(crate) trait PickerSource<T, D = ()> {
     fn update(&mut self, cx: UpdateContext<'_, T>, input: SourceInput<'_, D>) -> Option<Update<T>>;
+    /// Called once per debounced primary query for a dynamic source.
+    fn query(&mut self, _editor: &Editor, _query: &str, _cancel: event::TaskHandle) {}
+    fn needs_query_refresh(&mut self, _editor: &mut Editor) -> bool {
+        false
+    }
     fn suspend(&mut self) {}
     fn invalidate(&mut self, _reason: Invalidation) {}
     fn is_pending(&self) -> bool {
@@ -81,6 +86,7 @@ impl<T, D, F: FnMut(UpdateContext<'_, T>) -> Option<Update<T>>> PickerSource<T, 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum SourceKind {
     Editor,
+    Dynamic,
     Files,
     Paged,
 }
@@ -91,7 +97,7 @@ struct Generation {
 }
 
 pub(super) struct SourceUpdates<T, D> {
-    source: Box<dyn PickerSource<T, D>>,
+    pub source: Box<dyn PickerSource<T, D>>,
     same: fn(&T, &T) -> bool,
     pub task: event::TaskController,
     pub resumed: bool,
@@ -104,11 +110,10 @@ pub(super) struct SourceUpdates<T, D> {
 
 impl<T, D> SourceUpdates<T, D> {
     pub fn invalidate(&mut self, reason: Invalidation) {
-        if self.kind != SourceKind::Files {
-            return;
+        if matches!(self.kind, SourceKind::Files | SourceKind::Dynamic) {
+            self.task.cancel();
+            self.source.invalidate(reason);
         }
-        self.task.cancel();
-        self.source.invalidate(reason);
     }
 
     pub fn documents_refreshed(&mut self, editor: &Editor) {
@@ -135,7 +140,11 @@ impl<T: Send + Sync + 'static, D: Send + Sync + 'static> Picker<T, D> {
         let changed = self
             .query_updates
             .as_mut()
-            .is_some_and(|refresh| refresh(editor, &self.results.editor_data));
+            .is_some_and(|refresh| refresh(editor, &self.results.editor_data))
+            || self
+                .updates
+                .as_mut()
+                .is_some_and(|updates| updates.source.needs_query_refresh(editor));
         let resume = std::mem::take(&mut self.query_options.needs_refresh);
         if !(changed || resume) {
             return;
@@ -152,6 +161,11 @@ impl<T: Send + Sync + 'static, D: Send + Sync + 'static> Picker<T, D> {
         let Some(dynamic_query) = &mut self.dynamic_query else {
             return;
         };
+        if let Some(updates) = &mut self.updates
+            && updates.kind == SourceKind::Dynamic
+        {
+            updates.invalidate(Invalidation::Refresh);
+        }
         self.results.discard_pending();
         dynamic_query.schedule(
             super::handlers::DynamicQueryChange { query, is_paste },
@@ -227,6 +241,12 @@ impl<T: Send + Sync + 'static, D: Send + Sync + 'static> Picker<T, D> {
             .is_some_and(|updates| updates.kind == SourceKind::Files)
     }
 
+    pub(super) fn has_dynamic_source(&self) -> bool {
+        self.updates
+            .as_ref()
+            .is_some_and(|updates| updates.kind == SourceKind::Dynamic)
+    }
+
     pub(super) fn invalidate_source(&mut self, reason: Invalidation) {
         if let Some(updates) = &mut self.updates {
             updates.invalidate(reason);
@@ -262,6 +282,9 @@ impl<T: Send + Sync + 'static, D: Send + Sync + 'static> Picker<T, D> {
     }
 
     pub(super) fn refresh_source(&mut self, editor: &mut Editor) {
+        if self.has_dynamic_source() && self.dynamic_query_pending() {
+            return;
+        }
         if self.has_file_source() {
             if self.replacement_pending() {
                 return;
@@ -416,7 +439,6 @@ impl<T: Send + Sync + 'static, D: Send + Sync + 'static> Picker<T, D> {
 mod initial_options_tests {
     use super::*;
     use crate::{
-        compositor::Context,
         keymap::component::PickerAction,
         ui::{
             picker::test::{application, draw, until},
@@ -494,18 +516,7 @@ mod initial_options_tests {
         let config = crate::config::Config::default();
         let updates = tokio::sync::mpsc::unbounded_channel().0;
         let mut jobs = crate::job::Jobs::new();
-        let mut cx = Context {
-            config: crate::config::Context {
-                current: &config,
-                updates: &updates,
-            },
-            editor: &mut app.editor,
-            interaction: &mut app.interaction,
-            jobs: &mut jobs,
-            scroll: None,
-            image_picker: None,
-            is_cursor_owner: true,
-        };
+        let mut cx = app.component_context(&config, &updates, &mut jobs);
         let _ = picker.execute_actions(&[PickerAction::Cancel], &mut cx);
         assert!(old.is_canceled());
         let _ = old_result.send(Ok(vec![1]));

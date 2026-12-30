@@ -1,25 +1,26 @@
 ; Comment
-
 [
   (linecomment)
   (blockcomment)
 ] @comment
 
 ; Literals
-
 (string) @string
+
 (char) @constant.character
 
 (escape) @constant.character.escape
 
 (float) @constant.numeric.float
+
 (int) @constant.numeric.integer
 
 ; Delimiters
+(matchrule
+  "|" @punctuation.delimiter)
 
-(matchrule "|" @punctuation.delimiter)
-
-(tatomic "|" @punctuation.delimiter)
+(tatomic
+  "|" @punctuation.delimiter)
 
 [
   ","
@@ -43,7 +44,6 @@
 ] @punctuation.bracket
 
 ; Keywords
-
 [
   "as"
   (externtarget)
@@ -117,12 +117,14 @@
 ] @keyword.storage.modifier
 
 (fipmod
-  ["fip" "fbip"] @keyword.storage.modifier)
+  [
+    "fip"
+    "fbip"
+  ] @keyword.storage.modifier)
 
 "return" @keyword.control.return
 
 ; Operators
-
 [
   "!"
   "~"
@@ -136,7 +138,6 @@
 (modulepath) @namespace
 
 ; Variables
-
 (pattern
   (identifier
     (varid) @variable))
@@ -159,14 +160,19 @@
 
 ; Named arguments
 (argument
-  [(identifier) (qimplicit)] @variable.parameter
+  [
+    (identifier)
+    (qimplicit)
+  ] @variable.parameter
   "="
   (expr))
 
 ; Types
-
 (typecon
-  [(varid) (qvarid)] @type)
+  [
+    (varid)
+    (qvarid)
+  ] @type)
 
 (tbinder
   (varid) @type)
@@ -179,7 +185,6 @@
   (varid) @type)
 
 ; Function definitions
-
 (fundecl
   (identifier) @function)
 
@@ -190,23 +195,25 @@
   (qidentifier) @function)
 
 ; Effect definitions/usages
-
 (opclause
   (qidentifier) @function)
 
 (operation
   (identifier) @function)
-  
 
 ; Function calls
-
 (opexpr
   (atom
     (name) @function)
   .
   [
-    call: "(" (arguments)? ")"
-    trailing_lambda: [(block) (fnexpr)]
+    call: "("
+    (arguments)?
+    ")"
+    trailing_lambda: [
+      (block)
+      (fnexpr)
+    ]
   ])
 
 (opexpr
@@ -217,13 +224,18 @@
   (atom
     (name) @function)
   .
-  ("(" (arguments)? ")"))
+  ("("
+    (arguments)?
+    ")"))
 
 (ntlexpr
   (atom)
   (name) @function)
 
-[(conid) (qconid)] @constructor
+[
+  (conid)
+  (qconid)
+] @constructor
 
 [
   "initially"

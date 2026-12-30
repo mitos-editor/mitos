@@ -1,6 +1,91 @@
 use super::*;
 
 use stdx::path;
+use view::tree::Direction;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn split_commands_open_in_the_named_direction() -> anyhow::Result<()> {
+    let mut config = helpers::test_config();
+    config.keys = toml::from_str("[normal]\nA-left = 'split_left'\nA-up = 'split_up'")?;
+    let mut app = helpers::AppBuilder::new().with_config(config).build()?;
+    let original = app.editor.tree.focus();
+
+    for (keys, direction) in [
+        ("<C-w>s", Direction::Down),
+        ("<C-w>S", Direction::Right),
+        ("<space>ws", Direction::Down),
+        ("<space>wS", Direction::Right),
+        (":split-down<ret>", Direction::Down),
+        (":split-right<ret>", Direction::Right),
+        (":split-left<ret>", Direction::Left),
+        (":split-up<ret>", Direction::Up),
+        ("<A-left>", Direction::Left),
+        ("<A-up>", Direction::Up),
+    ] {
+        helpers::keys(&mut app, keys).await?;
+        helpers::assert_status_not_error(&app.editor);
+        assert_eq!(app.editor.tree.views().count(), 2, "{keys}");
+        let current = app.editor.tree.focus();
+        assert_eq!(
+            app.editor.tree.find_split_in_direction(original, direction),
+            Some(current),
+            "{keys}"
+        );
+        assert_eq!(
+            app.editor.tree.get(current).document_id(),
+            app.editor.tree.get(original).document_id()
+        );
+        helpers::keys(&mut app, "<C-w>q").await?;
+        assert_eq!(app.editor.tree.focus(), original);
+    }
+
+    assert!(app.close().await.is_empty());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn split_left_and_up_open_files_and_scratch_buffers() -> anyhow::Result<()> {
+    let file = tempfile::NamedTempFile::new()?;
+    for (name, direction) in [("left", Direction::Left), ("up", Direction::Up)] {
+        let mut app = helpers::AppBuilder::new().build()?;
+        let original = app.editor.tree.focus();
+
+        helpers::keys(
+            &mut app,
+            &format!(":split-{name} \"{}\"<ret>", file.path().display()),
+        )
+        .await?;
+        helpers::assert_status_not_error(&app.editor);
+        let opened = app.editor.tree.focus();
+        let doc = app
+            .editor
+            .document(app.editor.tree.get(opened).document_id())
+            .unwrap();
+        assert_eq!(doc.path().unwrap(), &path::normalize(file.path()));
+
+        helpers::keys(&mut app, &format!(":split-{name}-new<ret>")).await?;
+        helpers::assert_status_not_error(&app.editor);
+        let scratch = app.editor.tree.focus();
+        let tree = &app.editor.tree;
+        assert_eq!(
+            tree.find_split_in_direction(original, direction),
+            Some(opened)
+        );
+        assert_eq!(
+            tree.find_split_in_direction(opened, direction),
+            Some(scratch)
+        );
+        assert!(app
+            .editor
+            .document(tree.get(scratch).document_id())
+            .unwrap()
+            .path()
+            .is_none());
+        assert!(app.close().await.is_empty());
+    }
+
+    Ok(())
+}
 
 #[tokio::test(flavor = "multi_thread")]
 async fn split_strategy_can_be_changed_through_runtime_commands() -> anyhow::Result<()> {
@@ -59,52 +144,22 @@ async fn test_split_write_quit_all() -> anyhow::Result<()> {
         .with_file(file1.path(), None)
         .build()?;
 
-    test_key_sequences(
+    helpers::keys(&mut app, "ihello1<esc>").await?;
+    app.editor
+        .open(file2.path(), view::editor::Action::HorizontalSplit)?;
+    helpers::keys(&mut app, "ihello2<esc>").await?;
+    app.editor
+        .open(file3.path(), view::editor::Action::HorizontalSplit)?;
+    helpers::keys(&mut app, "ihello3<esc>").await?;
+    assert_eq!(3, app.editor.tree.views().count());
+
+    test_key_sequence(
         &mut app,
-        vec![
-            (
-                Some(&format!(
-                    "ihello1<esc>:sp<ret>:o {}<ret>ihello2<esc>:sp<ret>:o {}<ret>ihello3<esc>",
-                    file2.path().to_string_lossy(),
-                    file3.path().to_string_lossy()
-                )),
-                Some(&|app| {
-                    let docs: Vec<_> = app.editor.documents().collect();
-                    assert_eq!(3, docs.len());
-
-                    let doc1 = docs
-                        .iter()
-                        .find(|doc| doc.path().unwrap() == path::normalize(file1.path()))
-                        .unwrap();
-
-                    assert_eq!("hello1", doc1.text().to_string());
-
-                    let doc2 = docs
-                        .iter()
-                        .find(|doc| doc.path().unwrap() == path::normalize(file2.path()))
-                        .unwrap();
-
-                    assert_eq!("hello2", doc2.text().to_string());
-
-                    let doc3 = docs
-                        .iter()
-                        .find(|doc| doc.path().unwrap() == path::normalize(file3.path()))
-                        .unwrap();
-
-                    assert_eq!("hello3", doc3.text().to_string());
-
-                    helpers::assert_status_not_error(&app.editor);
-                    assert_eq!(3, app.editor.tree.views().count());
-                }),
-            ),
-            (
-                Some(":wqa<ret>"),
-                Some(&|app| {
-                    helpers::assert_status_not_error(&app.editor);
-                    assert_eq!(0, app.editor.tree.views().count());
-                }),
-            ),
-        ],
+        Some(":wqa<ret>"),
+        Some(&|app| {
+            helpers::assert_status_not_error(&app.editor);
+            assert_eq!(0, app.editor.tree.views().count());
+        }),
         true,
     )
     .await?;
@@ -335,12 +390,12 @@ async fn mouse_wheel_scrolls_the_hovered_split_without_changing_focus() -> anyho
     let modifiers = termina::event::Modifiers::empty();
     #[cfg(windows)]
     let modifiers = crossterm::event::KeyModifiers::empty();
-    app.handle_terminal_events(Ok(Event::Mouse(MouseEvent {
+    app.handle_terminal_events(Event::Mouse(MouseEvent {
         kind: MouseEventKind::ScrollDown,
         column: area.x + 1,
         row: area.y + 1,
         modifiers,
-    })))
+    }))
     .await;
     assert_eq!(app.editor.tree.focus(), focused);
     assert_eq!(app.editor.mode(), view::document::Mode::Insert);
@@ -348,6 +403,44 @@ async fn mouse_wheel_scrolls_the_hovered_split_without_changing_focus() -> anyho
     assert!(doc.view_offset(first).anchor > 0);
     assert_eq!(doc.selection(focused), &selection);
     assert_eq!(doc.view_offset(focused), offset);
+    assert!(app.close().await.is_empty());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn clicking_help_dismisses_it_without_moving_the_cursor_underneath() -> anyhow::Result<()> {
+    use ui_core::{
+        input::{Event, MouseButton, MouseEvent, MouseEventKind},
+        keyboard::KeyModifiers,
+    };
+
+    let mut app = helpers::AppBuilder::new()
+        .with_input_text("#[|a]#bc\n")
+        .build()?;
+    helpers::keys(&mut app, "mi").await?;
+    assert!(helpers::screen(&app).contains("Match inside"));
+    let (view, doc) = view::current_ref!(app.editor);
+    let initial = doc.selection(view.id).clone();
+    let area = view.inner_area(doc);
+    let click = MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: area.right() - 3,
+        row: area.bottom() - 3,
+        modifiers: KeyModifiers::empty(),
+    };
+
+    // The same cell belongs to the document again after the help disappears.
+    for covered in [true, false] {
+        app.job_sender()
+            .send(move |compositor, cx| {
+                compositor.handle_event(&Event::Mouse(click), cx);
+            })
+            .await;
+        helpers::run_event_loop_until_idle(&mut app).await;
+        let (view, doc) = view::current_ref!(app.editor);
+        assert_eq!(doc.selection(view.id) == &initial, covered);
+        assert!(!helpers::screen(&app).contains("Match inside"));
+    }
     assert!(app.close().await.is_empty());
     Ok(())
 }
@@ -575,8 +668,7 @@ async fn paste_dismisses_resize_mode_and_restores_the_layout() -> anyhow::Result
     let original = split_areas(&app);
     keys(&mut app, "<C-w>r3h").await?;
     assert_ne!(split_areas(&app), original);
-    app.handle_terminal_events(Ok(Event::Paste("X".into())))
-        .await;
+    app.handle_terminal_events(Event::Paste("X".into())).await;
     assert_eq!(split_areas(&app), original);
     assert!(app.editor.autoinfo.is_none());
     keys(&mut app, "iY<esc>").await?;

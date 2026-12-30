@@ -1,6 +1,5 @@
 ; Scopes
 ;-------
-
 [
   (statement_block)
   (arrow_function)
@@ -15,12 +14,10 @@
 
 ; Definitions
 ;------------
-
 ; i => ...
 (arrow_function
   parameter: (identifier) @local.definition.variable.parameter)
 
 ; References
 ;------------
-
 (identifier) @local.reference

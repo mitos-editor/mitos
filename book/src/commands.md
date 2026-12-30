@@ -23,6 +23,9 @@ not retain their previous spellings. Conventional command-mode shorthands such a
 Press `:` to run these commands. Some accept arguments; see
 [Command mode syntax](./command-line.md) for quoting, flags, and expansions.
 
+[Plugins](./plugins.md#run-a-command) can add commands such as `:text-tools.wrap`.
+Type `:` and the plugin name to see its commands in the current session.
+
 {{#include ./generated/typable-cmd.md}}
 
 ### Sorting selected text

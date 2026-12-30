@@ -44,6 +44,19 @@ enum ServerMessage {
     Call(jsonrpc::Call),
 }
 
+fn log_response(name: &str, direction: &str, response: &jsonrpc::Output, len: usize) {
+    match response {
+        jsonrpc::Output::Success(result) => {
+            info!("{name} {direction} response #{} ({len} bytes)", result.id)
+        }
+        jsonrpc::Output::Failure(failure) => info!(
+            "{name} {direction} error {} #{} ({len} bytes)",
+            failure.error.code.code(),
+            failure.id
+        ),
+    }
+}
+
 #[derive(Debug)]
 pub struct Transport {
     id: LanguageServerId,
@@ -127,8 +140,6 @@ impl Transport {
                 return Err(Error::StreamClosed);
             }
 
-            // debug!("<- header {:?}", buffer);
-
             if buffer == "\r\n" {
                 // look for an empty CRLF line
                 break;
@@ -144,11 +155,8 @@ impl Transport {
                 }
                 Some((_, _)) => {}
                 None => {
-                    // Workaround: Some non-conformant language servers will output logging and other garbage
-                    // into the same stream as JSON-RPC messages. This can also happen from shell scripts that spawn
-                    // the server. Skip such lines and log a warning.
-
-                    // warn!("Failed to parse header: {:?}", header);
+                    // Some processes mix diagnostics into their protocol stream.
+                    log::trace!("Skipping unexpected header: {header:?}");
                 }
             }
         }
@@ -158,12 +166,42 @@ impl Transport {
         reader.read_exact(content).await?;
         let msg = std::str::from_utf8(content).context("invalid utf8 from server")?;
 
-        info!("{language_server_name} <- {msg}");
+        log::trace!("{language_server_name} <- {msg}");
 
         // NOTE: We avoid using `?` here, since it would return early on error
         // and skip clearing `content`. By returning the result directly instead,
         // we ensure `content.clear()` is always called.
-        let output = sonic_rs::from_slice(content).map_err(Into::into);
+        let output = sonic_rs::from_slice(content).map_err(|err: sonic_rs::Error| {
+            log::trace!("Invalid language server message: {err}");
+            Error::Parse(
+                format!(
+                    "invalid JSON-RPC message at line {}, column {} ({content_length} bytes)",
+                    err.line(),
+                    err.column()
+                )
+                .into(),
+            )
+        });
+        if let Ok(message) = &output {
+            let name = language_server_name;
+            match message {
+                ServerMessage::Call(jsonrpc::Call::MethodCall(call)) => {
+                    info!(
+                        "{name} <- {} #{} ({content_length} bytes)",
+                        call.method, call.id
+                    );
+                }
+                ServerMessage::Call(jsonrpc::Call::Notification(notification)) => {
+                    info!("{name} <- {} ({content_length} bytes)", notification.method);
+                }
+                ServerMessage::Call(jsonrpc::Call::Invalid { id }) => {
+                    error!("{name} <- invalid request #{id} ({content_length} bytes)");
+                }
+                ServerMessage::Output(response) => {
+                    log_response(name, "<-", response, content_length)
+                }
+            }
+        }
 
         content.clear();
 
@@ -179,7 +217,8 @@ impl Transport {
         if err.read_line(buffer).await? == 0 {
             return Err(Error::StreamClosed);
         };
-        error!("{language_server_name} err <- {buffer:?}");
+        log::debug!("{language_server_name} stderr ({} bytes)", buffer.len());
+        log::trace!("{language_server_name} stderr <- {buffer:?}");
 
         Ok(())
     }
@@ -196,7 +235,14 @@ impl Transport {
                 if !self.pending_requests.start(&value.id) {
                     return Ok(());
                 }
-                sonic_rs::to_writer(&mut *json, &value)?
+                sonic_rs::to_writer(&mut *json, &value)?;
+                info!(
+                    "{} -> {} #{} ({} bytes)",
+                    self.name,
+                    value.method,
+                    value.id,
+                    json.len()
+                );
             }
             Payload::Cancel { id, notify_server } => {
                 if !notify_server {
@@ -209,13 +255,25 @@ impl Transport {
                         method: lsp::notification::Cancel::METHOD.into(),
                         params: jsonrpc::Params::Map(serde_json::Map::from_iter([(
                             "id".into(),
-                            serde_json::to_value(id)?,
+                            serde_json::to_value(&id)?,
                         )])),
                     },
-                )?
+                )?;
+                info!(
+                    "{} -> {} #{id} ({} bytes)",
+                    self.name,
+                    lsp::notification::Cancel::METHOD,
+                    json.len()
+                );
             }
-            Payload::Notification(value) => sonic_rs::to_writer(&mut *json, &value)?,
-            Payload::Response(error) => sonic_rs::to_writer(&mut *json, &error)?,
+            Payload::Notification(value) => {
+                sonic_rs::to_writer(&mut *json, &value)?;
+                info!("{} -> {} ({} bytes)", self.name, value.method, json.len());
+            }
+            Payload::Response(response) => {
+                sonic_rs::to_writer(&mut *json, &response)?;
+                log_response(&self.name, "->", &response, json.len());
+            }
         };
         self.send_bytes_to_server(server_stdin, json).await?;
         // Reuse ordinary messages without retaining an unusually large document.
@@ -230,7 +288,7 @@ impl Transport {
         server_stdin: &mut BufWriter<W>,
         request: &[u8],
     ) -> Result<()> {
-        info!(
+        log::trace!(
             "{} -> {}",
             self.name,
             std::str::from_utf8(request).expect("JSON is valid UTF-8")
@@ -323,7 +381,7 @@ impl Transport {
             let result = message.and_then(|msg| transport.process_server_message(&client_tx, msg));
             if let Err(err) = result {
                 if !matches!(err, Error::StreamClosed) {
-                    error!("Exiting {} after unexpected error: {err:?}", transport.name);
+                    error!("Exiting {} after unexpected error: {err}", transport.name);
                 }
                 break;
             }

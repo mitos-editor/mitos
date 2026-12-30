@@ -40,21 +40,33 @@
   (switch_body)
   (switch_statement)
   (tuple_expression)
-  (tuple_pattern)
   (tuple_type)
   (type_parameter_constraint)
   (typeof_expression)
+  (union_case_list)
   (using_statement)
   (while_statement)
 ] @rainbow.scope
 
-(type_argument_list ["<" ">"] @rainbow.bracket) @rainbow.scope
-(type_parameter_list ["<" ">"] @rainbow.bracket) @rainbow.scope
+(type_argument_list
+  [
+    "<"
+    ">"
+  ] @rainbow.bracket) @rainbow.scope
+
+(type_parameter_list
+  [
+    "<"
+    ">"
+  ] @rainbow.bracket) @rainbow.scope
 
 [
-  "(" ")"
-  "{" "}"
-  "[" "]"
+  "("
+  ")"
+  "{"
+  "}"
+  "["
+  "]"
 ] @rainbow.bracket
 
 (extension_body) @rainbow.scope

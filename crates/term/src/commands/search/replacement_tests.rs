@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     application::TestApplication,
-    compositor::{Component, Compositor, Context as UiContext, Event},
+    compositor::{Component, Compositor, Event},
     config::Config,
     job::Jobs,
     ui::{overlay::Overlay, picker::test},
@@ -38,18 +38,7 @@ impl Harness {
         let updates = tokio::sync::mpsc::unbounded_channel().0;
         self.compositor.handle_event(
             &event,
-            &mut UiContext {
-                config: crate::config::Context {
-                    current: config,
-                    updates: &updates,
-                },
-                editor: &mut self.app.editor,
-                interaction: &mut self.app.interaction,
-                jobs: &mut self.jobs,
-                scroll: None,
-                image_picker: None,
-                is_cursor_owner: true,
-            },
+            &mut self.app.component_context(config, &updates, &mut self.jobs),
         );
     }
 
@@ -82,18 +71,7 @@ impl Harness {
         picker.update_and_render(
             area,
             &mut surface,
-            &mut UiContext {
-                config: crate::config::Context {
-                    current: config,
-                    updates: &updates,
-                },
-                editor: &mut self.app.editor,
-                interaction: &mut self.app.interaction,
-                jobs: &mut self.jobs,
-                scroll: None,
-                image_picker: None,
-                is_cursor_owner: true,
-            },
+            &mut self.app.component_context(config, &updates, &mut self.jobs),
         );
         surface
             .content

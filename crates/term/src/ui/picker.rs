@@ -2,6 +2,8 @@ use crate::compositor::DrawContext;
 use crate::keymap::component::{ComponentKeymaps, PickerAction, PickerItemAction};
 use ui_core::keymap::{Keymap, KeymapState, Lookup};
 mod file_updates;
+mod files;
+pub use files::{file_picker, FilePickerData};
 mod handlers;
 mod help;
 #[cfg(test)]
@@ -14,6 +16,8 @@ mod paging_tests;
 mod preview;
 mod query;
 mod query_options;
+mod quicklist;
+mod render;
 mod replacement;
 mod results;
 pub(crate) mod scroll;
@@ -39,7 +43,7 @@ use tui::{
     buffer::Buffer as Surface,
     layout::{Constraint, Layout, Position, Size},
     text::{Line, Span},
-    widgets::{Cell, Paragraph, Row, StatefulWidget, Table},
+    widgets::Cell,
 };
 
 use tui::widgets::Widget;
@@ -55,7 +59,7 @@ use std::{
 };
 
 use crate::ui::{Prompt, PromptEvent};
-use editor_core::{movement::Direction, unicode::segmentation::UnicodeSegmentation};
+use editor_core::movement::Direction;
 use view::{
     editor::Action,
     graphics::{Modifier, Rect},
@@ -65,24 +69,18 @@ use view::{
 
 use self::handlers::{DynamicQuery, DynamicQueryChange, DynamicQueryHandler, QueryKind};
 use self::preview::{render_preview_content, FilePreview, FileScroll};
+use self::quicklist::QuicklistExport;
 use self::replacement::{split_picker_input_area, CaseSensitiveToggle, Replacement};
-use super::spinner;
 
 // These types remain available through the picker facade.
 pub use self::preview::{
     CachedPreview, FileLocation, ImagePreview, PathOrId, Preview, MAX_FILE_SIZE_FOR_PREVIEW,
 };
 pub(crate) use replacement::{ReplacementStep, ReplacementTask};
-#[cfg(feature = "git")]
-pub(crate) use updates::Update;
-pub(crate) use updates::UpdateContext;
-#[cfg(any(feature = "git", test))]
-pub(crate) use updates::{PickerSource, SourceInput};
+pub(crate) use updates::{Invalidation, PickerSource, SourceInput, Update, UpdateContext};
 
 type FileCallback<T> = Box<dyn for<'a> Fn(&'a Editor, &'a T) -> Option<FileLocation<'a>>>;
 type OpenTargetFn<T> = for<'a> fn(&'a Editor, &'a T) -> Option<PathOrId<'a>>;
-type QuicklistCallback<T> = Box<dyn Fn(&Editor, &T) -> Option<QuicklistEntry>>;
-type QuicklistBatchCallback<T> = Box<dyn Fn(&mut Context, Vec<&T>, event::TaskHandle)>;
 type SelectedPreview<'picker, 'editor> = (
     Preview<'picker, 'editor>,
     Option<(usize, usize)>,
@@ -227,6 +225,7 @@ pub struct Column<T, D> {
     name: Arc<str>,
     format: ColumnFormatFn<T, D>,
     prefix: ColumnPrefixFn<T, D>,
+    width: Option<Constraint>,
     /// Whether the column should be passed to nucleo for matching and filtering.
     /// `DynamicPicker` uses this so that the dynamic column (for example regex in
     /// global search) is not used for filtering twice.
@@ -240,6 +239,7 @@ impl<T, D> Column<T, D> {
             name: name.into(),
             format,
             prefix: |_, _| None,
+            width: None,
             filter: true,
             hidden: false,
         }
@@ -253,6 +253,7 @@ impl<T, D> Column<T, D> {
             name: name.into(),
             format,
             prefix: |_, _| None,
+            width: None,
             filter: false,
             hidden: true,
         }
@@ -260,6 +261,12 @@ impl<T, D> Column<T, D> {
 
     pub fn without_filtering(mut self) -> Self {
         self.filter = false;
+        self
+    }
+
+    /// Use a layout constraint instead of sizing the column from its contents.
+    pub(crate) fn with_width(mut self, width: Constraint) -> Self {
+        self.width = Some(width);
         self
     }
 
@@ -283,7 +290,11 @@ fn visible_column_widths<T, D>(columns: &[Column<T, D>]) -> Vec<Constraint> {
     columns
         .iter()
         .filter(|column| !column.hidden)
-        .map(|column| Constraint::Length(column.name.chars().count() as u16))
+        .map(|column| {
+            column
+                .width
+                .unwrap_or_else(|| Constraint::Length(column.name.chars().count() as u16))
+        })
         .collect()
 }
 
@@ -316,6 +327,7 @@ pub struct Picker<T: 'static + Send + Sync, D: 'static> {
     preview_area: Option<Rect>,
     /// Constraints for tabular formatting
     widths: Vec<Constraint>,
+    preserve_selection_colors: bool,
 
     callback_fn: PickerCallback<T, D>,
     open_all_target: Option<OpenTargetFn<T>>,
@@ -330,10 +342,7 @@ pub struct Picker<T: 'static + Send + Sync, D: 'static> {
     custom_preview: Option<Box<dyn PickerPreview<T>>>,
     /// Given an item in the picker, return the file path and line number to display.
     file_fn: Option<FileCallback<T>>,
-    /// Given an item in the picker, return an explicit quicklist entry.
-    quicklist_fn: Option<QuicklistCallback<T>>,
-    quicklist_batch_fn: Option<QuicklistBatchCallback<T>>,
-    quicklist_task: event::TaskController,
+    quicklist: QuicklistExport<T>,
     replacement: Option<Replacement<T, D>>,
     case_sensitive: Option<CaseSensitiveToggle<D>>,
     dynamic_query: Option<DynamicQuery>,
@@ -469,14 +478,13 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
             completion_height: 0,
             rendered_results: None,
             widths,
+            preserve_selection_colors: false,
             preview: FilePreview::default(),
             preview_scroll: FileScroll::default(),
             preview_search: None,
             custom_preview: None,
             file_fn: None,
-            quicklist_fn: None,
-            quicklist_batch_fn: None,
-            quicklist_task: event::TaskController::new(),
+            quicklist: QuicklistExport::File,
             replacement: None,
             case_sensitive: None,
             dynamic_query: None,
@@ -527,7 +535,7 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
     /// Restoring the picker resumes its sources through their existing update path.
     pub(crate) fn suspend(&mut self) {
         self.rendered_results = None;
-        self.quicklist_task.cancel();
+        self.quicklist.cancel();
         self.query_options.needs_refresh |= self.query_options.pending.is_some()
             || (self.query_options.asynchronous.is_some() && self.results.is_refreshing())
             || (self.dynamic_query.is_some() && !self.has_file_source());
@@ -557,6 +565,10 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
         self.prompt.cancel_input();
     }
 
+    pub(super) fn filter_is_empty(&self) -> bool {
+        self.prompt.line().is_empty()
+    }
+
     pub(super) fn clear_filter(&mut self, editor: &Editor) {
         self.prompt.clear(editor);
         if self.handle_prompt_change(false) {
@@ -570,6 +582,12 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
 
     pub fn truncate_start(mut self, truncate_start: bool) -> Self {
         self.truncate_start = truncate_start;
+        self
+    }
+
+    /// Keep cell foreground colours in the selected row while applying the focus background.
+    pub(crate) fn preserve_selection_colors(mut self) -> Self {
+        self.preserve_selection_colors = true;
         self
     }
 
@@ -603,24 +621,6 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
         self
     }
 
-    /// Defines how the contents of the picker are transformed into quicklist entries.
-    pub fn with_quicklist(
-        mut self,
-        quicklist_fn: impl Fn(&Editor, &T) -> Option<QuicklistEntry> + 'static,
-    ) -> Self {
-        self.quicklist_fn = Some(Box::new(quicklist_fn));
-        self
-    }
-
-    /// Resolve a snapshot of matched items when the user explicitly exports them.
-    pub(crate) fn with_quicklist_batch(
-        mut self,
-        callback: impl Fn(&mut Context, Vec<&T>, event::TaskHandle) + 'static,
-    ) -> Self {
-        self.quicklist_batch_fn = Some(Box::new(callback));
-        self
-    }
-
     pub fn with_history_register(mut self, history_register: Option<char>) -> Self {
         self.prompt.with_history_register(history_register);
         self
@@ -638,7 +638,7 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
     }
 
     pub fn with_dynamic_query(
-        mut self,
+        self,
         callback: DynQueryCallback<T, D>,
         debounce_ms: Option<u64>,
         jobs: &crate::job::Jobs,
@@ -648,8 +648,28 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
             debounce_ms,
             jobs.sender(),
             self.results.version.clone(),
-        )
-        .spawn();
+        );
+        self.debounce_query(handler)
+    }
+
+    /// Drive source-owned queries through the same debounce and cancellation
+    /// path as injector-based providers.
+    pub(crate) fn with_dynamic_source(
+        self,
+        source: impl PickerSource<T, D> + 'static,
+        jobs: &crate::job::Jobs,
+    ) -> Self
+    where
+        T: PartialEq,
+    {
+        let handler =
+            DynamicQueryHandler::for_source(None, jobs.sender(), self.results.version.clone());
+        self.with_updates(source, updates::SourceKind::Dynamic)
+            .debounce_query(handler)
+    }
+
+    fn debounce_query(mut self, handler: DynamicQueryHandler<T, D>) -> Self {
+        let handler = handler.spawn();
         self.dynamic_query = Some(DynamicQuery::new(handler, self.primary_query()));
         self
     }
@@ -691,7 +711,6 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
     }
 
     /// Shortcuts shown together, wrapping between hints when space is limited.
-    #[cfg(feature = "git")]
     pub(crate) fn with_help(mut self, help: fn(&ComponentKeymaps) -> Vec<String>) -> Self {
         self.help = Some(help);
         self
@@ -773,8 +792,9 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
             PickerCallbackResult::Replace {
                 options,
                 editor_data,
+                cursor,
             } => {
-                self.replace_options(options, editor_data, editor);
+                self.replace_options(options, editor_data, cursor, editor);
                 PickerClose::KeepOpen(None)
             }
             PickerCallbackResult::Refresh {
@@ -787,7 +807,13 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
         }
     }
 
-    fn replace_options(&mut self, options: Vec<T>, editor_data: D, editor: &Editor) {
+    fn replace_options(
+        &mut self,
+        options: Vec<T>,
+        editor_data: D,
+        cursor: Option<u32>,
+        editor: &Editor,
+    ) {
         self.cancel_query_options();
         self.query_options.needs_refresh = false;
         if self.on_close.is_some() {
@@ -798,6 +824,8 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
             self.prompt.clear(editor);
             self.query.parse("");
             let pending = self.results.pending_options.as_mut().unwrap();
+            pending.preserve_selection = cursor.is_none();
+            pending.cursor = cursor;
             for column in 0..self.columns.iter().filter(|column| column.filter).count() {
                 pending.matcher.pattern.reparse(
                     column,
@@ -811,7 +839,7 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
             self.publish_options();
         } else {
             self.clear_filter(editor);
-            self.results.cursor = 0;
+            self.results.cursor = cursor.unwrap_or(0);
             self.results.offset = 0;
             self.reset_options(options, editor_data);
         }
@@ -836,47 +864,6 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
         }
     }
 
-    /// Collects the picker's current matched items into quicklist entries.
-    fn quicklist_entries(&self, editor: &Editor) -> Vec<QuicklistEntry> {
-        let snapshot = self.results.matcher.snapshot();
-        let mut entries = Vec::with_capacity(snapshot.matched_item_count() as usize);
-
-        if let Some(quicklist_fn) = &self.quicklist_fn {
-            for item in snapshot.matched_items(0..snapshot.matched_item_count()) {
-                let Some(entry) = quicklist_fn(editor, item.data) else {
-                    continue;
-                };
-                entries.push(entry);
-            }
-            return entries;
-        }
-
-        let Some(file_fn) = &self.file_fn else {
-            return Vec::new();
-        };
-
-        for item in snapshot.matched_items(0..snapshot.matched_item_count()) {
-            let Some((path_or_id, line_range)) = file_fn(editor, item.data) else {
-                continue;
-            };
-
-            // TODO: quicklist currently captures the preview location only, which is
-            // usually just a path plus an optional coarse line span. Extend this
-            // handoff to preserve picker-specific jump metadata such as exact
-            // columns, selections, or offset-encoding-aware LSP ranges.
-            let target = match path_or_id {
-                PathOrId::Path(path) => QuicklistTarget::Path(path.to_path_buf()),
-                PathOrId::Id(id) => QuicklistTarget::Document(id),
-            };
-            let position = line_range.map_or(QuicklistPosition::None, |(start, end)| {
-                QuicklistPosition::LineRange { start, end }
-            });
-
-            entries.push(QuicklistEntry { target, position });
-        }
-
-        entries
-    }
     fn primary_query(&self) -> Arc<str> {
         self.query
             .get(&self.columns[self.primary_column].name)
@@ -971,7 +958,7 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
         if self.query == old_query {
             return false;
         }
-        self.quicklist_task.cancel();
+        self.quicklist.cancel();
         if self.query_options.synchronous.is_some() {
             return true;
         }
@@ -1023,6 +1010,7 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
             && updates.kind != updates::SourceKind::Files
         {
             updates.task.cancel();
+            updates.source.invalidate(updates::Invalidation::Query);
         }
         let query = self.primary_query();
         if let Some(dynamic_query) = &mut self.dynamic_query {
@@ -1080,309 +1068,6 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
         } else {
             panel::bordered(theme, border_style)
         }
-    }
-
-    fn render_picker(&mut self, area: Rect, surface: &mut Surface, cx: &mut DrawContext) {
-        let snapshot = self.results.matcher.snapshot();
-        let text_style = cx.editor.theme.get("ui.text");
-        let selected = cx
-            .editor
-            .theme
-            .get(if self.on_close.is_some() && !cx.is_cursor_owner {
-                "ui.text.inactive"
-            } else {
-                "ui.text.focus"
-            });
-        let highlight_style = cx
-            .editor
-            .theme
-            .get("ui.picker.match")
-            .add_modifier(Modifier::BOLD);
-
-        // -- Render the frame:
-        // clear area
-        let background = cx.editor.theme.get("ui.background");
-        cx.clear_area(surface, area, background);
-
-        let mut block = self.frame(&cx.editor.theme, cx.editor.config().border_style);
-        if let Some(title) = &self.title {
-            let title_style = if self.on_close.is_some() && cx.is_cursor_owner {
-                text_style.add_modifier(Modifier::BOLD)
-            } else {
-                text_style
-            };
-            if self.on_close.is_none() {
-                block = block.title(title.clone());
-            }
-            block = block.title_style(title_style);
-        }
-        let inner = block.inner(area);
-        block.render(area, surface);
-        self.render_help(area, surface, cx);
-
-        let input_areas = split_picker_input_area(inner, self.replacement_visible());
-        let inner = input_areas.results;
-
-        // -- Render the input bar:
-
-        let active_injectors = self.results.matcher.active_injectors();
-        let source_state = self.results.source.get();
-        let searching = self.dynamic_query_pending()
-            || self.matching
-            || active_injectors > 0
-            || self.query_options.pending.is_some()
-            || self.results.is_refreshing()
-            || self.source_pending();
-        let total = if searching {
-            let now = Instant::now();
-            let started = *self.search_started.get_or_insert(now);
-            cx.request_animation_at(now + spinner::FRAME_INTERVAL);
-            Cow::Borrowed(spinner::frame(now - started))
-        } else {
-            self.search_started = None;
-            if source_state != source::State::Complete
-                || self
-                    .updates
-                    .as_ref()
-                    .is_some_and(|updates| updates.incomplete)
-            {
-                Cow::Borrowed("?")
-            } else {
-                Cow::Owned(snapshot.item_count().to_string())
-            }
-        };
-        let case_label = self.case_sensitive.as_ref().map_or("", |toggle| {
-            if toggle.enabled {
-                "case-sensitive "
-            } else {
-                "smart-case "
-            }
-        });
-        let matched = snapshot.matched_item_count();
-        let count = Line::from(format!("{case_label}{matched}/{total}"));
-
-        let prompt_area = input_areas.search.clip_left(1);
-        let [line_area, count_area, _right_padding] = Layout::horizontal([
-            Constraint::Min(0),
-            Constraint::Length(count.width() as u16),
-            Constraint::Length(1),
-        ])
-        .areas(prompt_area);
-
-        // render the prompt first since it will clear its background
-        self.prompt.render(line_area, surface, cx);
-        if let Some(area) = input_areas.replacement {
-            self.replacement.as_mut().unwrap().prompt.render(
-                area.clip_left(1).clip_right(1),
-                surface,
-                cx,
-            );
-        }
-
-        Paragraph::new(count)
-            .style(text_style)
-            .render(count_area, surface);
-
-        let sep_style = cx.editor.theme.get("ui.background.separator");
-        if self.on_close.is_none() {
-            panel::top_border(sep_style, cx.editor.config().border_style)
-                .render(input_areas.search_separator, surface);
-        }
-        if let Some(status) = self
-            .updates
-            .as_ref()
-            .and_then(|updates| updates.status.as_deref())
-            .or(match source_state {
-                source::State::Failed => Some("Results incomplete; source failed"),
-                source::State::Paused => Some("Results incomplete; loading stopped"),
-                source::State::Loading if active_injectors == 0 => {
-                    Some("Results incomplete; source did not finish")
-                }
-                _ => None,
-            })
-        {
-            // Source status uses the existing separator so it cannot shrink the query
-            // or consume result rows, including when a preview narrows the picker.
-            Paragraph::new(status)
-                .style(cx.editor.theme.get("ui.text.inactive"))
-                .render(
-                    input_areas.search_separator.clip_left(1).clip_right(1),
-                    surface,
-                );
-        }
-        if let Some(area) = input_areas.replacement_separator {
-            panel::top_border(sep_style, cx.editor.config().border_style).render(area, surface);
-        }
-
-        let mut result_rows = inner.clip_top(self.header_height());
-        self.completion_height = result_rows.height;
-        let rows = u32::from(result_rows.height).max(1);
-        self.results.offset = visible_offset(
-            self.results.cursor,
-            self.results.offset,
-            rows,
-            snapshot.matched_item_count(),
-        );
-        let offset = self.results.offset;
-        let cursor = self.results.cursor.saturating_sub(offset);
-        let end = offset
-            .saturating_add(rows)
-            .min(snapshot.matched_item_count());
-        result_rows.height = result_rows.height.min(end.saturating_sub(offset) as u16);
-        if self.on_close.is_none() {
-            self.rendered_results = Some((result_rows, offset));
-        }
-        let mut indices = Vec::new();
-        self.highlight_matcher.set_kind(if self.file_fn.is_some() {
-            fuzzy::MatchKind::Path
-        } else {
-            fuzzy::MatchKind::Text
-        });
-        let source_pattern = self.query_options.synchronous.as_ref().map(|_| {
-            nucleo::pattern::Pattern::parse(
-                &self.primary_query(),
-                nucleo::pattern::CaseMatching::Smart,
-                nucleo::pattern::Normalization::Smart,
-            )
-        });
-        let matcher = &mut self.highlight_matcher;
-
-        let options = snapshot.matched_items(offset..end).map(|item| {
-            let mut widths = self.widths.iter_mut();
-            let mut matcher_index = 0;
-
-            Row::new(self.columns.iter().filter_map(|column| {
-                if column.hidden {
-                    return None;
-                }
-
-                let Some(Constraint::Length(max_width)) = widths.next() else {
-                    unreachable!();
-                };
-                let mut cell = column.format(item.data, &self.results.editor_data);
-                let mut width = if column.filter {
-                    if matcher
-                        .indices(
-                            source_pattern.as_ref().unwrap_or_else(|| {
-                                snapshot.pattern().column_pattern(matcher_index)
-                            }),
-                            item.matcher_columns[matcher_index].slice(..),
-                            &mut indices,
-                        )
-                        .is_none()
-                    {
-                        indices.clear();
-                    }
-                    indices.sort_unstable();
-                    indices.dedup();
-                    let mut indices = indices.drain(..);
-                    let mut next_highlight_idx = indices.next().unwrap_or(u32::MAX);
-                    let mut span_list = Vec::new();
-                    let mut current_span = String::new();
-                    let mut current_style = tui::style::Style::default();
-                    let mut grapheme_idx = 0u32;
-                    let mut width = 0;
-
-                    let spans: &[Span] = cell
-                        .content
-                        .lines
-                        .first()
-                        .map_or(&[], |line| line.spans.as_slice());
-                    for span in spans {
-                        // this looks like a bug on first glance, we are iterating
-                        // graphemes but treating them as char indices. The reason that
-                        // this is correct is that nucleo will only ever consider the first char
-                        // of a grapheme (and discard the rest of the grapheme) so the indices
-                        // returned by nucleo are essentially grapheme indecies
-                        for grapheme in span.content.graphemes(true) {
-                            let style = if grapheme_idx == next_highlight_idx {
-                                next_highlight_idx = indices.next().unwrap_or(u32::MAX);
-                                span.style.patch(highlight_style)
-                            } else {
-                                span.style
-                            };
-                            if style != current_style {
-                                if !current_span.is_empty() {
-                                    span_list.push(Span::styled(current_span, current_style))
-                                }
-                                current_span = String::new();
-                                current_style = style;
-                            }
-                            current_span.push_str(grapheme);
-                            grapheme_idx += 1;
-                        }
-                        width += span.width();
-                    }
-
-                    span_list.push(Span::styled(current_span, current_style));
-                    cell = Cell::from(Line::from(span_list));
-                    matcher_index += 1;
-                    width
-                } else {
-                    cell.content
-                        .lines
-                        .first()
-                        .map(|line| line.width())
-                        .unwrap_or_default()
-                };
-
-                if let Some(prefix) = (column.prefix)(item.data, &self.results.editor_data) {
-                    width += prefix.width();
-                    cell = cell.with_prefix(prefix);
-                }
-
-                if width as u16 > *max_width {
-                    *max_width = width as u16;
-                }
-
-                Some(cell)
-            }))
-        });
-
-        let marker = " > ";
-        let mut options: Vec<_> = options.collect();
-        if self.truncate_start {
-            tui::table::truncate_rows_start(&mut options, inner, &self.widths, 1, marker);
-        }
-        let mut table = Table::new(options, &self.widths)
-            .style(text_style)
-            .row_highlight_style(selected)
-            .highlight_symbol(marker)
-            .highlight_spacing(tui::widgets::HighlightSpacing::Always)
-            .column_spacing(1)
-            .flex(tui::layout::Flex::Legacy);
-
-        // -- Header
-        if self.columns.len() > 1 {
-            let active_column = self.query.active_column(self.prompt.position());
-            let header_style = cx.editor.theme.get("ui.picker.header");
-            let header_column_style = cx.editor.theme.get("ui.picker.header.column");
-
-            table = table.header(
-                Row::new(self.columns.iter().filter_map(|column| {
-                    if column.hidden {
-                        return None;
-                    }
-
-                    let style = if active_column.is_some_and(|name| Arc::ptr_eq(name, &column.name))
-                    {
-                        cx.editor.theme.get("ui.picker.header.column.active")
-                    } else {
-                        header_column_style
-                    };
-
-                    Some(Cell::from(Span::styled(Cow::from(&*column.name), style)))
-                }))
-                .style(header_style)
-                .into(),
-            );
-        }
-
-        use tui::widgets::TableState;
-
-        let mut table_state = TableState::default().with_selected(Some(cursor as usize));
-
-        StatefulWidget::render(table, inner, surface, &mut table_state);
     }
 
     fn render_preview(&mut self, area: Rect, surface: &mut Surface, cx: &mut DrawContext) {
@@ -1456,6 +1141,53 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
         })
     }
 
+    /// A custom preview can also take over regular accept actions for some rows.
+    fn handle_preview_action(
+        &mut self,
+        action: PickerAction,
+        ctx: &mut Context,
+    ) -> Option<EventResult> {
+        let preview = self.custom_preview.as_mut()?;
+        let item = self
+            .results
+            .matcher
+            .snapshot()
+            .get_matched_item(self.results.cursor)
+            .map(|item| item.data);
+        let preview_action = match action {
+            PickerAction::PreviewScrollUp if self.preview_area.is_some() => PreviewAction::ScrollUp,
+            PickerAction::PreviewScrollDown if self.preview_area.is_some() => {
+                PreviewAction::ScrollDown
+            }
+            PickerAction::PreviewPrevious => PreviewAction::Previous,
+            PickerAction::PreviewNext => PreviewAction::Next,
+            PickerAction::OpenPreview => PreviewAction::Open(self.default_action),
+            PickerAction::Accept
+            | PickerAction::AcceptKeepOpen
+            | PickerAction::AcceptHorizontalSplit
+            | PickerAction::AcceptVerticalSplit
+                if preview.open_on_accept(item?) =>
+            {
+                let open = match action {
+                    PickerAction::AcceptHorizontalSplit => Action::HorizontalSplit,
+                    PickerAction::AcceptVerticalSplit => Action::VerticalSplit,
+                    _ => self.default_action,
+                };
+                PreviewAction::Open(open)
+            }
+            _ => return None,
+        };
+        let result = preview.action(item, preview_action, ctx);
+        if matches!(preview_action, PreviewAction::Open(_))
+            && action != PickerAction::AcceptKeepOpen
+            && preview.close_on_open()
+            && let EventResult::Consumed(callback) = result
+        {
+            return Some(EventResult::Consumed(Some(self.close_callback(callback))));
+        }
+        Some(result)
+    }
+
     fn execute_actions(&mut self, actions: &[PickerAction], ctx: &mut Context) -> EventResult {
         self.execute_actions_with_steps(actions, 1, ctx)
     }
@@ -1520,43 +1252,8 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
             {
                 return EventResult::Consumed(None);
             }
-            if matches!(
-                action,
-                PickerAction::Accept
-                    | PickerAction::AcceptKeepOpen
-                    | PickerAction::AcceptHorizontalSplit
-                    | PickerAction::AcceptVerticalSplit
-            ) {
-                let opens_preview = self
-                    .custom_preview
-                    .as_ref()
-                    .zip(self.selection())
-                    .is_some_and(|(preview, item)| preview.open_on_accept(item));
-                if opens_preview {
-                    let item = self
-                        .results
-                        .matcher
-                        .snapshot()
-                        .get_matched_item(self.results.cursor)
-                        .map(|item| item.data);
-                    let open = match action {
-                        PickerAction::AcceptHorizontalSplit => Action::HorizontalSplit,
-                        PickerAction::AcceptVerticalSplit => Action::VerticalSplit,
-                        _ => self.default_action,
-                    };
-                    let result = self.custom_preview.as_mut().unwrap().action(
-                        item,
-                        PreviewAction::Open(open),
-                        ctx,
-                    );
-                    if self.custom_preview.as_ref().unwrap().close_on_open()
-                        && action != PickerAction::AcceptKeepOpen
-                        && let EventResult::Consumed(callback) = result
-                    {
-                        return close_fn(self, callback);
-                    }
-                    return result;
-                }
+            if let Some(result) = self.handle_preview_action(action, ctx) {
+                return result;
             }
             match action {
                 PickerAction::MoveUp => {
@@ -1591,33 +1288,7 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
                     }
                     return close_fn(self, None);
                 }
-                PickerAction::PopulateQuicklist => {
-                    // Pickers can provide explicit quicklist entries when they have
-                    // more precise jump data. Everything else falls back to preview
-                    // locations, which are still usually just path + line span.
-                    if let Some(callback) = &self.quicklist_batch_fn {
-                        let snapshot = self.results.matcher.snapshot();
-                        callback(
-                            ctx,
-                            snapshot
-                                .matched_items(0..snapshot.matched_item_count())
-                                .map(|item| item.data)
-                                .collect(),
-                            self.quicklist_task.restart(),
-                        );
-                        continue;
-                    }
-                    let entries = self.quicklist_entries(ctx.editor);
-                    let count = entries.len();
-                    ctx.editor.replace_quicklist(entries);
-                    if count == 0 {
-                        ctx.editor
-                            .set_status("No quicklist entries available for this picker");
-                    } else {
-                        ctx.editor
-                            .set_status(format!("Quicklist populated with {count} entries"));
-                    }
-                }
+                PickerAction::PopulateQuicklist => self.populate_quicklist(ctx),
                 PickerAction::OpenAll if self.supports_open_all() => return self.open_all(ctx),
                 PickerAction::OpenAll => {}
                 PickerAction::AcceptKeepOpen => {
@@ -1715,47 +1386,17 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
                         PickerClose::KeepOpen(None) => {}
                     }
                 }
-                PickerAction::PreviewScrollUp
-                | PickerAction::PreviewScrollDown
-                | PickerAction::PreviewPrevious
-                | PickerAction::PreviewNext
-                | PickerAction::OpenPreview => {
-                    if self.preview_area.is_none()
-                        && matches!(
-                            action,
-                            PickerAction::PreviewScrollUp | PickerAction::PreviewScrollDown
-                        )
-                    {
-                        continue;
-                    }
-                    if let Some(preview) = &mut self.custom_preview {
-                        let action = match action {
-                            PickerAction::PreviewScrollUp => PreviewAction::ScrollUp,
-                            PickerAction::PreviewScrollDown => PreviewAction::ScrollDown,
-                            PickerAction::PreviewPrevious => PreviewAction::Previous,
-                            PickerAction::PreviewNext => PreviewAction::Next,
-                            _ => PreviewAction::Open(self.default_action),
-                        };
-                        let item = self
-                            .results
-                            .matcher
-                            .snapshot()
-                            .get_matched_item(self.results.cursor)
-                            .map(|item| item.data);
-                        let result = preview.action(item, action, ctx);
-                        let close =
-                            preview.close_on_open() && matches!(action, PreviewAction::Open(_));
-                        if close && let EventResult::Consumed(callback) = result {
-                            return close_fn(self, callback);
-                        }
-                        return result;
-                    }
-                    match action {
-                        PickerAction::PreviewScrollUp => self.preview_scroll.scroll.scroll(false),
-                        PickerAction::PreviewScrollDown => self.preview_scroll.scroll.scroll(true),
-                        _ => {}
+                // Custom previews have already handled their actions above.
+                PickerAction::PreviewScrollUp | PickerAction::PreviewScrollDown => {
+                    if self.preview_area.is_some() {
+                        self.preview_scroll
+                            .scroll
+                            .scroll(action == PickerAction::PreviewScrollDown);
                     }
                 }
+                PickerAction::PreviewPrevious
+                | PickerAction::PreviewNext
+                | PickerAction::OpenPreview => {}
                 PickerAction::TogglePreview => {
                     self.toggle_preview();
                 }
@@ -1802,7 +1443,11 @@ impl<I: 'static + Send + Sync, D: 'static + Send + Sync> Component for Picker<I,
         let render_preview = self.preview_visible(area);
 
         let poll = &cx.editor.config().files.reload.poll;
-        if (render_preview || self.has_file_source() || self.query_updates.is_some()) && poll.enable
+        if (render_preview
+            || self.has_file_source()
+            || self.query_updates.is_some()
+            || self.has_dynamic_source())
+            && poll.enable
         {
             let interval = std::time::Duration::from_millis(poll.interval.max(100));
             if self
@@ -1965,10 +1610,7 @@ impl<I: 'static + Send + Sync, D: 'static + Send + Sync> Component for Picker<I,
 
     fn cursor(&self, area: Rect, cx: &DrawContext) -> Cursor {
         let editor = cx.editor;
-        let render_preview = self.show_preview
-            && (self.file_fn.is_some() || self.custom_preview.is_some())
-            && area.width > MIN_AREA_WIDTH_FOR_PREVIEW;
-        let (picker_area, _) = split_picker_area(area, render_preview);
+        let (picker_area, _) = split_picker_area(area, self.preview_visible(area));
         let inner = self
             .frame(&editor.theme, editor.config().border_style)
             .inner(picker_area);
@@ -2006,6 +1648,8 @@ pub(crate) enum PickerCallbackResult<T, D> {
     Replace {
         options: Vec<T>,
         editor_data: D,
+        /// Select this row in the replacement instead of following the old selection.
+        cursor: Option<u32>,
     },
     /// Preserve the query and restore the nearest row after matching finishes.
     Refresh {

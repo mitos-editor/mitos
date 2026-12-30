@@ -1,14 +1,11 @@
 ; indent
 ; ------
-
 [
   ; (..., ...)
   (parameter_list)
   (argument_list)
-
   ; {..., ...}
   (instance_argument_list)
-
   ; {...; ...}
   (message_body)
   (struct_body)
@@ -16,7 +13,6 @@
   (trait_body)
   (function_body)
   (block_statement)
-
   ; misc.
   (binary_expression)
   (return_statement)
@@ -24,7 +20,6 @@
 
 ; outdent
 ; -------
-
 [
   "}"
   ")"
@@ -35,7 +30,13 @@
 ; align
 ; extend
 ; extend.prevent-once
-[(map_type ">" @outdent)
- (set_type ">" @outdent)
- (bounced_type ">" @outdent)
- (generic_parameter_list ">" @outdent)]
+[
+  (map_type
+    ">" @outdent)
+  (set_type
+    ">" @outdent)
+  (bounced_type
+    ">" @outdent)
+  (generic_parameter_list
+    ">" @outdent)
+]

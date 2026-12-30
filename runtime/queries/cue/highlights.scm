@@ -24,7 +24,11 @@
 (attribute) @attribute
 
 ; Conditionals
-["if" "else"] @keyword.control.conditional
+[
+  "if"
+  "else"
+] @keyword.control.conditional
+
 "try" @keyword.control.exception
 
 ; Repeats
@@ -84,7 +88,6 @@
 (builtin_function) @function.builtin
 
 ; Variables
-
 ; Types
 (primitive_type) @type.builtin
 
@@ -154,5 +157,8 @@
 ; Comments
 (comment) @comment
 
-(postfix_expression "?" @operator)
-(postfix_alias "~" @operator)
+(postfix_expression
+  "?" @operator)
+
+(postfix_alias
+  "~" @operator)

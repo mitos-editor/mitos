@@ -1,5 +1,4 @@
 ; upstream: https://github.com/tree-sitter/tree-sitter-regex/blob/b2ac15e27fce703d2f37a79ccd94a5c0cbe9720b/queries/highlights.scm
-
 [
   "("
   ")"
@@ -51,12 +50,14 @@
 (inline_flags_group
   "-"? @operator
   ":"? @punctuation.delimiter)
+
 (flags) @constant.character
 
 (character_class
   [
     "^" @operator
-    (class_range "-" @operator)
+    (class_range
+      "-" @operator)
   ])
 
 ; POSIX class name (`alpha` in `[[:alpha:]]`) alongside literal class chars.

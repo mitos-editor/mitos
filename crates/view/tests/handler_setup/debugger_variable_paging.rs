@@ -99,5 +99,48 @@ async fn variable_ranges_are_bounded_shared_and_refresh_restores_later_children(
         .handle_debugger_message(id, debugger_event("continued", json!({"threadId":1})))
         .await;
     assert!(queued.into_result(&f.editor).is_none());
+    assert!(f.editor.debugger_more_variables(&restored[1]).is_err());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn variable_pages_expire_on_disconnect_and_session_replacement() -> anyhow::Result<()> {
+    let mut f = Fixture::new("")?;
+    let (id, _wire) = adapter_with_options(
+        &mut f,
+        AdapterOptions {
+            variable_count: Some(101),
+            ..Default::default()
+        },
+    )
+    .await?;
+    stop_adapter(&mut f, id).await;
+    let scopes = f
+        .editor
+        .debugger_variables()?
+        .run()
+        .await
+        .unwrap()
+        .into_result(&f.editor)
+        .unwrap()?;
+    let page = f
+        .editor
+        .debugger_variable_children(&scopes, 0)?
+        .run()
+        .await
+        .unwrap()
+        .into_result(&f.editor)
+        .unwrap()?;
+    assert!(page.has_more());
+    f.editor
+        .handle_debugger_message(id, debugger_event("terminated", Value::Null))
+        .await;
+    wait_for_adapter_removal(&mut f, id).await?;
+    assert!(f.editor.debugger_variable_children(&scopes, 0).is_err());
+    assert!(f.editor.debugger_more_variables(&page).is_err());
+    let (replacement, _) = paused_adapter(&mut f).await?;
+    assert_ne!(id, replacement);
+    assert!(f.editor.debugger_variable_children(&scopes, 0).is_err());
+    assert!(f.editor.debugger_more_variables(&page).is_err());
     Ok(())
 }

@@ -15,14 +15,14 @@ use editor_config::ImplicitTrustLevelConfig;
 use editor_core::{test, Selection, Transaction};
 use tempfile::NamedTempFile;
 use term::{
-    application::TestApplication,
+    application::{StartupPlugins, TestApplication},
     args::{Args, FileSelection},
     config::Config,
     keymap::merge_keys,
 };
 use tokio_stream::wrappers::UnboundedReceiverStream;
 use ui_core::input::parse_macro;
-use view::{current_ref, doc, Editor};
+use view::{current_ref, Editor};
 use workspace::trust::WorkspaceTrust;
 
 #[cfg(windows)]
@@ -86,7 +86,7 @@ fn native_line_endings_preserve_existing_crlf() {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct TestCase {
     pub in_text: String,
     pub in_selection: Selection,
@@ -145,7 +145,8 @@ pub async fn test_key_sequences(
     // Command tests start from a ready fixture. Startup tests exercise input
     // arriving while the initial syntax tree is still being built.
     if app.editor.documents().any(|doc| doc.is_syntax_pending()) {
-        tokio::time::timeout(Duration::from_secs(10), run_event_loop_until_idle(app)).await?;
+        app.wait_until_idle(&mut app.event_stream(), Duration::from_secs(10))
+            .await?;
     }
 
     const TIMEOUT: Duration = Duration::from_millis(500);
@@ -167,7 +168,7 @@ pub async fn test_key_sequences(
             }
         }
 
-        let app_exited = !app.event_loop_until_idle(&mut rx_stream).await;
+        let app_exited = !app.event_loop_until_idle(&mut rx_stream).await?;
 
         if !app_exited {
             let (view, doc) = current_ref!(app.editor);
@@ -201,7 +202,7 @@ pub async fn test_key_sequences(
         }
 
         let event_loop = app.event_loop(&mut rx_stream);
-        tokio::time::timeout(TIMEOUT, event_loop).await?;
+        tokio::time::timeout(TIMEOUT, event_loop).await??;
     }
 
     let errs = app.close().await;
@@ -217,44 +218,6 @@ pub async fn test_key_sequences(
     }
 
     Ok(())
-}
-
-pub async fn test_key_sequence_with_input_text<T: Into<TestCase>>(
-    app: Option<TestApplication>,
-    test_case: T,
-    test_fn: &dyn Fn(&TestApplication),
-    should_exit: bool,
-) -> anyhow::Result<()> {
-    let test_case = test_case.into();
-
-    let mut app = match app {
-        Some(app) => app,
-        None => TestApplication::new(
-            Args::default(),
-            test_config(),
-            test_syntax_loader(None),
-            WorkspaceTrust::fully_trusted(loader::workspace_trust_dir()),
-        )?,
-    };
-
-    let (view, doc) = view::current!(app.editor);
-    let sel = doc.selection(view.id).clone();
-
-    // replace the initial text with the input text
-    let transaction = Transaction::change_by_selection(doc.text(), &sel, |_| {
-        (0, doc.text().len_chars(), Some((&test_case.in_text).into()))
-    })
-    .with_selection(test_case.in_selection.clone());
-
-    view::editing::apply(doc, &transaction, view.id).unwrap();
-
-    test_key_sequence(
-        &mut app,
-        Some(&test_case.in_keys),
-        Some(test_fn),
-        should_exit,
-    )
-    .await
 }
 
 /// Generates language config loader that merge in overrides, like a user language
@@ -281,22 +244,21 @@ pub async fn test_with_config<T: Into<TestCase>>(
     app_builder: AppBuilder,
     test_case: T,
 ) -> anyhow::Result<()> {
-    let test_case = test_case.into();
-    let app = app_builder.build()?;
-
-    test_key_sequence_with_input_text(
-        Some(app),
-        test_case.clone(),
-        &|app| {
-            let doc = doc!(app.editor);
-            assert_eq!(&test_case.out_text, doc.text());
-
-            let mut selections: Vec<_> = doc.selections().cloned().collect();
-            assert_eq!(1, selections.len());
-
-            let sel = selections.pop().unwrap();
-            assert_eq!(test_case.out_selection, sel);
-        },
+    let case = test_case.into();
+    let mut app = AppBuilder {
+        input: Some((case.in_text, case.in_selection)),
+        ..app_builder
+    }
+    .build()?;
+    test_key_sequence(
+        &mut app,
+        Some(&case.in_keys),
+        Some(&|app| {
+            let (view, doc) = current_ref!(app.editor);
+            assert_eq!(&case.out_text, doc.text());
+            assert_eq!(doc.selections().len(), 1);
+            assert_eq!(&case.out_selection, doc.selection(view.id));
+        }),
         false,
     )
     .await
@@ -382,6 +344,7 @@ pub struct AppBuilder {
     syn_loader: language::syntax::Loader,
     input: Option<(String, Selection)>,
     handler_setup: HandlerSetup,
+    startup_plugins: StartupPlugins,
 }
 
 impl Default for AppBuilder {
@@ -393,6 +356,7 @@ impl Default for AppBuilder {
             syn_loader: test_syntax_loader(None),
             input: None,
             handler_setup: Box::new(|_, _| {}),
+            startup_plugins: StartupPlugins::default(),
         }
     }
 }
@@ -420,8 +384,6 @@ impl AppBuilder {
         self
     }
 
-    // Remove this attribute once `with_config` is used in a test:
-    #[allow(dead_code)]
     pub fn with_config(mut self, mut config: Config) -> Self {
         let keys = replace(&mut config.keys, term::keymap::default());
         merge_keys(&mut config.keys, keys);
@@ -436,6 +398,11 @@ impl AppBuilder {
 
     pub fn with_lang_loader(mut self, syn_loader: language::syntax::Loader) -> Self {
         self.syn_loader = syn_loader;
+        self
+    }
+
+    pub fn with_startup_plugins(mut self, plugins: StartupPlugins) -> Self {
+        self.startup_plugins = plugins;
         self
     }
 
@@ -461,11 +428,12 @@ impl AppBuilder {
             bail!("Having the directory {path:?} in args.files[0] is not yet supported for integration tests");
         }
 
-        let mut app = TestApplication::new_with_handler_setup(
+        let mut app = TestApplication::with_startup_plugins(
             self.args,
             self.config,
             self.syn_loader,
             WorkspaceTrust::fully_trusted(loader::workspace_trust_dir()),
+            self.startup_plugins,
             self.events,
             self.handler_setup,
         )?;
@@ -487,9 +455,9 @@ impl AppBuilder {
 }
 
 pub async fn run_event_loop_until_idle(app: &mut TestApplication) {
-    let (_, rx) = tokio::sync::mpsc::unbounded_channel();
-    let mut rx_stream = UnboundedReceiverStream::new(rx);
-    app.event_loop_until_idle(&mut rx_stream).await;
+    app.event_loop_until_idle(&mut app.event_stream())
+        .await
+        .unwrap();
 }
 
 /// Send input and settle callbacks while keeping the application open for the
@@ -501,11 +469,8 @@ pub async fn keys(app: &mut TestApplication, keys: &str) -> anyhow::Result<()> {
             .map(|key| Ok(Event::Key(tui::backend::native::adapt(key)))),
     );
     app.editor.reset_idle_timer();
-    tokio::time::timeout(
-        Duration::from_secs(10),
-        app.event_loop_until_idle(&mut events),
-    )
-    .await?;
+    app.wait_until_idle(&mut events, Duration::from_secs(10))
+        .await?;
     Ok(())
 }
 

@@ -1,20 +1,24 @@
-//! Submitted command sequences pause at asynchronous argument expansion.
+//! Submitted command sequences pause for asynchronous expansion and deferred commands.
 
 use command_line::{Args, Signature, Tokenizer};
 use editor_config::CustomCommand;
 use futures_util::{future::BoxFuture, FutureExt};
 use std::{borrow::Cow, collections::VecDeque};
-use view::{expansion, features::shell::ShellBehavior, Editor};
+use view::{expansion, features::request::CommandTarget, features::shell::ShellBehavior, Editor};
 
 use super::super::{
-    catalog::{TypableCommand, SHELL_ARGS, TYPABLE_COMMAND_MAP},
+    catalog::{Catalog, CommandAction, Entry, TypableCommand, SHELL_ARGS},
     mappable::MappableCommand,
     navigation::GotoLinePreview,
 };
-use crate::{compositor, job, ui::PromptEvent};
+use crate::{
+    compositor, job,
+    ui::{editor::RemainingKeys, PromptEvent},
+};
 
 enum Invocation {
-    Typable(TypableCommand),
+    Typable(&'static TypableCommand),
+    Plugin(String),
     Shell(ShellBehavior),
 }
 
@@ -29,45 +33,11 @@ enum Step {
     Mappable(MappableCommand),
 }
 
+#[derive(Default)]
 struct Sequence {
     steps: VecDeque<Step>,
+    keys: RemainingKeys,
     preview: GotoLinePreview,
-}
-
-/// Capture target identity as well as text/selection. Switching away and back
-/// cannot make a command valid against a replacement binding.
-struct Target {
-    owner: view::callbacks::EditorCallbackSender,
-    view: view::ViewId,
-    binding: u64,
-    document: view::DocumentId,
-    version: i32,
-    selection: editor_core::Selection,
-}
-
-impl Target {
-    fn capture(editor: &Editor) -> Self {
-        let (view, doc) = view::current_ref!(editor);
-        Self {
-            owner: editor.callback_sender().clone(),
-            view: view.id,
-            binding: view.binding_revision(),
-            document: doc.id(),
-            version: doc.version(),
-            selection: doc.selection(view.id).clone(),
-        }
-    }
-
-    fn is_current(&self, editor: &Editor) -> bool {
-        self.owner.same_destination(editor.callback_sender())
-            && editor.tree.focus() == self.view
-            && editor.tree.try_get(self.view).is_some_and(|view| {
-                view.document_id() == self.document && view.binding_revision() == self.binding
-            })
-            && editor.document(self.document).is_some_and(|doc| {
-                doc.version() == self.version && doc.selection(self.view) == &self.selection
-            })
-    }
 }
 
 impl Command {
@@ -80,13 +50,29 @@ impl Command {
             .with_interactive_shell(interactive_shell);
         let input = self.input.clone();
         let positional = self.positional.clone();
-        let signature = match &self.invocation {
-            Invocation::Typable(command) => command.args.signature(),
-            Invocation::Shell(_) => SHELL_ARGS.signature(),
-        };
-        let name = match &self.invocation {
-            Invocation::Typable(command) => Some(command.name),
-            Invocation::Shell(_) => None,
+        let (signature, name, flags) = match &self.invocation {
+            Invocation::Typable(command) => (
+                command.args.signature(),
+                Some(Cow::Borrowed(command.name)),
+                Vec::new(),
+            ),
+            Invocation::Plugin(name) => {
+                let Some(spec) = editor.plugin_commands().get(name) else {
+                    return futures_util::future::ready(Err(anyhow::anyhow!(
+                        "no such command: '{name}'"
+                    )))
+                    .boxed();
+                };
+                (
+                    Signature {
+                        positionals: spec.positionals(),
+                        ..Signature::DEFAULT
+                    },
+                    Some(Cow::Owned(name.clone())),
+                    spec.flags.clone(),
+                )
+            }
+            Invocation::Shell(_) => (SHELL_ARGS.signature(), None, Vec::new()),
         };
         async move {
             let mut parser = Tokenizer::new(&input, true);
@@ -96,7 +82,7 @@ impl Command {
                 .map_err(|error| anyhow::anyhow!("{error}"))?
             {
                 let value = context.expand(token, &positional).await?;
-                args.push(Cow::Owned(value.into_owned()))
+                args.push_with_flags(Cow::Owned(value.into_owned()), &flags)
                     .map_err(|error| anyhow::anyhow!("{error}"))?;
             }
             args.finish().map_err(|error| anyhow::anyhow!("{error}"))?;
@@ -115,27 +101,69 @@ impl Command {
         self,
         cx: &mut compositor::Context,
         args: Args,
-        preview: &mut GotoLinePreview,
-    ) -> anyhow::Result<()> {
+        sequence: &mut Sequence,
+    ) -> anyhow::Result<Option<compositor::Callback>> {
         match self.invocation {
             Invocation::Typable(command) => if command.name == "goto" {
-                preview.handle(cx.editor, args, PromptEvent::Validate)
+                sequence
+                    .preview
+                    .handle(cx.editor, args, PromptEvent::Validate)
+                    .map(|()| None)
             } else {
-                preview.abort(cx.editor);
-                command.action.execute(cx, args, PromptEvent::Validate)
+                sequence.preview.abort(cx.editor);
+                match command.action {
+                    CommandAction::Deferred(run) => {
+                        run(cx, args, sequence.continuation()).map(Some)
+                    }
+                    action => action.execute(cx, args, PromptEvent::Validate),
+                }
             }
             .map_err(|error| anyhow::anyhow!("'{}': {error}", command.name)),
+            Invocation::Plugin(name) => {
+                sequence.preview.abort(cx.editor);
+                let options = plugins::CommandOptions {
+                    flags: args
+                        .flag_values()
+                        .map(|(n, v)| (n.into(), v.map(str::to_owned)))
+                        .collect(),
+                    count: sequence
+                        .keys
+                        .count
+                        .map(|n| u32::try_from(n.get()))
+                        .transpose()?,
+                    register: sequence.keys.register,
+                };
+                super::super::plugins::execute(cx, name, args, options, sequence.continuation())
+            }
             Invocation::Shell(behavior) => {
                 cx.editor
                     .request_shell_filter(cx.editor.tree.focus(), &args.join(" "), behavior);
-                Ok(())
+                Ok(None)
             }
         }
     }
 }
 
 impl Sequence {
-    fn run(mut self, cx: &mut compositor::Context) -> anyhow::Result<Vec<compositor::Callback>> {
+    /// Move the remaining steps and the enclosing keybinding into one continuation.
+    fn continuation(&mut self) -> super::Continuation {
+        let remaining = std::mem::take(self);
+        Box::new(move |compositor, cx| remaining.resume(compositor, cx))
+    }
+
+    fn resume(mut self, compositor: &mut compositor::Compositor, cx: &mut compositor::Context) {
+        match self.run(cx) {
+            Ok(callbacks) => {
+                for callback in callbacks {
+                    callback(compositor, cx);
+                }
+                self.keys.resume(compositor, cx);
+            }
+            Err(error) => cx.editor.set_error(|| error.to_string()),
+        }
+    }
+
+    fn run(&mut self, cx: &mut compositor::Context) -> anyhow::Result<Vec<compositor::Callback>> {
         let mut callbacks = Vec::new();
         while let Some(step) = self.steps.pop_front() {
             match step {
@@ -144,55 +172,65 @@ impl Sequence {
                     command.execute(&mut context);
                     if !context.callback.is_empty() {
                         callbacks.extend(context.callback);
-                        callbacks.push(Box::new(move |compositor, cx| match self.run(cx) {
-                            Ok(callbacks) => {
-                                for callback in callbacks {
-                                    callback(compositor, cx);
-                                }
-                            }
-                            Err(error) => cx.editor.set_error(|| error.to_string()),
-                        }));
+                        callbacks.push(self.continuation());
                         return Ok(callbacks);
                     }
                 }
                 Step::Command(command) => {
+                    // Resolve arguments against the new command signature after a reload.
+                    if let Invocation::Plugin(name) = &command.invocation
+                        && let Some(reload) = &mut cx.jobs.plugin_reload
+                        && reload.affects(name)
+                    {
+                        let target =
+                            CommandTarget::capture(cx.editor, cx.jobs.command_expansion.restart());
+                        self.steps.push_front(Step::Command(command));
+                        let resume = self.continuation();
+                        reload.resume = Some(Box::new(move |compositor, cx| {
+                            if target.is_current(cx.editor) {
+                                resume(compositor, cx);
+                            }
+                        }));
+                        return Ok(callbacks);
+                    }
                     let mut args = command.arguments(cx.editor, cx.jobs.interactive_shell());
                     if let Some(result) = args.as_mut().now_or_never() {
-                        if let Err(error) =
-                            result.and_then(|args| command.apply(cx, args, &mut self.preview))
-                        {
-                            self.preview.abort(cx.editor);
-                            return Err(error);
+                        match result.and_then(|args| command.apply(cx, args, self)) {
+                            Ok(callback) => callbacks.extend(callback),
+                            Err(error) => {
+                                self.preview.abort(cx.editor);
+                                return Err(error);
+                            }
                         }
                         continue;
                     }
-                    let target = Target::capture(cx.editor);
                     let cancel = cx.jobs.command_expansion.restart();
+                    let target = CommandTarget::capture(cx.editor, cancel.clone());
+                    let activity = cx
+                        .editor
+                        .start_activity("Expanding command", Some(target.document_id()));
+                    let mut remaining = std::mem::take(self);
                     cx.jobs.callback(async move {
                         let result = event::cancelable_future(args, &cancel).await;
                         Ok(job::Callback::ui(move |compositor, cx| {
-                            if cancel.is_canceled() || !target.is_current(cx.editor) {
+                            let _activity = activity;
+                            if !target.is_current(cx.editor) {
                                 return;
                             }
                             let Some(result) = result else {
                                 return;
                             };
-                            let result = match result
-                                .and_then(|args| command.apply(cx, args, &mut self.preview))
-                            {
-                                Ok(()) => self.run(cx),
-                                Err(error) => {
-                                    self.preview.abort(cx.editor);
-                                    Err(error)
-                                }
-                            };
-                            match result {
-                                Ok(callbacks) => {
-                                    for callback in callbacks {
+                            match result.and_then(|args| command.apply(cx, args, &mut remaining)) {
+                                Ok(callback) => {
+                                    if let Some(callback) = callback {
                                         callback(compositor, cx);
                                     }
+                                    remaining.resume(compositor, cx);
                                 }
-                                Err(error) => cx.editor.set_error(|| error.to_string()),
+                                Err(error) => {
+                                    remaining.preview.abort(cx.editor);
+                                    cx.editor.set_error(|| error.to_string());
+                                }
                             }
                         }))
                     });
@@ -205,9 +243,9 @@ impl Sequence {
     }
 }
 
-fn command(command: &TypableCommand, input: &str, positional: &[Cow<'_, str>]) -> Step {
+fn command(invocation: Invocation, input: &str, positional: &[Cow<'_, str>]) -> Step {
     Step::Command(Command {
-        invocation: Invocation::Typable(command.clone()),
+        invocation,
         input: input.to_owned(),
         positional: positional
             .iter()
@@ -246,6 +284,7 @@ impl Session {
             cx.jobs.command_expansion.cancel();
             return Sequence {
                 steps,
+                keys: Default::default(),
                 preview: std::mem::take(&mut self.preview),
             }
             .run(cx);
@@ -258,7 +297,7 @@ impl Session {
             let Invocation::Typable(cmd) = command.invocation else {
                 continue;
             };
-            let args = preview_arguments(&cmd, &command.input, &command.positional)?;
+            let args = preview_arguments(cmd, &command.input, &command.positional)?;
             if cmd.name == "goto" {
                 preview_updated = true;
                 self.preview.handle(cx.editor, args, event)?;
@@ -291,19 +330,17 @@ fn resolve(editor: &Editor, input: &str, validate: bool) -> anyhow::Result<VecDe
     if name.is_empty() {
         return Ok(VecDeque::new());
     }
-    let (escaped, name) = name
-        .strip_prefix(CustomCommand::ESCAPE)
-        .map_or((false, name), |name| (true, name));
-    let custom = editor.config().commands.clone();
+    let catalog = Catalog::new(editor);
     let mut steps = VecDeque::new();
-    if let Some(custom) = (!escaped).then(|| custom.get(name)).flatten() {
+    if let Some(custom) = catalog.custom(name) {
         let positional = Args::parse(args, Signature::DEFAULT, false, |token| Ok(token.content))
             .map_err(|error| anyhow::anyhow!("{error}"))?;
         for configured in &custom.commands {
             if let Some(typable) = configured.strip_prefix(':') {
                 let (name, args, _) = command_line::split(typable);
-                let cmd = TYPABLE_COMMAND_MAP
-                    .get(name)
+                let cmd = catalog
+                    .provider(name)
+                    .map(Invocation::from)
                     .ok_or_else(|| anyhow::anyhow!("no such command: '{name}'"))?;
                 steps.push_back(command(cmd, args, positional.as_slice()));
             } else {
@@ -311,12 +348,13 @@ fn resolve(editor: &Editor, input: &str, validate: bool) -> anyhow::Result<VecDe
             }
         }
     } else {
-        let (name, args) = if name.parse::<usize>().is_ok() && args.trim().is_empty() {
-            ("goto", name)
+        let line = name.strip_prefix(CustomCommand::ESCAPE).unwrap_or(name);
+        let (name, args) = if line.parse::<usize>().is_ok() && args.trim().is_empty() {
+            ("goto", line)
         } else {
             (name, args)
         };
-        let Some(cmd) = TYPABLE_COMMAND_MAP.get(name) else {
+        let Some(cmd) = catalog.provider(name).map(Invocation::from) else {
             if validate {
                 anyhow::bail!("no such command: '{name}'");
             }
@@ -327,12 +365,37 @@ fn resolve(editor: &Editor, input: &str, validate: bool) -> anyhow::Result<VecDe
     Ok(steps)
 }
 
+impl From<Entry<'_>> for Invocation {
+    fn from(entry: Entry<'_>) -> Self {
+        match entry {
+            Entry::Builtin(command) => Self::Typable(command),
+            Entry::Plugin(name, _) => Self::Plugin(name.to_owned()),
+        }
+    }
+}
+
 pub(in crate::commands) fn execute_keybinding(
-    cx: &mut compositor::Context,
+    cx: &mut super::super::Context,
     name: &str,
     args: &str,
+    keys: &mut std::vec::IntoIter<MappableCommand>,
 ) -> anyhow::Result<Vec<compositor::Callback>> {
-    Session::default().execute(cx, &format!("{name} {args}"), PromptEvent::Validate)
+    let commands = std::mem::take(keys);
+    let steps = resolve(cx.editor, &format!("{name} {args}"), true)?;
+    cx.jobs.command_expansion.cancel();
+    let mut sequence = Sequence {
+        steps,
+        keys: RemainingKeys {
+            commands,
+            count: cx.count,
+            register: cx.register,
+        },
+        ..Default::default()
+    };
+    let callbacks = sequence.run(&mut cx.as_ui())?;
+    // Synchronous commands return the unconsumed actions to the active key handler.
+    *keys = sequence.keys.commands;
+    Ok(callbacks)
 }
 
 pub(in crate::commands) fn execute_shell(
@@ -347,7 +410,7 @@ pub(in crate::commands) fn execute_shell(
             input: input.to_owned(),
             positional: Vec::new(),
         })]),
-        preview: GotoLinePreview::default(),
+        ..Default::default()
     }
     .run(cx)?;
     Ok(())

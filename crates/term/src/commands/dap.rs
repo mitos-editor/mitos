@@ -9,7 +9,7 @@ use editor_core::SmallVec;
 use language_config::{DebugConfigCompletion, DebugTemplate};
 use std::path::PathBuf;
 use view::{
-    debugger::{Breakpoint, BreakpointProperty, ThreadStates},
+    debugger::{BreakpointProperty, ThreadStates},
     Editor,
 };
 
@@ -104,15 +104,6 @@ fn thread_picker(
             compositor.push(Box::new(picker));
         },
     );
-}
-
-fn get_breakpoint_at_current_line(editor: &Editor) -> Option<Breakpoint> {
-    let (view, doc) = current_ref!(editor);
-    let line = doc
-        .selection(view.id)
-        .primary()
-        .cursor_line(doc.text().slice(..));
-    editor.debugger_breakpoint_at_line(&editor.debugger_source(doc.id())?, line)
 }
 
 // -- DAP
@@ -337,81 +328,56 @@ pub fn dap_variables(cx: &mut Context) {
 }
 
 pub fn dap_edit_condition(cx: &mut Context) {
-    if let Some(breakpoint) = get_breakpoint_at_current_line(cx.editor) {
-        let identity = breakpoint.identity();
-        let Some(source) = cx.editor.debugger_source(doc!(cx.editor).id()) else {
-            return;
-        };
-        cx.jobs
-            .sender()
-            .enqueue(Callback::ui(move |compositor, cx| {
-                let editor = &mut *cx.editor;
-                let mut prompt = Prompt::new(
-                    "condition:".into(),
-                    None,
-                    ui::completers::none,
-                    move |cx, input: &str, event: PromptEvent| {
-                        if event != PromptEvent::Validate {
-                            return;
-                        }
-
-                        let value = (!input.is_empty()).then(|| input.to_owned());
-                        if let Err(error) = cx.editor.set_source_breakpoint_property(
-                            &source,
-                            identity,
-                            BreakpointProperty::Condition,
-                            value,
-                        ) {
-                            cx.editor
-                                .set_error(|| format!("Failed to set breakpoints: {error}"));
-                        }
-                    },
-                );
-                if let Some(condition) = breakpoint.condition {
-                    prompt.insert_str(&condition, editor)
-                }
-                compositor.push(Box::new(prompt));
-            }));
-    }
+    edit_breakpoint(cx, BreakpointProperty::Condition);
 }
 
 pub fn dap_edit_log(cx: &mut Context) {
-    if let Some(breakpoint) = get_breakpoint_at_current_line(cx.editor) {
-        let identity = breakpoint.identity();
-        let Some(source) = cx.editor.debugger_source(doc!(cx.editor).id()) else {
-            return;
-        };
-        cx.jobs
-            .sender()
-            .enqueue(Callback::ui(move |compositor, cx| {
-                let editor = &mut *cx.editor;
-                let mut prompt = Prompt::new(
-                    "log-message:".into(),
-                    None,
-                    ui::completers::none,
-                    move |cx, input: &str, event: PromptEvent| {
-                        if event != PromptEvent::Validate {
-                            return;
-                        }
+    edit_breakpoint(cx, BreakpointProperty::LogMessage);
+}
 
-                        let value = (!input.is_empty()).then(|| input.to_owned());
-                        if let Err(error) = cx.editor.set_source_breakpoint_property(
-                            &source,
-                            identity,
-                            BreakpointProperty::LogMessage,
-                            value,
-                        ) {
-                            cx.editor
-                                .set_error(|| format!("Failed to set breakpoints: {error}"));
-                        }
-                    },
-                );
-                if let Some(log_message) = breakpoint.log_message {
-                    prompt.insert_str(&log_message, editor);
-                }
-                compositor.push(Box::new(prompt));
-            }));
-    }
+fn edit_breakpoint(cx: &mut Context, property: BreakpointProperty) {
+    let (view, doc) = current_ref!(cx.editor);
+    let Some(source) = cx.editor.debugger_source(doc.id()) else {
+        return;
+    };
+    let line = doc
+        .selection(view.id)
+        .primary()
+        .cursor_line(doc.text().slice(..));
+    let Some(breakpoint) = cx.editor.debugger_breakpoint_at_line(&source, line) else {
+        return;
+    };
+    let identity = breakpoint.identity();
+    let (label, initial) = match property {
+        BreakpointProperty::Condition => ("condition:", breakpoint.condition),
+        BreakpointProperty::LogMessage => ("log-message:", breakpoint.log_message),
+    };
+    cx.jobs
+        .sender()
+        .enqueue(Callback::ui(move |compositor, cx| {
+            let mut prompt = Prompt::new(
+                label.into(),
+                None,
+                ui::completers::none,
+                move |cx, input: &str, event: PromptEvent| {
+                    if event != PromptEvent::Validate {
+                        return;
+                    }
+                    let value = (!input.is_empty()).then(|| input.to_owned());
+                    if let Err(error) = cx
+                        .editor
+                        .set_source_breakpoint_property(&source, identity, property, value)
+                    {
+                        cx.editor
+                            .set_error(|| format!("Failed to set breakpoints: {error}"));
+                    }
+                },
+            );
+            if let Some(value) = initial {
+                prompt.insert_str(&value, cx.editor);
+            }
+            compositor.push(Box::new(prompt));
+        }));
 }
 
 pub fn dap_switch_session(cx: &mut Context) {

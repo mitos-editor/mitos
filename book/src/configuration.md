@@ -132,9 +132,14 @@ C-s = ":write"
 
 For common examples, see [Configure Mitos](./editor.md).
 
+See [Sessions and recovery](./sessions.md) for what Mitos reopens and how to
+start fresh for one run.
+
 | Key | Type / accepted values | Default | Description |
 | --- | --- | --- | --- |
 | `welcome-screen` | boolean | `true` | Show the welcome screen when Mitos starts without a file. |
+| `restore-session` | boolean | On in detected workspaces, off elsewhere | Restore the session when Mitos starts without file or directory arguments. Set to `true` to remember a session for each standalone directory. |
+| `history` | table | See below | See [`[editor.history]`](#editorhistory). |
 | `shell` | array of strings | Unix: `["sh", "-c"]`; Windows: `["cmd", "/C"]` | Command prefix used to execute shell commands. |
 | `line-number` | `"absolute"` or `"relative"` | `"absolute"` | Line-number display mode. Relative numbers become absolute in insert mode and when the view is unfocused. |
 | `gutters` | array or table | `["diagnostics", "spacer", "line-numbers", "spacer", "diff"]` | Gutter layout and options. See [`[editor.gutters]`](#editorgutters). |
@@ -274,7 +279,8 @@ preference. `:get lsp.hover.border-style` reports the current value, and
 | --- | --- | --- | --- |
 | `highlight-line` | boolean | `false` | Highlight every line containing a cursor. |
 | `highlight-column` | boolean | `false` | Highlight every column containing a cursor. |
-| `block-rendering` | `"software"`, `"native"` | `"software"` | Render the active primary block cursor with the editor theme or the terminal's cursor appearance. |
+| `block-rendering` | `"software"`, `"native"` | `"software"` | Choose whether Mitos or the terminal draws the active primary block cursor. |
+| `native-color` | `"terminal"`, `"theme"` | `"terminal"` | Choose the color source for native block, bar and underline cursors. |
 | `shape` | table | All modes `"block"` | Cursor shape by mode. See [`[editor.cursor.shape]`](#editorcursorshape). |
 
 ### `[editor.completion]`
@@ -306,6 +312,16 @@ completion has its own [`[editor.completion.word]`](#editorcompletionword) table
 | `on-save` | boolean | `true` | Format on save when the current language also enables `auto-format`. |
 | `on-type` | boolean | `false` | Ask the language server to format after its trigger characters are typed. Uses a single cursor. |
 
+### `[editor.history]`
+
+Each history keeps up to 64 entries. See [search history](./search.md#find-text-in-a-file)
+and [command history](./command-line.md#command-history) for the keys to recall them.
+
+| Key | Type / accepted values | Default | Description |
+| --- | --- | --- | --- |
+| `search` | boolean | `true` | Remember accepted searches in the default search register. |
+| `commands` | boolean | `false` | Remember command lines, which can include shell commands or sensitive arguments. |
+
 ### `[editor.files]`
 
 | Key | Type / accepted values | Default | Description |
@@ -315,6 +331,13 @@ completion has its own [`[editor.completion.word]`](#editorcompletionword) table
 | `watch` | table | See below | Native file watching, traversal, and Git refreshes. See [`[editor.files.watch]`](#editorfileswatch). |
 | `default-line-ending` | `"native"`, `"lf"`, `"crlf"`, `"ff"`, `"cr"`, or `"nel"` | `"native"` | Line ending for new documents. The last three values require the `unicode-lines` build feature. |
 | `editor-config` | boolean | `true` | Apply supported settings from `.editorconfig` files. |
+| `history` | boolean | `true` | Remember [recent files and cursor positions](./files.md#reopen-a-recent-file) and [edit locations](./jumplist.md#return-to-recent-edits) across runs. |
+| `persistent-undo` | boolean | `false` | Keep [undo and redo history](./macros.md#keep-undo-history-between-runs) for saved files between runs. |
+| `recover-unsaved` | boolean | `true` | Keep local drafts for [crash recovery](./sessions.md#choose-when-to-keep-drafts). Set in your user configuration before starting Mitos. |
+
+For `recover-unsaved`, `true` allows drafts by default in both workspaces and
+standalone directories. A saved choice from `:recover-policy` still applies.
+`false` turns draft recovery off everywhere.
 
 Saving, autosave, reloads, and native watching are configured in the
 `save`, `auto-save`, `reload`, and `watch` subsections.
@@ -345,7 +368,7 @@ The buffer picker continues to sort by most recent use.
 | Key | Type / accepted values | Default | Description |
 | --- | --- | --- | --- |
 | `insert-final-newline` | boolean | `true` | Add a final line ending on write when missing. |
-| `atomic` | boolean | `true` | Write through a temporary file and replace the original. Safer against interruption, but may confuse file watchers. |
+| `atomic` | boolean | `true` | Write a temporary file and replace the original when complete. Hard links and files with an unknown link count use an in-place write with a backup to preserve aliases. Readers can see partial updates in that case. Set to `false` for direct writes without a backup. |
 | `trim-final-newlines` | boolean | `false` | Remove line endings after the final line ending on write. |
 | `trim-trailing-whitespace` | boolean | `false` | Remove whitespace before line endings on write. |
 
@@ -459,7 +482,7 @@ replace `"diagnostics"` with `"workspace-diagnostics"` in `right`. This can be u
 with `global = true`; counts reflect the diagnostics currently reported to Mitos.
 
 The `activity` element shows when a command is taking a while, with a label such
-as `Formatting` or `Renaming`. It is hidden while idle. The separate `spinner`
+as `Opening`, `Writing`, or `Formatting`. It is hidden while idle. The separate `spinner`
 element shows language-server progress, such as indexing.
 
 Available statusline elements:
@@ -482,6 +505,7 @@ Available statusline elements:
 | `total-line-numbers` | The total line numbers of the opened file |
 | `file-type` | The type of the opened file |
 | `diagnostics` | The number of warnings and/or errors in the current file |
+| `plugins` | Short status labels from plugins in this workspace |
 | `workspace-diagnostics` | The number of warnings and/or errors reported across files |
 | `selections` | The main selection index and selection count, shown only with multiple selections |
 | `search-position` | Last search match position and count, such as `[3/12]`; counts above the limit use `>N`, and unavailable counts use `?` |
@@ -494,6 +518,8 @@ Available statusline elements:
 | `code-action-hint` | Indicator for when code actions are available |
 | `debug-session` | Selected debugging session, its state, and total session count; hidden when no session exists |
 
+Mitos also reports command activity via OSC 9;4 in supported terminals,
+including Kitty and Ghostty.
 
 ### `[editor.debugger]`
 
@@ -557,6 +583,16 @@ This applies to modes whose shape is `"block"`. Secondary cursors and editor
 markers shown while a prompt owns the cursor still use the editor theme.
 Native cursors use a steady shape; cursor trails depend on terminal settings,
 and animated blinking is not enabled.
+
+Set `native-color = "theme"` under `[editor.cursor]` to use the background of
+`ui.cursor.primary.normal`, `ui.cursor.primary.insert` or `ui.cursor.primary.select`.
+The same theme fallbacks apply as for software cursors. Reversed styles and
+styles without an RGB background use the terminal's cursor color.
+
+This requires a terminal that supports OSC 12 and OSC 112.
+When Mitos releases a color, the terminal returns to its current default.
+If your shell sets a custom cursor color, use `native-color = "terminal"` to
+preserve it.
 
 <span id="editorauto-reload"></span>
 
@@ -739,6 +775,7 @@ enable delayed saving.
 | `smart-case` | boolean | `true` | Search case-insensitively unless the pattern contains an uppercase character. |
 | `wrap-around` | boolean | `true` | Continue at the other end of the document after the last match or change. |
 | `max-matches` | nonnegative integer or `"none"` | `100` | Limit the search-position counting scan; both the match index and total may be capped. `"none"` removes the match limit, while the time budget still applies. |
+| `highlight` | `"preview"`, `"persistent"`, or `"off"` | `"preview"` | Highlight other matches only while typing in the search prompt, while typing and after confirming the search, or never. |
 
 ### `[editor.rulers]`
 
@@ -791,6 +828,7 @@ or `:set rulers.style background` to restore background rulers.
 | `characters.nnbsp` | character | `"␣"` | Glyph for a narrow non-breaking space. |
 | `characters.tab` | character | `"→"` | Glyph at the start of a tab. |
 | `characters.tabpad` | character | `" "` | Glyph used to fill the rest of a tab. |
+| `characters.tabend` | character | Inherits `tabpad` | Glyph in the last column of a tab wider than one column. |
 | `characters.newline` | character | `"⏎"` | Glyph for a line ending. |
 
 The default `"trailing"` mode shows whitespace only at the end of a document

@@ -49,6 +49,7 @@ set edit:completion:arg-completer[ms] = {|@args|
   $candidate "--strict" "(Bail on error for commands that can fail)"
   $candidate "--version" "(Prints version information)"
   $candidate "--tutor" "(Loads the tutorial)"
+  $candidate "--no-restore" "(Start without restoring or saving a session)"
   $candidate "--health" "(Checks for errors in editor setup)"
   $candidate "--grammar" "(Fetch or build the tree-sitter grammars)"
   $candidate "--vsplit" "(Splits all given files vertically)"

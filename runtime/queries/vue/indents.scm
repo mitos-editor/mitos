@@ -12,5 +12,9 @@
 ] @indent
 
 (end_tag) @outdent
-(start_tag ">" @outdent)
-(self_closing_tag "/>" @outdent)
+
+(start_tag
+  ">" @outdent)
+
+(self_closing_tag
+  "/>" @outdent)

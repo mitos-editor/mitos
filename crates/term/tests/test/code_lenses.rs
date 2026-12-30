@@ -12,7 +12,7 @@ use tokio::sync::mpsc;
 use view::{
     callbacks::EditorCallback,
     current, current_ref,
-    features::code_lenses::{self, CodeLensCommand, DocumentCodeLensesHandler, ResolvedCodeLenses},
+    features::code_lenses::{self, DocumentCodeLensesHandler, LensAction, ResolvedCodeLenses},
     DocumentId,
 };
 
@@ -111,7 +111,7 @@ impl Fixture {
                     .job_sender()
                     .send(move |compositor, _| {
                         let open = compositor
-                            .find_id::<Popup<Menu<CodeLensCommand>>>("code-lens")
+                            .find_id::<Popup<Menu<LensAction>>>("code-lens")
                             .is_some();
                         let _ = tx.send(open);
                     })

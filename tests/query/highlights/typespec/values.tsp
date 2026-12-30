@@ -8,3 +8,6 @@ model Widget { name: string; }
 //    ^ @type
 op read(): Widget;
 // ^ @function
+alias Named = Lib::Widget<T = string>;
+//               ^ @punctuation.delimiter
+//                        ^ @type.parameter

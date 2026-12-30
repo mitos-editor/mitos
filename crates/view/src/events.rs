@@ -8,6 +8,8 @@ events! {
     // Required session invalidation has finished; observers see the final mode.
     InputApplied<'a> { editor: &'a mut Editor, kind: crate::editor::InputKind }
     ModeDidChange<'a> { editor: &'a mut Editor, old: Mode, new: Mode }
+    // The quit command has been accepted and the views are still available.
+    EditorWillExit<'a> { editor: &'a Editor }
     DocumentDidOpen<'a> {
         editor: &'a mut Editor,
         doc: DocumentId
@@ -27,6 +29,8 @@ events! {
         editor: &'a mut Editor,
         doc: Document
     }
+    // The editor has applied the successful save to its document state.
+    DocumentDidSave<'a> { editor: &'a mut Editor, write: &'a crate::document::DocumentSavedEvent }
     // Selection invariants and snippet validity have already been checked.
     SelectionDidChange<'a> { doc: &'a mut Document, view: ViewId }
     DiagnosticsDidChange<'a> { editor: &'a mut Editor, doc: DocumentId }

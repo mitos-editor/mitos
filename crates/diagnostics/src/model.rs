@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 pub use stdx::range::Range;
 
 /// Describes the severity level of a [`Diagnostic`].
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, Eq, PartialEq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 #[derive(Default)]
@@ -66,6 +67,8 @@ pub enum DiagnosticProvider {
     },
     /// Diagnostics from the built-in spellchecker.
     Spelling,
+    /// Findings owned by a package-qualified command or hook, such as `go-tests.test`.
+    Plugin(Arc<str>),
 }
 
 impl DiagnosticProvider {

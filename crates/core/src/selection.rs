@@ -548,29 +548,9 @@ impl Selection {
         if self.len() < 2 {
             return self;
         }
-        let mut primary = self.ranges[self.primary_index];
+        let primary = self.primary();
         self.ranges.sort_unstable_by_key(Range::from);
-
-        self.ranges.dedup_by(|curr_range, prev_range| {
-            if prev_range.overlaps(curr_range) {
-                let new_range = curr_range.merge(*prev_range);
-                if prev_range == &primary || curr_range == &primary {
-                    primary = new_range;
-                }
-                *prev_range = new_range;
-                true
-            } else {
-                false
-            }
-        });
-
-        self.primary_index = self
-            .ranges
-            .iter()
-            .position(|&range| range == primary)
-            .unwrap();
-
-        self
+        self.merge_ordered(primary, Range::overlaps)
     }
 
     /// Replaces ranges with one spanning from first to last range.
@@ -581,28 +561,28 @@ impl Selection {
     }
 
     /// Merges all ranges that are consecutive.
-    pub fn merge_consecutive_ranges(mut self) -> Self {
-        let mut primary = self.ranges[self.primary_index];
+    pub fn merge_consecutive_ranges(self) -> Self {
+        let primary = self.primary();
+        self.merge_ordered(primary, |left, right| left.to() == right.from())
+    }
 
-        self.ranges.dedup_by(|curr_range, prev_range| {
-            if prev_range.to() == curr_range.from() {
-                let new_range = curr_range.merge(*prev_range);
-                if prev_range == &primary || curr_range == &primary {
-                    primary = new_range;
-                }
-                *prev_range = new_range;
-                true
-            } else {
-                false
+    fn merge_ordered(mut self, mut primary: Range, merge: impl Fn(&Range, &Range) -> bool) -> Self {
+        self.ranges.dedup_by(|curr, prev| {
+            if !merge(prev, curr) {
+                return false;
             }
+            let merged = curr.merge(*prev);
+            if *prev == primary || *curr == primary {
+                primary = merged;
+            }
+            *prev = merged;
+            true
         });
-
         self.primary_index = self
             .ranges
             .iter()
             .position(|&range| range == primary)
             .unwrap();
-
         self
     }
 
@@ -824,102 +804,55 @@ pub fn select_on_matches(
 }
 
 pub fn split_on_newline(text: RopeSlice, selection: &Selection) -> Selection {
-    let mut new_prim = selection.primary_index();
-    let mut result = SmallVec::with_capacity(selection.len());
-
-    for sel in selection {
-        let is_prim = *sel == selection.primary();
-
-        // Special case: zero-width selection.
-        if sel.from() == sel.to() {
-            if is_prim {
-                new_prim = result.len()
-            }
-            result.push(*sel);
-            continue;
-        }
-
-        let saved_len = result.len();
-        let sel_start = sel.from();
-        let sel_end = sel.to();
-        let mut start = sel_start;
-
-        for line in sel.slice(text).lines(stdx::rope::LINE_TYPE) {
-            let Some(line_ending) = get_line_ending(&line) else {
-                break;
-            };
-            let line_end = start + line.len_chars();
-            let range = Range::new(start, line_end - line_ending.len_chars());
-            result.push(if sel.direction() == Direction::Backward {
-                range.flip()
-            } else {
-                range
-            });
-            start = line_end;
-        }
-
-        if start < sel_end {
-            result.push(Range::new(start, sel_end).with_direction(sel.direction()));
-        }
-
-        if is_prim {
-            new_prim = if sel.head > sel.anchor {
-                result.len() - 1
-            } else {
-                saved_len
-            };
-        }
-    }
-
-    Selection::new(result, new_prim)
+    split_at_separators(selection, |range| {
+        let mut end = range.from();
+        range
+            .slice(text)
+            .lines(stdx::rope::LINE_TYPE)
+            .map_while(move |line| {
+                let ending = get_line_ending(&line)?;
+                end += line.len_chars();
+                Some(end - ending.len_chars()..end)
+            })
+    })
 }
 
 pub fn split_on_matches(text: RopeSlice, selection: &Selection, regex: &rope::Regex) -> Selection {
-    let mut new_prim = selection.primary_index();
+    split_at_separators(selection, |range| {
+        regex
+            .find_iter(text.regex_input_at(range.from()..range.to()))
+            .map(|m| text.byte_to_char_idx(m.start())..text.byte_to_char_idx(m.end()))
+    })
+}
+
+fn split_at_separators<I: Iterator<Item = std::ops::Range<usize>>>(
+    selection: &Selection,
+    separators: impl Fn(Range) -> I,
+) -> Selection {
+    let mut primary = selection.primary_index();
     let mut result = SmallVec::with_capacity(selection.len());
-
-    for sel in selection {
-        let is_prim = *sel == selection.primary();
-
-        // Special case: zero-width selection.
-        if sel.from() == sel.to() {
-            if is_prim {
-                new_prim = result.len()
+    for (index, &sel) in selection.iter().enumerate() {
+        let first = result.len();
+        let mut start = sel.from();
+        if sel.is_empty() {
+            result.push(sel);
+        } else {
+            for separator in separators(sel) {
+                result.push(Range::new(start, separator.start).with_direction(sel.direction()));
+                start = separator.end;
             }
-            result.push(*sel);
-            continue;
+            if start < sel.to() {
+                result.push(Range::new(start, sel.to()).with_direction(sel.direction()));
+            }
         }
-
-        let saved_len = result.len();
-        let sel_start = sel.from();
-        let sel_end = sel.to();
-        let mut start = sel_start;
-
-        for mat in regex.find_iter(text.regex_input_at(sel_start..sel_end)) {
-            let end = text.byte_to_char_idx(mat.start());
-            let range = Range::new(start, end);
-            result.push(if sel.direction() == Direction::Backward {
-                range.flip()
-            } else {
-                range
-            });
-            start = text.byte_to_char_idx(mat.end());
-        }
-
-        if start < sel_end {
-            result.push(Range::new(start, sel_end).with_direction(sel.direction()));
-        }
-
-        if is_prim && result.len() > saved_len {
-            new_prim = if sel.head > sel.anchor {
-                result.len() - 1
-            } else {
-                saved_len
+        if index == selection.primary_index() {
+            primary = match sel.direction() {
+                Direction::Forward => result.len() - 1,
+                Direction::Backward => first,
             };
         }
     }
-
-    Selection::new(result, new_prim)
+    Selection::new(result, primary)
 }
 
 #[cfg(test)]
@@ -1414,6 +1347,22 @@ mod test {
     }
 
     #[test]
+    fn splitting_preserves_cursors_and_the_backward_primary_across_crlf() {
+        let text = Rope::from("a😀\r\nβc\r\n");
+        let selection = Selection::new(smallvec![Range::point(0), Range::new(8, 1)], 1);
+        let expected = Selection::new(
+            smallvec![Range::point(0), Range::new(2, 1), Range::new(6, 4)],
+            1,
+        );
+        let regex = rope::Regex::new(r"\r?\n").unwrap();
+        assert_eq!(split_on_newline(text.slice(..), &selection), expected);
+        assert_eq!(
+            split_on_matches(text.slice(..), &selection, &regex),
+            expected
+        );
+    }
+
+    #[test]
     fn test_split_on_matches() {
         let text = Rope::from(" abcd efg wrs   xyz 123 456");
 
@@ -1451,6 +1400,23 @@ mod test {
             result.fragments(text.slice(..)).collect::<Vec<_>>(),
             &["", "abcd", "efg", "rs", "xyz"]
         );
+    }
+
+    #[test]
+    fn merging_preserves_a_backward_primary_through_sorting_and_chained_merges() {
+        let selection = Selection::new(
+            smallvec![
+                Range::new(8, 6),
+                Range::new(0, 1),
+                Range::new(6, 4),
+                Range::new(9, 7)
+            ],
+            0,
+        );
+        assert_eq!(selection.primary(), Range::new(9, 6));
+        let merged = selection.merge_consecutive_ranges();
+        assert_eq!(merged.ranges(), &[Range::new(0, 1), Range::new(9, 4)]);
+        assert_eq!(merged.primary_index(), 1);
     }
 
     #[test]

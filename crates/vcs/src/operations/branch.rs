@@ -79,17 +79,9 @@ impl PreparedOperation {
         );
         let head = repo.head_commit()?.id;
         let tracking = Tracking::read(&repo)?;
-        let config_lock = if let Some(tracking) = tracking {
-            let path = repo.common_dir().join("config");
-            let lock = gix::lock::File::acquire_to_update_resource(
-                &path,
-                gix::lock::acquire::Fail::Immediately,
-                None,
-                0,
-            )?;
+        let config = if let Some(tracking) = tracking {
+            let mut config = repo.config_file_mut(repo.common_dir().join("config"))?;
             self.ensure_current()?;
-            let contents = std::fs::read(&path)?;
-            let mut config = gix::config::File::try_from(contents.as_bstr())?;
             let subsection = name.as_bytes().as_bstr();
             for key in ["remote", "merge"] {
                 if let Ok(mut values) = config.raw_values_mut_by("branch", Some(subsection), key) {
@@ -104,9 +96,7 @@ impl PreparedOperation {
             if tracking.rebase {
                 section.set("rebase", "true")?;
             }
-            let mut out = std::io::BufWriter::new(lock);
-            config.write_to(&mut out)?;
-            Some(out.into_inner().map_err(|error| error.into_error())?)
+            Some(config)
         } else {
             None
         };
@@ -121,8 +111,9 @@ impl PreparedOperation {
             ),
             "branch: Created from HEAD",
         )?;
-        if let Some(lock) = config_lock {
-            lock.commit()
+        if let Some(config) = config {
+            config
+                .commit()
                 .context("Branch created, but its tracking settings could not be saved")?;
         }
         Ok(())
@@ -140,24 +131,22 @@ impl PreparedOperation {
             .context("Choose a direct local branch")?
             .detach();
         repo.find_commit(tip)?;
-        let upstream = repository::upstream_reference(&repo, reference.name())?
+        let base = match repository::upstream_reference(&repo, reference.name())?
             .map(|name| repo.try_find_reference(name.as_ref()))
             .transpose()?
-            .flatten();
-        let base = match upstream {
+            .flatten()
+        {
             Some(mut upstream) => upstream.peel_to_commit()?.id,
             None => repo.head_commit()?.id,
         };
         ensure!(
-            repo.merge_base(tip, base)?
-                .is_some_and(|base| base.detach() == tip),
+            repo.is_ancestor(tip, base)?,
             "Branch is not fully merged into its upstream or HEAD"
         );
         ensure_branch_unused(&repo, reference.name())?;
-        let name = reference.name().to_owned();
-        let target: gix::refs::Target = reference.target().into();
+        let reference = reference.detach();
         self.ensure_current()?;
-        repo.delete_local_branches_if_unchanged([(name, target)])?;
+        repo.delete_local_branches_if_unchanged([(reference.name, reference.target)])?;
         Ok(())
     }
 }

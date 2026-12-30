@@ -153,21 +153,17 @@ async fn select_all_diagnostics_inside_selection() -> anyhow::Result<()> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn select_all_tree_sitter_textobjects_inside_selection() -> anyhow::Result<()> {
-    test_with_config(
-        AppBuilder::new().with_file("foo.rs", None),
-        (
-            indoc! {"\
-                #[|]#fn foo(first: i32, second: bool) {}
-            "},
-            "%mIa",
-            indoc! {"\
-                fn foo(#[first: i32|]#, #(second: bool|)#) {}
-            "},
-        ),
-    )
-    .await?;
-
+async fn select_one_or_all_tree_sitter_parameters() -> anyhow::Result<()> {
+    for (keys, expected) in [
+        ("mia", "fn foo(#[first: i32|]#, second: bool) {}\n"),
+        ("%mIa", "fn foo(#[first: i32|]#, #(second: bool|)#) {}\n"),
+    ] {
+        test_with_config(
+            AppBuilder::new().with_file("foo.rs", None),
+            ("fn foo(f#[|]#irst: i32, second: bool) {}\n", keys, expected),
+        )
+        .await?;
+    }
     Ok(())
 }
 
@@ -1243,7 +1239,7 @@ async fn test_toggle_comments_inside_comment_injection() -> anyhow::Result<()> {
         indoc! {"\
             // #[a|]#bc
         "},
-        ":lang rust<ret><C-c>",
+        ":lang rust<ret><space>c",
         indoc! {"\
             #[a|]#bc
         "},
@@ -1257,7 +1253,7 @@ async fn test_toggle_comments_inside_comment_injection() -> anyhow::Result<()> {
         indoc! {"\
             /// #[a|]#bc
         "},
-        ":lang rust<ret><C-c>",
+        ":lang rust<ret><space>c",
         indoc! {"\
             #[a|]#bc
         "},
@@ -1269,7 +1265,7 @@ async fn test_toggle_comments_inside_comment_injection() -> anyhow::Result<()> {
         indoc! {"\
             //! #[a|]#bc
         "},
-        ":lang rust<ret><C-c>",
+        ":lang rust<ret><space>c",
         indoc! {"\
             #[a|]#bc
         "},
@@ -1282,7 +1278,7 @@ async fn test_toggle_comments_inside_comment_injection() -> anyhow::Result<()> {
         indoc! {"\
             #[l|]#et x = 5;
         "},
-        ":lang rust<ret><C-c>",
+        ":lang rust<ret><space>c",
         indoc! {"\
             // #[l|]#et x = 5;
         "},
@@ -1313,6 +1309,71 @@ async fn test_read_file() -> anyhow::Result<()> {
     let expected_contents = LineFeedHandling::Native.apply(contents_to_read);
     helpers::assert_file_has_content(&mut file, &expected_contents)?;
 
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn pending_key_help_follows_nested_surround_commands() -> anyhow::Result<()> {
+    let mut app = AppBuilder::new().with_input_text("(#[|a]#)\n").build()?;
+    helpers::keys(&mut app, "mr").await?;
+    assert!(helpers::screen(&app).contains("Replace surrounding pair of"));
+    helpers::keys(&mut app, "(").await?;
+    let screen = helpers::screen(&app);
+    assert!(!screen.contains("Replace surrounding pair of"));
+    assert!(screen.contains("Replace with a pair of"));
+    helpers::keys(&mut app, "[").await?;
+    assert_eq!(doc!(app.editor).text(), "[a]\n");
+    assert!(!helpers::screen(&app).contains("Replace with a pair of"));
+
+    for (keys, title) in [("\"", "Select register"), ("mi", "Match inside")] {
+        helpers::keys(&mut app, keys).await?;
+        assert!(helpers::screen(&app).contains(title));
+        helpers::keys(&mut app, "<esc>").await?;
+        assert!(!helpers::screen(&app).contains(title));
+    }
+    assert!(app.close().await.is_empty());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn canceling_surround_replacement_restores_only_the_preview_selection() -> anyhow::Result<()>
+{
+    test(("(#[|a]#)", "mr(<C-c>", "(#[|a]#)")).await?;
+
+    let mut app = AppBuilder::new().with_input_text("(#[|a]#)\n").build()?;
+    let view = app.editor.tree.focus();
+    let doc = doc!(app.editor).id();
+    let original = doc!(app.editor).selection(view).clone();
+    helpers::keys(&mut app, "mr(").await?;
+    assert_ne!(doc!(app.editor).selection(view), &original);
+
+    // Cancel after focus moves to another document.
+    app.editor.new_file(view::editor::Action::VerticalSplit);
+    let other_view = app.editor.tree.focus();
+    let other = doc!(app.editor).selection(other_view).clone();
+    helpers::keys(&mut app, "<C-c>").await?;
+    assert_eq!(doc!(app.editor).selection(other_view), &other);
+    assert_eq!(app.editor.document(doc).unwrap().selection(view), &original);
+    assert!(!helpers::screen(&app).contains("Replace with a pair of"));
+    assert!(app.close().await.is_empty());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ctrl_c_clears_jump_labels_while_waiting_for_either_key() -> anyhow::Result<()> {
+    let mut config = test_config();
+    config.editor.jump_label_alphabet = vec!['a', 'b'];
+    let mut app = AppBuilder::new()
+        .with_config(config)
+        .with_input_text("#[|h]#i next word\n")
+        .build()?;
+    for keys in ["gw", "gwa"] {
+        helpers::keys(&mut app, keys).await?;
+        assert!(!helpers::screen(&app).contains("next word"));
+        helpers::keys(&mut app, "<C-c>").await?;
+        assert!(helpers::screen(&app).contains("hi next word"));
+    }
+    assert!(app.close().await.is_empty());
     Ok(())
 }
 

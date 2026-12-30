@@ -3,7 +3,71 @@
 ((identifier) @constant
   (#match? @constant "^[A-Z][A-Z_0-9]*$"))
 
-; Keywords
+(scope) @namespace
+
+((scoped_identifier
+  (scope) @namespace
+  (identifier) @constant.builtin.boolean)
+  (#eq? @namespace "v:")
+  (#any-of? @constant.builtin.boolean "true" "false"))
+
+((scoped_identifier
+  (scope) @namespace
+  (identifier) @constant.builtin)
+  (#eq? @namespace "v:")
+  (#any-of? @constant.builtin "null" "none"))
+
+[
+  (option)
+  (env_variable)
+  (register)
+  (option_name)
+] @variable.builtin
+
+(field_expression
+  field: (identifier) @variable.other.member)
+
+; Functions
+(function_declaration
+  name: [
+    (identifier) @function.definition
+    (scoped_identifier
+      (identifier) @function.definition)
+    (field_expression
+      field: (identifier) @function.method.definition)
+  ])
+
+(call_expression
+  function: [
+    (identifier) @function.call
+    (scoped_identifier
+      (identifier) @function.call)
+    (field_expression
+      field: (identifier) @function.method.call)
+  ])
+
+(method_expression
+  function: [
+    (identifier) @function.method.call
+    (scoped_identifier
+      (identifier) @function.method.call)
+  ])
+
+(parameters
+  (identifier) @variable.parameter)
+
+(default_parameter
+  name: (identifier) @variable.parameter)
+
+(lambda_expression
+  (identifier) @variable.parameter
+  .
+  [
+    ","
+    "->"
+  ])
+
+; Control flow
 [
   "if"
   "else"
@@ -16,7 +80,6 @@
   "catch"
   "finally"
   "endtry"
-  "throw"
 ] @keyword.control.exception
 
 [
@@ -25,8 +88,6 @@
   "in"
   "while"
   "endwhile"
-  "break"
-  "continue"
 ] @keyword.control.repeat
 
 [
@@ -34,218 +95,189 @@
   "endfunction"
 ] @keyword.function
 
-; Function related
-(function_declaration
-  name: (_) @function.definition)
-
-(call_expression
-  function: (identifier) @function.call)
-
-(call_expression
-  function:
-    (scoped_identifier
-      (identifier) @function.call))
-
-(parameters
-  (identifier) @variable.parameter)
-
-(default_parameter
-  (identifier) @variable.parameter)
-
 [
-  (bang)
-  (spread)
-] @punctuation.special
+  "abort"
+  "closure"
+  "dict"
+  "range"
+] @keyword.storage.modifier
 
-[
-  (no_option)
-  (inv_option)
-  (default_option)
-  (option_name)
-] @variable.builtin
+; Ex commands and their abbreviations
+(command_name) @keyword
 
-[
-  (scope)
-  "a:"
-  "$"
-] @namespace
+(command
+  name: (command_name) @keyword.control.return
+  (#any-of? @keyword.control.return "retu" "retur" "return" "fini" "finis" "finish"))
 
-; Commands and user defined commands
-[
-  "let"
-  "unlet"
-  "const"
-  "call"
-  "execute"
-  "normal"
-  "set"
-  "setfiletype"
-  "setlocal"
-  "silent"
-  "echo"
-  "echon"
-  "echohl"
-  "echomsg"
-  "echoerr"
-  "autocmd"
-  "augroup"
-  "return"
-  "syntax"
-  "filetype"
-  "source"
-  "lua"
-  "ruby"
-  "perl"
-  "python"
-  "highlight"
-  "command"
-  "delcommand"
-  "comclear"
-  "colorscheme"
-  "scriptencoding"
-  "startinsert"
-  "stopinsert"
-  "global"
-  "runtime"
-  "wincmd"
-  "cnext"
-  "cprevious"
-  "cNext"
-  "vertical"
-  "leftabove"
-  "aboveleft"
-  "rightbelow"
-  "belowright"
-  "topleft"
-  "botright"
-  (unknown_command_name)
-  "edit"
-  "enew"
-  "find"
-  "ex"
-  "visual"
-  "view"
-  "eval"
-  "sign"
-] @keyword
+(command
+  name: (command_name) @keyword.control.exception
+  (#any-of? @keyword.control.exception "th" "thr" "thro" "throw"))
 
-(map_statement
-  cmd: _ @keyword)
+(command
+  name: (command_name) @keyword.control.repeat
+  (#any-of? @keyword.control.repeat "brea" "break"))
+
+(command
+  name: (command_name) @keyword.control.repeat
+  (#any-of? @keyword.control.repeat "con" "cont" "conti" "contin" "continu" "continue"))
+
+(command_modifier
+  name: (command_name) @keyword.storage.modifier)
+
+(command_statement
+  defined: (command_name) @function.macro)
+
+(command_statement
+  replacement: (arguments) @string)
+
+(user_command
+  name: (command_name) @function.macro)
+
+(attribute_name) @variable.parameter
+
+(command
+  name: (command_name) @keyword
+  arguments: (arguments) @constant
+  (#any-of? @keyword "norm" "norma" "normal"))
+
+(command
+  name: (command_name) @keyword
+  arguments: (arguments) @string
+  (#any-of? @keyword
+    "colo" "color" "colors" "colorsc" "colorsch" "colorsche" "colorschem" "colorscheme"))
+
+(command
+  name: (command_name) @keyword
+  arguments: (arguments) @string.special
+  (#any-of? @keyword
+    "scripte" "scripten" "scriptenc" "scriptenco" "scriptencod" "scriptencodi" "scriptencodin"
+    "scriptencoding"))
+
+(command
+  name: (command_name) @keyword
+  arguments: (arguments) @string.special.path
+  (#any-of? @keyword
+    "e" "ed" "edi" "edit" "ex" "fin" "find" "vi" "vis" "visu" "visua" "visual" "vie" "view" "so"
+    "sou" "sour" "sourc" "source" "ru" "run" "runt" "runti" "runtim" "runtime"))
+
+(command
+  name: (command_name) @keyword
+  arguments: (arguments) @keyword.storage.modifier
+  (#any-of? @keyword "filet" "filety" "filetyp" "filetype"))
+
+(command
+  name: (command_name) @keyword
+  arguments: (arguments) @type
+  (#any-of? @keyword "echoh" "echohl"))
+
+; Mappings and autocommands
+(map_argument) @constant.builtin
 
 (keycode) @constant.character.escape
 
-(command_name) @function.macro
-
-; Filetype command
-(filetype_statement
-  [
-    "detect"
-    "plugin"
-    "indent"
-    "on"
-    "off"
-  ] @keyword)
-
-; Syntax command
-(syntax_statement
-  (keyword) @string)
-
-(syntax_statement
-  [
-    "enable"
-    "on"
-    "off"
-    "reset"
-    "case"
-    "spell"
-    "foldlevel"
-    "iskeyword"
-    "keyword"
-    "match"
-    "cluster"
-    "region"
-    "clear"
-    "include"
-  ] @keyword)
-
-(syntax_argument
-  name: _ @keyword)
+(menu_priority) @constant.numeric
 
 [
-  "<buffer>"
-  "<nowait>"
-  "<silent>"
-  "<script>"
-  "<expr>"
-  "<unique>"
-] @constant.builtin
+  "augroup"
+  "END"
+] @keyword
 
 (augroup_name) @namespace
 
 (au_event) @constant
 
-(normal_statement
-  (commands) @constant)
+(au_pattern) @string.special
 
-; Highlight command
-(hl_attribute
-  key: _ @variable.parameter
-  val: _ @constant)
+(au_option) @keyword.storage.modifier
 
+; Highlight groups and syntax rules
 (hl_group) @type
 
-(highlight_statement
-  [
-    "default"
-    "link"
-    "clear"
-  ] @keyword)
+(hl_key) @variable.parameter
 
-; Command command
-(command) @string
+(hl_value) @constant
 
-(command_attribute
-  name: _ @variable.parameter)
+"NONE" @constant.builtin
 
-(command_attribute
-  val: (behavior
-         _ @constant))
+[
+  "default"
+  "link"
+  "clear"
+  "enable"
+  "manual"
+  "on"
+  "off"
+  "reset"
+  "case"
+  "spell"
+  "foldlevel"
+  "iskeyword"
+  "keyword"
+  "match"
+  "cluster"
+  "region"
+  "include"
+  "sync"
+  "list"
+  "conceal"
+  "fromstart"
+  "ccomment"
+  "linecont"
+  "grouphere"
+  "groupthere"
+] @keyword
 
-; Edit command
-(plus_plus_opt
-  val: _? @constant) @variable.parameter
+(syntax_argument
+  name: _ @keyword)
 
-(plus_cmd
-  "+" @variable.parameter) @variable.parameter
+(syntax_region_pattern
+  name: _ @keyword)
 
-; Runtime command
-(runtime_statement
-  (where) @keyword.operator)
+(keyword) @string
 
-; Colorscheme command
-(colorscheme_statement
-  (name) @string)
+(value) @constant
 
-; Scriptencoding command
-(scriptencoding_statement
-  (encoding) @string.special)
+(pattern_offset) @string.special
+
+(filename) @string.special.path
+
+; Options with expression values are parsed directly by the grammar.
+(set_value) @string
+
+((set_value) @constant.numeric
+  (#match? @constant.numeric "^[0-9]+([.][0-9]+)?$"))
+
+(set_item
+  option: (option_name) @variable.builtin
+  value: [
+    (identifier) @function.reference
+    (scoped_identifier
+      (identifier) @function.reference)
+    (field_expression
+      field: (identifier) @function.reference)
+  ]
+  (#any-of? @variable.builtin
+    "tagfunc" "tfu" "completefunc" "cfu" "omnifunc" "ofu" "operatorfunc" "opfunc" "findfunc" "ffu"
+    "thesaurusfunc" "tsrfu" "quickfixtextfunc" "qftf"))
 
 ; Literals
-(string_literal) @string
+[
+  (string_literal)
+  (interpolated_string)
+  (replacement)
+] @string
 
 (integer_literal) @constant.numeric.integer
 
 (float_literal) @constant.numeric.float
 
-(comment) @comment
+(blob_literal) @constant.numeric
 
-(line_continuation_comment) @comment
+(pattern) @string.regexp
 
-(pattern) @string.special
+(flags) @constant.character.escape
 
-(pattern_multi) @string.regexp
-
-(filename) @string.special.path
+(literal_key) @variable.other.member
 
 (heredoc
   (body) @string)
@@ -258,37 +290,52 @@
   (endmarker)
 ] @label
 
-(literal_dictionary
-  (literal_key) @variable.parameter)
-
-((scoped_identifier
-  (scope) @_scope
-  .
-  (identifier) @constant.builtin.boolean)
-  (#eq? @_scope "v:")
-  (#any-of? @constant.builtin.boolean "true" "false"))
-
 ; Operators
 [
   "||"
   "&&"
+  "??"
   "&"
+  "&vi"
+  "&vim"
   "+"
   "-"
   "*"
   "/"
   "%"
+  "."
   ".."
+  "!"
   "is"
+  "is#"
+  "is?"
   "isnot"
+  "isnot#"
+  "isnot?"
   "=="
+  "==#"
+  "==?"
   "!="
+  "!=#"
+  "!=?"
   ">"
+  ">#"
+  ">?"
   ">="
+  ">=#"
+  ">=?"
   "<"
+  "<#"
+  "<?"
   "<="
+  "<=#"
+  "<=?"
   "=~"
+  "=~#"
+  "=~?"
   "!~"
+  "!~#"
+  "!~?"
   "="
   "+="
   "-="
@@ -297,17 +344,20 @@
   "%="
   ".="
   "..="
-  "<<"
-  "=<<"
-  (match_case)
+  "^="
 ] @operator
 
-; Some characters have different meanings based on the context
-(unary_operation
-  "!" @operator)
+(set_item
+  [
+    "?"
+    ":"
+  ] @operator)
 
-(binary_operation
-  "." @operator)
+(ternary_expression
+  [
+    "?"
+    ":"
+  ] @keyword.operator)
 
 ; Punctuation
 [
@@ -320,32 +370,39 @@
   "#{"
 ] @punctuation.bracket
 
+[
+  (bang)
+  (spread)
+  "%!"
+] @punctuation.special
+
+(interpolation
+  [
+    "{"
+    "%{"
+    "}"
+    "%}"
+  ] @punctuation.special)
+
 (field_expression
   "." @punctuation.delimiter)
-(field_expression field: (identifier) @variable.other.member)
 
 [
   ","
-  ":"
+  ";"
+  "|"
+  "->"
 ] @punctuation.delimiter
 
-(ternary_expression
-  [
-    "?"
-    ":"
-  ] @keyword.operator)
+(dictionary_entry
+  ":" @punctuation.delimiter)
 
-; Options
-((set_value) @constant.numeric
-  (#match? @constant.numeric "^[0-9]+([.][0-9]+)?$"))
+(slice_expression
+  ":" @punctuation.delimiter)
 
-(inv_option
-  "!" @operator)
+(shebang) @keyword.directive
 
-(set_item
-  "?" @operator)
-
-((set_item
-  option: (option_name) @_option
-  value: (set_value) @function)
-  (#any-of? @_option "tagfunc" "tfu" "completefunc" "cfu" "omnifunc" "ofu" "operatorfunc" "opfunc"))
+[
+  (comment)
+  (line_continuation_comment)
+] @comment

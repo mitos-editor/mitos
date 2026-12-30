@@ -221,9 +221,8 @@
   function: (identifier) @function.call)
 
 (function_call
-  function:
-    (dotted_identifier
-      (identifier) @function.call .))
+  function: (dotted_identifier
+    (identifier) @function.call .))
 
 (function_call
   (argument_list
@@ -234,9 +233,8 @@
   function: (identifier) @function)
 
 (juxt_function_call
-  function:
-    (dotted_identifier
-      (identifier) @function .))
+  function: (dotted_identifier
+    (identifier) @function .))
 
 (juxt_function_call
   (argument_list
@@ -273,4 +271,5 @@
   (groovy_doc_throws
     (identifier) @type))
 
-(label (identifier) @label)
+(label
+  (identifier) @label)

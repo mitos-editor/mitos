@@ -23,7 +23,7 @@ fn rotate(cx: &mut Context, reverse: bool) {
     if cx.interaction.sidebar_visible && boundary == Some(cx.editor.tree.focus()) {
         cx.callback.push(Box::new(|compositor, cx| {
             if let Some(view) = compositor.find::<crate::ui::EditorView>() {
-                view.focus_visible_sidebar(cx.editor);
+                view.focus_visible_sidebar(cx);
             }
         }));
     } else if reverse {
@@ -43,7 +43,7 @@ pub(super) fn jump_view_left(cx: &mut Context) {
     if cx.editor.tree.focus() == previous {
         cx.callback.push(Box::new(|compositor, cx| {
             if let Some(view) = compositor.find::<crate::ui::EditorView>() {
-                view.focus_visible_sidebar(cx.editor);
+                view.focus_visible_sidebar(cx);
             }
         }));
     }
@@ -52,7 +52,7 @@ pub(super) fn jump_view_left(cx: &mut Context) {
 pub(super) fn toggle_sidebar(cx: &mut Context) {
     cx.callback.push(Box::new(|compositor, cx| {
         if let Some(view) = compositor.find::<crate::ui::EditorView>() {
-            view.toggle_sidebar(cx.editor);
+            view.toggle_sidebar(cx);
         }
     }));
 }
@@ -60,7 +60,7 @@ pub(super) fn toggle_sidebar(cx: &mut Context) {
 pub(super) fn focus_sidebar(cx: &mut Context) {
     cx.callback.push(Box::new(|compositor, cx| {
         if let Some(view) = compositor.find::<crate::ui::EditorView>() {
-            view.focus_sidebar(cx.editor);
+            view.focus_sidebar(cx);
         }
     }));
 }
@@ -68,7 +68,7 @@ pub(super) fn focus_sidebar(cx: &mut Context) {
 pub(super) fn switch_sidebar_focus(cx: &mut Context) {
     cx.callback.push(Box::new(|compositor, cx| {
         if let Some(view) = compositor.find::<crate::ui::EditorView>() {
-            view.switch_sidebar_focus(cx.editor);
+            view.switch_sidebar_focus(cx);
         }
     }));
 }
@@ -188,6 +188,22 @@ pub(super) fn vsplit_new(cx: &mut Context) {
     cx.editor.new_file(Action::VerticalSplit);
 }
 
+pub(super) fn split_left(cx: &mut Context) {
+    split(cx.editor, Action::Split(tree::Direction::Left));
+}
+
+pub(super) fn split_left_new(cx: &mut Context) {
+    cx.editor.new_file(Action::Split(tree::Direction::Left));
+}
+
+pub(super) fn split_up(cx: &mut Context) {
+    split(cx.editor, Action::Split(tree::Direction::Up));
+}
+
+pub(super) fn split_up_new(cx: &mut Context) {
+    cx.editor.new_file(Action::Split(tree::Direction::Up));
+}
+
 pub(super) fn wclose(cx: &mut Context) {
     if cx.editor.tree.views().count() == 1
         && let Err(err) = buffers_remaining_impl(cx.editor)
@@ -196,8 +212,7 @@ pub(super) fn wclose(cx: &mut Context) {
         return;
     }
     let view_id = view!(cx.editor).id;
-    // close current split
-    cx.editor.close(view_id);
+    cx.editor.close_view_or_quit(view_id);
 }
 
 pub(super) fn wonly(cx: &mut Context) {
@@ -222,34 +237,56 @@ pub(super) mod typed {
         compositor,
     };
     use ::command_line::Args;
-    use view::editor::Action;
+    use view::{editor::Action, tree::Direction};
+
+    fn split_or_open(
+        cx: &mut compositor::Context,
+        args: Args,
+        action: Action,
+        complete: compositor::Callback,
+    ) -> anyhow::Result<compositor::Callback> {
+        if args.is_empty() {
+            split(cx.editor, action);
+            Ok(complete)
+        } else {
+            open_impl(cx, args, action, complete)
+        }
+    }
 
     #[cold]
     pub(in crate::commands) fn vsplit(
         cx: &mut compositor::Context,
         args: Args,
-    ) -> anyhow::Result<()> {
-        if args.is_empty() {
-            split(cx.editor, Action::VerticalSplit);
-        } else {
-            open_impl(cx, args, Action::VerticalSplit)?;
-        }
-
-        Ok(())
+        complete: compositor::Callback,
+    ) -> anyhow::Result<compositor::Callback> {
+        split_or_open(cx, args, Action::VerticalSplit, complete)
     }
 
     #[cold]
     pub(in crate::commands) fn hsplit(
         cx: &mut compositor::Context,
         args: Args,
-    ) -> anyhow::Result<()> {
-        if args.is_empty() {
-            split(cx.editor, Action::HorizontalSplit);
-        } else {
-            open_impl(cx, args, Action::HorizontalSplit)?;
-        }
+        complete: compositor::Callback,
+    ) -> anyhow::Result<compositor::Callback> {
+        split_or_open(cx, args, Action::HorizontalSplit, complete)
+    }
 
-        Ok(())
+    #[cold]
+    pub(in crate::commands) fn split_left(
+        cx: &mut compositor::Context,
+        args: Args,
+        complete: compositor::Callback,
+    ) -> anyhow::Result<compositor::Callback> {
+        split_or_open(cx, args, Action::Split(Direction::Left), complete)
+    }
+
+    #[cold]
+    pub(in crate::commands) fn split_up(
+        cx: &mut compositor::Context,
+        args: Args,
+        complete: compositor::Callback,
+    ) -> anyhow::Result<compositor::Callback> {
+        split_or_open(cx, args, Action::Split(Direction::Up), complete)
     }
 
     #[cold]
@@ -269,6 +306,24 @@ pub(super) mod typed {
     ) -> anyhow::Result<()> {
         cx.editor.new_file(Action::HorizontalSplit);
 
+        Ok(())
+    }
+
+    #[cold]
+    pub(in crate::commands) fn split_left_new(
+        cx: &mut compositor::Context,
+        _args: Args,
+    ) -> anyhow::Result<()> {
+        cx.editor.new_file(Action::Split(Direction::Left));
+        Ok(())
+    }
+
+    #[cold]
+    pub(in crate::commands) fn split_up_new(
+        cx: &mut compositor::Context,
+        _args: Args,
+    ) -> anyhow::Result<()> {
+        cx.editor.new_file(Action::Split(Direction::Up));
         Ok(())
     }
 }

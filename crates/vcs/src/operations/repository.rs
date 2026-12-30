@@ -547,11 +547,10 @@ pub(super) fn upstream_reference(
         .iter()
         .map(|spec| gix::refspec::parse(spec.as_ref(), gix::refspec::parse::Operation::Fetch))
         .collect::<std::result::Result<Vec<_>, _>>()?;
-    let null = repo.object_hash().null();
     let mappings = gix::refspec::MatchGroup::from_fetch_specs(specs).match_lhs(
         [gix::refspec::match_group::Item {
             full_ref_name: merge.as_bstr(),
-            target: &null,
+            target: None,
             object: None,
         }]
         .into_iter(),
@@ -658,7 +657,19 @@ fn ensure_clean_worktree(path: &Path, owner: &GitRepository) -> Result<()> {
         "Selected path is no longer a linked worktree of this repository"
     );
     // Status needs Git for Windows' installed filter/line-ending defaults too.
-    let repo = repository.open_read(false)?;
+    let mut repo = repository.open_read(false)?;
+    // Keep the clean check read-only. Otherwise gix probes symlink support by
+    // writing a temporary link, which changes the worktree directory stamp.
+    let symlinks = repo
+        .config_snapshot()
+        .boolean("core.symlinks")
+        .unwrap_or(true);
+    let mut config = repo.config_snapshot_mut();
+    config.append_config(
+        [format!("core.symlinks={symlinks}")],
+        gix::config::Source::Api,
+    )?;
+    config.commit()?;
     let index = repo.index_or_empty()?;
     let hidden = gix::index::entry::Flags::ASSUME_VALID | gix::index::entry::Flags::SKIP_WORKTREE;
     ensure!(!index.entries().iter().any(|entry| entry.flags.intersects(hidden)),
@@ -707,19 +718,16 @@ pub use branches::{BranchCursor, BranchPage, BRANCH_PAGE_SIZE};
 
 impl PreparedOperation {
     pub(super) fn create_worktree(&self, path: &Path, branch: Option<&str>) -> Result<()> {
-        let repo = self.repository.open_read(true)?;
+        let mut repo = self.repository.open_read(true)?;
         // add_worktree reopens the linked repository before writing its HEAD reflog.
         // Open-option fallbacks survive that reopen without changing a configured identity.
-        let options = repo.open_options().clone().config_overrides([
-            "gitoxide.committer.nameFallback=no name configured",
-            "gitoxide.committer.emailFallback=noEmailAvailable@example.com",
-        ]);
-        let repo = self
-            .repository
-            .verify_repository(gix::ThreadSafeRepository::open_opts(
-                repo.git_dir(),
-                options,
-            )?)?;
+        repo.reload_with(|options| {
+            options.config_overrides([
+                "gitoxide.committer.nameFallback=no name configured",
+                "gitoxide.committer.emailFallback=noEmailAvailable@example.com",
+            ])
+        })?;
+        let repo = self.repository.verify_repository(repo)?;
         ensure!(
             std::fs::symlink_metadata(path).is_err(),
             "The new worktree path already exists"
@@ -770,7 +778,7 @@ impl PreparedOperation {
                     git_dir.join("locked"),
                     gix::lock::acquire::Fail::Immediately,
                     None,
-                    0,
+                    Default::default(),
                 )?;
                 ensure!(
                     !git_dir.join("locked").try_exists()?,
@@ -805,7 +813,7 @@ impl PreparedOperation {
             target.git_dir().join("locked"),
             gix::lock::acquire::Fail::Immediately,
             None,
-            0,
+            Default::default(),
         )?;
         self.ensure_current()?;
         // Re-locking preserves a reason supplied by Git or another tool.

@@ -11,7 +11,9 @@ use view::{graphics::Rect, info::Info, Editor};
 use crate::{
     compositor::{Component, Context, Cursor, DeferredEvent, DrawContext, Event, EventResult},
     keymap::{
-        component::{ComponentKeymaps, PickerAction, SidebarAction},
+        component::{
+            ComponentKeymaps, DirectoryAction, PickerAction, PickerItemAction, SidebarAction,
+        },
         consume_count_key,
     },
 };
@@ -55,7 +57,7 @@ impl Sidebar {
         });
         Ok(Self {
             picker,
-            state: State::Navigating,
+            state: State::Visible,
             active_path: None,
             keys: KeymapState::default(),
             count: None,
@@ -88,7 +90,8 @@ impl Sidebar {
         self.reset_input();
     }
 
-    pub fn hide(&mut self) {
+    pub fn hide(&mut self, editor: &mut Editor) {
+        editor.sidebar_open = false;
         self.clear_pending_input();
         self.state = State::Hidden;
         self.reset_input();
@@ -215,14 +218,7 @@ impl Sidebar {
             }
         }
         self.picker.update(area, cx);
-        if self
-            .picker
-            .editor_data()
-            .tree
-            .as_ref()
-            .unwrap()
-            .search_failed()
-        {
+        if self.picker.take_query_failure() {
             self.clear_pending_input();
         }
         if self.picker.has_pending_render()
@@ -256,7 +252,16 @@ impl Sidebar {
 
     fn picker_action(&mut self, action: PickerAction, steps: u32, cx: &mut Context) -> EventResult {
         let result = self.picker.execute_actions_with_steps(&[action], steps, cx);
-        if !matches!(result, EventResult::Consumed(Some(_))) && action == PickerAction::Accept {
+        let navigated = matches!(
+            action,
+            PickerAction::Item(PickerItemAction::Directory(
+                DirectoryAction::Expand | DirectoryAction::Collapse
+            ))
+        ) && self.state == State::Filtering
+            && self.picker.filter_is_empty();
+        if !matches!(result, EventResult::Consumed(Some(_)))
+            && (action == PickerAction::Accept || navigated)
+        {
             self.state = State::Navigating;
             self.reset_input();
         }
@@ -325,7 +330,7 @@ impl Sidebar {
                     return EventResult::Consumed(None);
                 }
                 SidebarAction::FocusEditor => self.focus_buffer(),
-                SidebarAction::Hide => self.hide(),
+                SidebarAction::Hide => self.hide(cx.editor),
                 SidebarAction::NextView | SidebarAction::PreviousView => {
                     let view = if action == SidebarAction::NextView {
                         cx.editor.tree.views().next().map(|(view, _)| view.id)
@@ -344,6 +349,11 @@ impl Sidebar {
                     self.clear_pending_input();
                     self.picker.clear_filter(cx.editor);
                     self.focus();
+                }
+                SidebarAction::Picker(PickerAction::Cancel) if *key == crate::ctrl!('c') => {
+                    if !cx.editor.cancel_activity(view::doc!(cx.editor).id()) {
+                        self.focus_buffer();
+                    }
                 }
                 SidebarAction::Picker(PickerAction::Accept) if self.state == State::Filtering => {
                     self.state = State::Navigating;
@@ -386,34 +396,18 @@ mod tests {
 
     #[tokio::test]
     async fn shrinking_returns_focus_without_losing_the_visible_sidebar() -> anyhow::Result<()> {
-        use crate::{application::TestApplication, config::Config, job::Jobs, keymap::Keymaps};
+        use crate::{config::Config, job::Jobs, keymap::Keymaps};
         let mut config = Config::default();
         config.editor.files.watch.enable = false;
         config.editor.files.watch.watch_vcs = false;
-        let mut app = TestApplication::new(
-            Default::default(),
-            config.clone(),
-            language::syntax::Loader::default(),
-            workspace::trust::WorkspaceTrust::fully_trusted(loader::workspace_trust_dir()),
-        )?;
+        let mut app = crate::application::test::with_config(config.clone())?;
         let mut view = EditorView::new(Keymaps::new(Box::new(arc_swap::access::Constant(
             crate::keymap::default(),
         ))));
-        view.focus_sidebar(&mut app.editor);
         let mut jobs = Jobs::new();
         let updates = tokio::sync::mpsc::unbounded_channel().0;
-        let mut cx = Context {
-            config: crate::config::Context {
-                current: &config,
-                updates: &updates,
-            },
-            editor: &mut app.editor,
-            interaction: &mut app.interaction,
-            scroll: None,
-            jobs: &mut jobs,
-            image_picker: None,
-            is_cursor_owner: true,
-        };
+        let mut cx = app.component_context(&config, &updates, &mut jobs);
+        view.focus_sidebar(&mut cx);
         view.update(Rect::new(0, 0, 80, 24), &mut cx);
         assert!(view.sidebar.as_ref().unwrap().focused());
         assert!(cx.editor.tree.area().x > 0);

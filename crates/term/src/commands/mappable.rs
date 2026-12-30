@@ -63,7 +63,15 @@ impl MappableCommand {
     }
 
     pub fn execute(&self, cx: &mut Context) {
-        self.execute_inner(cx);
+        self.execute_in_sequence(cx, &mut Default::default());
+    }
+
+    pub(crate) fn execute_in_sequence(
+        &self,
+        cx: &mut Context,
+        remaining: &mut std::vec::IntoIter<Self>,
+    ) {
+        self.execute_inner(cx, remaining);
         if cx.editor.mode() == view::document::Mode::Insert && !self.preserves_completion() {
             cx.editor.cancel_completions();
         }
@@ -80,11 +88,10 @@ impl MappableCommand {
         )
     }
 
-    fn execute_inner(&self, cx: &mut Context) {
+    fn execute_inner(&self, cx: &mut Context, remaining: &mut std::vec::IntoIter<Self>) {
         match &self {
             Self::Typable { name, args, doc: _ } => {
-                let mut context = cx.as_ui();
-                match execute_keybinding(&mut context, name, args) {
+                match execute_keybinding(cx, name, args, remaining) {
                     Ok(callbacks) => cx.callback.extend(callbacks),
                     Err(error) => cx.editor.set_error(|| error.to_string()),
                 }
@@ -201,6 +208,7 @@ impl std::str::FromStr for MappableCommand {
                 .iter()
                 .find(|cmd| cmd.name() == s)
                 .cloned()
+                .or_else(|| Self::static_command_alias(s))
                 .ok_or_else(|| anyhow!("No command named '{}'", s))
         }
     }
@@ -293,7 +301,7 @@ mod tests {
             ":vcs-diff head",
             ":snippet-open",
             ":debug-evaluate value",
-            ":split-horizontal",
+            ":split-down",
         ] {
             assert!(name.parse::<MappableCommand>().is_ok(), "{name}");
         }
@@ -306,12 +314,34 @@ mod tests {
             (":w notes.txt", ":write notes.txt"),
             (":cd src", ":change-current-working-directory src"),
             (":pwd", ":show-current-working-directory"),
-            (":sp notes.txt", ":split-horizontal notes.txt"),
-            (":vs notes.txt", ":split-vertical notes.txt"),
+            (":sp notes.txt", ":split-down notes.txt"),
+            (":vs notes.txt", ":split-right notes.txt"),
         ] {
             assert_eq!(
                 short.parse::<MappableCommand>().unwrap(),
                 full.parse::<MappableCommand>().unwrap()
+            );
+        }
+    }
+
+    #[test]
+    fn legacy_split_names_resolve_to_directional_commands() {
+        for (old, new) in [
+            ("split_horizontal", "split_down"),
+            ("split_vertical", "split_right"),
+            ("split_horizontal_new", "split_down_new"),
+            ("split_vertical_new", "split_right_new"),
+            ("goto_file_in_horizontal_split", "goto_file_in_split_down"),
+            ("goto_file_in_vertical_split", "goto_file_in_split_right"),
+            (":split-horizontal notes.txt", ":split-down notes.txt"),
+            (":split-vertical notes.txt", ":split-right notes.txt"),
+            (":split-horizontal-new", ":split-down-new"),
+            (":split-vertical-new", ":split-right-new"),
+        ] {
+            assert_eq!(
+                old.parse::<MappableCommand>().unwrap(),
+                new.parse::<MappableCommand>().unwrap(),
+                "{old}"
             );
         }
     }

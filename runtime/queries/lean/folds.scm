@@ -1,5 +1,4 @@
 ; Fold definitions for tree-sitter-lean.
-
 [
   (def)
   (theorem)

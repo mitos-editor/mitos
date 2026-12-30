@@ -55,6 +55,8 @@ impl SyntaxHandler {
                     };
                     if request.complete(doc, result) {
                         editor.refresh_spelling(id);
+                        // A provider can have seen the text before its syntax tree was ready.
+                        editor.refresh_plugin_providers(id, None);
                     }
                 })
                 .await;

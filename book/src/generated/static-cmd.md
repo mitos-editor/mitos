@@ -120,6 +120,7 @@
 | `append_mode` | Append after selection | normal: `` a ``, select: `` a `` |
 | `command_mode` | Enter command mode | normal: `` : ``, select: `` : `` |
 | `file_picker` | Open file picker | normal: `` <space>f ``, select: `` <space>f `` |
+| `recent_file_picker` | Open recent files picker |  |
 | `file_picker_in_current_buffer_directory` | Open file picker at current buffer's directory | normal: `` <space>F ``, select: `` <space>F `` |
 | `file_picker_in_current_working_directory` | Open file picker at current working directory |  |
 | `file_explorer` | Open file explorer in workspace root | normal: `` <space>e ``, select: `` <space>e `` |
@@ -129,7 +130,7 @@
 | `buffer_picker` | Open buffer picker | normal: `` <space>b ``, select: `` <space>b `` |
 | `jumplist_picker` | Open jumplist picker | normal: `` <space>j ``, select: `` <space>j `` |
 | `quicklist_picker` | Open quicklist picker | normal: `` <space>q ``, select: `` <space>q `` |
-| `add_to_quicklist` | Add current location to quicklist | normal: `` <A-q> ``, select: `` <A-q> `` |
+| `add_to_quicklist` | Add each selection to quicklist | normal: `` <A-q> ``, select: `` <A-q> `` |
 | `symbol_picker` | Open symbol picker |  |
 | `syntax_symbol_picker` | Open symbol picker from syntax information |  |
 | `lsp_or_syntax_symbol_picker` | Open symbol picker from LSP or syntax information | normal: `` <space>s ``, select: `` <space>s `` |
@@ -158,7 +159,7 @@
 | `insert_at_line_end` | Insert at end of line | normal: `` A ``, select: `` A `` |
 | `open_below` | Open new line below selection | normal: `` o ``, select: `` o `` |
 | `open_above` | Open new line above selection | normal: `` O ``, select: `` O `` |
-| `normal_mode` | Enter normal mode | normal: `` <esc> ``, select: `` v ``, insert: `` <esc> `` |
+| `normal_mode` | Enter normal mode | normal: `` <C-c> ``, `` <esc> ``, select: `` v ``, `` <C-c> ``, insert: `` <C-c> ``, `` <esc> `` |
 | `select_mode` | Enter selection extend mode | normal: `` v `` |
 | `exit_select_mode` | Exit selection mode | select: `` <esc> `` |
 | `goto_definition` | Go to definition | normal: `` gd ``, select: `` gd `` |
@@ -175,8 +176,8 @@
 | `extend_to_file_start` | Extend to line number `<n>` else file start | select: `` gg `` |
 | `extend_to_file_end` | Extend to file end |  |
 | `goto_file` | Go to files/URLs in selections | normal: `` gf ``, select: `` gf `` |
-| `goto_file_in_horizontal_split` | Open files in selections in a horizontal split | normal: `` <C-w>f ``, `` <space>wf ``, select: `` <C-w>f ``, `` <space>wf `` |
-| `goto_file_in_vertical_split` | Open files in selections in a vertical split | normal: `` <C-w>F ``, `` <space>wF ``, select: `` <C-w>F ``, `` <space>wF `` |
+| `goto_file_in_split_down` | Open files in selections below | normal: `` <C-w>f ``, `` <space>wf ``, select: `` <C-w>f ``, `` <space>wf `` |
+| `goto_file_in_split_right` | Open files in selections to the right | normal: `` <C-w>F ``, `` <space>wF ``, select: `` <C-w>F ``, `` <space>wF `` |
 | `goto_reference` | Go to references | normal: `` gr ``, select: `` gr `` |
 | `goto_window_top` | Go to window top | normal: `` gt ``, select: `` gt `` |
 | `goto_window_center` | Go to window center | normal: `` gc ``, select: `` gc `` |
@@ -184,6 +185,8 @@
 | `goto_last_accessed_file` | Go to last accessed file | normal: `` ga ``, select: `` ga `` |
 | `goto_last_modified_file` | Go to last modified file | normal: `` gm ``, select: `` gm `` |
 | `goto_last_modification` | Go to last modification | normal: `` g. ``, select: `` g. `` |
+| `goto_older_edit` | Go to an older edit location | normal: `` g; ``, select: `` g; `` |
+| `goto_newer_edit` | Go to a newer edit location | normal: `` g, ``, select: `` g, `` |
 | `goto_line` | Go to line | normal: `` G ``, select: `` G `` |
 | `goto_last_line` | Go to last line | normal: `` ge `` |
 | `extend_to_last_line` | Extend to last line | select: `` ge `` |
@@ -286,7 +289,7 @@
 | `inline_completion_trigger` | Trigger inline completion |  |
 | `hover` | Show docs for item under cursor | normal: `` <space>k ``, select: `` <space>k `` |
 | `goto_hover` | Show docs for item under cursor in a new buffer | normal: `` <space>K ``, select: `` <space>K `` |
-| `toggle_comments` | Comment/uncomment selections | normal: `` <C-c> ``, `` <space>c ``, select: `` <C-c> ``, `` <space>c `` |
+| `toggle_comments` | Comment/uncomment selections | normal: `` <space>c ``, select: `` <space>c `` |
 | `toggle_line_comments` | Line comment/uncomment selections | normal: `` <space><A-c> ``, select: `` <space><A-c> `` |
 | `toggle_block_comments` | Block comment/uncomment selections | normal: `` <space>C ``, select: `` <space>C `` |
 | `cycle_primary_selection_forward` | Make the next selection primary | normal: `` ) ``, select: `` ) `` |
@@ -327,10 +330,14 @@
 | `equalize_views` | Make all splits the same size | normal: `` <C-w>= ``, `` <space>w= ``, select: `` <C-w>= ``, `` <space>w= `` |
 | `rotate_view` | Go to next window | normal: `` <C-w>w ``, `` <space>ww ``, `` <C-w><C-w> ``, `` <space>w<C-w> ``, select: `` <C-w>w ``, `` <space>ww ``, `` <C-w><C-w> ``, `` <space>w<C-w> `` |
 | `rotate_view_reverse` | Go to previous window | normal: `` <C-w>W ``, `` <space>wW ``, select: `` <C-w>W ``, `` <space>wW `` |
-| `split_horizontal` | Horizontal bottom split | normal: `` <C-w>s ``, `` <space>ws ``, `` <C-w><C-s> ``, `` <space>w<C-s> ``, select: `` <C-w>s ``, `` <space>ws ``, `` <C-w><C-s> ``, `` <space>w<C-s> `` |
-| `split_horizontal_new` | Horizontal bottom split scratch buffer | normal: `` <C-w>ns ``, `` <space>wns ``, `` <C-w>n<C-s> ``, `` <space>wn<C-s> ``, select: `` <C-w>ns ``, `` <space>wns ``, `` <C-w>n<C-s> ``, `` <space>wn<C-s> `` |
-| `split_vertical` | Vertical right split | normal: `` <C-w>v ``, `` <space>wv ``, `` <C-w><C-v> ``, `` <space>w<C-v> ``, select: `` <C-w>v ``, `` <space>wv ``, `` <C-w><C-v> ``, `` <space>w<C-v> `` |
-| `split_vertical_new` | Vertical right split scratch buffer | normal: `` <C-w>nv ``, `` <space>wnv ``, `` <C-w>n<C-v> ``, `` <space>wn<C-v> ``, select: `` <C-w>nv ``, `` <space>wnv ``, `` <C-w>n<C-v> ``, `` <space>wn<C-v> `` |
+| `split_down` | Split down | normal: `` <C-w>s ``, `` <space>ws ``, `` <C-w><C-s> ``, `` <space>w<C-s> ``, select: `` <C-w>s ``, `` <space>ws ``, `` <C-w><C-s> ``, `` <space>w<C-s> `` |
+| `split_down_new` | Open a scratch buffer below | normal: `` <C-w>ns ``, `` <space>wns ``, `` <C-w>n<C-s> ``, `` <space>wn<C-s> ``, select: `` <C-w>ns ``, `` <space>wns ``, `` <C-w>n<C-s> ``, `` <space>wn<C-s> `` |
+| `split_right` | Split right | normal: `` <C-w>S ``, `` <C-w>v ``, `` <space>wS ``, `` <space>wv ``, `` <C-w><C-v> ``, `` <space>w<C-v> ``, select: `` <C-w>S ``, `` <C-w>v ``, `` <space>wS ``, `` <space>wv ``, `` <C-w><C-v> ``, `` <space>w<C-v> `` |
+| `split_right_new` | Open a scratch buffer to the right | normal: `` <C-w>nS ``, `` <C-w>nv ``, `` <space>wnS ``, `` <space>wnv ``, `` <C-w>n<C-v> ``, `` <space>wn<C-v> ``, select: `` <C-w>nS ``, `` <C-w>nv ``, `` <space>wnS ``, `` <space>wnv ``, `` <C-w>n<C-v> ``, `` <space>wn<C-v> `` |
+| `split_left` | Split left |  |
+| `split_left_new` | Open a scratch buffer to the left |  |
+| `split_up` | Split up |  |
+| `split_up_new` | Open a scratch buffer above |  |
 | `close_view` | Close current view | normal: `` <C-w>q ``, `` <space>wq ``, `` <C-w><C-q> ``, `` <space>w<C-q> ``, select: `` <C-w>q ``, `` <space>wq ``, `` <C-w><C-q> ``, `` <space>w<C-q> `` |
 | `close_other_views` | Close views except current | normal: `` <C-w>o ``, `` <space>wo ``, `` <C-w><C-o> ``, `` <space>w<C-o> ``, select: `` <C-w>o ``, `` <space>wo ``, `` <C-w><C-o> ``, `` <space>w<C-o> `` |
 | `select_register` | Select register | normal: `` " ``, select: `` " `` |

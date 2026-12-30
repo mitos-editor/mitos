@@ -97,7 +97,7 @@ async fn modified_buffers_prompt_once_and_reload_only_when_confirmed() -> anyhow
     let escape = crossterm::event::Event::Key(tui::backend::native::adapt(
         ui_core::input::parse_macro("<esc>")?[0],
     ));
-    app.handle_terminal_events(Ok(escape)).await;
+    app.handle_terminal_events(escape).await;
     assert_eq!(text(&app), "local before\n");
     changed(&path, "new external\n", 3)?;
     notify(&mut app, &path, EventType::Modified).await;
@@ -122,10 +122,10 @@ async fn focus_reloads_unwatched_files_and_own_saves_do_not_conflict() -> anyhow
     let mut app = app(&path)?;
     changed(&path, "focus\n", 2)?;
     #[cfg(not(windows))]
-    app.handle_terminal_events(Ok(termina::event::Event::FocusIn))
+    app.handle_terminal_events(termina::event::Event::FocusIn)
         .await;
     #[cfg(windows)]
-    app.handle_terminal_events(Ok(crossterm::event::Event::FocusGained))
+    app.handle_terminal_events(crossterm::event::Event::FocusGained)
         .await;
     run_event_loop_until_idle(&mut app).await;
     assert_eq!(text(&app), "focus\n");

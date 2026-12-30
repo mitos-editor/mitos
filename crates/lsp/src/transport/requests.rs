@@ -76,13 +76,20 @@ impl PendingRequests {
                 };
                 self.enqueue(sender, request, partial)
             });
-        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(timeout_secs);
+        let start = tokio::time::Instant::now();
+        let deadline = start + std::time::Duration::from_secs(timeout_secs);
         async move {
-            let _cancellation = cancellation;
+            let guard = cancellation;
             let response = tokio::time::timeout_at(deadline, response?)
                 .await
                 .map_err(|_| Error::Timeout(id))?
                 .map_err(|_| Error::StreamClosed)?;
+            log::debug!(
+                "LSP {} #{} completed in {:?}",
+                R::METHOD,
+                guard.id,
+                start.elapsed()
+            );
             response.and_then(|value| serde_json::from_value(value).map_err(Into::into))
         }
     }
@@ -119,15 +126,11 @@ impl PendingRequests {
         };
 
         let Some(request) = self.remove(&id) else {
-            log::debug!(
-                "Discarding Language Server response without a request (id={:?}) {:?}",
-                id,
-                result
-            );
+            log::debug!("Discarding {language_server_name} response without a request #{id}");
             return;
         };
-        if let Err(err) = &result {
-            log::error!("{language_server_name} <- {err}");
+        if let Err(Error::Rpc(err)) = &result {
+            log::error!("{language_server_name} <- error {} #{id}", err.code.code());
         }
         if request.sender.send(result).is_err() {
             log::debug!(

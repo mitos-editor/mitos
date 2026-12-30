@@ -18,11 +18,17 @@
 
 ; Numbers - all subtypes
 (character_literal) @constant.character
+
 (hex_number) @constant.numeric
+
 (binary_number) @constant.numeric
+
 (octal_number) @constant.numeric
+
 (float_number) @constant.numeric
+
 (double_cell_number) @constant.numeric
+
 (decimal_number) @constant.numeric
 
 ; Strings
@@ -30,7 +36,9 @@
 
 ; Comments - different types
 (line_comment) @comment.line
+
 (block_comment) @comment.block
+
 (stack_effect) @comment.block.documentation
 
 ; User-defined words

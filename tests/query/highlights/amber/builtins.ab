@@ -1,0 +1,8 @@
+test "output" {
+//^ @keyword
+    echo(42)
+//  ^ @function.builtin
+//       ^ @constant.numeric.integer
+    exit 0
+//  ^ @function.builtin
+}

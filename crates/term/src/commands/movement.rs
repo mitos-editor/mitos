@@ -381,7 +381,7 @@ fn page(cx: &mut Context, divisor: usize, direction: Direction, sync_cursor: boo
     let offset = view.inner_height(doc) / divisor;
     let (cursor, behaviour) = scroll_mode(cx.editor, sync_cursor);
 
-    animate(cx.editor, cx.jobs, |editor| {
+    animate(&mut cx.as_ui(), |editor| {
         editor.scroll_view(editor.tree.focus(), offset, direction, cursor, behaviour)
     });
 }
@@ -419,7 +419,7 @@ pub(super) fn page_cursor_half_down(cx: &mut Context) {
 }
 
 fn align(cx: &mut Context, align: Align) {
-    animate(cx.editor, cx.jobs, |editor| {
+    animate(&mut cx.as_ui(), |editor| {
         let (view, doc) = current!(editor);
         align_view(doc, view, align);
     });

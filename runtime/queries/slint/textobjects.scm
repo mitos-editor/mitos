@@ -19,7 +19,10 @@
 (component_definition
   (block) @class.inside) @class.around
 
-[(line_comment) (block_comment)] @comment.around
+[
+  (line_comment)
+  (block_comment)
+] @comment.around
 
 (typed_identifier
   name: (_) @parameter.inside) @parameter.around
@@ -28,8 +31,14 @@
   arguments: (_) @parameter.inside)
 
 (string_value
-  "\"" . (_) @entry.inside . "\"") @entry.around
+  "\""
+  .
+  (_) @entry.inside
+  .
+  "\"") @entry.around
 
+(closure_expression
+  body: (_) @function.inside) @function.around
 
-(closure_expression body: (_) @function.inside) @function.around
-(interface_definition (interface_block) @class.inside) @class.around
+(interface_definition
+  (interface_block) @class.inside) @class.around

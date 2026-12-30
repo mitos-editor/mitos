@@ -18,6 +18,7 @@ pub struct Config {
 }
 
 /// Frontend-owned terminal settings from the top-level `[terminal]` table.
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct TerminalConfig {
@@ -41,6 +42,7 @@ impl Default for TerminalConfig {
     }
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct KeyboardConfig {
@@ -110,18 +112,42 @@ pub struct Context<'a> {
     pub updates: &'a UnboundedSender<ConfigEvent>,
 }
 
-/// The buffer picker accepts shared actions and its own item actions.
+/// Settings accepted in a TOML configuration layer.
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ConfigRaw {
     pub theme: Option<theme::Config>,
     pub keys: Option<Keys>,
+    #[cfg_attr(
+        feature = "json-schema",
+        schemars(with = "Option<editor_config::Config>")
+    )]
     pub editor: Option<toml::Value>,
+    #[cfg_attr(feature = "json-schema", schemars(with = "Option<TerminalConfig>"))]
     pub terminal: Option<toml::Value>,
     pub(super) commands: Option<Commands>,
+    /// Plugins declared in the user configuration.
+    #[serde(default)]
+    pub(super) plugins: BTreeMap<String, PluginConfig>,
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct PluginConfig {
+    /// Public GitHub repository (OWNER/NAME.ms) to install with ms --sync-plugins.
+    pub source: Option<String>,
+    /// Exact GitHub release tag, including any leading v. Requires source.
+    pub version: Option<String>,
+    /// Settings passed to this plugin.
+    #[serde(default)]
+    pub config: BTreeMap<String, serde_json::Value>,
+}
+
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[cfg_attr(feature = "json-schema", schemars(transparent))]
 pub(super) struct Commands {
     #[serde(flatten)]
     commands: BTreeMap<String, CustomCommand>,

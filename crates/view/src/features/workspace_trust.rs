@@ -130,17 +130,23 @@ pub fn dismiss_request(editor: &mut Editor, request: &TrustRequest) {
     }
 }
 
+/// Persist a decision before updating the active workspace's plugin jobs and hooks.
 fn record_decision(
     editor: &mut Editor,
     workspace: &Path,
     decision: TrustDecision,
 ) -> std::io::Result<()> {
+    let was_trusted = editor
+        .workspace_trust
+        .query(workspace, workspace::trust::TrustQuery::PluginProcess)
+        .is_trusted();
     match decision {
         TrustDecision::Trust => editor.workspace_trust.trust(workspace),
         TrustDecision::Untrust => editor.workspace_trust.untrust(workspace),
         TrustDecision::Exclude => editor.workspace_trust.exclude(workspace),
     }?;
     editor.handlers.workspace_trust.pending.remove(workspace);
+    editor.plugin_workspace_trust_changed(workspace, was_trusted);
     Ok(())
 }
 

@@ -1,12 +1,10 @@
 ; Scopes
-
 [
   (function_definition)
   (subshell)
 ] @local.scope
 
 ; Definitions
-
 (variable_assignment
   name: (variable_name) @local.definition.variable)
 
@@ -18,5 +16,4 @@
   variable: (variable_name) @local.definition.variable)
 
 ; References
-
 (variable_name) @local.reference

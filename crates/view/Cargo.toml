@@ -38,6 +38,7 @@ workspace.workspace = true
 globset.workspace = true
 file-watch.workspace = true
 command-line.workspace = true
+plugins.workspace = true
 ui-core.workspace = true
 pane-layout.workspace = true
 stdx.workspace = true
@@ -71,7 +72,7 @@ slotmap.workspace = true
 
 serde.workspace = true
 serde_json.workspace = true
-toml.workspace = true
+sha2.workspace = true
 log.workspace = true
 
 parking_lot.workspace = true
@@ -81,12 +82,12 @@ thiserror.workspace = true
 libc.workspace = true
 
 [dev-dependencies]
+toml.workspace = true
 core = { workspace = true, features = ["integration"] }
-# Headless editor tests run independent Tokio runtimes in parallel.
-event.workspace = true
 quickcheck.workspace = true
 
 [[bin]]
 name = "mitos-view-test-lsp"
 path = "tests/fixtures/lsp.rs"
 required-features = ["integration"]
+test = false

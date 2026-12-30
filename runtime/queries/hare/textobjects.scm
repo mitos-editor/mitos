@@ -5,11 +5,13 @@
 
 (function_declaration
   (fndec_attrs
-    (fndec_attr "@test"))) @test.around
+    (fndec_attr
+      "@test"))) @test.around
 
 (function_declaration
   (fndec_attrs
-    (fndec_attr "@test"))
+    (fndec_attr
+      "@test"))
   body: (_) @test.inside)
 
 (parameter) @parameter.around

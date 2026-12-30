@@ -1,11 +1,15 @@
 (line_comment) @comment.line
+
 (doc_comment) @comment.line.documentation
 
 (escape_sequence) @constant.character.escape
 
 (bare_scalar) @string
+
 (quoted_scalar) @string
+
 (raw_scalar) @string
+
 (heredoc) @string
 
 ; Heredoc language hint (metadata)
@@ -25,12 +29,14 @@
 ; Keys in entries - any scalar in the key position (overrides @string above)
 (entry
   key: (expr
-    payload: (scalar (_) @variable.other.member)))
+    payload: (scalar
+      (_) @variable.other.member)))
 
 ; Sequence items are values, not keys (must come AFTER entry key rule to override)
 (sequence
   (expr
-    payload: (scalar (_) @string)))
+    payload: (scalar
+      (_) @string)))
 
 [
   "{"

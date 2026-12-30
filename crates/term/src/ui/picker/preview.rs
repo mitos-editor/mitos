@@ -196,7 +196,7 @@ struct CacheEntry {
 impl CacheEntry {
     fn new(path: &Path, stamp: Option<FileStamp>, preview: CachedPreview) -> Self {
         Self {
-            canonical_path: stdx::path::canonicalize_existing(path),
+            canonical_path: stdx::path::resolve_symlinks(path),
             stamp,
             preview,
             checked: tokio::time::Instant::now(),
@@ -350,7 +350,7 @@ impl FilePreview {
         doc.refresh_preview(refreshed);
         doc.replace_diagnostics(editor.diagnostics_for_document(doc), &[], None);
         entry.stamp = stamp;
-        entry.canonical_path = stdx::path::canonicalize_existing(path);
+        entry.canonical_path = stdx::path::resolve_symlinks(path);
         entry.checked = tokio::time::Instant::now();
         entry.invalidated = false;
         true
@@ -408,10 +408,10 @@ impl FilePreview {
         (target, range): FileLocation<'_>,
     ) -> Option<(Preview<'preview, 'editor>, Option<(usize, usize)>)> {
         match resolve_target(editor, target)? {
-            PathOrId::Id(id) => Some((Preview::EditorDocument(editor.document(id)?), range)),
-            PathOrId::Path(path) => self
+            ResolvedTarget::Document(doc) => Some((Preview::EditorDocument(doc), range)),
+            ResolvedTarget::Path(path) => self
                 .preview_cache
-                .get(path)
+                .get(path.as_path())
                 .map(|entry| (Preview::Cached(&entry.preview), range)),
         }
     }
@@ -428,14 +428,12 @@ impl FilePreview {
         self.image_cache
             .get_or_insert_with(|| jobs.image_cache.clone());
         self.receive_changes(editor);
-        let target = resolve_target(editor, target);
-        self.cancel_loads(match target {
-            Some(PathOrId::Path(path)) => Some((path, image_size)),
-            _ => None,
-        });
-        let Some(PathOrId::Path(path)) = target else {
+        let Some(ResolvedTarget::Path(path)) = resolve_target(editor, target) else {
+            self.cancel_loads(None);
             return;
         };
+        let path = path.as_path();
+        self.cancel_loads(Some((path, image_size)));
         let stamp = FileStamp::read(path);
         let loader = editor.syn_loader.load();
         let poll = &editor.config().files.reload.poll;
@@ -492,8 +490,10 @@ impl FilePreview {
         let preview = std::fs::metadata(&path)
             .and_then(|metadata| {
                 if metadata.is_dir() {
-                    let files =
-                        crate::ui::directory_content(&path, &editor.config().file_explorer)?;
+                    let files = crate::ui::file_explorer::directory_content(
+                        &path,
+                        &editor.config().file_explorer,
+                    )?;
                     Ok(CachedPreview::Directory(files))
                 } else if metadata.is_file() {
                     if metadata.len() > MAX_FILE_SIZE_FOR_PREVIEW {
@@ -565,32 +565,41 @@ impl FilePreview {
     }
 }
 
-/// Open text buffers are authoritative; binary buffers use their file preview.
-fn resolve_target<'a>(editor: &'a Editor, target: PathOrId<'a>) -> Option<PathOrId<'a>> {
+enum ResolvedTarget<'a> {
+    Document(&'a Document),
+    Path(PathBuf),
+}
+
+/// Open text buffers are authoritative. Binary buffers use their file preview.
+fn resolve_target<'a>(editor: &'a Editor, target: PathOrId<'_>) -> Option<ResolvedTarget<'a>> {
     match target {
         PathOrId::Id(id) => {
             let doc = editor.document(id)?;
             if doc.is_binary() {
-                doc.path().map(PathOrId::Path)
+                Some(ResolvedTarget::Path(doc.path()?.to_owned()))
             } else {
-                Some(PathOrId::Id(id))
+                Some(ResolvedTarget::Document(doc))
             }
         }
-        PathOrId::Path(path) => Some(
-            open_text_document(editor, path)
-                .map_or(PathOrId::Path(path), |doc| PathOrId::Id(doc.id())),
-        ),
+        PathOrId::Path(path) => {
+            // Resolve `..` lexically so the preview matches what opens.
+            let path = stdx::path::canonicalize(path);
+            Some(match open_text_document(editor, &path) {
+                Some(doc) => ResolvedTarget::Document(doc),
+                None => ResolvedTarget::Path(path),
+            })
+        }
     }
 }
 
 fn open_text_document<'a>(editor: &'a Editor, path: &Path) -> Option<&'a Document> {
     editor
-        .document_by_path(stdx::path::canonicalize(path))
+        .document_by_path(path)
         .or_else(|| {
-            let resolved = stdx::path::canonicalize_existing(path);
+            let resolved = stdx::path::resolve_symlinks(path);
             editor.documents().find(|doc| {
                 doc.path()
-                    .is_some_and(|path| stdx::path::canonicalize_existing(path) == resolved)
+                    .is_some_and(|path| stdx::path::resolve_symlinks(path) == resolved)
             })
         })
         .filter(|doc| !doc.is_binary())

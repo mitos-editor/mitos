@@ -1,105 +1,114 @@
-[(line_comment) (block_comment)] @comment
+[
+  (line_comment)
+  (block_comment)
+] @comment
 
 (module_clause
- (identifier) @namespace)
+  (identifier) @namespace)
 
 (import_path
- (import_name) @namespace)
+  (import_name) @namespace)
 
 (import_alias
- (import_name) @namespace)
+  (import_name) @namespace)
 
 (enum_fetch
- (reference_expression) @constant)
+  (reference_expression) @constant)
 
 (enum_field_definition
- (identifier) @constant)
+  (identifier) @constant)
 
 (global_var_definition
- (identifier) @constant)
+  (identifier) @constant)
 
 (compile_time_if_expression
- condition: (reference_expression) @constant)
+  condition: (reference_expression) @constant)
 
 (compile_time_if_expression
- condition: (binary_expression
-              left: (reference_expression) @constant
-              right: (reference_expression) @constant))
+  condition: (binary_expression
+    left: (reference_expression) @constant
+    right: (reference_expression) @constant))
 
 (compile_time_if_expression
- condition: (binary_expression
-              left: (reference_expression) @constant
-              right: (unary_expression (reference_expression) @constant)))
+  condition: (binary_expression
+    left: (reference_expression) @constant
+    right: (unary_expression
+      (reference_expression) @constant)))
 
 (label_reference) @label
 
 (parameter_declaration
- name: (identifier) @variable.parameter)
+  name: (identifier) @variable.parameter)
+
 (receiver
- name: (identifier) @variable.parameter)
+  name: (identifier) @variable.parameter)
+
 (function_declaration
- name: (identifier) @function.definition)
+  name: (identifier) @function.definition)
+
 (function_declaration
- receiver: (receiver)
- name: (identifier) @function.method.definition)
+  receiver: (receiver)
+  name: (identifier) @function.method.definition)
+
 (interface_method_definition
- name: (identifier) @function.method)
+  name: (identifier) @function.method)
 
 ; Member access. Placed before the call rules below so a method call
 ; `o.m()` is reclaimed as @function.method, while a plain `o.field`
 ; access stays a member.
 (field_name) @variable.other.member
+
 (selector_expression
- field: (reference_expression) @variable.other.member)
+  field: (reference_expression) @variable.other.member)
 
 (call_expression
- name: (selector_expression
-  field: (reference_expression) @function.method.call))
+  name: (selector_expression
+    field: (reference_expression) @function.method.call))
 
 (call_expression
- name: (reference_expression) @function.call)
+  name: (reference_expression) @function.call)
 
 (struct_declaration
- name: (identifier) @type)
+  name: (identifier) @type)
 
 (enum_declaration
- name: (identifier) @type)
+  name: (identifier) @type)
 
 (interface_declaration
- name: (identifier) @type)
+  name: (identifier) @type)
 
 (type_declaration
- name: (identifier) @type)
+  name: (identifier) @type)
 
 (struct_field_declaration
- name: (identifier) @variable.other.member)
+  name: (identifier) @variable.other.member)
 
 (int_literal) @constant.numeric.integer
+
 (escape_sequence) @constant.character.escape
 
 [
- (c_string_literal)
- (raw_string_literal)
- (interpreted_string_literal)
- (string_interpolation)
- (rune_literal)
+  (c_string_literal)
+  (raw_string_literal)
+  (interpreted_string_literal)
+  (string_interpolation)
+  (rune_literal)
 ] @string
 
 (string_interpolation
- (interpolation_opening) @punctuation.bracket
- (interpolation_expression) @embedded
- (interpolation_closing) @punctuation.bracket)
+  (interpolation_opening) @punctuation.bracket
+  (interpolation_expression) @embedded
+  (interpolation_closing) @punctuation.bracket)
 
 (attribute) @attribute
 
-[
- (type_reference_expression)
- ] @type
+(type_reference_expression) @type
 
 [
- (true)
- (false)
+  (true)
+  (false)
 ] @constant.builtin.boolean
+
 (nil) @constant.builtin
 
 [
@@ -128,9 +137,7 @@
   "__global"
 ] @keyword.storage.modifier
 
-[
-  "mut"
-] @keyword.storage.modifier.mut
+"mut" @keyword.storage.modifier.mut
 
 [
   "shared"
@@ -151,23 +158,16 @@
   "match"
 ] @keyword.control.conditional
 
-[
-  "for"
-] @keyword.control.repeat
+"for" @keyword.control.repeat
 
 [
   "goto"
   "return"
 ] @keyword.control.return
 
-[
-  "fn"
-] @keyword.function
+"fn" @keyword.function
 
-
-[
-  "import"
-] @keyword.control.import
+"import" @keyword.control.import
 
 [
   "as"
@@ -177,68 +177,60 @@
 ] @keyword.operator
 
 [
- "."
- ","
- ":"
- ";"
+  "."
+  ","
+  ":"
+  ";"
 ] @punctuation.delimiter
 
 [
- "("
- ")"
- "{"
- "}"
- "["
- "]"
+  "("
+  ")"
+  "{"
+  "}"
+  "["
+  "]"
 ] @punctuation.bracket
 
 (array_creation) @punctuation.bracket
 
 [
- "++"
- "--"
-
- "+"
- "-"
- "*"
- "/"
- "%"
-
- "~"
- "&"
- "|"
- "^"
-
- "!"
- "&&"
- "||"
- "!="
-
- "<<"
- ">>"
-
- "<"
- ">"
- "<="
- ">="
-
- "+="
- "-="
- "*="
- "/="
- "&="
- "|="
- "^="
- "<<="
- ">>="
-
- "="
- ":="
- "=="
-
- "?"
- "<-"
- "$"
- ".."
- "..."
+  "++"
+  "--"
+  "+"
+  "-"
+  "*"
+  "/"
+  "%"
+  "~"
+  "&"
+  "|"
+  "^"
+  "!"
+  "&&"
+  "||"
+  "!="
+  "<<"
+  ">>"
+  "<"
+  ">"
+  "<="
+  ">="
+  "+="
+  "-="
+  "*="
+  "/="
+  "&="
+  "|="
+  "^="
+  "<<="
+  ">>="
+  "="
+  ":="
+  "=="
+  "?"
+  "<-"
+  "$"
+  ".."
+  "..."
 ] @operator

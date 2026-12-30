@@ -1,5 +1,5 @@
 ((identifier) @namespace
- (#match? @namespace "^_?[A-Z].*[a-z]")) ; catch Classes or IClasses not CLASSES
+  (#match? @namespace "^_?[A-Z].*[a-z]")) ; catch Classes or IClasses not CLASSES
 
 (dotted_identifier_list) @string
 
@@ -7,8 +7,12 @@
 ; --------------------
 (super) @function.builtin
 
-(function_expression_body (identifier) @function.method)
-((identifier) @function.method (selector (argument_part)))
+(function_expression_body
+  (identifier) @function.method)
+
+((identifier) @function.method
+  (selector
+    (argument_part)))
 
 ; Annotations
 ; --------------------
@@ -23,17 +27,26 @@
 ; Dart 3 extension types and extensions
 (extension_type_declaration
   name: (identifier) @type)
+
 (extension_declaration
   name: (identifier) @type)
+
 (representation_declaration
   name: (identifier) @variable.other.member)
 
 (constructor_signature
   name: (identifier) @function.method)
 
-(function_signature name: (identifier) @function.method)
-(method_signature (function_signature name: (identifier) @function.method.definition))
-(declaration (function_signature name: (identifier) @function.method.declaration))
+(function_signature
+  name: (identifier) @function.method)
+
+(method_signature
+  (function_signature
+    name: (identifier) @function.method.definition))
+
+(declaration
+  (function_signature
+    name: (identifier) @function.method.declaration))
 
 (getter_signature
   (identifier) @function.builtin)
@@ -51,12 +64,12 @@
 
 ((scoped_identifier
   scope: (identifier) @type)
- (#match? @type "^[a-zA-Z]"))
+  (#match? @type "^[a-zA-Z]"))
 
 ((scoped_identifier
   scope: (identifier) @type
   name: (identifier) @type)
- (#match? @type "^[a-zA-Z]"))
+  (#match? @type "^[a-zA-Z]"))
 
 ; the DisabledDrawerButtons in : const DisabledDrawerButtons(history: true),
 (type_identifier) @type.builtin
@@ -64,9 +77,8 @@
 ; Variables
 ; --------------------
 ; the "File" in var file = File();
+"Function" @type.builtin
 
-
-("Function" @type.builtin)
 (inferred_type) @type.builtin
 
 ; properties
@@ -87,10 +99,11 @@
 ; Parameters
 ; --------------------
 (formal_parameter
-    name: (identifier) @variable.parameter)
+  name: (identifier) @variable.parameter)
 
 (named_argument
-  (label (identifier) @variable.parameter))
+  (label
+    (identifier) @variable.parameter))
 
 ; Dart 3 dot-shorthand (`.red`): the member resolved from the context type.
 (dot_shorthand
@@ -112,6 +125,7 @@
 (decimal_floating_point_literal) @constant.numeric.float
 
 (symbol_literal) @string.special.symbol
+
 (string_literal) @string
 
 [
@@ -127,6 +141,7 @@
 (null_literal) @constant.builtin
 
 (comment) @comment.line
+
 (documentation_comment) @comment.block.documentation
 
 ; Tokens
@@ -134,13 +149,11 @@
 (template_substitution
   "$" @punctuation.special
   "{" @punctuation.special
-  "}" @punctuation.special
-) @embedded
+  "}" @punctuation.special) @embedded
 
 (template_substitution
   "$" @punctuation.special
-  (identifier_dollar_escaped) @variable
-) @embedded
+  (identifier_dollar_escaped) @variable) @embedded
 
 (escape_sequence) @constant.character.escape
 
@@ -153,7 +166,7 @@
   "]"
   "{"
   "}"
-]  @punctuation.bracket
+] @punctuation.bracket
 
 [
   ";"
@@ -165,33 +178,52 @@
 ; Operators
 ;---------------------
 [
- "@"
- "?"
- "=>"
- ".."
- "=="
- "&&"
- "%"
- "<"
- ">"
- "="
- ">="
- "<="
- "||"
- (multiplicative_operator)
- (increment_operator)
- (is_operator)
- (prefix_operator)
- (equality_operator)
- (additive_operator)
+  "@"
+  "?"
+  "=>"
+  ".."
+  "=="
+  "&&"
+  "%"
+  "<"
+  ">"
+  "="
+  ">="
+  "<="
+  "||"
+  (multiplicative_operator)
+  (increment_operator)
+  (is_operator)
+  (prefix_operator)
+  (equality_operator)
+  (additive_operator)
 ] @operator
 
 ; Keywords
 ; --------------------
-["import" "library" "export"] @keyword.control.import
-["do" "while" "continue" "for"] @keyword.control.repeat
-["return" "yield"] @keyword.control.return
-["as" "in" "is"] @keyword.operator
+[
+  "import"
+  "library"
+  "export"
+] @keyword.control.import
+
+[
+  "do"
+  "while"
+  "continue"
+  "for"
+] @keyword.control.repeat
+
+[
+  "return"
+  "yield"
+] @keyword.control.return
+
+[
+  "as"
+  "in"
+  "is"
+] @keyword.operator
 
 [
   "?."
@@ -214,43 +246,44 @@
 
 ; Reserved words (cannot be used as identifiers)
 [
-    (case_builtin)
-    (assert_builtin)
-    (part_of_builtin)
-    "abstract"
-    "async"
-    "async*"
-    "await"
-    "base"
-    "class"
-    "covariant"
-    "deferred"
-    "enum"
-    "extends"
-    "extension"
-    "external"
-    "factory"
-    "final"
-    "Function"
-    "get"
-    "implements"
-    "interface"
-    "mixin"
-    "new"
-    "on"
-    "operator"
-    "part"
-    "required"
-    "sealed"
-    "set"
-    "show"
-    "static"
-    "super"
-    "sync*"
-    "typedef"
-    "with"
+  (case_builtin)
+  (assert_builtin)
+  (part_of_builtin)
+  "abstract"
+  "async"
+  "async*"
+  "await"
+  "base"
+  "class"
+  "covariant"
+  "deferred"
+  "enum"
+  "extends"
+  "extension"
+  "external"
+  "factory"
+  "final"
+  "Function"
+  "get"
+  "implements"
+  "interface"
+  "mixin"
+  "new"
+  "on"
+  "operator"
+  "part"
+  "required"
+  "sealed"
+  "set"
+  "show"
+  "static"
+  "super"
+  "sync*"
+  "typedef"
+  "with"
 ] @keyword
 
 ; when used as an identifier:
 ((identifier) @variable.builtin
- (#match? @variable.builtin "^(abstract|as|base|covariant|deferred|export|external|factory|final|Function|get|implements|import|interface|library|operator|mixin|part|sealed|set|static|typedef)$"))
+  (#match? @variable.builtin
+    "^(abstract|as|base|covariant|deferred|export|external|factory|final|Function|get|implements|import|interface|library|operator|mixin|part|sealed|set|static|typedef)$"))

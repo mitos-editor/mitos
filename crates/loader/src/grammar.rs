@@ -24,6 +24,7 @@ struct Configuration {
     pub grammar: Vec<GrammarConfiguration>,
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase", untagged)]
 pub enum GrammarSelection {
@@ -31,14 +32,17 @@ pub enum GrammarSelection {
     Except { except: HashSet<String> },
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "json-schema", schemars(transform = grammar_override))]
 pub struct GrammarConfiguration {
     #[serde(rename = "name")]
     pub grammar_id: String,
     pub source: GrammarSource,
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase", untagged)]
 pub enum GrammarSource {
@@ -52,6 +56,17 @@ pub enum GrammarSource {
         revision: String,
         subpath: Option<String>,
     },
+}
+
+// A named grammar can inherit its source from the built-in layer.
+#[cfg(feature = "json-schema")]
+fn grammar_override(schema: &mut schemars::Schema) {
+    if let Some(required) = schema
+        .get_mut("required")
+        .and_then(|value| value.as_array_mut())
+    {
+        required.retain(|field| field == "name");
+    }
 }
 
 /// Load a grammar from the process-default runtime directories.

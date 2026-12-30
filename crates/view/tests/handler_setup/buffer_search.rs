@@ -3,7 +3,7 @@ use editor_core::{
     movement::{Direction, Movement},
     Range, Selection,
 };
-use view::features::buffer_search::Query;
+use view::features::buffer_search::{Highlight, Query};
 use view::{
     current, current_ref,
     editor::{Action, SearchOutcome},
@@ -48,7 +48,7 @@ fn position(fixture: &Fixture) -> Option<Position> {
 
 fn search(fixture: &mut Fixture, pattern: &str, count: usize) -> anyhow::Result<SearchOutcome> {
     Ok(fixture.editor.search_buffer(
-        &Query::new(pattern, true, false)?,
+        Highlight::Committed(Query::new(pattern, true, false)?),
         Movement::Move,
         Direction::Forward,
         count,
@@ -244,10 +244,10 @@ async fn configuration_changes_cancel_counts_and_apply_new_limits_and_case_optio
         config.search.smart_case = false;
     });
     assert_eq!(position(&fixture), None);
-    let query = Query::new("one", false, false)?;
+    let highlight = Highlight::Committed(Query::new("one", false, false)?);
     fixture
         .editor
-        .search_buffer(&query, Movement::Move, Direction::Forward, 1, true);
+        .search_buffer(highlight, Movement::Move, Direction::Forward, 1, true);
     next_update(&mut updates).await(&mut fixture.editor);
     assert_eq!(position(&fixture).unwrap().total, Count::Exact(2));
     Ok(())
@@ -260,26 +260,38 @@ async fn shared_search_counts_matches_and_preserves_other_splits() -> anyhow::Re
     fixture.editor.switch(doc_id, Action::VerticalSplit);
     let other = fixture.editor.tree.focus();
     fixture.editor.focus_prev();
-    let query = Query::new("one", true, false)?;
+    let highlight = Highlight::Committed(Query::new("one", true, false)?);
     assert_eq!(
-        fixture
-            .editor
-            .search_buffer(&query, Movement::Move, Direction::Forward, 2, false),
+        fixture.editor.search_buffer(
+            highlight.clone(),
+            Movement::Move,
+            Direction::Forward,
+            2,
+            false
+        ),
         SearchOutcome::Found { wrapped: false }
     );
     let (view, doc) = current_ref!(fixture.editor);
     assert_eq!(doc.selection(view.id).primary(), Range::new(8, 11));
     assert_eq!(doc.selection(other), &Selection::single(0, 1));
     assert_eq!(
-        fixture
-            .editor
-            .search_buffer(&query, Movement::Move, Direction::Forward, 1, false),
+        fixture.editor.search_buffer(
+            highlight.clone(),
+            Movement::Move,
+            Direction::Forward,
+            1,
+            false
+        ),
         SearchOutcome::NotFound
     );
     assert_eq!(
-        fixture
-            .editor
-            .search_buffer(&query, Movement::Move, Direction::Forward, 1, true),
+        fixture.editor.search_buffer(
+            highlight.clone(),
+            Movement::Move,
+            Direction::Forward,
+            1,
+            true
+        ),
         SearchOutcome::Found { wrapped: true }
     );
     let (view, doc) = current!(fixture.editor);
@@ -287,7 +299,7 @@ async fn shared_search_counts_matches_and_preserves_other_splits() -> anyhow::Re
     assert_eq!(
         fixture
             .editor
-            .search_buffer(&query, Movement::Extend, Direction::Forward, 2, false),
+            .search_buffer(highlight, Movement::Extend, Direction::Forward, 2, false),
         SearchOutcome::Found { wrapped: false }
     );
     let (view, doc) = current_ref!(fixture.editor);

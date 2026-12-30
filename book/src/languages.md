@@ -22,10 +22,13 @@ project. Project settings override your own and are loaded after you
 
 ## Language configuration
 
+If you use the [schema directive](./editor.md), put it at the top of the file.
 Add a `[[language]]` section with the language's name and the settings you
 want to change. For example, to disable formatting on save for Rust:
 
 ```toml
+#:schema https://github.com/mitos-editor/mitos/releases/download/v0.4.0/languages.toml.json
+
 [[language]]
 name = "rust"
 auto-format = false

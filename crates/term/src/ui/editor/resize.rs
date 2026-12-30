@@ -82,7 +82,10 @@ impl EditorView {
             cx.interaction.count = resize.count;
             return true;
         }
-        if matches!(key, key!(Enter) | key!(Esc) | key!(Null)) {
+        if matches!(
+            key,
+            key!(Enter) | key!(Esc) | key!(Null) | crate::ctrl!('c')
+        ) {
             self.finish_resize(cx.editor, key != key!(Enter));
             cx.interaction.count = None;
             return true;

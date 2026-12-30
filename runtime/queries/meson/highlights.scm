@@ -1,32 +1,60 @@
 (comment) @comment
 
 (number) @constant.numeric.integer
+
 (bool) @constant.builtin.boolean
+
 (string) @string
+
 (escape_sequence) @constant.character.escape
 
 [
-  "(" ")" "[" "]" "{" "}"
+  "("
+  ")"
+  "["
+  "]"
+  "{"
+  "}"
 ] @punctuation.bracket
 
 [
-  "," "." ":"
+  ","
+  "."
+  ":"
 ] @punctuation.delimiter
 
 [
-  "=" "==" "!=" "+" "+=" "-=" "/" "/=" "<" ">" ">=" "?"
+  "="
+  "=="
+  "!="
+  "+"
+  "+="
+  "-="
+  "/"
+  "/="
+  "<"
+  ">"
+  ">="
+  "?"
 ] @operator
 
 [
-  "and" "or" "not" "in"
+  "and"
+  "or"
+  "not"
+  "in"
 ] @keyword.operator
 
 [
-  "if" "elif" "else" "endif"
+  "if"
+  "elif"
+  "else"
+  "endif"
 ] @keyword.control.conditional
 
 [
-  "foreach" "endforeach"
+  "foreach"
+  "endforeach"
   (keyword_break)
   (keyword_continue)
 ] @keyword.control.repeat
@@ -45,6 +73,7 @@
 ; later, more specific rule reclaims it as @function.method.
 (expression_statement
   property: (identifier) @variable.other.member)
+
 (expression_statement
   property: (identifier) @function.method
   function: (_))

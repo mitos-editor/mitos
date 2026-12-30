@@ -7,6 +7,9 @@ use std::num::NonZeroUsize;
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
+mod persist;
+pub use persist::UndoSnapshot;
+
 /// Metadata for one applied history step. Selection restoration belongs to the caller.
 #[derive(Debug, Clone, Copy)]
 pub struct HistoryStep {

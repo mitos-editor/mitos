@@ -50,6 +50,7 @@
 ; Function and sub declarations
 (sub_declaration
   name: (identifier) @function)
+
 (function_declaration
   name: (identifier) @function.definition)
 
@@ -59,10 +60,12 @@
 
 ; Built-in functions
 ((identifier) @function.builtin
-  (#match? @function.builtin "^(?i)(ABS|SIN|COS|TAN|SQR|LEN|VAL|ASC|CHR|LEFT|RIGHT|MID|STR|INT|RND|INSTR|UCASE|LCASE|LTRIM|RTRIM|SPACE|TIME|DATE|TIMER)$"))
+  (#match? @function.builtin
+    "^(?i)(ABS|SIN|COS|TAN|SQR|LEN|VAL|ASC|CHR|LEFT|RIGHT|MID|STR|INT|RND|INSTR|UCASE|LCASE|LTRIM|RTRIM|SPACE|TIME|DATE|TIMER)$"))
 
 ; Literals
 (number_literal) @constant.numeric
+
 (string_literal) @string
 
 ; Comments

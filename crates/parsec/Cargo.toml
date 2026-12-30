@@ -1,6 +1,6 @@
 [package]
 name = "parsec"
-description = "Small parser combinators for Mitos command and snippet parsers"
+description = "Parser combinators for Mitos snippets"
 include = ["src/**/*", "README.md", "LICENSE"]
 version.workspace = true
 authors.workspace = true

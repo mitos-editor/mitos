@@ -1,17 +1,20 @@
 ; Variables
-
 (identifier) @variable
 
 ; Parameters
-
 (parameter
   name: (identifier) @variable.parameter)
 
 (payload
   (identifier) @variable.parameter)
 
-; Types
+; Type Parameter
+(parameter
+  name: (identifier) @type
+  type: (builtin_type) @_parameter_type
+  (#eq? @_parameter_type "type"))
 
+; Types
 (parameter
   type: (identifier) @type)
 
@@ -34,7 +37,6 @@
 ] @type.builtin
 
 ; Constants
-
 ((identifier) @constant
   (#match? @constant "^[A-Z][A-Z_0-9]+$"))
 
@@ -53,7 +55,6 @@
     type: (identifier) @constant))
 
 ; Labels
-
 (block_label
   (identifier) @label)
 
@@ -61,7 +62,6 @@
   (identifier) @label)
 
 ; Fields
-
 (field_initializer
   .
   (identifier) @variable.other.member)
@@ -72,23 +72,24 @@
 
 (field_expression
   (_)
-  member: (identifier) @type (#match? @type "^[A-Z_][a-zA-Z0-9_]*"))
+  member: (identifier) @type
+  (#match? @type "^[A-Z_][a-zA-Z0-9_]*"))
 
 (field_expression
   (_)
-  member: (identifier) @constant (#match? @constant "^[A-Z][A-Z_0-9]+$"))
+  member: (identifier) @constant
+  (#match? @constant "^[A-Z][A-Z_0-9]+$"))
 
 (container_field
   name: (identifier) @variable.other.member)
 
 (initializer_list
   (assignment_expression
-      left: (field_expression
-              .
-              member: (identifier) @variable.other.member)))
+    left: (field_expression
+      .
+      member: (identifier) @variable.other.member)))
 
 ; Functions
-
 (builtin_identifier) @function.builtin
 
 (call_expression
@@ -102,7 +103,6 @@
   name: (identifier) @function.definition)
 
 ; Modules
-
 (variable_declaration
   (_)
   (builtin_function
@@ -117,7 +117,6 @@
       (#any-of? @keyword.control.import "@import" "@cImport"))))
 
 ; Builtins
-
 [
   "c"
   "..."
@@ -130,7 +129,6 @@
   (identifier) @variable.builtin)
 
 ; Keywords
-
 [
   "asm"
   "test"
@@ -211,7 +209,6 @@
 ] @keyword.storage.modifier
 
 ; Operator
-
 [
   "="
   "*="
@@ -268,7 +265,6 @@
 ] @operator
 
 ; Literals
-
 (character) @constant.character
 
 [
@@ -285,7 +281,6 @@
 (escape_sequence) @constant.character.escape
 
 ; Punctuation
-
 [
   "["
   "]"
@@ -304,13 +299,15 @@
   "->"
 ] @punctuation.delimiter
 
-(payload "|" @punctuation.bracket)
+(payload
+  "|" @punctuation.bracket)
 
 ; Comments
-
 (comment) @comment.line
 
 ((comment) @comment.block.documentation
   (#match? @comment.block.documentation "^//!"))
 
-(function_declaration name: (identifier) @function.declaration !body)
+(function_declaration
+  name: (identifier) @function.declaration
+  !body)

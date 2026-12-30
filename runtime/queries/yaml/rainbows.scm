@@ -4,6 +4,8 @@
 ] @rainbow.scope
 
 [
-  "[" "]"
-  "{" "}"
+  "["
+  "]"
+  "{"
+  "}"
 ] @rainbow.bracket

@@ -138,6 +138,26 @@ impl Buffer {
     pub fn current_revision(&self) -> usize {
         self.history.current_revision()
     }
+
+    /// Capture committed undo and redo branches for the current text.
+    pub fn undo_snapshot(&self) -> Option<history::UndoSnapshot> {
+        self.changes
+            .is_empty()
+            .then(|| self.history.snapshot())
+            .flatten()
+    }
+
+    /// Install history for an untouched buffer after its content fingerprint was verified.
+    pub fn restore_undo(&mut self, snapshot: history::UndoSnapshot) -> bool {
+        if self.version != 0 || !self.changes.is_empty() || self.history.current_revision() != 0 {
+            return false;
+        }
+        let Some(history) = snapshot.into_history(self.text.len_chars()) else {
+            return false;
+        };
+        self.history = history;
+        true
+    }
     pub fn current_transaction(&self) -> Option<&Transaction> {
         self.history.current_transaction()
     }

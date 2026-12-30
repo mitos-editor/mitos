@@ -221,16 +221,36 @@ pub(super) fn goto_last_accessed_file(cx: &mut Context) {
 pub(super) fn goto_last_modification(cx: &mut Context) {
     let mode = cx.editor.mode();
     let (view, doc) = current!(cx.editor);
-    let pos = view::editing::last_edit_pos(doc);
-    let text = doc.text().slice(..);
-    if let Some(pos) = pos {
-        let selection = doc
-            .selection(view.id)
-            .clone()
-            .transform(|range| range.put_cursor(text, pos, mode == Mode::Select));
-        push_jump(view, doc);
-        doc.set_selection(view.id, selection);
+    if let Some(pos) = view::editing::last_edit_pos(doc) {
+        jump_to_edit(view, doc, mode, pos);
     }
+}
+
+pub(super) fn goto_older_edit(cx: &mut Context) {
+    navigate_edit_locations(cx, Direction::Backward);
+}
+
+pub(super) fn goto_newer_edit(cx: &mut Context) {
+    navigate_edit_locations(cx, Direction::Forward);
+}
+
+fn navigate_edit_locations(cx: &mut Context, direction: Direction) {
+    let mode = cx.editor.mode();
+    let count = cx.count();
+    let (view, doc) = current!(cx.editor);
+    if let Some(pos) = doc.edit_location(view.id, direction, count) {
+        jump_to_edit(view, doc, mode, pos);
+    }
+}
+
+fn jump_to_edit(view: &mut View, doc: &mut Document, mode: Mode, pos: usize) {
+    let text = doc.text().slice(..);
+    let selection = doc
+        .selection(view.id)
+        .clone()
+        .transform(|range| range.put_cursor(text, pos, mode == Mode::Select));
+    push_jump(view, doc);
+    doc.set_selection(view.id, selection);
 }
 
 pub(super) fn goto_last_modified_file(cx: &mut Context) {
@@ -342,7 +362,7 @@ pub(super) fn jumplist_picker(cx: &mut Context) {
     )
     .with_title("Jump List")
     .with_preview(|editor, meta| {
-        let doc = &editor.documents.get(&meta.id)?;
+        let doc = editor.document(meta.id)?;
         let line = meta.selection.primary().cursor_line(doc.text().slice(..));
         Some((meta.id.into(), Some((line, line))))
     })
@@ -399,6 +419,11 @@ fn jump_to_label(cx: &mut Context, labels: Vec<Range>, behaviour: Movement) {
     let primary_selection = doc.selection(view.id).primary();
     let view_id = view.id;
     let doc = doc.id();
+    let clear_labels = move |editor: &mut Editor| {
+        if let Some(doc) = editor.document_mut(doc) {
+            doc.remove_jump_labels(view_id);
+        }
+    };
     cx.on_next_key(move |cx, event| {
         let alphabet = &cx.editor.config().jump_label_alphabet;
         let Some(i) = event
@@ -406,17 +431,17 @@ fn jump_to_label(cx: &mut Context, labels: Vec<Range>, behaviour: Movement) {
             .filter(|_| event.modifiers.is_empty())
             .and_then(|ch| alphabet.iter().position(|&it| it == ch))
         else {
-            doc_mut!(cx.editor, &doc).remove_jump_labels(view_id);
+            clear_labels(cx.editor);
             return;
         };
         let outer = i * alphabet.len();
         // Bail if the given character cannot be a jump label.
         if outer > labels.len() {
-            doc_mut!(cx.editor, &doc).remove_jump_labels(view_id);
+            clear_labels(cx.editor);
             return;
         }
         cx.on_next_key(move |cx, event| {
-            doc_mut!(cx.editor, &doc).remove_jump_labels(view_id);
+            clear_labels(cx.editor);
             let alphabet = &cx.editor.config().jump_label_alphabet;
             let Some(inner) = event
                 .char()

@@ -1,8 +1,3 @@
-[
-  (parenthesized)
-] @indent
+(parenthesized) @indent
 
-[
-  ")"
-] @outdent
-
+")" @outdent

@@ -240,7 +240,7 @@ impl Editor {
             && self.tree.focus() == view
             && self.tree.try_get(view).is_some_and(|view| view.doc == id)
         {
-            let doc = self.documents.get_mut(&id).unwrap();
+            let doc = self.document_mut(id).unwrap();
             doc.clear_snippet();
             doc.set_selection(view, rendered.first_selection(Direction::Forward, 0));
             doc.install_snippet(view, rendered);

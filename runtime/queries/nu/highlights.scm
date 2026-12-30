@@ -227,7 +227,8 @@ file_path: (val_string) @variable.parameter
   "...{"
 ] @punctuation.bracket
 
-(record_entry ":" @punctuation.delimiter)
+(record_entry
+  ":" @punctuation.delimiter)
 
 key: (identifier) @variable.other.member
 
@@ -264,11 +265,11 @@ key: (identifier) @variable.other.member
 
 (cmd_identifier) @function
 
-(decl_def . "def"
+(decl_def
+  .
+  "def"
   (val_string
-    (string_content) @function
-  )
-)
+    (string_content) @function))
 
 ; generated with Nu 0.117.0
 ; help commands
@@ -324,7 +325,11 @@ key: (identifier) @variable.other.member
   head: (_) @function)
 
 (where_command
-  ["where" "any" "all"] @function.builtin)
+  [
+    "where"
+    "any"
+    "all"
+  ] @function.builtin)
 
 (where_predicate
   [
@@ -354,8 +359,6 @@ key: (identifier) @variable.other.member
 
 (val_cellpath
   "$" @punctuation.special)
-
-
 
 ; ---
 ; types
@@ -388,7 +391,10 @@ key: (identifier) @variable.other.member
     ">"
   ] @punctuation.bracket)
 
-[(comment) (shebang)] @comment
+[
+  (comment)
+  (shebang)
+] @comment
 
 ((comment)+ @comment.line.documentation
   .

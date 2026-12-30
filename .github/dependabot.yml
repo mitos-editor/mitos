@@ -8,6 +8,12 @@ updates:
     schedule:
       interval: "weekly"
     groups:
+      # xtask passes wit-parser types to wit-component. Both ship with wasmparser.
+      wasm-tools:
+        patterns:
+          - "wasmparser"
+          - "wit-component"
+          - "wit-parser"
       rust-dependencies:
         update-types:
           - "minor"

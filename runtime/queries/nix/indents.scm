@@ -5,7 +5,6 @@
 ; sets), the `let … in` and `if … then … else` forms, multi-line function
 ; application, and the continuation of a binding whose value spills onto a
 ; following line.
-
 ; One level per bracketed scope; the matching close token dedents.
 [
   (attrset_expression)
@@ -32,8 +31,12 @@
 ; typed straight after `let`, before any binding exists — the cursor is still
 ; inside `let_expression`, whereas the `binding_set` does not yet exist.
 (let_expression) @indent
-(let_expression "in" @outdent)
-(let_expression body: (_) @outdent)
+
+(let_expression
+  "in" @outdent)
+
+(let_expression
+  body: (_) @outdent)
 
 ; `if … then … else`: indent each branch. scope "all" covers a branch written on
 ; its own line. An `else if` is skipped — the nested `if` indents its own
@@ -41,6 +44,7 @@
 (if_expression
   consequence: (_) @indent
   (#set! "scope" "header"))
+
 (if_expression
   alternative: (_) @indent
   (#not-kind-eq? @indent "if_expression")

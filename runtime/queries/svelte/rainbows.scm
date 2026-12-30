@@ -3,10 +3,8 @@
   (erroneous_end_tag)
 ] @rainbow.scope
 
-([
-   (element)
- ] @rainbow.scope
- (#set! rainbow.include-children))
+((element) @rainbow.scope
+  (#set! rainbow.include-children))
 
 [
   (if_block)

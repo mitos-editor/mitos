@@ -23,11 +23,8 @@ impl CustomCommands {
         self.0.get(name)
     }
 
-    pub fn visible_names(&self) -> impl Iterator<Item = &str> {
-        self.0
-            .values()
-            .filter(|command| !command.hidden)
-            .map(|command| command.name.as_str())
+    pub fn visible(&self) -> impl Iterator<Item = &CustomCommand> {
+        self.0.values().filter(|command| !command.hidden)
     }
 }
 
@@ -53,6 +50,7 @@ impl CustomCommand {
     }
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum CustomCommandDefinition {
@@ -61,6 +59,7 @@ enum CustomCommandDefinition {
     Detailed(DetailedCustomCommand),
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct DetailedCustomCommand {
@@ -69,6 +68,17 @@ struct DetailedCustomCommand {
     description: Option<String>,
     accepts: Option<String>,
     completer: Option<String>,
+}
+
+#[cfg(feature = "json-schema")]
+impl schemars::JsonSchema for CustomCommand {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "CustomCommand".into()
+    }
+
+    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        CustomCommandDefinition::json_schema(generator)
+    }
 }
 
 impl<'de> Deserialize<'de> for CustomCommand {

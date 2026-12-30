@@ -1,5 +1,4 @@
 ; Scopes
-
 [
   (chunk)
   (function_declaration)
@@ -12,7 +11,6 @@
 ] @local.scope
 
 ; Definitions
-
 (parameters
   (identifier) @local.definition.variable.parameter)
 
@@ -35,19 +33,21 @@
     (variable_list
       (variable
         (identifier) @local.definition.variable))))
+
 (variable_declaration
   (variable_list
     (variable
       (identifier) @local.definition.variable)))
 
 ; References
-
 (identifier) @local.reference
 
 ; Field/member names are not variable references.
 (dot_index_expression
   field: (identifier) @_)
+
 (method_index_expression
   method: (identifier) @_)
+
 (field
   name: (identifier) @_)

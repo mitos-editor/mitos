@@ -367,19 +367,17 @@ pub(crate) fn register_hooks(events: &event::EventHub, hooks: crate::handlers::D
     });
 
     register_hook!(events => move |event: &mut DocumentDidChange<'_>| {
-        if !event.doc.spelling_languages.is_empty()
-            && !event.doc.is_content_readonly()
-            && let Some(services) = hooks.upgrade()
-            && let Some(services) = services.get()
-        {
-            send_blocking(
-                &services.spelling,
-                SpellingEvent::DocumentChanged {
-                    doc: event.doc.id(),
-                    changes: event.changes.clone(),
-                    version: event.doc.version(),
-                },
-            );
+        if !event.doc.spelling_languages.is_empty() && !event.doc.is_content_readonly() {
+            hooks.with_services(|services| {
+                send_blocking(
+                    &services.spelling,
+                    SpellingEvent::DocumentChanged {
+                        doc: event.doc.id(),
+                        changes: event.changes.clone(),
+                        version: event.doc.version(),
+                    },
+                );
+            });
         }
         Ok(())
     });

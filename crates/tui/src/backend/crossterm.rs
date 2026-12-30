@@ -1,3 +1,4 @@
+use super::colors::DynamicColor;
 use crate::{backend::BackendExt, terminal::Config};
 use crossterm::{
     cursor::{Hide, MoveTo, SetCursorStyle, Show},
@@ -31,34 +32,6 @@ use ui_core::{
     theme,
 };
 
-fn term_program() -> Option<String> {
-    // Some terminals don't set $TERM_PROGRAM
-    match std::env::var("TERM_PROGRAM") {
-        Err(_) => std::env::var("TERM").ok(),
-        Ok(term_program) => Some(term_program),
-    }
-}
-fn vte_version() -> Option<usize> {
-    std::env::var("VTE_VERSION").ok()?.parse().ok()
-}
-fn reset_cursor_approach(terminfo: TermInfo) -> String {
-    let mut reset_str = String::new();
-
-    if let Some(termini::Value::Utf8String(se_str)) = terminfo.extended_cap("Se") {
-        reset_str.push_str(se_str);
-    };
-
-    reset_str.push_str(
-        terminfo
-            .utf8_string_cap(termini::StringCapability::CursorNormal)
-            .unwrap_or(""),
-    );
-
-    reset_str.push_str("\x1B[0 q");
-
-    reset_str
-}
-
 /// Describes terminal capabilities like extended underline, truecolor, etc.
 #[derive(Clone, Debug)]
 struct Capabilities {
@@ -78,27 +51,15 @@ impl Default for Capabilities {
 }
 
 impl Capabilities {
-    /// Detect capabilities from the terminfo database located based
-    /// on the $TERM environment variable. If detection fails, returns
-    /// a default value where no capability is supported, or just undercurl
-    /// if config.undercurl is set.
-    pub fn from_env_or_default(config: &Config) -> Self {
-        match termini::TermInfo::from_env() {
-            Err(_) => Capabilities {
-                has_extended_underlines: config.force_enable_extended_underlines,
-                ..Capabilities::default()
-            },
-            Ok(t) => Capabilities {
-                // Smulx, VTE: https://unix.stackexchange.com/a/696253/246284
-                // Su (used by kitty): https://sw.kovidgoyal.net/kitty/underlines
-                // WezTerm supports underlines but a lot of distros don't properly install its terminfo
-                has_extended_underlines: config.force_enable_extended_underlines
-                    || t.extended_cap("Smulx").is_some()
-                    || t.extended_cap("Su").is_some()
-                    || vte_version() >= Some(5102)
-                    || matches!(term_program().as_deref(), Some("WezTerm")),
-                reset_cursor_command: reset_cursor_approach(t),
-            },
+    fn from_env_or_default() -> Self {
+        let Ok(info) = TermInfo::from_env() else {
+            return Self::default();
+        };
+        let mut reset_cursor_command = super::output::cursor_reset(&info);
+        reset_cursor_command.push_str("\x1B[0 q");
+        Self {
+            has_extended_underlines: super::output::supports_extended_underlines(&info),
+            reset_cursor_command,
         }
     }
 }
@@ -106,11 +67,14 @@ impl Capabilities {
 /// Terminal backend supporting a wide variety of terminals
 pub struct CrosstermBackend<W: Write> {
     hyperlinks: super::output::HyperlinkState,
+    supports_progress: bool,
+    supports_ansi: bool,
+    progress_running: bool,
+    cursor_color: DynamicColor,
     buffer: W,
     config: Config,
     capabilities: Capabilities,
     supports_keyboard_enhancement_protocol: OnceLock<bool>,
-    mouse_capture_enabled: bool,
     supports_bracketed_paste: bool,
 }
 
@@ -125,11 +89,14 @@ where
         crossterm::style::force_color_output(true);
         CrosstermBackend {
             hyperlinks: Default::default(),
+            supports_progress: super::output::supports_progress(),
+            supports_ansi: crossterm::ansi_support::supports_ansi(),
+            progress_running: false,
+            cursor_color: DynamicColor::cursor(),
             buffer,
-            capabilities: Capabilities::from_env_or_default(&config),
+            capabilities: Capabilities::from_env_or_default(),
             config,
             supports_keyboard_enhancement_protocol: OnceLock::new(),
-            mouse_capture_enabled: false,
             supports_bracketed_paste: true,
         }
     }
@@ -178,6 +145,9 @@ where
         let mut fg = Color::Reset;
         let mut bg = Color::Reset;
         let mut underline_color = Color::Reset;
+        let extended_underlines = self
+            .config
+            .extended_underlines(self.capabilities.has_extended_underlines);
         let mut underline_style = UnderlineStyle::Reset;
         let mut modifier = Modifier::empty();
         let extra = std::mem::take(&mut self.hyperlinks.updates);
@@ -206,16 +176,14 @@ where
                 bg = cell.bg;
             }
 
-            if self.capabilities.has_extended_underlines {
-                if cell.underline_color != underline_color {
-                    let color = color_to_crossterm(cell.underline_color);
-                    queue!(self.buffer, SetUnderlineColor(color))?;
-                    underline_color = cell.underline_color;
-                }
+            if extended_underlines && cell.underline_color != underline_color {
+                let color = color_to_crossterm(cell.underline_color);
+                queue!(self.buffer, SetUnderlineColor(color))?;
+                underline_color = cell.underline_color;
             }
 
             let mut new_underline_style = UnderlineStyle::from_ratatui_modifier(cell.modifier);
-            if !self.capabilities.has_extended_underlines
+            if !extended_underlines
                 && !matches!(
                     new_underline_style,
                     UnderlineStyle::Reset | UnderlineStyle::Line
@@ -300,12 +268,27 @@ impl<W> BackendExt for CrosstermBackend<W>
 where
     W: Write,
 {
+    fn write_control_sequence(&mut self, sequence: &[u8]) -> io::Result<()> {
+        self.buffer.write_all(sequence)?;
+        self.buffer.flush()
+    }
+
     fn set_hyperlinks(
         &mut self,
         links: ui_core::hyperlinks::HyperlinkBuffer,
         buffer: &ratatui::buffer::Buffer,
     ) {
         self.hyperlinks.prepare(links, buffer);
+    }
+
+    fn supports_progress(&self) -> bool {
+        self.supports_progress
+    }
+
+    fn set_progress(&mut self, running: bool) -> io::Result<()> {
+        super::output::terminal_progress(&mut self.buffer, running)?;
+        self.progress_running = running;
+        Ok(())
     }
 
     fn claim(&mut self) -> io::Result<()> {
@@ -327,7 +310,6 @@ where
         execute!(self.buffer, terminal::Clear(terminal::ClearType::All))?;
         if self.config.enable_mouse_capture {
             execute!(self.buffer, EnableMouseCapture)?;
-            self.mouse_capture_enabled = true;
         }
         if self.supports_keyboard_enhancement_protocol() {
             execute!(
@@ -338,24 +320,24 @@ where
                 )
             )?;
         }
-        Ok(())
+        self.cursor_color.reapply(&mut self.buffer)
     }
 
     fn reconfigure(&mut self, config: Config) -> io::Result<()> {
-        if self.mouse_capture_enabled != config.enable_mouse_capture {
-            if config.enable_mouse_capture {
-                execute!(self.buffer, EnableMouseCapture)?;
+        self.config.reconfigure(config, |enabled| {
+            if enabled {
+                execute!(self.buffer, EnableMouseCapture)
             } else {
-                execute!(self.buffer, DisableMouseCapture)?;
+                execute!(self.buffer, DisableMouseCapture)
             }
-            self.mouse_capture_enabled = config.enable_mouse_capture;
-        }
-        self.config = config;
-
-        Ok(())
+        })
     }
 
     fn restore(&mut self) -> io::Result<()> {
+        self.cursor_color.release(&mut self.buffer)?;
+        if self.progress_running {
+            self.set_progress(false)?;
+        }
         self.buffer.write_all(b"\x1b]8;;\x1b\\")?;
         // reset cursor shape
         self.buffer
@@ -375,6 +357,13 @@ where
             terminal::LeaveAlternateScreen
         )?;
         terminal::disable_raw_mode()
+    }
+
+    fn set_cursor_color(&mut self, color: Option<theme::Color>) -> io::Result<()> {
+        if !self.supports_ansi {
+            return Ok(());
+        }
+        self.cursor_color.set(&mut self.buffer, color)
     }
 
     fn set_cursor_kind(&mut self, kind: CursorKind) -> io::Result<()> {
@@ -404,6 +393,14 @@ where
 
     fn set_background_color(&mut self, _color: Option<theme::Color>) -> io::Result<()> {
         Ok(())
+    }
+}
+
+impl<W: Write> Drop for CrosstermBackend<W> {
+    fn drop(&mut self) {
+        // Also release the override when unwinding without a normal restore.
+        let _ = self.cursor_color.release(&mut self.buffer);
+        let _ = self.buffer.flush();
     }
 }
 
@@ -507,5 +504,29 @@ fn color_to_crossterm(color: Color) -> CColor {
         Color::White => CColor::White,
         Color::Indexed(index) => CColor::AnsiValue(index),
         Color::Rgb(r, g, b) => CColor::Rgb { r, g, b },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cursor_color_requires_ansi_and_resets_on_drop() {
+        let config = Config {
+            enable_mouse_capture: false,
+            force_enable_extended_underlines: false,
+            kitty_keyboard_protocol: Default::default(),
+        };
+        let mut output = Vec::new();
+        let mut backend = CrosstermBackend::new(&mut output, config);
+        let color = Some(theme::Color::Rgb(0x12, 0x34, 0x56));
+        backend.supports_ansi = false;
+        backend.set_cursor_color(color).unwrap();
+        assert!(backend.buffer.is_empty());
+        backend.supports_ansi = true;
+        backend.set_cursor_color(color).unwrap();
+        drop(backend);
+        assert_eq!(output, b"\x1b]12;rgb:1212/3434/5656\x1b\\\x1b]112\x1b\\");
     }
 }

@@ -1,0 +1,12 @@
+example.com/mod v1.2.3+incompatible h1:zL0yXwV2uTsR4qPoN6mLkJ8hGfD2sA4pO6iU8yT0rE2wQ4aS6dF8gH0jK2lM4nB6v=
+^^^^^^^^^^^^^^^ @string.special.path
+                ^ @string.special
+                 ^ @constant.numeric
+                  ^ @punctuation.delimiter
+                   ^ @constant.numeric
+                    ^ @punctuation.delimiter
+                     ^ @constant.numeric
+                      ^^^^^^^^^^^^^ @string.special
+                                    ^^ @attribute
+                                      ^ @punctuation.delimiter
+                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ @constant

@@ -16,14 +16,19 @@
 ] @rainbow.scope
 
 ((element) @rainbow.scope
- (#set! rainbow.include-children))
+  (#set! rainbow.include-children))
 
 [
-  "<?" "?>"
-  "<" ">"
-  "</" "/>"
+  "<?"
+  "?>"
+  "<"
+  ">"
+  "</"
+  "/>"
   "<!"
-  "(" ")"
+  "("
+  ")"
   ")*"
-  "[" "]"
+  "["
+  "]"
 ] @rainbow.bracket

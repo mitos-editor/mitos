@@ -2,6 +2,8 @@
 use anyhow::{Context, Result};
 mod catalog;
 
+#[cfg(feature = "json-schema")]
+pub use catalog::schema;
 pub use catalog::{Catalog, UserSnippet};
 use std::{
     io::ErrorKind,

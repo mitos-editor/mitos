@@ -1,0 +1,351 @@
+{
+  "$schema": "https://raw.githubusercontent.com/ribru17/ts_query_ls/refs/heads/master/schemas/config.json",
+  "language_retrieval_patterns": [
+    "runtime/queries/([^/]+)/[^/]+\\.scm$"
+  ],
+  "parser_aliases": {
+    "_gjs": "glimmer-javascript",
+    "_javascript": "javascript",
+    "_jsx": "javascript",
+    "_typescript": "typescript",
+    "ecma": "javascript",
+    "llvm-mir-yaml": "yaml"
+  },
+  "parser_install_directories": [
+    "runtime/grammars"
+  ],
+  "valid_captures": {
+    "locals": {
+      "local.reference": "Reference to a local definition.",
+      "local.scope": "Scope for local definitions."
+    },
+    "injections": {
+      "attribute": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "dc": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "dd": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "exec": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "function.macro": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "injection.content": "Content to parse as an injected language.",
+      "injection.filename": "Filename used to identify the injected language.",
+      "injection.language": "Language name for the injected content.",
+      "injection.shebang": "Shebang used to identify the injected language.",
+      "interpolator": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "key": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "key-name": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "methodName": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "name": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "section_name": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "table-name": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "util": "Auxiliary capture used by a predicate; not a Mitos feature capture."
+    },
+    "indents": {
+      "align": "Align with the anchor.",
+      "anchor": "Anchor for alignment.",
+      "assign-sym": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "else": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "expr-content": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "expr-end": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "expr-start": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "extend": "Extend the indentation scope.",
+      "extend.prevent-once": "Prevent an extension once.",
+      "first": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "in": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "indent": "Increase indentation.",
+      "indent.always": "Always increase indentation.",
+      "item": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "key": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "opaque": "Ignore indentation inside this node.",
+      "outdent": "Decrease indentation.",
+      "outdent.always": "Always decrease indentation.",
+      "outer": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "pattern-guard": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "second": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "val": "Auxiliary capture used by a predicate; not a Mitos feature capture."
+    },
+    "folds": {
+      "fold": "Foldable region."
+    },
+    "rainbows": {
+      "rainbow.scope": "Scope for rainbow bracket nesting.",
+      "rainbow.bracket": "Bracket colored by nesting depth."
+    },
+    "spellcheck": {
+      "spell": "Enable spell checking.",
+      "nospell": "Disable spell checking."
+    },
+    "tags": {
+      "name": "Name of a definition.",
+      "definition.class": "Definition of a class.",
+      "definition.constant": "Definition of a constant.",
+      "definition.enum": "Definition of an enum.",
+      "definition.field": "Definition of a field.",
+      "definition.function": "Definition of a function.",
+      "definition.interface": "Definition of an interface.",
+      "definition.macro": "Definition of a macro.",
+      "definition.module": "Definition of a module.",
+      "definition.section": "Definition of a section.",
+      "definition.struct": "Definition of a struct.",
+      "definition.type": "Definition of a type.",
+      "doc": "Documentation capture used by tag directives, which Mitos currently ignores.",
+      "ignore": "Auxiliary capture used by tag predicates.",
+      "reference.call": "Call-site reference; not currently emitted by Mitos symbol pickers.",
+      "reference.class": "Class reference; not currently emitted by Mitos symbol pickers.",
+      "reference.constant": "Constant reference; not currently emitted by Mitos symbol pickers.",
+      "reference.interface": "Interface reference; not currently emitted by Mitos symbol pickers.",
+      "reference.module": "Module reference; not currently emitted by Mitos symbol pickers.",
+      "reference.type": "Type reference; not currently emitted by Mitos symbol pickers.",
+      "reference.union": "Union reference; not currently emitted by Mitos symbol pickers."
+    },
+    "textobjects": {
+      "attr_name": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "class.around": "Around range for a class textobject.",
+      "class.inside": "Inside range for a class textobject.",
+      "class.movement": "Movement range for a class textobject.",
+      "class_const": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "class_method": "Auxiliary capture used by a predicate; not a Mitos feature capture.",
+      "comment.around": "Around range for a comment textobject.",
+      "comment.inside": "Inside range for a comment textobject.",
+      "comment.movement": "Movement range for a comment textobject.",
+      "entry.around": "Around range for an entry textobject.",
+      "entry.inside": "Inside range for an entry textobject.",
+      "entry.movement": "Movement range for an entry textobject.",
+      "function.around": "Around range for a function textobject.",
+      "function.inside": "Inside range for a function textobject.",
+      "function.movement": "Movement range for a function textobject.",
+      "parameter.around": "Around range for a parameter textobject.",
+      "parameter.inside": "Inside range for a parameter textobject.",
+      "parameter.movement": "Movement range for a parameter textobject.",
+      "test.around": "Around range for a test textobject.",
+      "test.inside": "Inside range for a test textobject.",
+      "test.movement": "Movement range for a test textobject.",
+      "xml-element.around": "Around range for an XML element textobject.",
+      "xml-element.inside": "Inside range for an XML element textobject.",
+      "xml-element.movement": "Movement range for an XML element textobject."
+    }
+  },
+  "valid_predicates": {
+    "eq": {
+      "description": "Compare captured text with another capture or string.",
+      "parameters": [
+        {
+          "type": "capture"
+        },
+        {
+          "type": "any"
+        }
+      ],
+      "not": true
+    },
+    "any-eq": {
+      "description": "Compare any captured node with another capture or string.",
+      "parameters": [
+        {
+          "type": "capture"
+        },
+        {
+          "type": "any"
+        }
+      ],
+      "not": false
+    },
+    "any-not-eq": {
+      "description": "Test whether any captured node differs from another capture or string.",
+      "parameters": [
+        {
+          "type": "capture"
+        },
+        {
+          "type": "any"
+        }
+      ],
+      "not": false
+    },
+    "match": {
+      "description": "Match captured text against a regular expression.",
+      "parameters": [
+        {
+          "type": "capture"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "not": true
+    },
+    "any-match": {
+      "description": "Match any captured node against a regular expression.",
+      "parameters": [
+        {
+          "type": "capture"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "not": false
+    },
+    "any-not-match": {
+      "description": "Test whether any captured node does not match a regular expression.",
+      "parameters": [
+        {
+          "type": "capture"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "not": false
+    },
+    "any-of": {
+      "description": "Match captured text against any of the strings.",
+      "parameters": [
+        {
+          "type": "capture"
+        },
+        {
+          "type": "string",
+          "arity": "variadic"
+        }
+      ],
+      "not": true
+    },
+    "is": {
+      "description": "Test a query property; support depends on query type.",
+      "parameters": [
+        {
+          "type": "string",
+          "constraint": {
+            "enum": [
+              "local"
+            ]
+          }
+        }
+      ],
+      "not": false
+    },
+    "is-not": {
+      "description": "Test the absence of a query property; support depends on query type.",
+      "parameters": [
+        {
+          "type": "string",
+          "constraint": {
+            "enum": [
+              "local"
+            ]
+          }
+        }
+      ],
+      "not": false
+    },
+    "same-line": {
+      "description": "Test whether two captures start on the same line in an indent query.",
+      "parameters": [
+        {
+          "type": "capture"
+        },
+        {
+          "type": "capture"
+        }
+      ],
+      "not": true
+    },
+    "one-line": {
+      "description": "Test whether a capture spans one line in an indent query.",
+      "parameters": [
+        {
+          "type": "capture"
+        }
+      ],
+      "not": true
+    },
+    "not-kind-eq": {
+      "description": "Test whether a capture has a different node kind in an indent query.",
+      "parameters": [
+        {
+          "type": "capture"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "not": false
+    }
+  },
+  "valid_directives": {
+    "set": {
+      "description": "Set a query property; supported properties depend on query type.",
+      "parameters": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "string",
+          "arity": "optional"
+        }
+      ]
+    },
+    "strip": {
+      "description": "Accepted but ignored by Mitos tag queries.",
+      "parameters": [
+        {
+          "type": "capture"
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "select-adjacent": {
+      "description": "Accepted but ignored by Mitos tag queries.",
+      "parameters": [
+        {
+          "type": "capture"
+        },
+        {
+          "type": "capture"
+        }
+      ]
+    },
+    "offset": {
+      "description": "Accepted but ignored by Mitos textobject queries.",
+      "parameters": [
+        {
+          "type": "capture"
+        },
+        {
+          "type": "string",
+          "constraint": "integer"
+        },
+        {
+          "type": "string",
+          "constraint": "integer"
+        },
+        {
+          "type": "string",
+          "constraint": "integer"
+        },
+        {
+          "type": "string",
+          "constraint": "integer"
+        }
+      ]
+    },
+    "make-range": {
+      "description": "Accepted but ignored by Mitos textobject queries.",
+      "parameters": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "capture"
+        },
+        {
+          "type": "capture"
+        }
+      ]
+    }
+  },
+  "diagnostic_options": {
+    "warn_unused_underscore_captures": false
+  }
+}

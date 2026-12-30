@@ -25,10 +25,22 @@ Run `:workspace-trust` to approve a workspace after reviewing its settings.
 [Git actions](./version-control.md#git-picker-actions) that change files or the
 staging area also require workspace trust.
 
+[Plugins](./plugins.md) need workspace trust to run external programs.
+Those programs run with your account's permissions and can access files
+outside the workspace. Install only plugins you trust. A plugin can read
+the document you open even when its workspace is untrusted.
+Building a plugin with [`:plugin-dev`](./writing-plugins.md#try-it-in-mitos)
+requires trust in the project containing the plugin source. If you develop
+a plugin in one project and use it to run tools in another, review and trust
+each project separately.
+
 ## Revoking trust
 
 Use `:workspace-untrust` to remove a grant or exclusion. Use
 `:workspace-exclude` to stop prompts for a workspace without trusting it.
+When a workspace loses trust, Mitos cancels its running plugin commands,
+hooks and pickers and stops their tools. This can't undo changes a tool
+has already made.
 
 ## Detecting changes after trust was granted
 

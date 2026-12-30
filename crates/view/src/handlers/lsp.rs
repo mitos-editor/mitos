@@ -50,7 +50,7 @@ impl Editor {
         self.cleanup_language_server(server_id);
         self.language_servers.remove_by_id(server_id);
         for (id, _, _) in &documents {
-            if let Some(doc) = self.documents.get_mut(id) {
+            if let Some(doc) = self.document_mut(*id) {
                 doc.remove_language_server_by_name(&name);
             }
         }
@@ -65,7 +65,7 @@ impl Editor {
                 });
                 if let Some(group) = group {
                     self.refresh_language_servers(id);
-                    if let Some(doc) = self.documents.get(&id) {
+                    if let Some(doc) = self.document(id) {
                         for candidate in group {
                             if doc.language_servers.contains_key(&candidate.name) {
                                 replacements.insert(candidate.name.clone());
@@ -115,7 +115,8 @@ impl Editor {
 
         tokio::spawn(async move {
             if let Err(err) = future.await {
-                log::error!("Error executing LSP command: {err}");
+                log::error!("Failed to execute LSP command");
+                log::trace!("LSP command error: {err}");
             }
         });
     }

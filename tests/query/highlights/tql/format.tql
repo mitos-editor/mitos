@@ -1,0 +1,3 @@
+from {text: f"value={1}"}
+//   ^ @punctuation.bracket
+//                  ^ @punctuation.special

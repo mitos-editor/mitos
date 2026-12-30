@@ -8,10 +8,14 @@
   body: (_)? @function.inside) @function.around
 
 (param
-  ((name) @parameter.inside . ","? @parameter.around) @parameter.around)
+  ((name) @parameter.inside
+    .
+    ","? @parameter.around) @parameter.around)
 
 (arglist
-  ((_) @parameter.inside . ","? @parameter.around) @parameter.around)
+  ((_) @parameter.inside
+    .
+    ","? @parameter.around) @parameter.around)
 
 (comment) @comment.inside
 

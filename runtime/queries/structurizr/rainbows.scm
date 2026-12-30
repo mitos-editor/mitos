@@ -43,4 +43,7 @@
   (users_block)
 ] @rainbow.scope
 
-["{" "}"] @rainbow.bracket
+[
+  "{"
+  "}"
+] @rainbow.bracket

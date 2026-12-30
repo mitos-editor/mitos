@@ -12,19 +12,7 @@ fn application() -> anyhow::Result<TestApplication> {
     let mut config = Config::default();
     config.editor.files.watch.enable = false;
     config.editor.lsp.enable = false;
-    let syntax = language::Loader::new(
-        language_config::Configuration {
-            language: vec![],
-            language_server: Default::default(),
-        },
-        Default::default(),
-    )?;
-    TestApplication::new(
-        Default::default(),
-        config,
-        syntax,
-        workspace::trust::WorkspaceTrust::fully_trusted(loader::workspace_trust_dir()),
-    )
+    crate::application::test::with_config(config)
 }
 
 fn picker(editor: &view::Editor) -> Picker<u8, ()> {

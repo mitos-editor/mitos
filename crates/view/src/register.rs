@@ -3,7 +3,10 @@ use std::{borrow::Cow, collections::HashMap, iter};
 use anyhow::Result;
 use editor_core::{search::SearchSyntax, NATIVE_LINE_ENDING};
 
-use crate::clipboard::Clipboard;
+use crate::{
+    clipboard::Clipboard,
+    editor::{PromptHistory, PromptInput},
+};
 use ::clipboard::{ClipboardBackend, ClipboardError, ClipboardType};
 
 /// Search history retains the entered text as well as its interpretation.
@@ -28,6 +31,7 @@ struct RegisterValue {
     // Registers expose regex patterns to existing consumers, while search prompts
     // restore literal input without exposing or repeatedly escaping the pattern.
     literal: Option<String>,
+    recorded_macro: bool,
 }
 
 impl From<String> for RegisterValue {
@@ -35,6 +39,7 @@ impl From<String> for RegisterValue {
         Self {
             value,
             literal: None,
+            recorded_macro: false,
         }
     }
 }
@@ -71,6 +76,7 @@ pub struct Registers {
     inner: HashMap<char, Vec<RegisterValue>>,
     clipboard: Clipboard,
     pub last_search_register: char,
+    prompt_history: Option<PromptHistory>,
 }
 
 impl Registers {
@@ -79,12 +85,46 @@ impl Registers {
             inner: Default::default(),
             clipboard,
             last_search_register: '/',
+            prompt_history: None,
         }
     }
 
     /// Supply frontend clipboard access without replacing saved register values.
     pub fn set_clipboard_backend(&mut self, backend: Box<dyn ClipboardBackend>) {
         self.clipboard.set_backend(backend);
+    }
+
+    pub fn enable_prompt_history(
+        &mut self,
+        directory: &std::path::Path,
+        config: editor_config::HistoryConfig,
+    ) {
+        if !config.search && !config.commands {
+            return;
+        }
+        let history = PromptHistory::new(directory, config);
+        for input in history.load() {
+            match input {
+                PromptInput::Search { text, literal } => {
+                    let syntax = if literal {
+                        SearchSyntax::Literal
+                    } else {
+                        SearchSyntax::Regex
+                    };
+                    let _ = self.push_search('/', SearchHistoryEntry { text, syntax });
+                }
+                PromptInput::Command(text) => {
+                    let _ = self.push_unique(':', text);
+                }
+            }
+        }
+        self.prompt_history = Some(history);
+    }
+
+    pub fn flush_prompt_history(&mut self) {
+        if let Some(history) = &mut self.prompt_history {
+            history.flush();
+        }
     }
 
     /// Read saved values or clipboard contents. The editor resolves contextual registers.
@@ -123,7 +163,53 @@ impl Registers {
         Ok(())
     }
 
+    // Never let a restored recording write to a clipboard or replace prompt history.
+    fn macro_register(name: char) -> bool {
+        !matches!(name, '_' | '#' | '.' | '%' | '*' | '+' | '/' | ':')
+    }
+
+    pub fn write_macro(&mut self, name: char, keys: String) -> Result<()> {
+        if !Self::macro_register(name) {
+            return self.write(name, vec![keys]);
+        }
+        self.insert_macro(name, keys);
+        Ok(())
+    }
+
+    fn insert_macro(&mut self, name: char, keys: String) {
+        self.inner.insert(
+            name,
+            vec![RegisterValue {
+                value: keys,
+                literal: None,
+                recorded_macro: true,
+            }],
+        );
+    }
+
+    pub fn recorded_macros(&self) -> impl Iterator<Item = (char, &str)> {
+        self.inner.iter().filter_map(|(&name, values)| {
+            let [value] = values.as_slice() else {
+                return None;
+            };
+            value.recorded_macro.then_some((name, value.value.as_str()))
+        })
+    }
+
+    pub fn restore_macros(&mut self, macros: impl IntoIterator<Item = (char, String)>) {
+        for (name, keys) in macros {
+            if Self::macro_register(name) {
+                self.insert_macro(name, keys);
+            }
+        }
+    }
+
     pub fn push(&mut self, name: char, value: String) -> Result<()> {
+        if name == '/'
+            && let Some(history) = &mut self.prompt_history
+        {
+            history.remember(SearchHistoryEntry::regex(value.clone()).into());
+        }
         self.push_value(name, value.into())
     }
 
@@ -163,6 +249,11 @@ impl Registers {
         if matches!(name, '_' | '#' | '.' | '%' | '*' | '+') {
             return self.push(name, value);
         }
+        if name == ':'
+            && let Some(history) = &mut self.prompt_history
+        {
+            history.remember(PromptInput::Command(value.clone()));
+        }
         let values = self.inner.entry(name).or_default();
         values.retain(|entry| entry.value != value);
         values.push(value.into());
@@ -171,8 +262,14 @@ impl Registers {
 
     /// Store search input while retaining a regex-compatible register value.
     pub fn push_search(&mut self, name: char, entry: SearchHistoryEntry) -> Result<()> {
+        if name == '/'
+            && let Some(history) = &mut self.prompt_history
+        {
+            history.remember(entry.clone().into());
+        }
         let value = RegisterValue {
             value: entry.syntax.pattern(&entry.text).into_owned(),
+            recorded_macro: false,
             literal: (entry.syntax == SearchSyntax::Literal).then_some(entry.text),
         };
         if !matches!(name, '_' | '#' | '.' | '%' | '*' | '+') {

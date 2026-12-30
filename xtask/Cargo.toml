@@ -12,16 +12,26 @@ homepage.workspace = true
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
+[features]
+default = ["editor"]
+editor = [
+    "dep:term", "dep:view", "dep:ui-core", "dep:plugins",
+    "loader/json-schema", "dep:language-config", "dep:schemars",
+    "dep:wit-component", "dep:wit-parser",
+]
+
 [dependencies]
 grammar-build.workspace = true
 language.workspace = true
 theme.workspace = true
-loader.workspace = true
 workspace.workspace = true
-term.workspace = true
+term = { workspace = true, optional = true, features = ["json-schema"] }
+loader.workspace = true
+language-config = { workspace = true, optional = true, features = ["json-schema"] }
+schemars = { workspace = true, optional = true }
 core.workspace = true
-view.workspace = true
-ui-core.workspace = true
+view = { workspace = true, optional = true }
+ui-core = { workspace = true, optional = true }
 stdx.workspace = true
 ropey.workspace = true
 toml.workspace = true
@@ -29,5 +39,8 @@ toml_edit.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
+plugins = { workspace = true, optional = true }
+wit-component = { version = "0.264", optional = true }
+wit-parser = { version = "0.264", optional = true }
 # Source installation must not require system OpenSSL development packages.
 gix = { workspace = true, features = ["blocking-http-transport-reqwest-rust-tls", "sha1", "sha256"] }

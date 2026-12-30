@@ -1,4 +1,3 @@
-use crate::compositor::Context;
 use std::time::Duration;
 
 use language::syntax;
@@ -243,6 +242,34 @@ async fn directory_previews_follow_unwatched_membership_changes() -> anyhow::Res
     Ok(())
 }
 
+/// With `a/link -> x/y`, previewing `a/link/..` shows `a`, not `x`.
+#[cfg(unix)]
+#[tokio::test]
+async fn parent_directory_previews_resolve_lexically() -> anyhow::Result<()> {
+    let mut fixture = Fixture::new()?;
+    let root = fixture.dir.path().to_owned();
+    std::fs::create_dir_all(root.join("a"))?;
+    std::fs::create_dir_all(root.join("x/y"))?;
+    std::os::unix::fs::symlink(root.join("x/y"), root.join("a/link"))?;
+    std::fs::write(root.join("a/file.txt"), "")?;
+
+    let path = root.join("a/link/..");
+    fixture.read_preview(&path);
+    let picker = fixture
+        .compositor
+        .find::<Overlay<Picker<(), ()>>>()
+        .unwrap();
+    let Some((Preview::Cached(CachedPreview::Directory(entries)), _)) = picker
+        .content
+        .preview
+        .cached(&fixture.app.editor, (PathOrId::Path(&path), None))
+    else {
+        panic!("expected directory preview");
+    };
+    assert!(entries.iter().any(|(path, _)| path.ends_with("file.txt")));
+    Ok(())
+}
+
 #[tokio::test]
 async fn preview_keeps_the_open_buffer_authoritative() -> anyhow::Result<()> {
     let mut fixture = Fixture::new()?;
@@ -251,6 +278,12 @@ async fn preview_keeps_the_open_buffer_authoritative() -> anyhow::Result<()> {
     fixture.app.editor.open(&path, Action::Load)?;
     std::fs::write(&path, "external change\n")?;
     assert_eq!(fixture.read_preview(&path).as_deref(), Some("buffer\n"));
+    #[cfg(unix)]
+    {
+        let link = fixture.dir.path().join("link.txt");
+        std::os::unix::fs::symlink(&path, &link)?;
+        assert_eq!(fixture.read_preview(&link).as_deref(), Some("buffer\n"));
+    }
     Ok(())
 }
 
@@ -360,18 +393,9 @@ async fn search_preview_highlights_visible_matches_and_refreshes_query_and_case(
         })))?;
     let config = Config::default();
     let updates = tokio::sync::mpsc::unbounded_channel().0;
-    let cx = Context {
-        config: crate::config::Context {
-            current: &config,
-            updates: &updates,
-        },
-        editor: &mut fixture.app.editor,
-        interaction: &mut fixture.app.interaction,
-        jobs: &mut fixture.jobs,
-        scroll: None,
-        image_picker: None,
-        is_cursor_owner: true,
-    };
+    let cx = fixture
+        .app
+        .component_context(&config, &updates, &mut fixture.jobs);
     let area = Rect::new(0, 0, 30, 2);
     let mut search = SearchPreview::default();
     let mut scroll = FileScroll::default();
@@ -428,18 +452,9 @@ async fn preview_rendering_tolerates_locations_beyond_a_shortened_file() -> anyh
         .unwrap();
     let config = Config::default();
     let updates = tokio::sync::mpsc::unbounded_channel().0;
-    let cx = Context {
-        config: crate::config::Context {
-            current: &config,
-            updates: &updates,
-        },
-        editor: &mut fixture.app.editor,
-        interaction: &mut fixture.app.interaction,
-        jobs: &mut fixture.jobs,
-        scroll: None,
-        image_picker: None,
-        is_cursor_owner: true,
-    };
+    let cx = fixture
+        .app
+        .component_context(&config, &updates, &mut fixture.jobs);
     let area = Rect::new(0, 0, 30, 20);
     render_preview_content(
         Preview::Cached(&entry.preview),

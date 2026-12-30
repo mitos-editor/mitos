@@ -34,6 +34,7 @@ assets = [
 ]
 
 [features]
+json-schema = ["dep:schemars", "editor-config/json-schema", "theme/json-schema", "ui-core/json-schema"]
 default = ["git", "jj"]
 unicode-lines = ["core/unicode-lines", "view/unicode-lines"]
 # Enables process fixture binaries; application behavior is chosen at construction.
@@ -55,18 +56,22 @@ harness = false
 name = "mitos-test-lsp"
 path = "tests/fixtures/document_features_lsp.rs"
 required-features = ["integration"]
+test = false
 
 [[bin]]
 name = "mitos-test-dap"
 path = "tests/fixtures/debug_adapter.rs"
 required-features = ["integration"]
+test = false
 
 [[bin]]
 name = "mitos-test-debuggee"
 path = "tests/fixtures/debuggee.rs"
 required-features = ["integration"]
+test = false
 
 [dependencies]
+schemars = { workspace = true, optional = true }
 diagnostics.workspace = true
 editor-config.workspace = true
 language-config.workspace = true
@@ -80,25 +85,26 @@ language.workspace = true
 theme.workspace = true
 workspace.workspace = true
 command-line.workspace = true
+plugins.workspace = true
 stdx.workspace = true
 tempfile.workspace = true
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls"] }
 core.workspace = true
 buffer.workspace = true
 event.workspace = true
 fuzzy.workspace = true
 view.workspace = true
 lsp.workspace = true
-snippets.workspace = true
 dap.workspace = true
 vcs.workspace = true
 loader.workspace = true
 
 anyhow.workspace = true
+base64.workspace = true
+uuid.workspace = true
 tokio = { workspace = true, features = ["rt", "rt-multi-thread", "io-util", "io-std", "time", "process", "macros", "fs", "parking_lot"] }
 tui = { workspace = true, default-features = false, features = ["native"] }
 ui-core.workspace = true
-signal-hook.workspace = true
-tokio-stream.workspace = true
 futures-util.workspace = true
 arc-swap.workspace = true
 ratatui-image.workspace = true
@@ -126,6 +132,7 @@ toml.workspace = true
 
 serde_json.workspace = true
 serde.workspace = true
+sha2.workspace = true
 
 
 [target.'cfg(windows)'.dependencies]
@@ -140,11 +147,14 @@ windows-sys = { workspace = true, features = [
 ] }
 
 [target.'cfg(not(windows))'.dependencies]
+signal-hook.workspace = true
 termina = { workspace = true, features = ["event-stream"] }
 signal-hook-tokio = { workspace = true, features = ["futures-v0_3"] } # https://github.com/vorner/signal-hook/issues/100
 libc.workspace = true
 
 [dev-dependencies]
+tokio-stream.workspace = true
+snippets.workspace = true
 core = { workspace = true, features = ["integration"] }
 tokio = { workspace = true, features = ["test-util"] }
 spelling.workspace = true
