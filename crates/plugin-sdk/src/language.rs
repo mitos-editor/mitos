@@ -1,4 +1,5 @@
 //! One callback per language feature. Mitos chooses when to request it.
+pub use crate::__private::bindings::mitos::plugin::editor::CodeAction;
 use crate::__private::bindings::{
     exports::mitos::plugin::callbacks, mitos::plugin::registry::ProviderKind,
 };
@@ -34,6 +35,17 @@ impl CompletionItem {
     pub fn documentation(mut self, markdown: impl Into<String>) -> Self {
         self.documentation = Some(markdown.into());
         self
+    }
+}
+
+impl CodeAction {
+    /// Offer a command from this plugin at a nonempty character range.
+    pub fn new(span: impl Into<Range>, title: &str, command: &str) -> Self {
+        Self {
+            span: span.into(),
+            title: title.into(),
+            command: command.into(),
+        }
     }
 }
 
@@ -139,6 +151,18 @@ impl Plugin {
         use crate::__private::bindings::mitos::plugin::{editor, registry};
         self.query(language, registry::register_highlights, move |ctx| {
             editor::publish_highlights(&provide(ctx)?)
+        });
+    }
+
+    /// Return actions to show in the code action menu at matching ranges.
+    pub fn code_actions(
+        &mut self,
+        language: &str,
+        mut provide: impl FnMut(&ProviderContext) -> Result<Vec<CodeAction>> + 'static,
+    ) {
+        use crate::__private::bindings::mitos::plugin::{editor, registry};
+        self.query(language, registry::register_code_actions, move |ctx| {
+            editor::publish_code_actions(&provide(ctx)?)
         });
     }
 

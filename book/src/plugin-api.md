@@ -162,6 +162,24 @@ If you pass a name on the command line, Mitos skips the prompt. Press Escape
 to cancel. Use `.confirm("Delete branch?")` instead to require a yes before
 running a command. Language and selection filters also apply in the menu.
 
+Use `editor.code_actions` when a command only makes sense at certain
+places. Mitos shows the action in `Space a` when the primary cursor is
+inside the range. For example, offer a command called `explain` on the
+first heading marker.
+
+```rust,ignore
+editor.code_actions("markdown", |ctx| {
+    Ok(if ctx.document().line(0)?.starts_with("# ") {
+        vec![CodeAction::new(0..1, "Explain this heading", "explain")]
+    } else {
+        vec![]
+    })
+});
+```
+
+Register the command in the same plugin without required arguments.
+Its language, selection and other filters still apply.
+
 If the question depends on a result, register a private response handler.
 Only the original command appears in the palette.
 

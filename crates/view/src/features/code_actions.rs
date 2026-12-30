@@ -155,12 +155,25 @@ impl Editor {
             mode,
         };
         let mut local = super::conflicts::actions(self, context.target.clone());
+        let (view, doc) = crate::current_ref!(self);
+        let cursor = doc
+            .selection(view.id)
+            .primary()
+            .cursor(doc.text().slice(..));
+        // A range-specific title takes precedence over a command's static entry.
+        let mut titles = std::collections::BTreeMap::new();
+        for (name, title) in doc.plugin_code_actions(cursor) {
+            titles.entry(name).or_insert(title);
+        }
         for (name, command) in self.plugin_commands().iter() {
-            if let Some(title) = &command.rules.action
+            if let Some(title) = titles
+                .get(name.as_str())
+                .copied()
+                .or(command.rules.action.as_deref())
                 && self.plugin_command_available(command)
             {
                 local.push(Action::plugin(
-                    title.clone(),
+                    title.to_owned(),
                     name.clone(),
                     command.clone(),
                     context.target.clone(),

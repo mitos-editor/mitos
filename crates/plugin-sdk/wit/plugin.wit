@@ -47,6 +47,9 @@ interface registry {
     /// Register a private response handler for highlights.
     register-highlights: func(slot: u32, language: string, handler: u32);
 
+    /// Register a private response handler for code actions.
+    register-code-actions: func(slot: u32, language: string, handler: u32);
+
     /// The exact event delivered to the hook.
     enum event {
         document-open, post-save, workspace-open, document-change, document-close,
@@ -98,6 +101,14 @@ interface editor {
     set-decorations: func(layer: u8, items: list<decoration>) -> result<_, string>;
     /// Return highlight decorations for the current document revision.
     publish-highlights: func(items: list<decoration>) -> result<_, string>;
+
+    /// Offer a registered command when the primary cursor is inside the range.
+    record code-action {
+        span: range,
+        title: string,
+        command: string,
+    }
+    publish-code-actions: func(items: list<code-action>) -> result<_, string>;
 
     /// How Mitos presents a diagnostic.
     enum severity {

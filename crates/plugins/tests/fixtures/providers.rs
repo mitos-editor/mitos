@@ -1,6 +1,21 @@
 use mitos_plugin::{Plugin, SyntaxTag};
 
 fn setup(editor: &mut Plugin) {
+    editor.command("explain", "Explain heading", |ctx, _| {
+        ctx.ui().message("Explained")
+    });
+    editor.code_actions("markdown", |ctx| {
+        Ok(if ctx.document().line(0)?.starts_with("# ") {
+            vec![mitos_plugin::CodeAction::new(
+                0..1,
+                "Explain this heading",
+                "explain",
+            )]
+        } else {
+            vec![]
+        })
+    });
+
     editor.highlights("markdown", |ctx| {
         Ok(if ctx.document().line(0)?.starts_with("# ") {
             vec![mitos_plugin::Decoration::highlight(0..1, "keyword")]
