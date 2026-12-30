@@ -260,14 +260,13 @@ interface process {
     /// A chunk of output bytes or the final exit code. Chunks may split a line or UTF-8 character.
     variant job-event { stdout(list<u8>), stderr(list<u8>), exited(option<s32>) }
     /// Start one streaming process in the current command.
-    start-job: func(argv:list<string>)->result<_,string>;
+    start-job: func(argv: list<string>) -> result<_, string>;
     /// Wait on the worker for another chunk or process exit.
-    read-job: func()->result<job-event,string>;
+    read-job: func() -> result<job-event, string>;
     /// Stop reading and terminate the running child.
     stop-job: func();
     /// Report a short progress message while a command runs.
-    progress: func(message:string)->result<_,string>;
-
+    progress: func(message: string) -> result<_, string>;
 
     /// Captured output and exit information from a completed tool.
     record process-output {
@@ -307,15 +306,12 @@ interface process {
     /// Read up to 256 KiB of UTF-8 from a file created by this callback.
     read-temporary-file: func(path: string) -> result<string, string>;
 
-    /// Run an executable on `PATH`. Pass its name as the first item, followed by its arguments.
-    /// During a command or document hook, the tool runs from the saved, unmodified file's
-    /// directory. During a picker callback it runs from the workspace root. The workspace
-    /// must be trusted. Mitos captures up to 512 KiB per stream and returns an error on overflow.
-    run: func(argv: list<string>) -> result<process-output, string>;
-
-    /// Run a tool with independent output settings for stdout and stderr.
-    /// The workspace, time, and capture limits are the same as for `run`.
-    run-with-options: func(argv: list<string>, options: process-options) -> result<process-output, string>;
+    /// Run an executable on `PATH` in a trusted workspace. Pass its name first, then its arguments.
+    /// For the Rust SDK defaults, set `directory` to `current`, pass `none` for `stdin`
+    /// and use `capture` for both output streams.
+    /// Unsaved changes require explicit input. Mitos returns an error if either captured stream
+    /// exceeds 512 KiB.
+    run: func(argv: list<string>, options: process-options) -> result<process-output, string>;
 
     /// Queue a background process from a `workspace-open` hook. Pass its name as the first item,
     /// followed by its arguments. Mitos starts it from the workspace root after the hook succeeds

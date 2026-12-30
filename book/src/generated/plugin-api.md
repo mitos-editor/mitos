@@ -1222,33 +1222,14 @@ read-temporary-file: func(path: string) -> result<string, string>;
 </summary>
 <div class="plugin-api-description">
 
-Run an executable on `PATH`. Pass its name as the first item, followed by its arguments.
-During a command or document hook, the tool runs from the saved, unmodified file's
-directory. During a picker callback it runs from the workspace root. The workspace
-must be trusted. Mitos captures up to 512 KiB per stream and returns an error on overflow.
+Run an executable on `PATH` in a trusted workspace. Pass its name first, then its arguments.
+For the Rust SDK defaults, set `directory` to `current`, pass `none` for `stdin`
+and use `capture` for both output streams.
+Unsaved changes require explicit input. Mitos returns an error if either captured stream
+exceeds 512 KiB.
 
 ```wit
-run: func(argv: list<string>) -> result<process-output, string>;
-```
-
-See [`process.process-output`](#processprocess-output).
-
-</div>
-</details>
-
-<details class="plugin-api-entry">
-<summary>
-
-### `process.run-with-options` {.plugin-api-symbol}
-
-</summary>
-<div class="plugin-api-description">
-
-Run a tool with independent output settings for stdout and stderr.
-The workspace, time, and capture limits are the same as for `run`.
-
-```wit
-run-with-options: func(argv: list<string>, options: process-options) -> result<process-output, string>;
+run: func(argv: list<string>, options: process-options) -> result<process-output, string>;
 ```
 
 See [`process.process-options`](#processprocess-options), [`process.process-output`](#processprocess-output).
