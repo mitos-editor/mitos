@@ -79,6 +79,10 @@ impl PluginPicker {
             .then_some(&self.command)
     }
 
+    pub fn selection(&self, id: String) -> plugins::PickerSelection {
+        self.session.selection(id)
+    }
+
     pub fn select_handler(&self) -> Option<u32> {
         self.session.select_handler()
     }

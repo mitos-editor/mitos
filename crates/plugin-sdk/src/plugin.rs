@@ -1,14 +1,17 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    __private::bindings::mitos::plugin::registry, picker::PickerCallbacks, CommandContext,
-    DocumentContext, Page, Picker, PickerAction, PickerContext, PickerQuery, PreviewContext,
-    Result, WorkspaceContext,
+    __private::bindings::{exports::mitos::plugin::callbacks, mitos::plugin::registry},
+    picker::PickerCallbacks,
+    CommandContext, DocumentContext, Page, Picker, PickerAction, PickerContext, PickerHandler,
+    PickerQuery, PickerSelection, PreviewContext, Result, WorkspaceContext,
 };
 
 use crate::{Args, Command, Completer, CompletionContext, Event, Events, Hook};
 
 type CommandHandler = Box<dyn FnMut(&CommandContext, &Args<'_>) -> Result>;
+type SelectionHandler = Box<dyn FnMut(&CommandContext, &PickerSelection) -> Result>;
+type PreviewHandler = Box<dyn FnMut(&PreviewContext, &PickerSelection) -> Result<String>>;
 type HookHandler = Box<dyn FnMut(registry::Event) -> Result>;
 
 /// Register commands, hooks, and picker callbacks in your plugin's setup function.
@@ -18,6 +21,8 @@ pub struct Plugin {
     pub(crate) diagnostic_groups: BTreeMap<String, u8>,
     pub(crate) providers: Vec<crate::language::Provider>,
     responses: Vec<crate::ui::Respond>,
+    picker_actions: Vec<SelectionHandler>,
+    previews: Vec<PreviewHandler>,
     commands: Vec<(Command, CommandHandler)>,
     hooks: Vec<(Hook, HookHandler)>,
     completers: BTreeMap<String, crate::command::Suggest>,
@@ -25,18 +30,41 @@ pub struct Plugin {
 }
 
 impl Plugin {
-    /// Load the selected row's preview by ID. The editor cancels stale work.
+    /// Return preview text for the selected row. The editor cancels stale work.
     pub fn preview(
         &mut self,
         language: Option<&str>,
-        mut load: impl FnMut(&PreviewContext, &str) -> Result<String> + 'static,
+        load: impl FnMut(&PreviewContext, &PickerSelection) -> Result<String> + 'static,
     ) -> crate::Preview {
         use crate::__private::bindings::mitos::plugin::ui;
-        let handler = self.response(move |_, id| ui::preview_text(&load(&PreviewContext, id)?));
+        let handler = self.previews.len() as u32;
+        self.previews.push(Box::new(load));
         ui::Preview::Lazy(ui::PreviewProvider {
-            handler: handler.0,
+            handler,
             language: language.map(str::to_owned),
         })
+    }
+
+    pub(crate) fn preview_picker(
+        &mut self,
+        handler: u32,
+        selection: &PickerSelection,
+    ) -> Result<String> {
+        let load = self
+            .previews
+            .get_mut(handler as usize)
+            .ok_or("unknown preview callback")?;
+        load(&PreviewContext, selection)
+    }
+
+    /// Handle Enter or a menu action with the selected ID and original picker arguments.
+    pub fn picker_action(
+        &mut self,
+        handler: impl FnMut(&CommandContext, &PickerSelection) -> Result + 'static,
+    ) -> PickerHandler {
+        let id = self.picker_actions.len() as u32;
+        self.picker_actions.push(Box::new(handler));
+        PickerHandler(id)
     }
 
     /// Register a private callback for input or confirmation during setup.
@@ -49,21 +77,28 @@ impl Plugin {
         crate::Response(id)
     }
 
-    pub(crate) fn respond(&mut self, id: u32, value: &str) -> Result {
-        let callback = self
-            .responses
-            .get_mut(id as usize)
-            .ok_or("unknown prompt callback")?;
-        callback(
-            &CommandContext(
-                crate::__private::bindings::exports::mitos::plugin::callbacks::CommandOptions {
-                    flags: vec![],
-                    count: None,
-                    register: None,
-                },
-            ),
-            value,
-        )
+    pub(crate) fn respond(&mut self, id: u32, value: &callbacks::Response) -> Result {
+        let ctx = CommandContext(callbacks::CommandOptions {
+            flags: vec![],
+            count: None,
+            register: None,
+        });
+        match value {
+            callbacks::Response::Prompt(text) => {
+                let handler = self
+                    .responses
+                    .get_mut(id as usize)
+                    .ok_or("unknown prompt callback")?;
+                handler(&ctx, text)
+            }
+            callbacks::Response::Picker(row) => {
+                let handler = self
+                    .picker_actions
+                    .get_mut(id as usize)
+                    .ok_or("unknown picker callback")?;
+                handler(&ctx, row)
+            }
+        }
     }
 
     /// Register a command by its unqualified name. A command named `wrap` in
@@ -210,7 +245,7 @@ impl Plugin {
     /// Define a picker whose callbacks receive the arguments supplied when it opens.
     ///
     /// `search` gets the current text and page in a [PickerQuery] and returns matching rows.
-    /// `accept` gets the selected row's ID and can return an action.
+    /// `accept` gets the selected ID and original arguments in a [PickerSelection].
     ///
     /// # Panics
     ///
@@ -219,7 +254,7 @@ impl Plugin {
         &mut self,
         name: &str,
         search: impl FnMut(&PickerContext, &[String], PickerQuery<'_>) -> Result<Page> + 'static,
-        accept: impl FnMut(&PickerContext, &[String], &str) -> Result<Option<PickerAction>> + 'static,
+        accept: impl FnMut(&PickerContext, &PickerSelection) -> Result<Option<PickerAction>> + 'static,
     ) -> Picker {
         let entry = self.pickers.entry(name.to_owned());
         let std::collections::btree_map::Entry::Vacant(entry) = entry else {
@@ -252,14 +287,13 @@ impl Plugin {
     pub(crate) fn accept_picker(
         &mut self,
         provider: &str,
-        args: &[String],
-        id: &str,
+        selection: &PickerSelection,
     ) -> Result<Option<PickerAction>> {
         let callbacks = self
             .pickers
             .get_mut(provider)
             .ok_or_else(|| format!("unknown picker '{provider}'"))?;
-        (callbacks.accept)(&PickerContext, args, id)
+        (callbacks.accept)(&PickerContext, selection)
     }
 
     pub(crate) fn publish(&mut self) {

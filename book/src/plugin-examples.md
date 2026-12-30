@@ -135,7 +135,7 @@ fn setup(editor: &mut Plugin) {
                 .filter(|note| note.to_lowercase().contains(&query))
                 .map(|note| PickerItem::new(note, note))))
         },
-        |_, _, id| Ok(Some(PickerAction::Message(format!("Picked {id}")))),
+        |_, row| Ok(Some(PickerAction::Message(format!("Picked {}", row.id)))),
     );
 
     editor.command("browse", "Browse notes", move |ctx, args| {

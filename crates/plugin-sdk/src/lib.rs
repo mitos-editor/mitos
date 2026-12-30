@@ -89,8 +89,8 @@ pub use language::{
     CodeAction, CodeLens, CompletionItem, DocumentLink, Language, ProviderContext, TextObject,
 };
 pub use picker::{
-    FileTarget, Page, Picker, PickerAction, PickerDetail, PickerItem, PickerOptions, PickerQuery,
-    PickerTone,
+    FileTarget, Page, Picker, PickerAction, PickerDetail, PickerHandler, PickerItem, PickerOptions,
+    PickerQuery, PickerSelection, PickerTone,
 };
 pub use plugin::Plugin;
 pub use process::{

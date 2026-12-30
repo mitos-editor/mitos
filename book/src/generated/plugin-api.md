@@ -1552,23 +1552,6 @@ See [`ui.file-target`](#uifile-target).
 <details class="plugin-api-entry">
 <summary>
 
-### `ui.preview-text` {.plugin-api-symbol}
-
-</summary>
-<div class="plugin-api-description">
-
-Return the selected row's text once from a preview handler.
-
-```wit
-preview-text: func(text: string) -> result<_, string>;
-```
-
-</div>
-</details>
-
-<details class="plugin-api-entry">
-<summary>
-
 ### `ui.open-picker` {.plugin-api-symbol}
 
 </summary>
@@ -1830,7 +1813,7 @@ See [`ui.choice`](#uichoice), [`ui.provider`](#uiprovider).
 </summary>
 <div class="plugin-api-description">
 
-A private response handler receives the selected row ID.
+A preview handler returns text for the current selection.
 
 ```wit
 record preview-provider {
@@ -1995,11 +1978,32 @@ See [`registry.event`](#registryevent).
 </summary>
 <div class="plugin-api-description">
 
-Resume the callback chosen by this plugin. A cancelled prompt has no response.
+Resume a prompt or picker action. Cancellation delivers no response.
 
 ```wit
-respond: func(handler: u32, value: string) -> result<_, string>;
+respond: func(handler: u32, value: response) -> result<_, string>;
 ```
+
+See [`callbacks.response`](#callbacksresponse).
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `callbacks.preview-picker` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Return up to 256 KiB of text for the current selection in a read-only callback.
+
+```wit
+preview-picker: func(handler: u32, selection: picker-selection) -> result<string, string>;
+```
+
+See [`callbacks.picker-selection`](#callbackspicker-selection).
 
 </div>
 </details>
@@ -2054,10 +2058,10 @@ Run after the user selects a row. Return an action, or no value to close the pic
 The callback has the same workspace context as `search-picker`.
 
 ```wit
-accept-picker: func(provider: string, args: list<string>, id: string) -> result<option<picker-action>, string>;
+accept-picker: func(provider: string, selection: picker-selection) -> result<option<picker-action>, string>;
 ```
 
-See [`ui.picker-action`](#uipicker-action).
+See [`callbacks.picker-selection`](#callbackspicker-selection), [`ui.picker-action`](#uipicker-action).
 
 </div>
 </details>
@@ -2222,6 +2226,47 @@ record command-options {
   register: option<char>,
 }
 ```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `callbacks.picker-selection` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+The selected row and the arguments passed when opening its picker.
+Fixed lists have no arguments.
+
+```wit
+record picker-selection {
+  id: string,
+  args: list<string>,
+}
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `callbacks.response` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+```wit
+variant response {
+  prompt(string),
+  picker(picker-selection),
+}
+```
+
+See [`callbacks.picker-selection`](#callbackspicker-selection).
 
 </div>
 </details>

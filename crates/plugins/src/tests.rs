@@ -768,7 +768,7 @@ fn lazy_previews_load_one_selected_row_through_wasm() -> anyhow::Result<()> {
                 session
                     .load_preview(rows[0].id.clone(), context(""))
                     .await?,
-                "Full description for 0"
+                "Full description for 0 in project"
             );
             Ok(())
         })

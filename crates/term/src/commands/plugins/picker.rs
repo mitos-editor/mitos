@@ -236,7 +236,7 @@ fn respond(cx: &mut Context, picker: &PluginPicker, handler: u32, id: String) {
         Vec::new(),
         plugins::CommandOptions::EMPTY,
         Box::new(|_, _| {}),
-        Some((handler, id)),
+        Some((handler, plugins::Response::Picker(picker.selection(id)))),
     ) {
         cx.editor.set_error(|| error.to_string());
     }

@@ -41,9 +41,13 @@ impl<T: Setup> callbacks::Guest for Component<T> {
         REGISTRY.with_borrow_mut(|editor| editor.provide(slot, at))
     }
 
-    fn respond(handler: u32, value: String) -> Result {
+    fn respond(handler: u32, value: callbacks::Response) -> Result {
         REGISTRY.with_borrow_mut(|editor| editor.respond(handler, &value))
     }
+    fn preview_picker(handler: u32, selection: callbacks::PickerSelection) -> Result<String> {
+        REGISTRY.with_borrow_mut(|editor| editor.preview_picker(handler, &selection))
+    }
+
     fn complete(provider: String, input: String) -> Result<Vec<String>> {
         REGISTRY.with_borrow_mut(|editor| editor.complete(&provider, &input))
     }
@@ -58,9 +62,8 @@ impl<T: Setup> callbacks::Guest for Component<T> {
 
     fn accept_picker(
         provider: String,
-        args: Vec<String>,
-        id: String,
+        selection: callbacks::PickerSelection,
     ) -> Result<Option<PickerAction>> {
-        REGISTRY.with_borrow_mut(|editor| editor.accept_picker(&provider, &args, &id))
+        REGISTRY.with_borrow_mut(|editor| editor.accept_picker(&provider, &selection))
     }
 }

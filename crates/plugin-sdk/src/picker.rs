@@ -1,4 +1,5 @@
-use crate::{__private::bindings::mitos::plugin::ui, Preview, Response};
+pub use crate::__private::bindings::exports::mitos::plugin::callbacks::PickerSelection;
+use crate::{__private::bindings::mitos::plugin::ui, Preview};
 
 pub use ui::{FileTarget, Page, PickerAction, PickerDetail, PickerItem, PickerTone};
 
@@ -71,7 +72,11 @@ pub struct PickerQuery<'a> {
 
 type Search = dyn FnMut(&crate::PickerContext, &[String], PickerQuery<'_>) -> crate::Result<Page>;
 type Accept =
-    dyn FnMut(&crate::PickerContext, &[String], &str) -> crate::Result<Option<PickerAction>>;
+    dyn FnMut(&crate::PickerContext, &PickerSelection) -> crate::Result<Option<PickerAction>>;
+
+/// A private callback for Enter or a picker menu action.
+#[derive(Clone, Copy)]
+pub struct PickerHandler(pub(crate) u32);
 
 pub(crate) struct PickerCallbacks {
     pub search: Box<Search>,
@@ -105,7 +110,7 @@ impl Picker {
 /// ```
 /// use mitos_plugin::{PickerOptions, Plugin, Preview};
 /// fn setup(editor: &mut Plugin) {
-///     let select = editor.response(|ctx, id| ctx.ui().message(id));
+///     let select = editor.picker_action(|ctx, row| ctx.ui().message(&row.id));
 ///     editor.command("files", "Browse files", move |ctx, _| {
 ///         let options = PickerOptions::new("Files").preview(Preview::Files).on_select(select);
 ///         ctx.ui().pick(options, [])
@@ -141,14 +146,14 @@ impl PickerOptions {
         self
     }
 
-    /// Handle Enter with the row ID. Split keys still use the row's original action.
-    pub fn on_select(mut self, handler: Response) -> Self {
+    /// Handle Enter with the selected row and picker arguments. Split keys still use the row's original action.
+    pub fn on_select(mut self, handler: PickerHandler) -> Self {
         self.select = Some(handler.0);
         self
     }
 
     /// Add a menu action to every row. Each of the eight possible actions needs a unique title.
-    pub fn action(mut self, title: impl Into<String>, handler: Response) -> Self {
+    pub fn action(mut self, title: impl Into<String>, handler: PickerHandler) -> Self {
         self.actions.push((title.into(), handler.0));
         self
     }

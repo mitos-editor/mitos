@@ -42,8 +42,9 @@ pub use package::{PackageLoader, PreparedPackage, PreparedPlugins};
 pub use runtime::ui::Preview as PreviewMode;
 pub use runtime::ui::PromptRequest;
 pub use runtime::{
-    CodeAction, CodeLens, CommandOptions, CompletionItem, JobEvent, OutputMode, ProcessOptions,
-    ProcessOutput, Severity, SyntaxNode, SyntaxTag, TextRange, WorkingDirectory,
+    CodeAction, CodeLens, CommandOptions, CompletionItem, JobEvent, OutputMode, PickerSelection,
+    ProcessOptions, ProcessOutput, Response, Severity, SyntaxNode, SyntaxTag, TextRange,
+    WorkingDirectory,
 };
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 pub use tool::{BackgroundProcess, JobHost, JobReader, RunProcess};
@@ -242,7 +243,7 @@ pub enum DiagnosticUpdate {
 
 /// A callback bound to a package instance with its worker slots reserved.
 pub struct Invocation {
-    response: Option<(u32, String)>,
+    response: Option<(u32, Response)>,
     package: Arc<Package>,
     name: String,
     args: Vec<String>,
@@ -429,9 +430,22 @@ impl Plugins {
     }
 
     /// Re-enter the original command's package, without looking up a public helper command.
-    pub fn prepare_response(&self, name: &str, handler: u32, value: String) -> Result<Invocation> {
+    pub fn prepare_response(
+        &self,
+        name: &str,
+        handler: u32,
+        value: Response,
+    ) -> Result<Invocation> {
         ensure!(self.commands.contains_key(name), "unknown plugin command");
-        ensure!(value.len() <= MAX_TEXT_BYTES, "prompt answer too long");
+        match &value {
+            Response::Prompt(text) => {
+                ensure!(text.len() <= MAX_TEXT_BYTES, "prompt answer too long")
+            }
+            Response::Picker(row) => {
+                ensure!(row.id.len() <= MAX_STATUS_BYTES, "picker row ID too long");
+                check_strings(&row.args, MAX_ARGUMENTS, "picker arguments")?;
+            }
+        }
         let mut call = self.prepare_invocation(name, Vec::new(), CommandOptions::EMPTY, None)?;
         call.response = Some((handler, value));
         Ok(call)
