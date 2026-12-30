@@ -101,8 +101,13 @@ record argument {
   name: string,
   integer: bool,
   completion: completion,
+  prompt: option<string>,
 }
 ```
+
+| Field | Description |
+| --- | --- |
+| `prompt` | Ask for this value when the single optional argument is omitted. |
 
 See [`registry.completion`](#registrycompletion).
 
@@ -152,10 +157,13 @@ record command {
   selection: bool,
   key: option<string>,
   action: option<string>,
-  prompt: option<string>,
-  confirm: bool,
+  confirm: option<string>,
 }
 ```
+
+| Field | Description |
+| --- | --- |
+| `confirm` | Require an explicit yes after collecting arguments, even if all were supplied. |
 
 See [`registry.argument`](#registryargument), [`registry.flag`](#registryflag).
 

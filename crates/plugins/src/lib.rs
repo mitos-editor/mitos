@@ -72,8 +72,7 @@ impl CommandOptions {
 #[derive(Clone, PartialEq, Eq, Default)]
 pub struct CommandRules {
     pub action: Option<String>,
-    pub prompt: Option<String>,
-    pub confirm: bool,
+    pub confirm: Option<String>,
     pub aliases: Vec<String>,
     pub language: Option<String>,
     pub filename: Option<String>,
@@ -98,6 +97,7 @@ pub struct Argument {
     pub integer: bool,
     pub name: String,
     pub completion: ArgumentCompletion,
+    pub prompt: Option<String>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -115,6 +115,33 @@ impl Command {
     pub fn positionals(&self) -> (usize, Option<usize>) {
         let max = self.required.len() + self.optional.len();
         (self.required.len(), (!self.variadic).then_some(max))
+    }
+
+    /// Check positional values before asking the user to confirm a command.
+    pub fn validate_arguments(&self, name: &str, args: &[String]) -> Result<()> {
+        let (min, max) = self.positionals();
+        ensure!(
+            args.len() >= min && max.is_none_or(|max| args.len() <= max),
+            "wrong number of arguments for '{name}'"
+        );
+        for (spec, value) in self.required.iter().chain(&self.optional).zip(args) {
+            if spec.integer {
+                ensure!(
+                    value.parse::<i64>().is_ok(),
+                    "expected an integer for '{}'",
+                    spec.name
+                );
+            }
+            if let ArgumentCompletion::Choices(choices) = &spec.completion {
+                ensure!(
+                    choices.contains(value),
+                    "expected one of {} for '{}'",
+                    choices.join(", "),
+                    spec.name
+                );
+            }
+        }
+        Ok(())
     }
 }
 
@@ -384,28 +411,7 @@ impl Plugins {
         options: CommandOptions,
     ) -> Result<Invocation> {
         let command = self.commands.get(name).context("unknown plugin command")?;
-        let (min, max) = command.positionals();
-        ensure!(
-            args.len() >= min && max.is_none_or(|max| args.len() <= max),
-            "wrong number of arguments for '{name}'"
-        );
-        for (spec, value) in command.required.iter().chain(&command.optional).zip(&args) {
-            if spec.integer {
-                ensure!(
-                    value.parse::<i64>().is_ok(),
-                    "expected an integer for '{}'",
-                    spec.name
-                );
-            }
-            if let ArgumentCompletion::Choices(choices) = &spec.completion {
-                ensure!(
-                    choices.contains(value),
-                    "expected one of {} for '{}'",
-                    choices.join(", "),
-                    spec.name
-                );
-            }
-        }
+        command.validate_arguments(name, &args)?;
         let mut seen = std::collections::BTreeSet::new();
         let mut bytes = 0;
         for (key, value) in &options.flags {

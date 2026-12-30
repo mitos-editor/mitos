@@ -1792,6 +1792,45 @@ async fn wasm_code_action_uses_native_prompts_and_resumes_once() -> anyhow::Resu
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn wasm_command_confirms_supplied_and_prompted_arguments() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    install_plugin(
+        root.path(),
+        "demo",
+        include_bytes!("../../../plugins/tests/fixtures/interactions.wasm"),
+    )?;
+    let mut app = AppBuilder::new().build()?;
+    load_plugins(&mut app, root.path()).await?;
+
+    keys(&mut app, ":demo.assign Ada<ret>").await?;
+    assert!(screen(&app).contains("Assign issue?"));
+    keys(&mut app, "no<ret>").await?;
+    assert!(!screen(&app).contains("Assigned to Ada"));
+
+    keys(&mut app, ":demo.assign<ret>").await?;
+    assert!(screen(&app).contains("Owner:"));
+    keys(&mut app, "Lin<ret>").await?;
+    assert!(screen(&app).contains("Assign issue?"));
+    keys(&mut app, "yes<ret>").await?;
+    assert_eq!(
+        app.editor.get_status().unwrap().0.as_ref(),
+        "Assigned to Lin"
+    );
+
+    keys(&mut app, ":demo.assign<ret>unknown<ret>").await?;
+    assert!(screen(&app).contains("expected one of"));
+    keys(&mut app, ":demo.assign<ret>Ada<ret><esc>").await?;
+    assert!(!screen(&app).contains("Assigned to Ada"));
+
+    // Reloading between the two answers invalidates the original command.
+    keys(&mut app, ":demo.assign<ret>Ada<ret>").await?;
+    load_plugins(&mut app, root.path()).await?;
+    keys(&mut app, "y<ret>").await?;
+    assert!(!screen(&app).contains("Assigned to Ada"));
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn wasm_document_change_reads_the_latest_snapshot() -> anyhow::Result<()> {
     let root = tempfile::tempdir()?;
     install_plugin(

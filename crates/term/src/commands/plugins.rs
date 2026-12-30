@@ -162,24 +162,32 @@ fn dispatch(
         cx.editor.plugin_command_available(&command),
         "'{name}' is unavailable here"
     );
-    let prompt = request
-        .as_ref()
-        .map(|r| (r.label.clone(), r.value.is_some()))
-        .or_else(|| {
-            let confirm = command.rules.confirm;
-            let label = command.rules.prompt.as_ref()?;
-            (confirm || args.len() == command.required.len()).then(|| (label.clone(), confirm))
-        });
+    let prompt = if let Some(request) = &request {
+        Some((request.label.as_str(), request.value.is_some()))
+    } else if args.len() == command.required.len()
+        && let Some(label) = command
+            .optional
+            .first()
+            .and_then(|arg| arg.prompt.as_deref())
+    {
+        Some((label, false))
+    } else if let Some(question) = command.rules.confirm.as_deref() {
+        command.validate_arguments(&name, &args)?;
+        Some((question, true))
+    } else {
+        None
+    };
     if let Some((label, confirm)) = prompt {
         use crate::ui::{completers, Prompt, PromptEvent};
         // A prompt waits for input. It must not keep command expansion busy.
         let mut controller = event::TaskController::new();
         let target =
             view::features::request::CommandTarget::capture(cx.editor, controller.restart());
-        let mut pending = Some((controller, name, args, options, complete, request));
         let suffix = if confirm { " [y/N] " } else { ": " };
+        let label = format!("{label}{suffix}");
+        let mut pending = Some((controller, name, args, options, complete, request));
         let prompt = Prompt::new_with_callback(
-            format!("{label}{suffix}").into(),
+            label.into(),
             (!confirm).then_some('@'),
             completers::none,
             move |cx, answer, event| {
@@ -192,10 +200,10 @@ fn dispatch(
                 let (_controller, name, mut args, options, complete, request) = pending.take()?;
                 let response =
                     request.map(|r| (r.handler, r.value.unwrap_or_else(|| answer.to_owned())));
-                if !confirm && response.is_none() {
+                let collected_argument = !confirm && response.is_none();
+                if collected_argument {
                     args.push(answer.to_owned());
                 }
-                let command = command.clone();
                 if !target.is_current(cx.editor)
                     || !cx
                         .editor
@@ -205,9 +213,17 @@ fn dispatch(
                 {
                     return None;
                 }
-                Some(Box::new(move |_, cx| {
-                    if let Err(error) = run(cx, name, args, options, complete, response) {
-                        cx.editor.set_error(|| error.to_string());
+                Some(Box::new(move |compositor, cx| {
+                    // Once the argument is present, dispatch can only confirm or run.
+                    let result = if collected_argument {
+                        dispatch(cx, name, args, options, complete, None)
+                    } else {
+                        run(cx, name, args, options, complete, response).map(|()| None)
+                    };
+                    match result {
+                        Ok(Some(callback)) => callback(compositor, cx),
+                        Ok(None) => (),
+                        Err(error) => cx.editor.set_error(|| error.to_string()),
                     }
                 }))
             },
