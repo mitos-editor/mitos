@@ -82,6 +82,18 @@ fn manifest_format_is_independent_of_the_component_api() -> anyhow::Result<()> {
 }
 
 #[test]
+fn packaging_requires_versioned_plugin_bindings() -> anyhow::Result<()> {
+    let source = tempfile::NamedTempFile::new()?;
+    fs::write(source.path(), b"\0asm\x01\0\0\0")?;
+    let error = crate::pack_core_module(source.path())
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("missing plugin callbacks"), "{error}");
+    assert!(error.contains(crate::API_VERSION), "{error}");
+    Ok(())
+}
+
+#[test]
 fn component_versions_are_checked_before_setup() -> anyhow::Result<()> {
     // Change the version in the fixture's interface names without changing their encoded lengths.
     fn targeting(version: &[u8; 5]) -> Vec<u8> {
