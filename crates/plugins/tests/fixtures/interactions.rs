@@ -108,14 +108,19 @@ fn setup(editor: &mut Plugin) {
     });
 
     use mitos_plugin::Event;
-    editor.on([Event::DocumentChange, Event::Idle], |ctx, event| {
-        if event == Event::DocumentChange {
-            ctx.storage()
-                .session()
-                .set("line", &ctx.document().line(0)?)?;
-        }
-        Ok(())
-    });
+    editor
+        .on([Event::DocumentChange, Event::Idle], |ctx, event| {
+            if event == Event::DocumentChange {
+                ctx.storage()
+                    .session()
+                    .set("line", &ctx.document().line(0)?)?;
+            } else if let Some(selection) = ctx.selection() {
+                let pos = selection.cursor_position()?;
+                ctx.set_statusline(&format!("{}:{}", pos.line, pos.column))?;
+            }
+            Ok(())
+        })
+        .name("observe");
     editor.command("last", "Read last change", |ctx, _| {
         let line = ctx
             .storage()

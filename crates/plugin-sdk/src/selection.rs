@@ -27,6 +27,11 @@ impl<C> Selections<'_, C> {
     pub fn cursor(&self) -> Result<u32> {
         editor::cursor()
     }
+
+    /// The primary cursor's zero-based line and character column.
+    pub fn cursor_position(&self) -> Result<crate::Position> {
+        editor::position_at(self.cursor()?)
+    }
 }
 
 impl Selections<'_, CommandContext> {

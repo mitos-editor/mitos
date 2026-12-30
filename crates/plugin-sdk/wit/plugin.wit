@@ -159,7 +159,11 @@ interface editor {
         text: string,
     }
 
-    /// Read the command's original selection, including empty cursors.
+    /// Whether this callback captured a selection, including an empty cursor.
+    /// Document hooks can run without a focused view.
+    has-selection: func() -> bool;
+
+    /// Read the original selection, including empty cursors.
     get-selection: func() -> result<selection, string>;
 
     /// Read the primary cursor's character offset, accounting for grapheme boundaries.

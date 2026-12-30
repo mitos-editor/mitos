@@ -887,6 +887,25 @@ fn command_rules_apply_before_acquiring_a_worker() -> anyhow::Result<()> {
 }
 
 #[test]
+fn document_hooks_distinguish_an_empty_cursor_from_no_selection() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    stage(root.path(), "events")?;
+    fs::write(
+        root.path().join("events/plugin.wasm"),
+        include_bytes!("../tests/fixtures/interactions.wasm"),
+    )?;
+    let plugins = load(root.path())?;
+    for (selection, expected) in [(None, None), (Some(Selection::point(3)), Some("1:1"))] {
+        let mut ctx = context("a\n界b");
+        ctx.document.as_mut().unwrap().selection = selection;
+        let hook = plugins.prepare_hook("events.observe", crate::PluginEvent::Idle)?;
+        let output = plugins.finish(hook.run(ctx)).unwrap()?;
+        assert_eq!(output.statusline.as_deref(), expected);
+    }
+    Ok(())
+}
+
+#[test]
 fn streaming_plugin_job_reports_progress_and_exit_status() -> anyhow::Result<()> {
     use crate::{JobEvent, JobHost};
     let root = tempfile::tempdir()?;

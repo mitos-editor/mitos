@@ -142,6 +142,11 @@ impl editor_bindings::Host for PluginState {
         self.executing().ok()?.mode()
     }
 
+    fn has_selection(&mut self) -> bool {
+        self.executing()
+            .is_ok_and(|execution| execution.has_selection())
+    }
+
     fn get_selection(&mut self) -> Result<editor_bindings::Selection, String> {
         self.executing()?.selection().map_err(host_error)
     }

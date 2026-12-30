@@ -125,6 +125,13 @@ impl Execution {
         Ok((doc, selection))
     }
 
+    pub fn has_selection(&self) -> bool {
+        self.context
+            .document
+            .as_ref()
+            .is_some_and(|doc| !doc.binary && doc.selection.is_some())
+    }
+
     pub fn selection(&self) -> Result<api::Selection> {
         let (_, selection) = self.command_document()?;
         ensure!(

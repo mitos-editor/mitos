@@ -313,12 +313,30 @@ set-decorations: func(layer: u8, items: list<decoration>) -> result<_, string>;
 <details class="plugin-api-entry">
 <summary>
 
+### `editor.has-selection` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Whether this callback captured a selection, including an empty cursor.
+Document hooks can run without a focused view.
+
+```wit
+has-selection: func() -> bool;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `editor.get-selection` {.plugin-api-symbol}
 
 </summary>
 <div class="plugin-api-description">
 
-Read the command's original selection, including empty cursors.
+Read the original selection, including empty cursors.
 
 ```wit
 get-selection: func() -> result<selection, string>;

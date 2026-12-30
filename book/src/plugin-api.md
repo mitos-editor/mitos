@@ -197,6 +197,7 @@ call `ctx.ui().message`. Only the last message appears.
 | `ctx.document().position(offset)?`, `ctx.document().offset(position)?` | Convert between character offsets and zero-based lines and character columns |
 | `ctx.selection().get()?` | All ranges in document order, including empty cursors, and the zero-based `primary` index |
 | `ctx.selection().cursor()?` | The primary cursor's character offset |
+| `ctx.selection().cursor_position()?` | Its zero-based line and character column |
 | `ctx.selection().texts()?` | Text of each nonempty selection |
 | `ctx.selection().transform(f)` | Apply `f` to each nonempty selection |
 | `ctx.selection().replace(&texts)` | Replace each nonempty selection with the corresponding string |
@@ -238,8 +239,8 @@ idle time. For expensive work, use `Idle` to wait until typing stops.
 
 ```rust,ignore
 editor.on([Event::DocumentChange, Event::Idle], |ctx, event| {
-    if event == Event::Idle {
-        let line = ctx.document().position(ctx.selection().cursor()?)?.line;
+    if event == Event::Idle && let Some(selection) = ctx.selection() {
+        let line = selection.cursor_position()?.line;
         ctx.storage().session().set("line", &line)?;
     }
     Ok(())
@@ -247,8 +248,10 @@ editor.on([Event::DocumentChange, Event::Idle], |ctx, event| {
 ```
 
 Repeated events for the same document can be combined while a plugin is
-busy. Document hooks can read the focused selection. A `DocumentClose`
-hook can still read the final text. Use `on_config_change` to refresh
+busy. In document hooks, `ctx.selection()` returns `None` on open, save and
+close, and whenever the document has no focused text view. A single empty
+cursor still counts as a selection. A `DocumentClose` hook can still read
+the final text. Use `on_config_change` to refresh
 settings and `on_workspace_close` when switching to another workspace.
 
 In trusted workspaces, use `editor.on_files_changed` to react to files
