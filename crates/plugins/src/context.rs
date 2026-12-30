@@ -351,6 +351,23 @@ impl Execution {
         bounded_text(text.slice_chars(span.start as usize..span.end as usize))
     }
 
+    pub fn document_range(&self) -> Result<api::Range> {
+        Ok(api::Range {
+            start: 0,
+            end: self.document_text()?.len_chars().try_into()?,
+        })
+    }
+
+    pub fn line_range(&self, index: u32) -> Result<api::Range> {
+        let text = self.document_text()?;
+        let line = index as usize;
+        ensure!(line < text.len_lines(LINE_TYPE), "line out of bounds");
+        Ok(api::Range {
+            start: text.line_to_char_idx(line).try_into()?,
+            end: editor_core::line_ending::line_end_char_index(&text, line).try_into()?,
+        })
+    }
+
     pub fn line_count(&self) -> Result<u32> {
         Ok(self.document_text()?.len_lines(LINE_TYPE).try_into()?)
     }

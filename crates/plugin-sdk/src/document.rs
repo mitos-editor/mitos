@@ -42,6 +42,18 @@ impl<C> Document<'_, C> {
         editor::text(range.into())
     }
 
+    /// The whole snapshot in character offsets, including line endings.
+    /// This also works when the text exceeds the limit for [Self::contents].
+    pub fn range(&self) -> Result<Range> {
+        editor::document_range()
+    }
+
+    /// The character range of a zero-based line, excluding its line ending.
+    /// Pass it to [Self::text] to read exactly the same text as [Self::line].
+    pub fn line_range(&self, index: u32) -> Result<Range> {
+        editor::line_range(index)
+    }
+
     /// Read one zero-based line without its line ending.
     pub fn line(&self, index: u32) -> Result<String> {
         editor::line(index)
