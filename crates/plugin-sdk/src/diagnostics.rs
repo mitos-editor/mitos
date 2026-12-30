@@ -1,12 +1,18 @@
 use crate::__private::bindings::mitos::plugin::editor;
-use crate::Range;
+use crate::{Range, WorkingDirectory};
 pub use editor::{Diagnostic, FilePosition, Location, Severity};
 
 impl FilePosition {
     /// A location in a saved file directly in the tool's working directory.
     /// Both the line and the optional UTF-8 byte column start at one.
-    pub fn new(file: impl Into<String>, line: u32, byte_column: Option<u32>) -> Self {
+    pub fn new(
+        directory: WorkingDirectory,
+        file: impl Into<String>,
+        line: u32,
+        byte_column: Option<u32>,
+    ) -> Self {
         Self {
+            directory,
             file: file.into(),
             line,
             byte_column,
@@ -31,10 +37,10 @@ impl Diagnostic {
     /// Each batch must use just one kind of location.
     ///
     /// ```
-    /// use mitos_plugin::{Diagnostic, FilePosition, Location};
+    /// use mitos_plugin::{Diagnostic, FilePosition, Location, WorkingDirectory};
     /// let warning = Diagnostic::warning(0..4, "Unused name");
     /// assert!(matches!(warning.location, Location::Document(span) if span.end == 4));
-    /// let file = FilePosition::new("main.rs", 12, Some(5));
+    /// let file = FilePosition::new(WorkingDirectory::Current, "main.rs", 12, Some(5));
     /// let error = Diagnostic::error(file, "Unknown name");
     /// assert!(matches!(error.location, Location::File(pos) if pos.line == 12 && pos.byte_column == Some(5)));
     /// ```

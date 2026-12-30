@@ -527,18 +527,24 @@ once, all using document ranges or all using file positions.
 
 After [running a tool](./plugin-examples.md#run-a-tool), pass a `FilePosition`
 for a saved file directly in the tool's working directory. Use a file name
-like `main.rs` or `./main.rs`. Both `line` and the
-optional UTF-8 `byte_column` start at one. Use `None` for line-only output.
+like `main.rs` or `./main.rs`. Both `line` and the optional UTF-8
+`byte_column` start at one. Use `None` for line-only output.
 In `a界x`, the tool byte column for `x` is 5. The same match has document
 column 2. Use the coordinates reported by the tool for saved-file diagnostics.
 
+Use `output.file_position` to keep the tool's working directory with its
+findings, even if you run a second tool before reporting them. For a
+streaming job, use `FilePosition::new(WorkingDirectory::Current, name, line, byte_column)`.
+Each batch must refer to one directory used by a tool in this callback.
+
 ```rust,ignore
-let at = FilePosition::new("main.rs", 12, Some(5));
+let output = ctx.process().run(&["check", "main.rs"])?;
+// Use the location parsed from this tool's output.
+let at = output.file_position("main.rs", 12, Some(5));
 ctx.set_diagnostics(&[Diagnostic::error(at, "Unknown name")])?;
 ```
 
-Report the findings before running another tool in a different directory.
-They appear in workspace diagnostics even for unopened files.
+Findings appear in workspace diagnostics even for unopened files.
 Mitos skips symbolic links, unsaved edits, and files modified at or after
 the start of the check.
 

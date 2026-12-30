@@ -800,9 +800,9 @@ set-statusline: func(text: string) -> result<_, string>;
 Available once per command or document hook. Cannot be combined with edits or a selection change.
 Replace the findings from this command or hook after the callback succeeds. Pass an empty
 list to clear its findings. Mitos accepts up to 256 findings, all using document ranges or
-all using file positions. For file positions, first get output from `process.run`
-or `process.run-with-options`. Mitos checks that the saved files still match
-the versions the tool ran against.
+all using file positions from one working directory. Use the directory returned
+by the tool, or `current` for a streaming job. Mitos checks that the saved
+files still match the versions the tool ran against.
 
 ```wit
 set-diagnostics: func(findings: list<diagnostic>) -> result<_, string>;
@@ -958,6 +958,26 @@ See [`editor.decoration-kind`](#editordecoration-kind), [`editor.range`](#editor
 <details class="plugin-api-entry">
 <summary>
 
+### `editor.working-directory` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Current uses the saved file's directory, or the workspace for a picker or workspace hook.
+
+```wit
+enum working-directory {
+  current,
+  workspace,
+}
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `editor.file-position` {.plugin-api-symbol}
 
 </summary>
@@ -967,6 +987,7 @@ A position in a saved file used by a tool.
 
 ```wit
 record file-position {
+  directory: working-directory,
   file: string,
   line: u32,
   byte-column: option<u32>,
@@ -975,9 +996,12 @@ record file-position {
 
 | Field | Description |
 | --- | --- |
-| `file` | The name of a saved file in the tool's working directory. |
+| `directory` | The directory used by the reporting tool in this callback. |
+| `file` | A file name in that directory, such as "main.rs" or "./main.rs". |
 | `line` | One-based line number. |
 | `byte-column` | One-based UTF-8 byte column, if the tool reports one. |
+
+See [`editor.working-directory`](#editorworking-directory).
 
 </div>
 </details>
@@ -1409,6 +1433,7 @@ Captured output and exit information from a completed tool.
 
 ```wit
 record process-output {
+  directory: working-directory,
   exit-code: option<s32>,
   stdout: string,
   stderr: string,
@@ -1417,9 +1442,12 @@ record process-output {
 
 | Field | Description |
 | --- | --- |
+| `directory` | Use this directory for file diagnostics from this tool. |
 | `exit-code` | A nonzero exit code is returned as part of the result, such as when a test fails. The exit code can be absent, for example when a signal stops the process. |
 | `stdout` | Standard output decoded as UTF-8. |
 | `stderr` | Standard error decoded as UTF-8. |
+
+See [`editor.working-directory`](#editorworking-directory).
 
 </div>
 </details>
@@ -1452,26 +1480,6 @@ enum output-mode {
 <details class="plugin-api-entry">
 <summary>
 
-### `process.working-directory` {.plugin-api-symbol}
-
-</summary>
-<div class="plugin-api-description">
-
-Current uses the saved file's directory, or the workspace for a picker or workspace hook.
-
-```wit
-enum working-directory {
-  current,
-  workspace,
-}
-```
-
-</div>
-</details>
-
-<details class="plugin-api-entry">
-<summary>
-
 ### `process.process-options` {.plugin-api-symbol}
 
 </summary>
@@ -1488,7 +1496,7 @@ record process-options {
 }
 ```
 
-See [`process.working-directory`](#processworking-directory), [`process.output-mode`](#processoutput-mode).
+See [`editor.working-directory`](#editorworking-directory), [`process.output-mode`](#processoutput-mode).
 
 </div>
 </details>

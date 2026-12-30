@@ -101,7 +101,7 @@ pub(super) struct Execution {
     context: ExecutionContext,
     callback: Callback,
     selections: Option<Vec<String>>,
-    tool_directory: Option<crate::WorkingDirectory>,
+    tool_directories: Vec<crate::WorkingDirectory>,
     temporary_files: Vec<tempfile::NamedTempFile>,
     output: CommandOutput,
 }
@@ -116,7 +116,7 @@ impl Execution {
             preview_text: None,
             updates: 0,
             last_update: None,
-            tool_directory: None,
+            tool_directories: Vec::new(),
             temporary_files: Vec::new(),
             output: CommandOutput::default(),
         }
@@ -558,6 +558,7 @@ impl Execution {
         let mut bytes = 0;
         let mut buffer_findings = Vec::new();
         let mut file_findings = Vec::new();
+        let mut directory = None;
         for finding in findings {
             ensure!(
                 !finding.message.is_empty() && finding.message.len() <= MAX_STATUS_BYTES,
@@ -580,7 +581,20 @@ impl Execution {
                 }
                 Location::File(position) => {
                     ensure!(
-                        !position.file.is_empty()
+                        self.tool_directories.contains(&position.directory),
+                        "run a tool in the reported directory before submitting file diagnostics"
+                    );
+                    ensure!(
+                        *directory.get_or_insert(position.directory) == position.directory,
+                        "use one working directory per diagnostic batch"
+                    );
+                    let path = std::path::Path::new(&position.file);
+                    ensure!(
+                        path.file_name().is_some()
+                            && path
+                                .parent()
+                                .is_some_and(|parent| parent.as_os_str().is_empty()
+                                    || parent == std::path::Path::new("."))
                             && position.line > 0
                             && position.byte_column != Some(0),
                         "invalid plugin diagnostic file location"
@@ -600,16 +614,14 @@ impl Execution {
                 "plugin diagnostics exceed their byte limit"
             );
         }
-        let update = match (buffer_findings.is_empty(), file_findings.is_empty()) {
-            (true, true) => DiagnosticUpdate::Clear,
-            (false, true) => DiagnosticUpdate::Buffer(buffer_findings),
-            (true, false) => DiagnosticUpdate::Files {
-                directory: self
-                    .tool_directory
-                    .context("run a process before reporting file diagnostics")?,
+        let update = match (buffer_findings.is_empty(), directory) {
+            (true, None) => DiagnosticUpdate::Clear,
+            (false, None) => DiagnosticUpdate::Buffer(buffer_findings),
+            (true, Some(directory)) => DiagnosticUpdate::Files {
+                directory,
                 findings: file_findings,
             },
-            (false, false) => {
+            (false, Some(_)) => {
                 anyhow::bail!("use document ranges or file positions in one list")
             }
         };
@@ -681,6 +693,12 @@ impl Execution {
         Ok(text)
     }
 
+    fn record_tool_directory(&mut self, directory: crate::WorkingDirectory) {
+        if !self.tool_directories.contains(&directory) {
+            self.tool_directories.push(directory);
+        }
+    }
+
     pub fn start_job(&mut self, program: String, args: Vec<String>) -> Result<()> {
         ensure!(
             self.is_command() && self.reader.is_none(),
@@ -697,7 +715,7 @@ impl Execution {
             .as_ref()
             .context("streaming is unavailable")?;
         self.reader = Some((host.start)(program, args)?);
-        self.tool_directory = Some(crate::WorkingDirectory::Current);
+        self.record_tool_directory(crate::WorkingDirectory::Current);
         Ok(())
     }
 
@@ -767,7 +785,9 @@ impl Execution {
         );
         validate_process(&program, &args)?;
         let output = (self.context.run_process)(program, args, options)?;
-        self.tool_directory = (!modified).then_some(directory);
+        if !modified {
+            self.record_tool_directory(directory);
+        }
         Ok(output)
     }
 

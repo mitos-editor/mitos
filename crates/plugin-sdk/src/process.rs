@@ -4,6 +4,16 @@ use crate::{
 pub use process::{JobEvent, OutputMode, ProcessOptions, ProcessOutput, WorkingDirectory};
 
 impl ProcessOutput {
+    /// Locate a saved file relative to this process, even if another tool runs next.
+    pub fn file_position(
+        &self,
+        file: impl Into<String>,
+        line: u32,
+        byte_column: Option<u32>,
+    ) -> crate::FilePosition {
+        crate::FilePosition::new(self.directory, file, line, byte_column)
+    }
+
     /// True only when the program exited with code zero.
     /// Inspect [Self::exit_code] when other codes have meaning for the tool.
     pub fn success(&self) -> bool {
@@ -139,9 +149,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_file_position_keeps_the_tools_working_directory() {
+        let output = ProcessOutput {
+            directory: WorkingDirectory::Workspace,
+            exit_code: Some(1),
+            stdout: String::new(),
+            stderr: String::new(),
+        };
+        let at = output.file_position("main.rs", 12, Some(5));
+        assert_eq!(at.directory, WorkingDirectory::Workspace);
+        assert_eq!(at.byte_column, Some(5));
+    }
+
+    #[test]
     fn only_a_zero_exit_code_is_successful() {
         for (exit_code, expected) in [(Some(0), true), (Some(1), false), (None, false)] {
             let output = ProcessOutput {
+                directory: WorkingDirectory::Current,
                 exit_code,
                 stdout: String::new(),
                 stderr: String::new(),

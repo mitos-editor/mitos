@@ -192,8 +192,9 @@ fn file_diagnostics_keep_the_reporting_tools_directory() -> anyhow::Result<()> {
 
     let mut ctx = context("");
     ctx.workspace_trusted = true;
-    ctx.run_process = Box::new(|_, _, _| {
+    ctx.run_process = Box::new(|_, _, options| {
         Ok(crate::ProcessOutput {
+            directory: options.directory,
             exit_code: Some(0),
             stdout: String::new(),
             stderr: String::new(),
@@ -206,20 +207,36 @@ fn file_diagnostics_keep_the_reporting_tools_directory() -> anyhow::Result<()> {
         stdout: crate::OutputMode::Discard,
         stderr: crate::OutputMode::Discard,
     };
-    execution.run_process("check".into(), vec![], options(WorkingDirectory::Workspace))?;
-    execution.set_diagnostics(
-        Some(15),
-        vec![api::Diagnostic {
-            location: api::Location::File(api::FilePosition {
-                file: "main.rs".into(),
-                line: 1,
-                byte_column: None,
-            }),
-            severity: api::Severity::Warning,
-            message: "problem".into(),
-        }],
-    )?;
-    execution.run_process("summary".into(), vec![], options(WorkingDirectory::Current))?;
+    let finding = |directory, file: &str| api::Diagnostic {
+        location: api::Location::File(api::FilePosition {
+            directory,
+            file: file.into(),
+            line: 1,
+            byte_column: None,
+        }),
+        severity: api::Severity::Warning,
+        message: "problem".into(),
+    };
+    let check =
+        execution.run_process("check".into(), vec![], options(WorkingDirectory::Workspace))?;
+    assert!(execution
+        .set_diagnostics(None, vec![finding(WorkingDirectory::Current, "main.rs")])
+        .is_err());
+    let summary =
+        execution.run_process("summary".into(), vec![], options(WorkingDirectory::Current))?;
+    assert!(execution
+        .set_diagnostics(
+            None,
+            vec![
+                finding(check.directory, "main.rs"),
+                finding(summary.directory, "other.rs")
+            ]
+        )
+        .is_err());
+    assert!(execution
+        .set_diagnostics(None, vec![finding(check.directory, "src/main.rs")])
+        .is_err());
+    execution.set_diagnostics(Some(15), vec![finding(check.directory, "./main.rs")])?;
     assert!(matches!(
         execution.finish().document,
         Some(crate::DocumentEffect::Diagnostics {
@@ -641,6 +658,7 @@ fn tool_command_requests_a_process_at_runtime() -> anyhow::Result<()> {
                 discard_stderr
             );
             Ok(ProcessOutput {
+                directory: options.directory,
                 exit_code: Some(0),
                 stdout: "tool output".into(),
                 stderr: String::new(),
@@ -880,8 +898,9 @@ fn document_effects_exclude_each_other_in_either_order() -> anyhow::Result<()> {
     let mut picker = context("");
     picker.document = None;
     picker.workspace_trusted = true;
-    picker.run_process = Box::new(|_, _, _| {
+    picker.run_process = Box::new(|_, _, options| {
         Ok(crate::ProcessOutput {
+            directory: options.directory,
             stdout: String::new(),
             stderr: String::new(),
             exit_code: Some(0),
@@ -904,6 +923,7 @@ fn document_effects_exclude_each_other_in_either_order() -> anyhow::Result<()> {
             None,
             vec![api::Diagnostic {
                 location: api::Location::File(api::FilePosition {
+                    directory: crate::WorkingDirectory::Current,
                     file: "a".into(),
                     line: 1,
                     byte_column: None

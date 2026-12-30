@@ -246,6 +246,7 @@ async fn run_process(
     .context("plugin tool timed out")?
     .with_context(|| format!("running {program}"))?;
     Ok(ProcessOutput {
+        directory: options.directory,
         exit_code: output.status.code(),
         stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
         stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
