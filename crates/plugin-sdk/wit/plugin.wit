@@ -251,6 +251,20 @@ interface editor {
     /// Read up to 256 KiB from an open file, including unsaved edits.
     open-file-text: func(path: string) -> result<string, string>;
 
+    /// Workspace-relative path and one-based line and character column.
+    record search-match {
+        path: string,
+        line: u32,
+        column: u32,
+    }
+    record search-results {
+        matches: list<search-match>,
+        truncated: bool,
+    }
+    /// Search once per command in a trusted workspace. Return the first match
+    /// per matching line, up to 256 locations. The query is literal text.
+    search-workspace: func(query: string) -> result<search-results, string>;
+
     /// Request fresh links, text objects and code lenses from this plugin after the command or hook succeeds.
     refresh-providers: func() -> result<_, string>;
     /// Set this plugin's workspace status line label (up to 128 bytes). Empty clears it.
