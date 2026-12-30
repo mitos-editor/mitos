@@ -257,10 +257,19 @@ impl Plugin {
             registry::register_command(&command.spec);
         }
 
+        self.assign_hook_names();
+        for (hook, _) in &self.hooks {
+            registry::register_hook(&hook.0);
+        }
+    }
+
+    fn assign_hook_names(&mut self) {
         let reserved = self
             .commands
             .iter()
-            .map(|(command, _)| &command.spec.name)
+            .flat_map(|(command, _)| {
+                std::iter::once(&command.spec.name).chain(&command.spec.aliases)
+            })
             .chain(self.hooks.iter().map(|(hook, _)| &hook.0.name))
             .cloned()
             .collect::<std::collections::BTreeSet<_>>();
@@ -271,7 +280,6 @@ impl Plugin {
             if hook.0.name.is_empty() {
                 hook.0.name = names.next().expect("hook name available");
             }
-            registry::register_hook(&hook.0);
         }
     }
 
@@ -291,5 +299,29 @@ impl Plugin {
             .find(|(hook, _)| hook.0.name == name)
             .ok_or_else(|| format!("unknown hook '{name}'"))?;
         handler(event)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unnamed_hooks_skip_commands_aliases_and_named_hooks() {
+        let mut plugin = Plugin::default();
+        plugin.on(Event::Idle, |_, _| Ok(()));
+        plugin
+            .command("hook-0", "Example", |_, _| Ok(()))
+            .alias("hook-1");
+        plugin.on(Event::PostSave, |_, _| Ok(())).name("hook-2");
+        plugin.on(Event::DocumentOpen, |_, _| Ok(()));
+
+        plugin.assign_hook_names();
+        let names: Vec<_> = plugin
+            .hooks
+            .iter()
+            .map(|(hook, _)| hook.0.name.as_str())
+            .collect();
+        assert_eq!(names, ["hook-3", "hook-2", "hook-4"]);
     }
 }
