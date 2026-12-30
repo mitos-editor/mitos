@@ -582,14 +582,14 @@ impl Execution {
                     ensure!(
                         !position.file.is_empty()
                             && position.line > 0
-                            && position.column != Some(0),
+                            && position.byte_column != Some(0),
                         "invalid plugin diagnostic file location"
                     );
                     bytes += position.file.len();
                     file_findings.push(FileFinding {
                         file: position.file,
                         line: position.line as usize,
-                        column: position.column.map(|value| value as usize),
+                        byte_column: position.byte_column.map(|value| value as usize),
                         severity: finding.severity,
                         message: finding.message,
                     });

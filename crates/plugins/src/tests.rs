@@ -213,7 +213,7 @@ fn file_diagnostics_keep_the_reporting_tools_directory() -> anyhow::Result<()> {
             location: api::Location::File(api::FilePosition {
                 file: "main.rs".into(),
                 line: 1,
-                column: None,
+                byte_column: None,
             }),
             severity: api::Severity::Warning,
             message: "problem".into(),
@@ -906,7 +906,7 @@ fn document_effects_exclude_each_other_in_either_order() -> anyhow::Result<()> {
                 location: api::Location::File(api::FilePosition {
                     file: "a".into(),
                     line: 1,
-                    column: None
+                    byte_column: None
                 }),
                 severity: api::Severity::Warning,
                 message: "problem".into(),

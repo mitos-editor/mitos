@@ -119,8 +119,8 @@ interface editor {
         file: string,
         /// One-based line number.
         line: u32,
-        /// Optional one-based UTF-8 byte column.
-        column: option<u32>,
+        /// One-based UTF-8 byte column, if the tool reports one.
+        byte-column: option<u32>,
     }
 
     /// Where a diagnostic appears.
@@ -249,11 +249,10 @@ interface editor {
     /// Read up to 256 KiB from an open file, including unsaved edits.
     open-file-text: func(path: string) -> result<string, string>;
 
-    /// Workspace-relative path and one-based line and character column.
+    /// Workspace-relative path and start of the match in document coordinates.
     record search-match {
         path: string,
-        line: u32,
-        column: u32,
+        position: position,
     }
     record search-results {
         matches: list<search-match>,

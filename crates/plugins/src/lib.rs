@@ -40,7 +40,7 @@ pub use language::{DocumentFeatures, Provider, ProviderKind, ProviderOutput, Pro
 pub use manifest::{discover, installed_names, Discovery, InstalledComponent};
 use package::Package;
 pub use package::{PackageLoader, PreparedPackage, PreparedPlugins};
-pub use runtime::editor_bindings::{SearchMatch, SearchResults};
+pub use runtime::editor_bindings::{Position, SearchMatch, SearchResults};
 pub use runtime::ui::Preview as PreviewMode;
 pub use runtime::ui::PromptRequest;
 pub use runtime::{

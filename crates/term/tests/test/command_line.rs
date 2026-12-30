@@ -1695,7 +1695,7 @@ async fn wasm_workspace_search_requires_trust_and_reports_locations() -> anyhow:
         include_bytes!("../../../plugins/tests/fixtures/search.wasm"),
     )?;
     let workspace = root.join("workspace");
-    std::fs::write(workspace.join("notice"), "one\ndeprecated\n")?;
+    std::fs::write(workspace.join("notice"), "one\na界deprecated\n")?;
     let mut app = AppBuilder::new().build()?;
     app.editor
         .workspace_trust
@@ -1707,7 +1707,7 @@ async fn wasm_workspace_search_requires_trust_and_reports_locations() -> anyhow:
     assert!(app.editor.finish_plugin_command(task.run().await).is_err());
     apply_decision(&mut app.editor, &workspace, TrustDecision::Trust)?;
     keys(&mut app, ":demo.find<ret>").await?;
-    wait_for_plugin_text(&mut app, "notice on line 2").await?;
+    wait_for_plugin_text(&mut app, "notice at 2:3").await?;
     Ok(())
 }
 

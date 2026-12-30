@@ -8,7 +8,7 @@ use std::{
 };
 
 use anyhow::{ensure, Result};
-use plugins::{OpenFileSnapshot, SearchMatch, SearchResults};
+use plugins::{OpenFileSnapshot, Position, SearchMatch, SearchResults};
 
 pub(super) fn search(
     root: &Path,
@@ -47,14 +47,12 @@ pub(super) fn search(
                 output.truncated = true;
                 return ControlFlow::Break(());
             }
-            if let (Ok(line), Ok(column)) = (
-                (hit.line_start + 1).try_into(),
-                (hit.match_start_col + 1).try_into(),
-            ) {
+            if let (Ok(line), Ok(column)) =
+                (hit.line_start.try_into(), hit.match_start_col.try_into())
+            {
                 output.matches.push(SearchMatch {
                     path: path.into(),
-                    line,
-                    column,
+                    position: Position { line, column },
                 });
             } else {
                 output.truncated = true;
@@ -65,9 +63,10 @@ pub(super) fn search(
     ensure!(!cancel.is_canceled(), "workspace search cancelled");
     let mut output = results.into_inner().unwrap();
     output.truncated |= Instant::now() >= deadline;
-    output
-        .matches
-        .sort_by(|a, b| (&a.path, a.line, a.column).cmp(&(&b.path, b.line, b.column)));
+    output.matches.sort_by(|a, b| {
+        let at = |hit: &SearchMatch| (hit.position.line, hit.position.column);
+        a.path.cmp(&b.path).then_with(|| at(a).cmp(&at(b)))
+    });
     Ok(output)
 }
 
@@ -114,8 +113,12 @@ mod tests {
         assert_eq!(result.matches.len(), 1);
         let found = &result.matches[0];
         assert_eq!(
-            (found.path.as_str(), found.line, found.column),
-            ("active", 2, 2)
+            (
+                found.path.as_str(),
+                found.position.line,
+                found.position.column
+            ),
+            ("active", 1, 1)
         );
         assert!(!result.truncated);
         write("many", &"a.b\n".repeat(300))?;

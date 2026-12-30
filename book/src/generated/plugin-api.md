@@ -969,7 +969,7 @@ A position in a saved file used by a tool.
 record file-position {
   file: string,
   line: u32,
-  column: option<u32>,
+  byte-column: option<u32>,
 }
 ```
 
@@ -977,7 +977,7 @@ record file-position {
 | --- | --- |
 | `file` | The name of a saved file in the tool's working directory. |
 | `line` | One-based line number. |
-| `column` | Optional one-based UTF-8 byte column. |
+| `byte-column` | One-based UTF-8 byte column, if the tool reports one. |
 
 </div>
 </details>
@@ -1174,15 +1174,16 @@ record open-file {
 </summary>
 <div class="plugin-api-description">
 
-Workspace-relative path and one-based line and character column.
+Workspace-relative path and start of the match in document coordinates.
 
 ```wit
 record search-match {
   path: string,
-  line: u32,
-  column: u32,
+  position: position,
 }
 ```
+
+See [`editor.position`](#editorposition).
 
 </div>
 </details>

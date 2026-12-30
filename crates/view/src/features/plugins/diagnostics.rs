@@ -130,7 +130,7 @@ pub(super) fn file_report(
                 path,
                 Finding {
                     line: finding.line - 1,
-                    column: finding.column.map(|column| column - 1),
+                    column: finding.byte_column.map(|column| column - 1),
                     severity: severity(finding.severity),
                     message: finding.message.as_str().into(),
                 },
@@ -145,11 +145,11 @@ mod tests {
     use crate::editor::{tests::editor, Action};
     use std::{fs, time::Duration};
 
-    fn finding(file: &str, column: Option<usize>) -> plugins::FileFinding {
+    fn finding(file: &str, byte_column: Option<usize>) -> plugins::FileFinding {
         plugins::FileFinding {
             file: file.into(),
             line: 1,
-            column,
+            byte_column,
             severity: plugins::Severity::Warning,
             message: "tool finding".into(),
         }

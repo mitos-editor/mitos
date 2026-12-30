@@ -12,7 +12,7 @@ pub struct BufferFinding {
 pub struct FileFinding {
     pub file: String,
     pub line: usize,
-    pub column: Option<usize>,
+    pub byte_column: Option<usize>,
     pub severity: Severity,
     pub message: String,
 }
