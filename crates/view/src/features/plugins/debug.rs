@@ -3,7 +3,9 @@ use super::{language::document_context, tool::process_runner};
 use crate::{DocumentId, Editor};
 use anyhow::{ensure, Context, Result};
 use event::{cancelable_future, TaskController, TaskHandle};
-use plugins::{DebugTarget, ExecutionContext, ProviderKind, ProviderOutput, ProviderRequest};
+use plugins::{
+    DebugTarget, ExecutionContext, ProviderInput, ProviderKind, ProviderOutput, ProviderRequest,
+};
 use std::path::PathBuf;
 use workspace::trust::TrustQuery;
 
@@ -94,7 +96,11 @@ impl DebugProvider {
         Ok(self.document)
     }
 
-    fn request(&self, editor: &Editor) -> Result<(ProviderRequest, TaskController)> {
+    fn request(
+        &self,
+        editor: &Editor,
+        input: ProviderInput,
+    ) -> Result<(ProviderRequest, TaskController)> {
         let doc = editor.document(self.check(editor)?).unwrap();
         let workspace = doc.workspace_root().to_owned();
         let mut task = TaskController::new();
@@ -114,7 +120,7 @@ impl DebugProvider {
         let request = editor
             .plugins
             .registry
-            .request_provider(&self.name, context, Some(self.cursor))
+            .request_provider(&self.name, context, input)
             .context("Debug provider unloaded")?;
         Ok((request, task))
     }
@@ -123,7 +129,7 @@ impl DebugProvider {
         &self,
         editor: &Editor,
     ) -> impl Future<Output = Result<Vec<DebugTarget>>> + use<> {
-        let request = self.request(editor);
+        let request = self.request(editor, ProviderInput::DebugTargets(self.cursor));
         let lifetime = self.lifetime.clone();
         async move {
             let (request, _task) = request?;
@@ -142,11 +148,17 @@ impl DebugProvider {
         editor: &Editor,
         id: String,
     ) -> impl Future<Output = Result<serde_json::Value>> + use<> {
-        let request = self.request(editor);
+        let request = self.request(
+            editor,
+            ProviderInput::DebugLaunch {
+                at: self.cursor,
+                id,
+            },
+        );
         let lifetime = self.lifetime.clone();
         async move {
             let (request, _task) = request?;
-            let result = cancelable_future(request.run_with_target(Some(id)), &lifetime)
+            let result = cancelable_future(request.run(), &lifetime)
                 .await
                 .context("Launch cancelled")??;
             let ProviderOutput::Launch(args) = result else {

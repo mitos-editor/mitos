@@ -1,7 +1,7 @@
 //! Typed language requests use the same per-package and editor worker budgets as commands.
 use super::{
     context::Execution,
-    runtime::{editor_bindings as api, Contribution},
+    runtime::{editor_bindings as api, Contribution, DebugLaunch, GuestRequest},
     ExecutionContext, Package, Plugins, Runner, MAX_TEXT_BYTES,
 };
 pub use crate::runtime::catalog_bindings::ProviderKind;
@@ -51,6 +51,49 @@ pub enum ProviderOutput {
     Document(DocumentFeatures),
 }
 
+/// Cursor offsets are in characters in the supplied snapshot. Convert them on the worker.
+#[derive(Clone)]
+pub enum ProviderInput {
+    Document,
+    At(u32),
+    DebugTargets(u32),
+    DebugLaunch { at: u32, id: String },
+}
+
+impl ProviderInput {
+    fn bind(self, kind: ProviderKind, context: &ExecutionContext) -> Result<GuestRequest> {
+        use ProviderKind as K;
+        let position = |at| Execution::snapshot_position(context, at);
+        match (kind, self) {
+            (
+                K::Formatter
+                | K::Links
+                | K::TextObjects
+                | K::CodeLenses
+                | K::Symbols
+                | K::Highlights
+                | K::CodeActions,
+                Self::Document,
+            ) => Ok(GuestRequest::Document),
+            (K::Hover | K::Completions, Self::At(at)) => Ok(GuestRequest::At(position(at)?)),
+            (K::DebugTargets, Self::DebugTargets(at)) if context.workspace_trusted => {
+                Ok(GuestRequest::DebugTargets(position(at)?))
+            }
+            (K::DebugTargets, Self::DebugLaunch { at, id }) if context.workspace_trusted => {
+                ensure!(
+                    !id.is_empty() && id.len() <= 4096,
+                    "invalid debug target ID"
+                );
+                Ok(GuestRequest::DebugLaunch(DebugLaunch {
+                    at: position(at)?,
+                    id,
+                }))
+            }
+            _ => anyhow::bail!("invalid request for this provider or workspace"),
+        }
+    }
+}
+
 pub struct ProviderRequest {
     package: Arc<Package>,
     commands: crate::Commands,
@@ -58,7 +101,7 @@ pub struct ProviderRequest {
     pub provider: std::sync::Weak<Provider>,
     pub name: String,
     context: ExecutionContext,
-    offset: Option<u32>,
+    input: ProviderInput,
 }
 
 impl Plugins {
@@ -70,7 +113,7 @@ impl Plugins {
         &self,
         name: &str,
         context: ExecutionContext,
-        offset: Option<u32>,
+        input: ProviderInput,
     ) -> Option<ProviderRequest> {
         let package = self.packages.get(name.split_once('.')?.0)?.clone();
         let provider = Arc::downgrade(self.providers.get(name)?);
@@ -81,17 +124,13 @@ impl Plugins {
             name: name.into(),
             runner: self.runner.clone(),
             context,
-            offset,
+            input,
         })
     }
 }
 
 impl ProviderRequest {
     pub async fn run(self) -> Result<ProviderOutput> {
-        self.run_with_target(None).await
-    }
-
-    pub async fn run_with_target(self, target: Option<String>) -> Result<ProviderOutput> {
         let permit = self.package.available.clone().acquire_owned().await?;
         let worker = self.runner.available.clone().acquire_owned().await?;
         let owner = self.provider.clone();
@@ -100,9 +139,10 @@ impl ProviderRequest {
                 anyhow::bail!("plugin was reloaded")
             };
             let _slots = (permit, worker);
+            let request = self.input.bind(provider.kind, &self.context)?;
             let mut output = self
                 .package
-                .call(|rt| rt.provide(&provider, self.offset, target.as_deref(), self.context))?;
+                .call(|rt| rt.provide(&provider, &request, self.context))?;
             let qualify = |name: &mut String| -> Result<()> {
                 *name = format!("{}.{}", self.package.id, name);
                 ensure!(

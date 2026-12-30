@@ -1191,7 +1191,7 @@ fn language_providers_run_independently_and_expire_on_reload() -> anyhow::Result
     tokio::runtime::Builder::new_current_thread()
         .build()?
         .block_on(async {
-            use crate::{ProviderKind, ProviderOutput};
+            use crate::{ProviderInput, ProviderKind, ProviderOutput};
             let root = tempfile::tempdir()?;
             stage(root.path(), "lang")?;
             fs::write(
@@ -1210,19 +1210,23 @@ fn language_providers_run_independently_and_expire_on_reload() -> anyhow::Result
                     .request_provider(name, context("a界b"), at)
                     .unwrap()
             };
-            let formatter = request(ProviderKind::Formatter, None);
+            assert!(request(ProviderKind::Hover, ProviderInput::Document).run().await.is_err());
+            assert!(request(ProviderKind::Formatter, ProviderInput::At(0)).run().await.is_err());
+            assert!(request(ProviderKind::Hover, ProviderInput::DebugTargets(0)).run().await.is_err());
+            assert!(request(ProviderKind::DebugTargets, ProviderInput::DebugTargets(0)).run().await.is_err());
+            let formatter = request(ProviderKind::Formatter, ProviderInput::Document);
             let mut input = context("Mixed Case");
             input.settings = Some(r#"{"lowercase":true}"#.into());
-            let configured = plugins.request_provider(&formatter.name, input, None).unwrap();
+            let configured = plugins.request_provider(&formatter.name, input, ProviderInput::Document).unwrap();
             assert!(matches!(configured.run().await?, ProviderOutput::Formatted(text) if text == "mixed case"));
 
-            let suggestions = request(ProviderKind::Completions, Some(2));
+            let suggestions = request(ProviderKind::Completions, ProviderInput::At(2));
             assert!(matches!(suggestions.run().await?, ProviderOutput::Completions(items)
                 if items[0].label == "planet" && items[0].documentation.as_deref() == Some("Character 2")));
-            let hover = request(ProviderKind::Hover, Some(2));
-            let links = request(ProviderKind::Links, None);
-            let lenses = request(ProviderKind::CodeLenses, None);
-            let stale = request(ProviderKind::Hover, Some(2));
+            let hover = request(ProviderKind::Hover, ProviderInput::At(2));
+            let links = request(ProviderKind::Links, ProviderInput::Document);
+            let lenses = request(ProviderKind::CodeLenses, ProviderInput::Document);
+            let stale = request(ProviderKind::Hover, ProviderInput::At(2));
             assert!(
                 matches!(hover.run().await?, ProviderOutput::Hover(Some(text)) if text == "example 2")
             );
@@ -1232,7 +1236,7 @@ fn language_providers_run_independently_and_expire_on_reload() -> anyhow::Result
             let name = lenses.name.clone();
             assert!(matches!(lenses.run().await?, ProviderOutput::Document(crate::DocumentFeatures::Lenses(rows)) if rows[0].command == "lang.ask"));
             std::sync::Arc::make_mut(&mut plugins.commands).remove("lang.ask");
-            let missing = plugins.request_provider(&name, context("abc"), None).unwrap();
+            let missing = plugins.request_provider(&name, context("abc"), ProviderInput::Document).unwrap();
             assert!(missing.run().await.is_err());
             plugins.replace_package(plugins.package_loader()?.installed(root.path(), "lang")?);
             assert!(stale.run().await.is_err());

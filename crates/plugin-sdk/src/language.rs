@@ -3,8 +3,8 @@ use crate::__private::bindings::{
     exports::mitos::plugin::callbacks, mitos::plugin::registry::ProviderKind,
 };
 use crate::{Plugin, Position, Range, Result};
-use callbacks::Contribution;
 pub use callbacks::{CodeAction, CodeLens, CompletionItem, DebugTarget, DocumentLink, TextObject};
+use callbacks::{Contribution, ProviderRequest};
 
 /// A read-only snapshot of the document being queried.
 #[non_exhaustive]
@@ -101,7 +101,7 @@ impl DebugTarget {
     }
 }
 
-type Callback = dyn FnMut(Option<Position>, Option<&str>) -> Result<Contribution>;
+type Callback = dyn FnMut(ProviderRequest) -> Result<Contribution>;
 
 pub(crate) struct Provider {
     pub language: String,
@@ -137,17 +137,12 @@ impl Plugin {
         }
     }
 
-    pub(crate) fn provide(
-        &mut self,
-        slot: u32,
-        at: Option<Position>,
-        target: Option<&str>,
-    ) -> Result<Contribution> {
+    pub(crate) fn provide(&mut self, slot: u32, request: ProviderRequest) -> Result<Contribution> {
         let provider = self
             .providers
             .get_mut(slot as usize)
             .ok_or("unknown provider")?;
-        (provider.callback)(at, target)
+        (provider.callback)(request)
     }
 }
 
@@ -159,29 +154,47 @@ impl Language<'_> {
         mut discover: impl FnMut(&DebugContext, Position) -> Result<Vec<DebugTarget>> + 'static,
         mut resolve: impl FnMut(&DebugContext, Position, &str) -> Result<serde_json::Value> + 'static,
     ) {
-        self.providers.push(Provider {
-            language: self.name.into(),
-            kind: ProviderKind::DebugTargets,
-            callback: Box::new(move |at, target| {
-                let at = at.ok_or("missing debug position")?;
-                match target {
-                    None => discover(&DebugContext, at).map(Contribution::Targets),
-                    Some(id) => resolve(&DebugContext, at, id)
-                        .map(|args| Contribution::Launch(args.to_string())),
-                }
-            }),
+        self.provider(ProviderKind::DebugTargets, move |request| match request {
+            ProviderRequest::DebugTargets(at) => {
+                discover(&DebugContext, at).map(Contribution::Targets)
+            }
+            ProviderRequest::DebugLaunch(target) => resolve(&DebugContext, target.at, &target.id)
+                .map(|args| Contribution::Launch(args.to_string())),
+            _ => Err("expected a debug request".into()),
         });
     }
 
     fn provider(
         &mut self,
         kind: ProviderKind,
-        mut callback: impl FnMut(Option<Position>) -> Result<Contribution> + 'static,
+        callback: impl FnMut(ProviderRequest) -> Result<Contribution> + 'static,
     ) {
         self.providers.push(Provider {
             language: self.name.into(),
             kind,
-            callback: Box::new(move |at, _| callback(at)),
+            callback: Box::new(callback),
+        });
+    }
+
+    fn document_provider(
+        &mut self,
+        kind: ProviderKind,
+        mut provide: impl FnMut() -> Result<Contribution> + 'static,
+    ) {
+        self.provider(kind, move |request| match request {
+            ProviderRequest::Document => provide(),
+            _ => Err("expected a document request".into()),
+        });
+    }
+
+    fn cursor_provider(
+        &mut self,
+        kind: ProviderKind,
+        mut provide: impl FnMut(Position) -> Result<Contribution> + 'static,
+    ) {
+        self.provider(kind, move |request| match request {
+            ProviderRequest::At(at) => provide(at),
+            _ => Err("expected a cursor position".into()),
         });
     }
 
@@ -190,7 +203,7 @@ impl Language<'_> {
         &mut self,
         mut provide: impl FnMut(&ProviderContext) -> Result<Vec<crate::SyntaxTag>> + 'static,
     ) {
-        self.provider(ProviderKind::Symbols, move |_| {
+        self.document_provider(ProviderKind::Symbols, move || {
             provide(&ProviderContext).map(Contribution::Symbols)
         })
     }
@@ -200,7 +213,7 @@ impl Language<'_> {
         &mut self,
         mut provide: impl FnMut(&ProviderContext) -> Result<Vec<crate::Decoration>> + 'static,
     ) {
-        self.provider(ProviderKind::Highlights, move |_| {
+        self.document_provider(ProviderKind::Highlights, move || {
             provide(&ProviderContext).map(Contribution::Highlights)
         })
     }
@@ -210,7 +223,7 @@ impl Language<'_> {
         &mut self,
         mut provide: impl FnMut(&ProviderContext) -> Result<Vec<CodeAction>> + 'static,
     ) {
-        self.provider(ProviderKind::CodeActions, move |_| {
+        self.document_provider(ProviderKind::CodeActions, move || {
             provide(&ProviderContext).map(Contribution::CodeActions)
         })
     }
@@ -220,7 +233,7 @@ impl Language<'_> {
         &mut self,
         mut format: impl FnMut(&ProviderContext, &str) -> Result<String> + 'static,
     ) {
-        self.provider(ProviderKind::Formatter, move |_| {
+        self.document_provider(ProviderKind::Formatter, move || {
             format(&ProviderContext, &ProviderContext.document().contents()?)
                 .map(Contribution::Formatted)
         })
@@ -231,8 +244,8 @@ impl Language<'_> {
         &mut self,
         mut provide: impl FnMut(&ProviderContext, Position) -> Result<Option<String>> + 'static,
     ) {
-        self.provider(ProviderKind::Hover, move |pos| {
-            provide(&ProviderContext, pos.ok_or("missing hover position")?).map(Contribution::Hover)
+        self.cursor_provider(ProviderKind::Hover, move |pos| {
+            provide(&ProviderContext, pos).map(Contribution::Hover)
         })
     }
 
@@ -241,9 +254,8 @@ impl Language<'_> {
         &mut self,
         mut provide: impl FnMut(&ProviderContext, Position) -> Result<Vec<CompletionItem>> + 'static,
     ) {
-        self.provider(ProviderKind::Completions, move |pos| {
-            provide(&ProviderContext, pos.ok_or("missing completion position")?)
-                .map(Contribution::Completions)
+        self.cursor_provider(ProviderKind::Completions, move |pos| {
+            provide(&ProviderContext, pos).map(Contribution::Completions)
         })
     }
 
@@ -252,7 +264,7 @@ impl Language<'_> {
         &mut self,
         mut provide: impl FnMut(&ProviderContext) -> Result<Vec<DocumentLink>> + 'static,
     ) {
-        self.provider(ProviderKind::Links, move |_| {
+        self.document_provider(ProviderKind::Links, move || {
             provide(&ProviderContext).map(Contribution::Links)
         })
     }
@@ -262,7 +274,7 @@ impl Language<'_> {
         &mut self,
         mut provide: impl FnMut(&ProviderContext) -> Result<Vec<CodeLens>> + 'static,
     ) {
-        self.provider(ProviderKind::CodeLenses, move |_| {
+        self.document_provider(ProviderKind::CodeLenses, move || {
             provide(&ProviderContext).map(Contribution::Lenses)
         })
     }
@@ -273,7 +285,7 @@ impl Language<'_> {
         key: char,
         mut provide: impl FnMut(&ProviderContext) -> Result<Vec<TextObject>> + 'static,
     ) {
-        self.provider(ProviderKind::TextObjects, move |_| {
+        self.document_provider(ProviderKind::TextObjects, move || {
             Ok(Contribution::Objects((key, provide(&ProviderContext)?)))
         })
     }

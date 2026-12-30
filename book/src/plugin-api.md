@@ -397,6 +397,8 @@ of DAP launch arguments (up to 256 KiB) for the configured adapter. Use
 absolute paths. Mitos sends these arguments directly without expanding
 template placeholders.
 
+The component receives `debug-targets(position)` for discovery and
+`debug-launch` with that position and the selected ID for launch.
 Both callbacks can [run tools](#external-programs) and read the document.
 Keep discovery cheap and defer any build to selection. Closing the picker
 cancels pending discovery. Reopen it after editing the document or

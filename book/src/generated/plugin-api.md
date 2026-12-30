@@ -1947,16 +1947,14 @@ Functions Mitos calls to set up your plugin and run commands, hooks, and pickers
 </summary>
 <div class="plugin-api-description">
 
-Hover and completion providers receive the cursor position. Other providers read the document.
-Debug providers receive the original cursor position and return targets when
-target is absent, or launch arguments for the selected ID. They may run
-tools in trusted workspaces. No other provider may run tools.
+Only debug requests may run tools. Return the contribution matching the
+registered provider and the requested operation.
 
 ```wit
-provide: func(slot: u32, at: option<position>, target: option<string>) -> result<contribution, string>;
+provide: func(slot: u32, request: provider-request) -> result<contribution, string>;
 ```
 
-See [`editor.position`](#editorposition), [`callbacks.contribution`](#callbackscontribution).
+See [`callbacks.provider-request`](#callbacksprovider-request), [`callbacks.contribution`](#callbackscontribution).
 
 </div>
 </details>
@@ -2258,6 +2256,57 @@ variant contribution {
 | `code-actions` | Up to 512 actions from this plugin. |
 
 See [`callbacks.debug-target`](#callbacksdebug-target), [`callbacks.completion-item`](#callbackscompletion-item), [`callbacks.document-link`](#callbacksdocument-link), [`callbacks.code-lens`](#callbackscode-lens), [`callbacks.text-object`](#callbackstext-object), [`syntax.syntax-tag`](#syntaxsyntax-tag), [`editor.decoration`](#editordecoration), [`callbacks.code-action`](#callbackscode-action).
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `callbacks.debug-launch` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Resolve a target selected from the list for this cursor position.
+
+```wit
+record debug-launch {
+  at: position,
+  id: string,
+}
+```
+
+See [`editor.position`](#editorposition).
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `callbacks.provider-request` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+```wit
+variant provider-request {
+  document,
+  at(position),
+  debug-targets(position),
+  debug-launch(debug-launch),
+}
+```
+
+| Case | Description |
+| --- | --- |
+| `document` | Read the document snapshot. |
+| `at` | Hover or complete at the cursor. |
+| `debug-targets` | Discover targets at the cursor in a trusted workspace. |
+| `debug-launch` | Return launch arguments for the selected target. |
+
+See [`editor.position`](#editorposition), [`callbacks.debug-launch`](#callbacksdebug-launch).
 
 </div>
 </details>

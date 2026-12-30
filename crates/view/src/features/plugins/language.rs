@@ -1,7 +1,10 @@
 //! One validated language snapshot per registration and document revision.
 use crate::{callbacks::CallbackOutcome, Document, DocumentId, Editor};
 use editor_core::Range;
-use plugins::{DocumentFeatures, ProviderKind as Kind, ProviderOutput as Output, ProviderRequest};
+use plugins::{
+    DocumentFeatures, ProviderInput, ProviderKind as Kind, ProviderOutput as Output,
+    ProviderRequest,
+};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -124,7 +127,7 @@ impl Editor {
         doc: &Document,
         text: &editor_core::Rope,
         filter: impl Fn(Kind) -> bool,
-        at: Option<u32>,
+        input: ProviderInput,
         package: Option<&str>,
     ) -> Vec<ProviderRequest> {
         let Some(language) = doc.language_name().filter(|_| !doc.is_binary()) else {
@@ -149,7 +152,9 @@ impl Editor {
                     }),
                     document: Some(document_context(doc, text)),
                 };
-                self.plugins.registry.request_provider(name, context, at)
+                self.plugins
+                    .registry
+                    .request_provider(name, context, input.clone())
             })
             .collect()
     }
@@ -163,7 +168,7 @@ impl Editor {
             doc,
             &text,
             |kind| matches!(kind, Kind::Formatter),
-            None,
+            ProviderInput::Document,
             None,
         )
         .into_iter()
@@ -187,7 +192,13 @@ impl Editor {
             .selection(view.id)
             .primary()
             .cursor(doc.text().slice(..));
-        self.language_requests(doc, doc.text(), |k| k == kind, Some(cursor as u32), None)
+        self.language_requests(
+            doc,
+            doc.text(),
+            |k| k == kind,
+            ProviderInput::At(cursor as u32),
+            None,
+        )
     }
 
     /// Recompute independent document snapshots. Moving the cursor does not cancel them.
@@ -220,7 +231,7 @@ impl Editor {
                         | Kind::Highlights
                 )
             },
-            None,
+            ProviderInput::Document,
             package,
         );
         for request in requests {

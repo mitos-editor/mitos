@@ -23,9 +23,11 @@ wasmtime::component::bindgen!({
 });
 
 pub use editor_bindings::{Range as TextRange, Severity};
-pub(super) use exports::mitos::plugin::callbacks::Contribution;
 pub use exports::mitos::plugin::callbacks::{
     CodeAction, CodeLens, CommandOptions, CompletionItem, DebugTarget,
+};
+pub(super) use exports::mitos::plugin::callbacks::{
+    Contribution, DebugLaunch, ProviderRequest as GuestRequest,
 };
 pub use syntax::{SyntaxNode, SyntaxTag};
 
@@ -487,28 +489,26 @@ impl Runtime {
     pub fn provide(
         &mut self,
         provider: &crate::Provider,
-        offset: Option<u32>,
-        target: Option<&str>,
+        request: &GuestRequest,
         context: ExecutionContext,
     ) -> wasmtime::Result<Result<crate::ProviderOutput, String>> {
-        let at = match offset
-            .map(|offset| Execution::snapshot_position(&context, offset))
-            .transpose()
-        {
-            Ok(pos) => pos,
-            Err(error) => return Ok(Err(host_error(error))),
-        };
-        let callback = if provider.kind == crate::ProviderKind::DebugTargets {
-            Callback::Debug
-        } else {
-            Callback::Query
+        let callback = match request {
+            GuestRequest::DebugTargets(_) | GuestRequest::DebugLaunch(_) => Callback::Debug,
+            GuestRequest::Document | GuestRequest::At(_) => Callback::Query,
         };
         let (result, execution) = self.invoke(context, callback, |plugin, store| {
             plugin
                 .mitos_plugin_callbacks()
-                .call_provide(store, provider.slot, at, target)
+                .call_provide(store, provider.slot, request)
         })?;
         Ok(result.and_then(|data| {
+            match (request, &data) {
+                (GuestRequest::DebugTargets(_), Contribution::Launch(_))
+                | (GuestRequest::DebugLaunch(_), Contribution::Targets(_)) => {
+                    return Err("wrong contribution for debug request".into());
+                }
+                _ => {}
+            }
             execution
                 .validate_provider(provider.kind, data)
                 .map_err(host_error)
