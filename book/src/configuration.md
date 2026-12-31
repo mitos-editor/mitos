@@ -988,10 +988,11 @@ and built-in-command shadowing.
 
 ## `languages.toml` reference
 
-`languages.toml` has three top-level entries: `[[language]]` definitions,
-`[language-server.<name>]` definitions, and `[[grammar]]` sources. The optional
-`use-grammars` selector affects grammar fetch/build commands. User and trusted
-project entries are merged over the built-in language definitions.
+`languages.toml` has `[[language]]` definitions, `[language-server.<name>]`
+definitions, an optional `global-language-servers` list, and `[[grammar]]`
+sources. The optional `use-grammars` selector affects grammar fetch/build
+commands. User and trusted project entries are merged over the built-in
+language definitions.
 
 Defaults below are schema fallbacks for a newly defined language. A built-in
 language may already set a different effective value before user and project
@@ -1028,6 +1029,7 @@ applies to `config.toml` for now.
 | `grammar` | string; defaults to `name` | Tree-sitter grammar name. |
 | `injection-regex` | regex string; unset | Match this language at tree-sitter injection sites. |
 | `language-servers` | array; `[]` | Server names, `{ name = "...", only-features = [...], except-features = [...] }` entries, or `{ alternatives = [...] }` groups that start one candidate in order. Alternatives accept names or feature-filtered entries. |
+| `ignore-global-language-servers` | boolean; `false` | Exclude this language from `global-language-servers`. |
 | `indent` | table; unset | Requires `tab-width` from `1` through `16` and `unit`, the inserted indentation string. |
 | `debugger` | table; unset | Debug adapter definition. See below. |
 | `auto-pairs` | boolean or character map; inherits editor | Language-specific delimiter pairs. |
@@ -1071,6 +1073,12 @@ for example a process ID or port. Embedded placeholders remain strings.
 | `config` | table; unset | Server-specific initialization/settings object. |
 | `timeout` | seconds; `20` | Maximum request duration. |
 | `required-root-patterns` | glob array; unset | Start the server only if at least one pattern exists in the selected LSP root. This validates a root; it does not select one. |
+
+### `global-language-servers`
+
+| Key | Type / default | Description |
+| --- | --- | --- |
+| `global-language-servers` | string array; `[]` | Server names appended once to every language's `language-servers` list. Define each server under `[language-server.<name>]`. Set `ignore-global-language-servers = true` on a language to opt out. |
 
 ### `[[grammar]]` and `use-grammars`
 

@@ -29,6 +29,36 @@ pub struct Configuration {
     pub language: Vec<LanguageConfiguration>,
     #[serde(default)]
     pub language_server: HashMap<String, LanguageServerConfiguration>,
+    /// Server names appended to every language's `language-servers` list.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub global_language_servers: Vec<String>,
+}
+
+impl Configuration {
+    /// Append `global_language_servers` to each language that has not opted out.
+    pub fn apply_global_language_servers(&mut self) {
+        if self.global_language_servers.is_empty() {
+            return;
+        }
+        for language in &mut self.language {
+            if language.ignore_global_language_servers {
+                continue;
+            }
+            let mut configured: HashSet<String> = language
+                .language_servers
+                .iter()
+                .map(|server| server.name.clone())
+                .collect();
+            for name in &self.global_language_servers {
+                if configured.insert(name.clone()) {
+                    language.language_servers.push(LanguageServerFeatures {
+                        name: name.clone(),
+                        ..Default::default()
+                    });
+                }
+            }
+        }
+    }
 }
 
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
@@ -105,6 +135,9 @@ pub struct LanguageConfiguration {
     )]
     #[cfg_attr(feature = "json-schema", schemars(with = "Vec<LanguageServerEntry>"))]
     pub language_servers: Vec<LanguageServerFeatures>,
+    /// Exclude this language from `global-language-servers`.
+    #[serde(default)]
+    pub ignore_global_language_servers: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub indent: Option<IndentationConfiguration>,
 
