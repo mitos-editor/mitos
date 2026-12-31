@@ -19,6 +19,7 @@ impl Arg {
             name: name.into(),
             integer: false,
             completion: Completion::None,
+            prompt: None,
         })
     }
     pub fn integer(mut self) -> Self {
@@ -151,15 +152,15 @@ impl Command {
     /// }).prompt("name", "Name");
     /// ```
     pub fn prompt(&mut self, argument: impl Into<Arg>, label: &str) -> &mut Self {
-        self.spec.prompt = Some(label.to_owned());
-        self.spec.confirm = false;
+        let mut argument = argument.into();
+        argument.0.prompt = Some(label.to_owned());
         self.optional(argument)
     }
 
-    /// Ask for confirmation before the command runs.
+    /// Ask for confirmation after collecting any missing argument.
+    /// A value supplied on the command line still requires confirmation.
     pub fn confirm(&mut self, question: &str) -> &mut Self {
-        self.spec.prompt = Some(question.to_owned());
-        self.spec.confirm = true;
+        self.spec.confirm = Some(question.to_owned());
         self
     }
 
@@ -240,8 +241,13 @@ mod tests {
                 Ok(())
             })
             .required("issue")
-            .prompt("owner", "Assign to");
-        assert_eq!(command.spec.prompt.as_deref(), Some("Assign to"));
+            .prompt("owner", "Assign to")
+            .confirm("Assign issue?");
+        assert_eq!(command.spec.confirm.as_deref(), Some("Assign issue?"));
+        assert_eq!(
+            command.spec.optional[0].prompt.as_deref(),
+            Some("Assign to")
+        );
         assert_eq!(command.spec.optional.len(), 1);
         let ctx = CommandContext(CommandOptions {
             flags: vec![],

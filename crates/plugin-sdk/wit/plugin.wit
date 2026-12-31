@@ -10,6 +10,8 @@ interface registry {
         name: string,
         integer: bool,
         completion: completion,
+        /// Ask for this value when the single optional argument is omitted.
+        prompt: option<string>,
     }
     record flag {
         name: string,
@@ -31,8 +33,8 @@ interface registry {
         selection: bool,
         key: option<string>,
         action: option<string>,
-        prompt: option<string>,
-        confirm: bool,
+        /// Require an explicit yes after collecting arguments, even if all were supplied.
+        confirm: option<string>,
     }
     register-command: func(spec: command);
 

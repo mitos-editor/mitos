@@ -176,6 +176,16 @@ fn setup(editor: &mut Plugin) {
             ctx.ui().message("Approved")
         })
         .confirm("Continue?");
+    editor
+        .command("assign", "Assign an issue", |ctx, args| {
+            ctx.ui()
+                .message(&format!("Assigned to {}", args.require("owner")?))
+        })
+        .confirm("Assign issue?")
+        .prompt(
+            mitos_plugin::Arg::new("owner").choices(["Ada", "Lin"]),
+            "Owner",
+        );
 }
 
 mitos_plugin::export!(setup);

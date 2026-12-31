@@ -24,6 +24,7 @@ impl From<bindings::Argument> for crate::Argument {
         Self {
             name: argument.name,
             integer: argument.integer,
+            prompt: argument.prompt,
             completion: match argument.completion {
                 bindings::Completion::None => ArgumentCompletion::None,
                 bindings::Completion::Choices(values) => ArgumentCompletion::Choices(values),
@@ -65,7 +66,6 @@ impl Registrations {
         let command = Command {
             rules: crate::CommandRules {
                 action: spec.action,
-                prompt: spec.prompt,
                 confirm: spec.confirm,
                 language: spec.language,
                 filename: spec.filename,
@@ -187,13 +187,9 @@ fn validate_command(name: &str, command: &Command) -> Result<usize> {
         "code actions cannot require positional arguments"
     );
     ensure!(
-        !rules.confirm || rules.prompt.is_some(),
-        "missing confirmation question"
-    );
-    ensure!(
-        rules.prompt.is_none()
-            || rules.confirm
-            || (command.optional.len() == 1 && !command.variadic),
+        command.required.iter().all(|arg| arg.prompt.is_none())
+            && (command.optional.iter().all(|arg| arg.prompt.is_none())
+                || (command.optional.len() == 1 && !command.variadic)),
         "a prompt needs one optional argument"
     );
     for alias in &rules.aliases {
@@ -207,7 +203,13 @@ fn validate_command(name: &str, command: &Command) -> Result<usize> {
         .iter()
         .chain(&rules.language)
         .chain(&rules.action)
-        .chain(&rules.prompt)
+        .chain(&rules.confirm)
+        .chain(
+            command
+                .optional
+                .iter()
+                .filter_map(|arg| arg.prompt.as_ref()),
+        )
         .chain(&rules.filename)
         .chain(&rules.inside)
         .chain(&rules.key)

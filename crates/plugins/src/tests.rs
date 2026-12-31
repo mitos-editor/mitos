@@ -120,9 +120,7 @@ fn setup_caps_registration_text_across_commands_and_hooks() -> anyhow::Result<()
         optional: vec![],
         flags: vec![],
         variadic: false,
-
-        prompt: None,
-        confirm: false,
+        confirm: None,
         aliases: vec![],
         action: None,
         language: None,
@@ -1043,6 +1041,7 @@ fn command_rules_apply_before_acquiring_a_worker() -> anyhow::Result<()> {
     command.required.push(Argument {
         name: "count".into(),
         integer: true,
+        prompt: None,
         completion: ArgumentCompletion::Choices(vec!["2".into(), "3".into()]),
     });
     for invalid in ["x", "4"] {

@@ -175,9 +175,11 @@ The prompt declares its argument. Replace `.optional("name").prompt("New name")`
 with `.prompt("name", "New name")`. Required arguments can come first. A prompted
 command cannot take another optional argument or a variadic tail.
 
-If you pass a name on the command line, Mitos skips the prompt. Press Escape
-to cancel. Use `.confirm("Delete branch?")` instead to require a yes before
-running a command. Language and selection filters also apply in the menu.
+Use `.confirm("Rename branch?")` to require a yes before running the command.
+You can chain it with `.prompt("name", "New name")` in either order. Mitos
+asks for a missing name first. Supplying the name on the command line skips
+only that question. Press Escape at either prompt to cancel. Language and
+selection filters also apply in the menu.
 
 Use `editor.language(name).code_actions` when a command only makes sense at certain
 places. Mitos shows the action in `Space a` when the primary cursor is
