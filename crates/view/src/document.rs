@@ -392,6 +392,7 @@ impl Document {
         self.invalidate_language_features();
         self.language = language_config;
         self.syntax = self.parse_syntax(loader);
+        self.refresh_syntax_breadcrumbs();
     }
 
     /// Install syntax prepared for an immutable source, canceling any older parse.

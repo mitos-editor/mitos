@@ -118,6 +118,10 @@ Use `path = "file"` to show only the filename before the symbols, or
 Set `symbols = "last"` to show only the innermost symbol or `symbols = "none"`
 to show just the path. File and symbol icons follow the global `editor.icons` setting.
 
+Mitos uses the language server's symbol hierarchy when available. While waiting
+for it, or when the server only lists symbols without their hierarchy, Mitos
+uses the language's [Tree-sitter tags](guides/tags.md).
+
 Narrow splits drop leading directories and outer symbols first. The innermost
 symbol is bold by default. Themes can override it with `ui.breadcrumb.active`.
 

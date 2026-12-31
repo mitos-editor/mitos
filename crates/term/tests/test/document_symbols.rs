@@ -361,16 +361,17 @@ async fn document_symbol_queries_preserve_hierarchy_locations_and_origin() -> an
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn breadcrumbs_refresh_both_splits_and_clear_on_null() -> anyhow::Result<()> {
+async fn breadcrumbs_refresh_both_splits_and_coalesce_edits() -> anyhow::Result<()> {
+    use view::features::document_symbols::DocumentSymbolsHandler;
     let dir = tempfile::tempdir()?;
-    let (mut app, _callbacks, gate) = lsp::feature_app(
+    let (mut app, mut callbacks, gate) = lsp::feature_app(
         dir.path(),
         "first\n",
         "symbols-test",
         &["symbols"],
         test_config(),
         |name| ServerConfig::feature(name, "--document-symbols", dir.path()).arg("--null-on-empty"),
-        |_, _, _| {},
+        |handlers, sender, _| handlers.document_symbols = DocumentSymbolsHandler::new(sender),
     )?;
     let (view, doc) = current!(app.editor);
     doc.set_selection(view.id, editor_core::Selection::point(0));
@@ -380,36 +381,101 @@ async fn breadcrumbs_refresh_both_splits_and_clear_on_null() -> anyhow::Result<(
     gate.release()?;
     lsp::initialize(&mut app, 1).await?;
     super::helpers::keys(&mut app, ":set breadcrumb.enable true<ret>").await?;
-    tokio::time::timeout(std::time::Duration::from_secs(5), async {
-        while !app.editor.tree.views().all(|(view, _)| {
-            app.editor
-                .document(view.document_id())
-                .unwrap()
-                .breadcrumbs(view.id)
-                .is_some_and(|crumbs| !crumbs.is_empty())
-        }) {
-            super::helpers::keys(&mut app, "").await?;
-        }
-        anyhow::Ok(())
-    })
-    .await??;
+    let timeout = std::time::Duration::from_secs(5);
+    for _ in 0..2 {
+        let (scheduling, publish) = tokio::time::timeout(timeout, callbacks.recv())
+            .await?
+            .unwrap();
+        assert!(!scheduling);
+        publish(&mut app.editor);
+    }
+    for (view, _) in app.editor.tree.views() {
+        let doc = app.editor.document(view.document_id()).unwrap();
+        assert!(!doc.breadcrumbs(view.id).unwrap().is_empty());
+    }
 
+    for replacement in ["intermediate", "final", "\n"] {
+        let (view, doc) = current!(app.editor);
+        let edit = Transaction::change(
+            doc.text(),
+            [(0, doc.text().len_chars(), Some(replacement.into()))].into_iter(),
+        );
+        view::editing::apply(doc, &edit, view.id).unwrap();
+    }
+    // A single scheduling callback followed by the server's null response.
+    for expected in [true, false] {
+        let (scheduling, callback) = tokio::time::timeout(timeout, callbacks.recv())
+            .await?
+            .unwrap();
+        assert_eq!(scheduling, expected);
+        callback(&mut app.editor);
+    }
+    let (view, doc) = current_ref!(app.editor);
+    assert!(doc.breadcrumbs(view.id).is_none());
+    assert!(app.close().await.is_empty());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn syntax_breadcrumbs_follow_edits_and_cursor_without_a_server() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("file.rs");
+    std::fs::write(&path, "impl Café { fn first() {} fn second() {} }\n")?;
+    let mut config = test_config();
+    config.editor.lsp.enable = false;
+    config.editor.breadcrumb.enable = true;
+    config.editor.breadcrumb.path = editor_config::BreadcrumbPathOptions::File;
+    let mut app = AppBuilder::new().with_config(config).build()?;
+    let id = app.editor.open(&path, Action::Replace)?;
+    app.editor.ensure_syntax(id);
     let (view, doc) = current!(app.editor);
-    let edit = Transaction::change(
-        doc.text(),
-        [(0, doc.text().len_chars(), Some("\n".into()))].into_iter(),
-    );
+    for (cursor, expected) in [
+        (0, vec!["Café"]),
+        (16, vec!["Café", "first"]),
+        (29, vec!["Café", "second"]),
+        (42, vec![]),
+    ] {
+        doc.set_selection(view.id, editor_core::Selection::point(cursor));
+        let names = doc
+            .breadcrumbs(view.id)
+            .unwrap()
+            .iter()
+            .map(|crumb| crumb.name.as_ref())
+            .collect::<Vec<_>>();
+        assert_eq!(names, expected, "cursor {cursor}");
+    }
+
+    doc.set_selection(view.id, editor_core::Selection::point(29));
+    let edit = Transaction::change(doc.text(), [(29, 35, Some("updated".into()))].into_iter());
     view::editing::apply(doc, &edit, view.id).unwrap();
-    tokio::time::timeout(std::time::Duration::from_secs(5), async {
-        loop {
-            super::helpers::keys(&mut app, "").await?;
-            let (view, doc) = current_ref!(app.editor);
-            if doc.breadcrumbs(view.id).is_none() {
-                return anyhow::Ok(());
-            }
-        }
-    })
-    .await??;
+    assert_eq!(
+        doc.breadcrumbs(view.id)
+            .unwrap()
+            .last()
+            .unwrap()
+            .name
+            .as_ref(),
+        "updated"
+    );
+    assert!(app.close().await.is_empty());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn syntax_breadcrumbs_use_markdown_section_bodies() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("file.md");
+    std::fs::write(&path, "# Parent\n\n## Child\n\nbody\n")?;
+    let mut config = test_config();
+    config.editor.lsp.enable = false;
+    config.editor.breadcrumb.enable = true;
+    config.editor.breadcrumb.path = editor_config::BreadcrumbPathOptions::File;
+    let mut app = AppBuilder::new().with_config(config).build()?;
+    let id = app.editor.open(&path, Action::Replace)?;
+    app.editor.ensure_syntax(id);
+    super::helpers::keys(&mut app, "4j").await?;
+    let screen = super::helpers::screen(&app);
+    assert!(screen.contains("file.md > Parent > Child"), "{screen}");
     assert!(app.close().await.is_empty());
     Ok(())
 }

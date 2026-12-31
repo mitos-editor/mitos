@@ -1,6 +1,7 @@
 //! Symbol trees, per-view breadcrumbs, and document-owned request lifetimes.
 
 use event::TaskController;
+use language::tags::{self, TagKind};
 use lsp_client::{
     lsp::{self, DocumentSymbol},
     OffsetEncoding,
@@ -85,8 +86,24 @@ impl Document {
             offset_encoding,
         });
 
-        // PERF: Symbol responses are cold. Collecting the usually tiny view-id set here avoids
-        // allocations on cursor movement while ensuring every split is refreshed immediately.
+        self.refresh_breadcrumbs();
+    }
+
+    pub(super) fn use_syntax_breadcrumbs(&mut self) {
+        self.clear_document_symbols();
+        self.refresh_syntax_breadcrumbs();
+    }
+
+    pub(crate) fn refresh_syntax_breadcrumbs(&mut self) {
+        if self.document_symbols.cache.is_none()
+            && self.syntax().is_some()
+            && self.breadcrumb_symbols_enabled()
+        {
+            self.refresh_breadcrumbs();
+        }
+    }
+
+    fn refresh_breadcrumbs(&mut self) {
         let view_ids: Vec<_> = self.view_ids().collect();
         for view_id in view_ids {
             self.update_breadcrumbs_for_view(view_id);
@@ -159,6 +176,7 @@ impl Document {
         }
 
         let Some(symbols) = self.document_symbols.cache.as_ref() else {
+            self.update_syntax_breadcrumbs(view_id);
             return;
         };
 
@@ -187,6 +205,38 @@ impl Document {
                 _ => break,
             }
         }
+    }
+
+    fn update_syntax_breadcrumbs(&mut self, view_id: ViewId) {
+        let Some(selection) = self.try_selection(view_id) else {
+            return;
+        };
+        let text = self.text().slice(..);
+        let cursor = selection.primary().cursor(text);
+        let crumbs = self.syntax().map(|syntax| {
+            tags::enclosing_tags(syntax, self.syntax_loader(), text, cursor)
+                .map(|tag| Crumb {
+                    name: tag.name.into(),
+                    kind: symbol_kind(tag.kind),
+                })
+                .collect()
+        });
+        self.view_states.get_mut(&view_id).unwrap().breadcrumbs = crumbs;
+    }
+}
+
+pub(super) fn symbol_kind(kind: TagKind) -> lsp::SymbolKind {
+    use lsp::SymbolKind as Kind;
+    match kind {
+        TagKind::Class => Kind::CLASS,
+        TagKind::Constant => Kind::CONSTANT,
+        TagKind::Enum => Kind::ENUM,
+        TagKind::Field => Kind::FIELD,
+        TagKind::Function | TagKind::Macro => Kind::FUNCTION,
+        TagKind::Interface => Kind::INTERFACE,
+        TagKind::Module => Kind::MODULE,
+        TagKind::Section => Kind::STRING,
+        TagKind::Struct | TagKind::Type => Kind::STRUCT,
     }
 }
 

@@ -1,5 +1,7 @@
 //! Shared coordination for LSP document symbols results.
 
+use std::time::Duration;
+
 use event::{cancelable_future, register_hook};
 use language_config::LanguageServerFeature;
 use lsp_client::lsp::DocumentSymbolResponse;
@@ -10,7 +12,7 @@ use crate::{
         ConfigDidChange, DocumentDidChange, DocumentDidOpen, DocumentLanguageDidChange,
         LanguageServerExited, LanguageServerInitialized, SelectionDidChange,
     },
-    features::request::DocumentRequest,
+    features::{debounce::debounce, request::DocumentRequest},
     DocumentId, Editor,
 };
 
@@ -18,11 +20,17 @@ use crate::{
 #[derive(Clone)]
 pub struct DocumentSymbolsHandler {
     callbacks: EditorCallbackSender,
+    edits: tokio::sync::mpsc::Sender<DocumentId>,
 }
 
 impl DocumentSymbolsHandler {
     pub fn new(callbacks: EditorCallbackSender) -> Self {
-        Self { callbacks }
+        let edits = debounce(
+            callbacks.clone(),
+            Duration::from_millis(150),
+            request_document_symbols,
+        );
+        Self { callbacks, edits }
     }
 }
 
@@ -67,13 +75,11 @@ fn request_document_symbols(editor: &mut Editor, doc_id: DocumentId) {
                 }
                 if let Some(doc) = editor.document_mut(doc_id) {
                     match response {
-                        Some(DocumentSymbolResponse::Nested(symbols)) => {
+                        Some(DocumentSymbolResponse::Nested(symbols)) if !symbols.is_empty() => {
                             doc.set_document_symbols(symbols, offset_encoding);
                         }
                         // Flat symbols carry no reliable scope hierarchy.
-                        Some(DocumentSymbolResponse::Flat(_)) | None => {
-                            doc.clear_document_symbols()
-                        }
+                        _ => doc.use_syntax_breadcrumbs(),
                     }
                 }
             })
@@ -103,21 +109,13 @@ pub(crate) fn register_hooks(events: &event::EventHub, hooks: crate::handlers::D
         if !event.doc.breadcrumb_symbols_enabled() || event.doc.is_content_readonly() {
             return Ok(());
         }
-        let view_id = event.view;
-        let doc_id = event.doc.id();
-        // PERF: Enabled breadcrumbs request fresh LSP symbols after every real edit for live
-        // feedback. If insert-mode latency regresses, debounce this request path.
-        hooks.with_services(|services| {
-            services.document_symbols.callbacks.send_blocking(move |editor| {
-                request_document_symbols(editor, doc_id);
-                if let Some(view_id) = view_id
-                    && let Some(doc) = editor.document_mut(doc_id)
-                {
-                    doc.update_breadcrumbs_for_view(view_id);
-                }
+        // Never reuse server ranges against a different version of the text.
+        event.doc.use_syntax_breadcrumbs();
+        if event.doc.language_servers_with_feature(LanguageServerFeature::DocumentSymbols).next().is_some() {
+            hooks.with_services(|services| {
+                event::send_blocking(&services.document_symbols.edits, event.doc.id());
             });
-        });
-
+        }
         Ok(())
     });
 
@@ -131,30 +129,30 @@ pub(crate) fn register_hooks(events: &event::EventHub, hooks: crate::handlers::D
     register_hook!(events => move |event: &mut LanguageServerExited<'_>| {
         for doc in event.editor.lsp_documents_mut(event.server_id) {
             doc.invalidate_document_symbols();
+            doc.refresh_syntax_breadcrumbs();
         }
         Ok(())
     });
 
     register_hook!(events => move |event: &mut ConfigDidChange<'_>| {
-        if !event.new.lsp.enable {
-            for doc in event.editor.documents_mut() {
-                doc.invalidate_document_symbols();
-            }
-            return Ok(());
-        }
         let enabled = event.new.breadcrumb.show_symbols();
-        if enabled && (!event.old.breadcrumb.show_symbols() || !event.old.lsp.enable) {
-            let ids: Vec<_> = event.editor.documents().map(|doc| doc.id()).collect();
-            for id in ids {
-                request_document_symbols(event.editor, id);
-            }
-        } else if !enabled && event.old.breadcrumb.show_symbols() {
+        if event.old.lsp.enable != event.new.lsp.enable || event.old.breadcrumb.show_symbols() != enabled {
             for doc in event.editor.documents_mut() {
-                doc.document_symbols.request.cancel();
-                doc.clear_document_symbols();
+                if !event.new.lsp.enable {
+                    doc.invalidate_document_symbols();
+                } else if !enabled {
+                    doc.document_symbols.request.cancel();
+                    doc.clear_document_symbols();
+                }
+                doc.refresh_syntax_breadcrumbs();
+            }
+            if enabled && event.new.lsp.enable {
+                let ids: Vec<_> = event.editor.documents().map(|doc| doc.id()).collect();
+                for id in ids {
+                    request_document_symbols(event.editor, id);
+                }
             }
         }
-
         Ok(())
     });
 

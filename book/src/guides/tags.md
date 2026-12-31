@@ -52,6 +52,21 @@ within that same match:
   name: (identifier) @name) @definition.class
 ```
 
+### `@scope.*`
+
+Breadcrumbs use definition ranges by default. Use `@scope.*` with the same
+kinds as `@definition.*` when the enclosing range is different. For example,
+a Markdown heading names a section that includes the text below it.
+
+```scm
+(section
+  (atx_heading
+    (inline) @name) @definition.section) @scope.section
+```
+
+A scope without a definition contributes only to breadcrumbs. This lets a Rust
+`impl` block name the enclosing type without duplicating it in the symbol picker.
+
 ### `@reference.*`
 
 Marks a node as a call site or type reference. These are used by workspace
