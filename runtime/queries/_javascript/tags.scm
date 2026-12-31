@@ -1,10 +1,13 @@
-((comment)* @doc
-  .
-  (method_definition
-    name: (property_identifier) @name) @definition.method
-  (#not-eq? @name "constructor")
-  (#strip! @doc "^[\\s\\*/]+|^[\\s\\*/]$")
-  (#select-adjacent! @doc @definition.method))
+(field_definition
+  property: [
+    (property_identifier)
+    (private_property_identifier)
+  ] @name
+  value: [
+    (arrow_function)
+    (function_expression
+      !name)
+  ]) @scope.function
 
 ((comment)* @doc
   .

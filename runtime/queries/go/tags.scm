@@ -1,3 +1,19 @@
+; Use the receiver's type as the outer scope before the method at the same range.
+(method_declaration
+  receiver: (parameter_list
+    (parameter_declaration
+      type: [
+        (type_identifier) @name
+        (generic_type
+          type: (type_identifier) @name)
+        (pointer_type
+          [
+            (type_identifier) @name
+            (generic_type
+              type: (type_identifier) @name)
+          ])
+      ]))) @scope.type
+
 ((comment)* @doc
   .
   (function_declaration

@@ -1,2 +1,3 @@
-(section_name
-  (text) @name) @definition.section
+(section
+  (section_name
+    (text) @name) @definition.section) @scope.section

@@ -5,7 +5,7 @@
 | agda | ✓ |  |  |  |  |  |  |
 | alloy | ✓ |  |  |  |  |  |  |
 | amber | ✓ | ✓ | ✓ | ✓ | ✓ |  | `amber-lsp` |
-| ansible | ✓ | ✓ | ✓ |  | ✓ | ✓ | `ansible-language-server` |
+| ansible | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | `ansible-language-server` |
 | astro | ✓ |  |  |  |  | ✓ | `astro-ls` |
 | awk | ✓ | ✓ |  |  |  |  | `awk-language-server` |
 | bash | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | `bash-language-server` |
@@ -81,7 +81,7 @@
 | fennel | ✓ |  |  |  | ✓ |  | `fennel-ls` |
 | fga | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |
 | fidl | ✓ |  |  |  |  | ✓ |  |
-| fish | ✓ | ✓ | ✓ |  |  | ✓ | `fish-lsp` |
+| fish | ✓ | ✓ | ✓ | ✓ |  | ✓ | `fish-lsp` |
 | flatbuffers | ✓ |  |  |  |  |  |  |
 | forth | ✓ |  |  |  |  |  | `forth-lsp` |
 | fortran | ✓ |  | ✓ |  |  | ✓ | `fortls` |
@@ -152,10 +152,10 @@
 | jjtemplate | ✓ |  |  |  |  |  |  |
 | jq | ✓ | ✓ |  |  |  |  | `jq-lsp` |
 | jsdoc | ✓ |  |  |  |  |  |  |
-| json | ✓ | ✓ | ✓ |  | ✓ | ✓ | `vscode-json-language-server` |
-| json-ld | ✓ | ✓ | ✓ |  | ✓ | ✓ | `vscode-json-language-server` |
+| json | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | `vscode-json-language-server` |
+| json-ld | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | `vscode-json-language-server` |
 | json5 | ✓ | ✓ | ✓ |  | ✓ |  |  |
-| jsonc | ✓ | ✓ | ✓ |  | ✓ | ✓ | `vscode-json-language-server` |
+| jsonc | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | `vscode-json-language-server` |
 | jsonnet | ✓ |  |  |  |  |  | `jsonnet-language-server` |
 | jsx | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | first available: `tsc` → `typescript-language-server` → `vtsls` |
 | julia | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | `julia` |
@@ -347,7 +347,7 @@
 | xml | ✓ | ✓ | ✓ |  | ✓ | ✓ | `lemminx` |
 | xtc | ✓ |  |  |  |  |  |  |
 | xwiki | ✓ |  |  |  |  |  |  |
-| yaml | ✓ | ✓ | ✓ |  | ✓ | ✓ | `yaml-language-server` |
+| yaml | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | `yaml-language-server` |
 | yara | ✓ |  |  |  |  |  | `yls` |
 | yuck | ✓ |  | ✓ |  | ✓ |  |  |
 | zig | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | `zls` |
