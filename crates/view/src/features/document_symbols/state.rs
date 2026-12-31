@@ -75,7 +75,7 @@ impl Document {
         symbols: Vec<DocumentSymbol>,
         offset_encoding: OffsetEncoding,
     ) {
-        if !self.breadcrumb_enabled() {
+        if !self.breadcrumb_symbols_enabled() {
             self.clear_document_symbols();
             return;
         }
@@ -116,7 +116,7 @@ impl Document {
     // We want to make sure this is inlined in the hotpath (cursor position change).
     #[inline(always)]
     pub fn update_breadcrumbs_for_view_inlined(&mut self, view_id: ViewId) {
-        if !self.breadcrumb_enabled() {
+        if !self.breadcrumb_symbols_enabled() {
             if let Some(state) = self.view_states.get_mut(&view_id) {
                 state.breadcrumbs = None;
             }

@@ -34,7 +34,7 @@ fn request_document_symbols(editor: &mut Editor, doc_id: DocumentId) {
     let Some(doc) = editor.document_mut(doc_id) else {
         return;
     };
-    if !doc.breadcrumb_enabled() {
+    if !doc.breadcrumb_symbols_enabled() {
         return;
     }
 
@@ -56,7 +56,7 @@ fn request_document_symbols(editor: &mut Editor, doc_id: DocumentId) {
     let request = DocumentRequest::new(doc, cancel, vec![server_id]);
 
     tokio::spawn(async move {
-        let Some(Ok(Some(response))) = cancelable_future(future, &request.cancel).await else {
+        let Some(Ok(response)) = cancelable_future(future, &request.cancel).await else {
             return;
         };
 
@@ -67,12 +67,13 @@ fn request_document_symbols(editor: &mut Editor, doc_id: DocumentId) {
                 }
                 if let Some(doc) = editor.document_mut(doc_id) {
                     match response {
-                        DocumentSymbolResponse::Nested(symbols) => {
+                        Some(DocumentSymbolResponse::Nested(symbols)) => {
                             doc.set_document_symbols(symbols, offset_encoding);
                         }
-                        // TODO: Using the `Location`, it should be possible to map cursor
-                        // to a hierarchical tree?
-                        DocumentSymbolResponse::Flat(_) => doc.clear_document_symbols(),
+                        // Flat symbols carry no reliable scope hierarchy.
+                        Some(DocumentSymbolResponse::Flat(_)) | None => {
+                            doc.clear_document_symbols()
+                        }
                     }
                 }
             })
@@ -99,7 +100,7 @@ pub(crate) fn register_hooks(events: &event::EventHub, hooks: crate::handlers::D
         // Cancel the ongoing request, if present.
         event.doc.document_symbols.request.cancel();
         event.doc.document_symbols.picker.cancel();
-        if !event.doc.breadcrumb_enabled() || event.doc.is_content_readonly() {
+        if !event.doc.breadcrumb_symbols_enabled() || event.doc.is_content_readonly() {
             return Ok(());
         }
         let view_id = event.view;
@@ -141,19 +142,13 @@ pub(crate) fn register_hooks(events: &event::EventHub, hooks: crate::handlers::D
             }
             return Ok(());
         }
-        if !event.old.breadcrumb.enable && event.new.breadcrumb.enable {
-            let view_id = event.editor.tree.focus();
-            if let Some(view) = event.editor.tree.try_get(view_id) {
-                let doc_id = view.doc;
-                request_document_symbols(event.editor, doc_id);
-                if let Some(doc) = event.editor.document_mut(doc_id) {
-                    doc.update_breadcrumbs_for_view(view_id);
-                }
+        let enabled = event.new.breadcrumb.show_symbols();
+        if enabled && (!event.old.breadcrumb.show_symbols() || !event.old.lsp.enable) {
+            let ids: Vec<_> = event.editor.documents().map(|doc| doc.id()).collect();
+            for id in ids {
+                request_document_symbols(event.editor, id);
             }
-            return Ok(());
-        }
-
-        if event.old.breadcrumb.enable && !event.new.breadcrumb.enable {
+        } else if !enabled && event.old.breadcrumb.show_symbols() {
             for doc in event.editor.documents_mut() {
                 doc.document_symbols.request.cancel();
                 doc.clear_document_symbols();

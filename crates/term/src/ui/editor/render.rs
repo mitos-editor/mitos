@@ -6,7 +6,6 @@ use super::super::{
     image::{render_placeholder, ImageDocumentView},
     layout::ApplicationLayout,
     statusline,
-    text::visible_grapheme_widths,
     text_decorations::{self, Decoration, DecorationManager},
     ProgressSpinners,
 };
@@ -36,6 +35,7 @@ use view::{
     Document, Editor, View, ViewId,
 };
 
+mod breadcrumb;
 mod decorations;
 mod syntax_cache;
 
@@ -373,7 +373,7 @@ impl PaneRenderer {
         }
 
         if inner.height < content.height {
-            Self::render_breadcrumb(editor, doc, view, content.with_height(1), surface);
+            breadcrumb::render(editor, doc, view, content.with_height(1), surface);
         }
 
         if is_focused && config.cursor.highlight_line {
@@ -689,112 +689,6 @@ impl PaneRenderer {
         super::super::bufferline::render(&titles, current_tab, separator, viewport, surface);
     }
 
-    #[allow(clippy::too_many_lines)]
-    fn render_breadcrumb(
-        editor: &Editor,
-        doc: PresentedDocument<'_>,
-        view: &View,
-        viewport: Rect,
-        surface: &mut Surface,
-    ) {
-        use editor_config::BreadcrumbPathOptions::{File, Full};
-
-        let config = editor.config();
-        let style = editor
-            .theme
-            .try_get_exact("ui.breadcrumb")
-            .unwrap_or_else(|| editor.theme.get("ui.text"));
-
-        surface.clear_with(viewport, style);
-
-        let start_x = viewport.x.saturating_add(1);
-        let mut x = start_x;
-        let separator = &config.breadcrumb.separator;
-        let separator_width = visible_grapheme_widths(separator).sum::<usize>();
-        let separator_style = style.patch(
-            editor
-                .theme
-                .try_get_exact("ui.breadcrumb.separator")
-                .unwrap_or_default(),
-        );
-
-        // Render directly into the surface. A separator and the first visible
-        // grapheme of the next crumb must fit together.
-        let mut draw_segment = |content: &str, style| {
-            let mut widths = visible_grapheme_widths(content);
-            let Some(first_width) = widths.next() else {
-                return true;
-            };
-            let gap = if x == start_x { 0 } else { separator_width };
-            let available = usize::from(viewport.right().saturating_sub(x));
-            if gap.saturating_add(first_width) > available {
-                return false;
-            }
-            if gap > 0 {
-                x = surface
-                    .set_stringn(x, viewport.y, separator, gap, separator_style)
-                    .0;
-            }
-            let remaining = available - gap;
-            x = surface
-                .set_stringn(x, viewport.y, content, remaining, style)
-                .0;
-            // Stop the trail when the current crumb was clipped, even if a
-            // wide grapheme left an unused cell at the right edge.
-            widths
-                .try_fold(remaining - first_width, usize::checked_sub)
-                .is_some()
-        };
-
-        if matches!(config.breadcrumb.path, Full | File) {
-            if let Some(path) = doc.source().display_path() {
-                let mut components = path.components().peekable();
-                let file_only = matches!(config.breadcrumb.path, File);
-
-                loop {
-                    let component = if file_only {
-                        components.next_back()
-                    } else {
-                        components.next()
-                    };
-                    let Some(component) = component else {
-                        break;
-                    };
-                    let segment = component.as_os_str().to_string_lossy();
-                    let is_directory = !file_only && components.peek().is_some();
-
-                    let style = if is_directory {
-                        editor.theme.get("ui.text.directory")
-                    } else {
-                        style
-                    };
-
-                    if !draw_segment(&segment, style) {
-                        return;
-                    }
-                    if file_only {
-                        break;
-                    }
-                }
-            } else if !draw_segment(&doc.source().display_name(), style) {
-                return;
-            }
-        }
-
-        // Draw symbols, if any.
-        if let Some(breadcrumb) = doc.breadcrumbs(view.id) {
-            for symbol in breadcrumb.iter() {
-                let style = editor
-                    .theme
-                    .get(crate::ui::lsp::symbol_kind_scope(symbol.kind));
-
-                if !draw_segment(symbol.name.as_ref(), style) {
-                    break;
-                }
-            }
-        }
-    }
-
     fn render_gutter<'d>(
         editor: &'d Editor,
         doc: PresentedDocument<'d>,
@@ -1020,7 +914,7 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn breadcrumb_clips_at_segment_boundaries() -> anyhow::Result<()> {
+    async fn breadcrumb_prioritizes_the_file_without_splitting_graphemes() -> anyhow::Result<()> {
         let mut app = crate::application::test::with_polling(false)?;
         let workspace = tempfile::tempdir()?;
         let root = stdx::path::canonicalize(workspace.path());
@@ -1033,11 +927,13 @@ mod tests {
         let document = view::current_ref!(app.editor).1.id();
 
         for (file, width, expected) in [
-            ("b.rs", 3, " a "),
-            ("b.rs", 4, " a  "),
-            ("b.rs", 5, " a界 b"),
-            ("語.rs", 5, " a   "),
-            ("語.rs", 6, " a界 語 "),
+            ("b.rs", 3, " b."),
+            ("b.rs", 4, " b.r"),
+            ("b.rs", 5, " b.rs"),
+            ("b.rs", 8, " a界 b.rs"),
+            ("語.rs", 2, "  "),
+            ("語.rs", 5, " 語 .r"),
+            ("語.rs", 6, " 語 .rs"),
         ] {
             app.editor
                 .set_doc_path(document, &root.join("a").join(file));
@@ -1047,11 +943,11 @@ mod tests {
                 std::path::Path::new("a").join(file)
             );
             let viewport = Rect::new(2, 1, width, 1);
-            let mut surface = Surface::empty(Rect::new(0, 0, 10, 3));
+            let mut surface = Surface::empty(Rect::new(0, 0, viewport.right() + 1, 3));
             surface[(1, 1)].set_symbol("L");
             surface[(viewport.right(), 1)].set_symbol("R");
 
-            PaneRenderer::render_breadcrumb(&app.editor, doc.into(), view, viewport, &mut surface);
+            breadcrumb::render(&app.editor, doc.into(), view, viewport, &mut surface);
 
             let text: String = (viewport.left()..viewport.right())
                 .map(|x| surface[(x, viewport.y)].symbol())

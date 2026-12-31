@@ -163,6 +163,7 @@
 | `ui.background.separator` | Picker separator below input line |
 | `ui.border` | Panel and popup borders; falls back to `ui.text` |
 | `ui.breadcrumb` | Breadcrumb bar |
+| `ui.breadcrumb.active` | Innermost symbol in the breadcrumb bar |
 | `ui.breadcrumb.separator` | Separator between breadcrumb segments |
 | `ui.bufferline` | Style for the buffer line |
 | `ui.bufferline.active` | Style for the active buffer in buffer line |

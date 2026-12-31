@@ -964,7 +964,9 @@ pub fn run() -> anyhow::Result<()> {
             } else {
                 args[1].clone()
             };
-            let result = if args.iter().any(|arg| arg == "--flat-symbols") {
+            let result = if text.is_empty() && args.iter().any(|arg| arg == "--null-on-empty") {
+                Value::Null
+            } else if args.iter().any(|arg| arg == "--flat-symbols") {
                 json!([{"name":args[1], "kind":12, "location":{"uri":format!("{uri}.other"), "range":range(0, 1)}}])
             } else {
                 json!([{"name":name, "kind":12, "range":range(0, end), "selectionRange":range(0, 1), "children":[{"name":"child", "kind":12,"range":range(1, 2), "selectionRange":range(1, 2)}]}])

@@ -115,6 +115,11 @@ path = "full"
 
 Use `path = "file"` to show only the filename before the symbols, or
 `path = "none"` to show symbols without a path.
+Set `symbols = "last"` to show only the innermost symbol or `symbols = "none"`
+to show just the path. File and symbol icons follow the global `editor.icons` setting.
+
+Narrow splits drop leading directories and outer symbols first. The innermost
+symbol is bold by default. Themes can override it with `ui.breadcrumb.active`.
 
 <span id="editorsoft-wrap-section"></span>
 

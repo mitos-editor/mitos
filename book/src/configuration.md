@@ -406,6 +406,7 @@ The `smart-tab` subsection controls syntax-aware Tab behavior.
 | --- | --- | --- | --- |
 | `enable` | boolean | `false` | Show the breadcrumb bar. |
 | `path` | `"full"`, `"file"`, or `"none"` | `"full"` | Include the full path, only the file name, or no path before symbols. |
+| `symbols` | `"full"`, `"last"`, or `"none"` | `"full"` | Show all enclosing symbols, only the innermost symbol, or no symbols. |
 | `separator` | string | `" > "` | Text to display between path and symbol segments. Use `""` to hide the separator and `ui.breadcrumb.separator` to style it in your theme. |
 
 ### `[editor.clipboard.provider]`
