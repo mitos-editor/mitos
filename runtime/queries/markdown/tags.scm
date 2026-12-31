@@ -1,2 +1,3 @@
-(atx_heading
-  (inline) @name) @definition.section
+(section
+  (atx_heading
+    (inline) @name) @definition.section) @scope.section

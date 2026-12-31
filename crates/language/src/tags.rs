@@ -86,6 +86,33 @@ pub fn tags_in_range<'a>(
     pattern: Option<&'a rope::Regex>,
     range: impl std::ops::RangeBounds<u32>,
 ) -> impl Iterator<Item = Tag> + 'a {
+    query_tags(syntax, loader, text, pattern, range, false)
+}
+
+/// Definitions enclosing a character, outermost first. Scope-only captures let
+/// languages describe containers without adding entries to the symbol picker.
+pub fn enclosing_tags<'a>(
+    syntax: &'a Syntax,
+    loader: &'a Loader,
+    text: RopeSlice<'a>,
+    cursor: usize,
+) -> impl Iterator<Item = Tag> + 'a {
+    let byte = text.char_to_byte_idx(cursor) as u32;
+    let mut tags: Vec<_> = query_tags(syntax, loader, text, None, byte..=byte, true)
+        .filter(|tag| tag.start <= cursor && cursor < tag.end)
+        .collect();
+    tags.sort_by_key(|tag| (tag.start, std::cmp::Reverse(tag.end)));
+    tags.into_iter()
+}
+
+fn query_tags<'a>(
+    syntax: &'a Syntax,
+    loader: &'a Loader,
+    text: RopeSlice<'a>,
+    pattern: Option<&'a rope::Regex>,
+    range: impl std::ops::RangeBounds<u32>,
+    scopes: bool,
+) -> impl Iterator<Item = Tag> + 'a {
     let mut tags_iter = syntax.tags(text, loader, range);
 
     iter::from_fn(move || loop {
@@ -99,6 +126,7 @@ pub fn tags_in_range<'a>(
 
         // Find the @definition.* and optional @name captures in this match.
         let mut def_capture = None::<(TagKind, std::ops::Range<u32>)>;
+        let mut scope = None;
         let mut name_range = None::<std::ops::Range<u32>>;
         let name_capture = query.get_capture("name");
 
@@ -109,12 +137,18 @@ pub fn tags_in_range<'a>(
                 .and_then(TagKind::from_name)
             {
                 def_capture = Some((kind, node.node.byte_range()));
+            } else if scopes
+                && let Some(kind) = capture_name
+                    .strip_prefix("scope.")
+                    .and_then(TagKind::from_name)
+            {
+                scope = Some((kind, node.node.byte_range()));
             } else if name_capture == Some(node.capture) {
                 name_range = Some(node.node.byte_range());
             }
         }
 
-        let Some((kind, def_byte_range)) = def_capture else {
+        let Some((kind, def_byte_range)) = scope.or(def_capture) else {
             continue;
         };
         let name_byte_range = name_range.unwrap_or_else(|| def_byte_range.clone());

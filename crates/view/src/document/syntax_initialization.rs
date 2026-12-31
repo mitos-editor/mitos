@@ -134,6 +134,7 @@ impl SyntaxRequest {
         }
         self.loader.refresh_highlights();
         doc.syntax = Some(syntax);
+        doc.refresh_syntax_breadcrumbs();
     }
 
     /// Whether this request still belongs to the document's initialization.
@@ -158,6 +159,7 @@ impl SyntaxRequest {
             Ok(syntax) => {
                 self.loader.refresh_highlights();
                 doc.syntax = syntax;
+                doc.refresh_syntax_breadcrumbs();
             }
             Err(err) => log::error!(
                 "Syntax initialization failed for '{}': {err}",
@@ -244,6 +246,7 @@ impl Document {
         // Completing the same language snapshot must preserve view features
         // created while initialization was pending (for example manual folds).
         self.syntax = self.parse_syntax(&pending.loader);
+        self.refresh_syntax_breadcrumbs();
         pending.loader.refresh_highlights();
         true
     }
