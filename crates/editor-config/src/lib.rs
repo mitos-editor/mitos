@@ -569,6 +569,7 @@ impl Config {
 pub struct BreadcrumbConfig {
     pub enable: bool,
     pub path: BreadcrumbPathOptions,
+    pub symbols: BreadcrumbSymbolOptions,
     pub separator: String,
 }
 
@@ -577,6 +578,7 @@ impl Default for BreadcrumbConfig {
         Self {
             enable: false,
             path: BreadcrumbPathOptions::default(),
+            symbols: BreadcrumbSymbolOptions::default(),
             separator: " > ".into(),
         }
     }
@@ -590,6 +592,28 @@ pub enum BreadcrumbPathOptions {
     Full,
     File,
     None,
+}
+
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Default, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize, Clone, Copy)]
+#[serde(rename_all = "kebab-case")]
+pub enum BreadcrumbSymbolOptions {
+    #[default]
+    Full,
+    Last,
+    None,
+}
+
+impl BreadcrumbConfig {
+    pub fn is_visible(&self) -> bool {
+        self.enable
+            && (self.path != BreadcrumbPathOptions::None
+                || self.symbols != BreadcrumbSymbolOptions::None)
+    }
+
+    pub fn show_symbols(&self) -> bool {
+        self.enable && self.symbols != BreadcrumbSymbolOptions::None
+    }
 }
 
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]

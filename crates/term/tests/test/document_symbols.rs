@@ -113,6 +113,28 @@ async fn breadcrumbs_update_when_a_startup_buffer_becomes_visible() -> anyhow::R
     assert!(!super::helpers::screen(&app).contains("child"));
     super::helpers::keys(&mut app, "l").await?;
     assert!(super::helpers::screen(&app).contains("child"));
+    super::helpers::keys(&mut app, ":set breadcrumb.symbols last<ret>").await?;
+    let screen = super::helpers::screen(&app);
+    assert!(screen.contains("hidden.symbols-test > child"), "{screen}");
+    assert!(!screen.contains("symbol:abcd"));
+    super::helpers::keys(&mut app, ":set icons true<ret>").await?;
+    let icons = &*theme::icons::ICONS;
+    let file = icons
+        .fs()
+        .file()
+        .get_or_default(&hidden)
+        .with_no_left_padding();
+    let function = icons.kind().get("function").unwrap().with_no_left_padding();
+    let screen = super::helpers::screen(&app);
+    assert!(
+        screen.contains(&format!("{file}hidden.symbols-test > {function}child")),
+        "{screen}"
+    );
+    super::helpers::keys(&mut app, ":set breadcrumb.symbols none<ret>").await?;
+    assert!(!super::helpers::screen(&app).contains("child"));
+    assert!(current_ref!(app.editor).1.breadcrumb_enabled());
+    super::helpers::keys(&mut app, ":set breadcrumb.path none<ret>").await?;
+    assert!(!current_ref!(app.editor).1.breadcrumb_enabled());
     assert!(app.close().await.is_empty());
     Ok(())
 }
@@ -335,5 +357,59 @@ async fn document_symbol_queries_preserve_hierarchy_locations_and_origin() -> an
         .unwrap();
     app.editor.new_file(Action::HorizontalSplit);
     assert!(queued.into_symbols(&app.editor).is_none());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn breadcrumbs_refresh_both_splits_and_clear_on_null() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (mut app, _callbacks, gate) = lsp::feature_app(
+        dir.path(),
+        "first\n",
+        "symbols-test",
+        &["symbols"],
+        test_config(),
+        |name| ServerConfig::feature(name, "--document-symbols", dir.path()).arg("--null-on-empty"),
+        |_, _, _| {},
+    )?;
+    let (view, doc) = current!(app.editor);
+    doc.set_selection(view.id, editor_core::Selection::point(0));
+    let path = dir.path().join("second.symbols-test");
+    std::fs::write(&path, "second\n")?;
+    app.editor.open(&path, Action::HorizontalSplit)?;
+    gate.release()?;
+    lsp::initialize(&mut app, 1).await?;
+    super::helpers::keys(&mut app, ":set breadcrumb.enable true<ret>").await?;
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while !app.editor.tree.views().all(|(view, _)| {
+            app.editor
+                .document(view.document_id())
+                .unwrap()
+                .breadcrumbs(view.id)
+                .is_some_and(|crumbs| !crumbs.is_empty())
+        }) {
+            super::helpers::keys(&mut app, "").await?;
+        }
+        anyhow::Ok(())
+    })
+    .await??;
+
+    let (view, doc) = current!(app.editor);
+    let edit = Transaction::change(
+        doc.text(),
+        [(0, doc.text().len_chars(), Some("\n".into()))].into_iter(),
+    );
+    view::editing::apply(doc, &edit, view.id).unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            super::helpers::keys(&mut app, "").await?;
+            let (view, doc) = current_ref!(app.editor);
+            if doc.breadcrumbs(view.id).is_none() {
+                return anyhow::Ok(());
+            }
+        }
+    })
+    .await??;
+    assert!(app.close().await.is_empty());
     Ok(())
 }

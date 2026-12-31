@@ -697,7 +697,11 @@ impl Document {
     /// Whether this file-backed document should display and maintain breadcrumbs.
     #[inline]
     pub fn breadcrumb_enabled(&self) -> bool {
-        self.path().is_some() && self.config.load().breadcrumb.enable
+        self.path().is_some() && self.config.load().breadcrumb.is_visible()
+    }
+
+    pub(crate) fn breadcrumb_symbols_enabled(&self) -> bool {
+        self.path().is_some() && self.config.load().breadcrumb.show_symbols()
     }
 
     /// Whether a snapshot still represents this document's current text.
