@@ -41,6 +41,8 @@ let
     g: (useGrammar g) && (isGitGrammar g) && (includeGrammarIf g)
   ) mitosGrammarConfig.grammar;
 
+  updateHint = "Run 'cargo xtask update-nix-grammar-sources' to refresh nix/grammar-sources.json.";
+
   # Build an attrset of grammars that looks like:
   # {
   #    ${name} = built-grammar;
@@ -55,17 +57,17 @@ let
     in
     if nixGrammarLock ? ${name} then
       let
-        metadata = nixGrammarLock.${name};
-        rev =
-          lib.warnIf (grammar.source.rev != metadata.rev)
-            "Nix grammar lock file and Mitos languages.toml git hashes do not match for ${name}. Will use Nix-locked grammar."
-            metadata.rev;
+        locked = nixGrammarLock.${name};
+        metadata =
+          lib.warnIf (grammar.source.git != locked.git || grammar.source.rev != locked.rev)
+            "Nix grammar lock file and languages.toml Git URL or revision differ for ${name}. Using the locked grammar. ${updateHint}"
+            locked;
       in
       grammarPkgSet
       // {
         ${name} = buildGrammar {
           inherit name;
-          version = rev;
+          version = metadata.rev;
           src = fetchurl {
             inherit (metadata) url hash;
           };
@@ -73,7 +75,7 @@ let
         };
       }
     else
-      builtins.warn "Nix grammar lock file does not contain ${name}, skipping." grammarPkgSet
+      builtins.warn "Nix grammar lock file does not contain ${name}, skipping. ${updateHint}" grammarPkgSet
   ) { } grammarsToBuild;
 
   # Combine all overlays to one
