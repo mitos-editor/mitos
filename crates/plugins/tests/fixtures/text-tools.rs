@@ -136,7 +136,7 @@ fn init(editor: &mut Plugin) {
             }
             Ok(Page::new([item]))
         },
-        |_, _, id| Ok(Some(PickerAction::Message(format!("Picked {id}")))),
+        |_, row| Ok(Some(PickerAction::Message(format!("Picked {}", row.id)))),
     );
     editor
         .command("browse", "Open a test picker.", move |ctx, args| {

@@ -198,8 +198,10 @@ fn dispatch(
                     return None;
                 }
                 let (_controller, name, mut args, options, complete, request) = pending.take()?;
-                let response =
-                    request.map(|r| (r.handler, r.value.unwrap_or_else(|| answer.to_owned())));
+                let response = request.map(|r| {
+                    let value = r.value.unwrap_or_else(|| answer.to_owned());
+                    (r.handler, plugins::Response::Prompt(value))
+                });
                 let collected_argument = !confirm && response.is_none();
                 if collected_argument {
                     args.push(answer.to_owned());
@@ -242,7 +244,7 @@ fn run(
     args: Vec<String>,
     options: plugins::CommandOptions,
     complete: super::command_line::Continuation,
-    response: Option<(u32, String)>,
+    response: Option<(u32, plugins::Response)>,
 ) -> anyhow::Result<()> {
     let invocation = match response {
         Some((handler, value)) => cx

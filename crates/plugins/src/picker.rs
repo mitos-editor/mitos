@@ -29,6 +29,17 @@ fn validate_layout(columns: &[String]) -> Result<()> {
     Ok(())
 }
 
+fn validate_preview(text: &str) -> Result<()> {
+    ensure!(
+        text.len() <= MAX_TEXT_BYTES
+            && !text
+                .chars()
+                .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t')),
+        "invalid picker preview"
+    );
+    Ok(())
+}
+
 fn validate_details(options: &PickerItem) -> Result<usize> {
     ensure!(
         options.cells.len() <= 3
@@ -37,12 +48,7 @@ fn validate_details(options: &PickerItem) -> Result<usize> {
         "invalid picker cells or actions"
     );
     let preview = options.preview.as_deref().unwrap_or_default();
-    ensure!(
-        !preview
-            .chars()
-            .any(|c| c.is_control() && !matches!(c, '\n' | '\t' | '\r')),
-        "invalid picker preview"
-    );
+    validate_preview(preview)?;
     let mut bytes = preview.len() + options.cells.iter().map(String::len).sum::<usize>();
     for (label, action) in &options.actions {
         ensure!(valid_field(label), "invalid picker action title");
@@ -194,6 +200,15 @@ impl PickerSession {
         Ok((page.items, more))
     }
 
+    /// Recover the arguments from this picker instance even if another picker uses the same ID.
+    pub fn selection(&self, id: String) -> crate::PickerSelection {
+        let args = match &self.spec.source {
+            PickerSource::Dynamic(provider) => provider.args.clone(),
+            PickerSource::Items(_) => Vec::new(),
+        };
+        crate::PickerSelection { id, args }
+    }
+
     /// Resolve a row by its plugin-supplied ID. The frontend applies any returned action.
     pub async fn accept(
         &self,
@@ -207,8 +222,9 @@ impl PickerSession {
                 .context("unknown plugin picker row")?;
             return Ok(Some(choice.action.clone()));
         }
+        let selection = self.selection(id);
         let action = self
-            .run(move |runtime, spec| runtime.accept_picker(spec, &id, context))
+            .run(move |runtime, spec| runtime.accept_picker(&spec.name, &selection, context))
             .await?;
         if let Some(action) = &action {
             validate_action(action)?;
@@ -237,8 +253,12 @@ impl PickerSession {
             anyhow::bail!("missing preview provider");
         };
         let handler = provider.handler;
-        self.on_worker(move |runtime| runtime.preview(handler, &id, context))
-            .await
+        let selection = self.selection(id);
+        let text = self
+            .on_worker(move |runtime| runtime.preview(handler, &selection, context))
+            .await?;
+        validate_preview(&text)?;
+        Ok(text)
     }
 
     async fn on_worker<T: Send + 'static>(

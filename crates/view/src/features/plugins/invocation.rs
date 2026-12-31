@@ -232,7 +232,7 @@ impl Editor {
         &mut self,
         name: String,
         handler: u32,
-        value: String,
+        value: plugins::Response,
     ) -> Result<PluginTask> {
         let command = self
             .plugin_commands()

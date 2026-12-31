@@ -24,7 +24,9 @@ wasmtime::component::bindgen!({
 
 pub use editor_bindings::{Range as TextRange, Severity};
 pub(super) use exports::mitos::plugin::callbacks::Contribution;
-pub use exports::mitos::plugin::callbacks::{CodeAction, CodeLens, CommandOptions, CompletionItem};
+pub use exports::mitos::plugin::callbacks::{
+    CodeAction, CodeLens, CommandOptions, CompletionItem, PickerSelection, Response,
+};
 pub use syntax::{SyntaxNode, SyntaxTag};
 
 pub(super) use mitos::plugin::editor as editor_bindings;
@@ -355,10 +357,6 @@ impl ui::Host for PluginState {
             .map_err(host_error)
     }
 
-    fn preview_text(&mut self, text: String) -> Result<(), String> {
-        self.executing()?.set_preview_text(text).map_err(host_error)
-    }
-
     fn open_picker(&mut self, spec: ui::PickerSpec) -> Result<(), String> {
         self.executing()?.open_picker(spec).map_err(host_error)
     }
@@ -500,7 +498,7 @@ impl Runtime {
     pub fn respond(
         &mut self,
         handler: u32,
-        value: &str,
+        value: &Response,
         context: ExecutionContext,
     ) -> wasmtime::Result<Result<CommandOutput, String>> {
         let (result, execution) = self.invoke(context, Callback::Command, |plugin, store| {
@@ -525,23 +523,18 @@ impl Runtime {
         .map(|(values, _)| values)
     }
 
-    /// Reuse the private response transport with a preview-only execution context.
     pub fn preview(
         &mut self,
         handler: u32,
-        id: &str,
+        selection: &PickerSelection,
         context: ExecutionContext,
     ) -> wasmtime::Result<Result<String, String>> {
-        let (result, execution) = self.invoke(context, Callback::Preview, |plugin, store| {
+        self.invoke(context, Callback::Preview, |plugin, store| {
             plugin
                 .mitos_plugin_callbacks()
-                .call_respond(store, handler, id)
-        })?;
-        Ok(result.and_then(|()| {
-            execution
-                .preview_text
-                .ok_or_else(|| "missing preview result".into())
-        }))
+                .call_preview_picker(store, handler, selection)
+        })
+        .map(|(result, _)| result)
     }
 
     pub fn search_picker(
@@ -561,14 +554,14 @@ impl Runtime {
 
     pub fn accept_picker(
         &mut self,
-        spec: &ui::Provider,
-        id: &str,
+        provider: &str,
+        selection: &PickerSelection,
         context: ExecutionContext,
     ) -> wasmtime::Result<Result<Option<ui::PickerAction>, String>> {
         self.invoke(context, Callback::Picker, |plugin, store| {
             plugin
                 .mitos_plugin_callbacks()
-                .call_accept_picker(store, &spec.name, &spec.args, id)
+                .call_accept_picker(store, provider, selection)
         })
         .map(|(result, _)| result)
     }

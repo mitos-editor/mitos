@@ -107,11 +107,11 @@ fn setup(editor: &mut Plugin) {
                     .action("Copy title", PickerAction::Message("Title selected".into()));
                 Ok(Page::new([item]).has_more(page == 0))
             },
-            |_, _, id| Ok(Some(PickerAction::Message(format!("Issue {id} selected")))),
+            |_, row| Ok(Some(PickerAction::Message(format!("Issue {} selected", row.id)))),
         )
         .columns(["author"]);
-    let select = editor.response(|ctx, id| ctx.ui().message(&format!("Selected {id}")));
-    let reply = editor.response(|ctx, id| ctx.ui().message(&format!("Reply to {id}")));
+    let select = editor.picker_action(|ctx, row| ctx.ui().message(&format!("Selected {}", row.id)));
+    let reply = editor.picker_action(|ctx, row| ctx.ui().message(&format!("Reply to {}", row.id)));
     editor.command("actions", "Pick a question", move |ctx, _| {
         let options = PickerOptions::new("Questions")
             .on_select(select)
@@ -124,15 +124,18 @@ fn setup(editor: &mut Plugin) {
             )],
         )
     });
-    let detail = editor.preview(Some("markdown"), |ctx, id| {
+    let detail = editor.preview(Some("markdown"), |ctx, row| {
         let title: Option<String> = ctx.storage().session().get("preview-title")?;
         let title = title.as_deref().unwrap_or("Full description");
-        Ok(format!("{title} for {id}"))
+        Ok(format!("{title} for {} in {}", row.id, row.args[0]))
+    });
+    let open = editor.picker_action(|ctx, row| {
+        ctx.ui().message(&format!("Opened {} in {}", row.id, row.args[0]))
     });
     let summaries = issues.clone();
     editor.command("details", "Load selected issue", move |ctx, _| {
-        let options = PickerOptions::new("Details").preview(detail.clone());
-        ctx.ui().open_picker(&summaries, options, &[])
+        let options = PickerOptions::new("Details").preview(detail.clone()).on_select(open);
+        ctx.ui().open_picker(&summaries, options, &["project".into()])
     });
     editor.command("issues", "Browse issues", move |ctx, _| {
         let options = PickerOptions::new("Issues").preview(mitos_plugin::Preview::code("markdown"));

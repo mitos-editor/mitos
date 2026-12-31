@@ -560,18 +560,25 @@ open-file action already have a location. Use one-based lines and paths
 relative to a trusted workspace. The preview includes unsaved changes in
 open documents.
 
-If a preview is expensive, register a callback during setup. It receives
-the selected row ID and a `PreviewContext`. Previews can read storage
-and run tools in a trusted workspace. Save any shared data in the search
-callback, since previews cannot write to storage. Mitos cancels outdated
+Lazy previews, acceptance and picker actions receive a `PickerSelection`.
+Use `row.id` for the selected item and `row.args` for the arguments passed
+to `open_picker`. For example, two repositories can both have issue 42.
+The repository argument identifies which issue to load. Fixed lists
+have an empty argument list.
+
+Return preview text from the callback. Its `PreviewContext` can read
+storage and run tools in a trusted workspace. Mitos cancels outdated
 requests and shows the row's own preview while it waits.
 
 ```rust,ignore
-let details = editor.preview(Some("markdown"), |ctx, id| load_body(ctx, id));
-editor.command("browse", "Browse issues", move |ctx, _| {
-    let options = PickerOptions::new("Issues").preview(details.clone());
-    ctx.ui().open_picker(&issues, options, &[])
+let details = editor.preview(Some("markdown"), |ctx, row| {
+    let repository = row.args.first().ok_or("missing repository")?;
+    load_body(ctx, repository, &row.id)
 });
+editor.command("browse", "Browse issues", move |ctx, args| {
+    let options = PickerOptions::new("Issues").preview(details.clone());
+    ctx.ui().open_picker(&issues, options, args.positionals())
+}).required("repository");
 ```
 
 Use `None` for plain text and return up to 256 KiB. Use stable IDs that
@@ -582,12 +589,11 @@ to a search result. Use Alt-m to mark file locations and Ctrl-q
 to send them to the quicklist. With no marks, Ctrl-q exports all matching
 locations. Fixed file choices supply their own location.
 
-Use a response handler when a row needs to do more than open a file or
-copy text. It receives the row ID and can ask for input or run a command's
-normal editing operations.
+Use `editor.picker_action` when a row needs to ask for input or edit the
+document. Keep `editor.response` for text input and confirmation.
 
 ```rust,ignore
-let reply = editor.response(|ctx, id| reply_to_issue(ctx, id));
+let reply = editor.picker_action(|ctx, row| reply_to_issue(ctx, &row.id));
 editor.command("browse", "Browse issues", move |ctx, _| {
     let options = PickerOptions::new("Issues").action("Reply", reply);
     ctx.ui().open_picker(&issues, options, &[])

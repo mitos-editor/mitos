@@ -440,13 +440,11 @@ interface ui {
         dynamic(provider),
     }
 
-    /// A private response handler receives the selected row ID.
+    /// A preview handler returns text for the current selection.
     record preview-provider {
         handler: u32,
         language: option<string>,
     }
-    /// Return the selected row's text once from a preview handler.
-    preview-text: func(text: string) -> result<_, string>;
 
     /// How to preview the selected result.
     variant preview {
@@ -538,8 +536,21 @@ interface callbacks {
     /// If the same event happens several times, Mitos may deliver only the latest one.
     handle-event: func(name: string, event: event) -> result<_, string>;
 
-    /// Resume the callback chosen by this plugin. A cancelled prompt has no response.
-    respond: func(handler: u32, value: string) -> result<_, string>;
+    /// The selected row and the arguments passed when opening its picker.
+    /// Fixed lists have no arguments.
+    record picker-selection {
+        id: string,
+        args: list<string>,
+    }
+    variant response {
+        prompt(string),
+        picker(picker-selection),
+    }
+    /// Resume a prompt or picker action. Cancellation delivers no response.
+    respond: func(handler: u32, value: response) -> result<_, string>;
+
+    /// Return up to 256 KiB of text for the current selection in a read-only callback.
+    preview-picker: func(handler: u32, selection: picker-selection) -> result<string, string>;
 
     /// Suggest argument values without opening a picker or running a process.
     complete: func(provider: string, input: string) -> result<list<string>, string>;
@@ -551,7 +562,7 @@ interface callbacks {
 
     /// Run after the user selects a row. Return an action, or no value to close the picker.
     /// The callback has the same workspace context as `search-picker`.
-    accept-picker: func(provider: string, args: list<string>, id: string) -> result<option<picker-action>, string>;
+    accept-picker: func(provider: string, selection: picker-selection) -> result<option<picker-action>, string>;
 }
 
 /// Implement all callbacks, even if your plugin only registers commands or hooks.
