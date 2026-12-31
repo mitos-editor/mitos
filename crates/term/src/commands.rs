@@ -49,10 +49,12 @@ pub use context::{Context, OnKeyCallback, PendingKey};
 pub use dap::dap_toggle_breakpoints_impl;
 pub use diagnostics::{diagnostics_picker, workspace_diagnostics_picker};
 pub(crate) use editing::replace_selections;
+pub(crate) use files::open_file_explorer;
 pub use files::typed::{write_all_impl, MoveBufferOptions};
 pub use insert::{CommentContinuation, Open};
 pub use mappable::MappableCommand;
 pub use movement::scroll;
+pub(crate) use navigation::push_jump;
 pub use palette::command_palette;
 pub(crate) use registers::{
     paste, paste_bracketed_value, replace_selections_with_register, yank_main_selection_to_register,

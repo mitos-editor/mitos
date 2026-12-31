@@ -35,7 +35,7 @@ use view::{
     Document, Editor, View, ViewId,
 };
 
-mod breadcrumb;
+pub(super) mod breadcrumb;
 mod decorations;
 mod syntax_cache;
 
@@ -953,6 +953,20 @@ mod tests {
                 .map(|x| surface[(x, viewport.y)].symbol())
                 .collect();
             assert_eq!(text, expected, "file={file}, width={width}");
+            let hit =
+                |column| breadcrumb::hit_test(&app.editor, doc.into(), view, viewport, column);
+            assert_eq!(hit(viewport.x), None);
+            let first = match width {
+                2 => None, // The wide first character did not fit.
+                8 => Some(breadcrumb::Target::Directory(1)),
+                _ => Some(breadcrumb::Target::File),
+            };
+            assert_eq!(hit(viewport.x + 1), first);
+            if width == 8 {
+                assert_eq!(hit(viewport.x + 2), None);
+                assert_eq!(hit(viewport.x + 3), None);
+                assert_eq!(hit(viewport.x + 4), Some(breadcrumb::Target::File));
+            }
             assert_eq!(surface[(1, 1)].symbol(), "L");
             assert_eq!(surface[(viewport.right(), 1)].symbol(), "R");
         }

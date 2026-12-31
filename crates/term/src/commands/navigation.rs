@@ -101,7 +101,7 @@ fn goto_file_end_impl(cx: &mut Context, movement: Movement) {
 }
 
 // Store a jump on the jumplist.
-pub(super) fn push_jump(view: &mut View, doc: &mut Document) {
+pub(crate) fn push_jump(view: &mut View, doc: &mut Document) {
     doc.commit_changes();
     let jump = (doc.id(), doc.selection(view.id).clone());
     view.push_jump(doc, jump);

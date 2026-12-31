@@ -479,3 +479,96 @@ async fn syntax_breadcrumbs_use_markdown_section_bodies() -> anyhow::Result<()> 
     assert!(app.close().await.is_empty());
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn breadcrumb_clicks_follow_the_rendered_split_and_preserve_jump_history(
+) -> anyhow::Result<()> {
+    use ui_core::{
+        input::{Event, MouseButton, MouseEvent, MouseEventKind},
+        keyboard::KeyModifiers,
+    };
+
+    async fn click(app: &mut term::application::TestApplication, row: u16, label: &str) {
+        let buffer = app.terminal_backend().buffer();
+        let cells = buffer
+            .content
+            .chunks(buffer.area.width as usize)
+            .nth(row as usize)
+            .unwrap();
+        let column = cells
+            .windows(label.chars().count())
+            .position(|window| window.iter().map(|cell| cell.symbol()).collect::<String>() == label)
+            .unwrap_or_else(|| panic!("missing {label} in row {row}"));
+        app.job_sender()
+            .send(move |compositor, cx| {
+                for kind in [
+                    MouseEventKind::Down(MouseButton::Left),
+                    MouseEventKind::Up(MouseButton::Left),
+                ] {
+                    compositor.handle_event(
+                        &Event::Mouse(MouseEvent {
+                            kind,
+                            column: column as u16,
+                            row,
+                            modifiers: KeyModifiers::empty(),
+                        }),
+                        cx,
+                    );
+                }
+            })
+            .await;
+        super::helpers::run_event_loop_until_idle(app).await;
+    }
+
+    let dir = tempfile::tempdir()?;
+    std::fs::create_dir(dir.path().join(".git"))?;
+    let src = dir.path().join("src");
+    std::fs::create_dir_all(src.join("nested"))?;
+    std::fs::write(src.join("sibling.txt"), "")?;
+    let path = src.join("nested/file.rs");
+    std::fs::write(
+        &path,
+        "impl Demo {\n    fn run() {\n        let x = 1;\n    }\n}\n",
+    )?;
+    let mut config = test_config();
+    config.editor.mouse.enable = true;
+    config.editor.breadcrumb.enable = true;
+    config.editor.icons = true;
+    config.editor.breadcrumb.separator = "界".into();
+    config.editor.breadcrumb.symbols = editor_config::BreadcrumbSymbolOptions::Last;
+    let mut app = AppBuilder::new().with_config(config).build()?;
+    let id = app.editor.open(&path, Action::Replace)?;
+    app.editor.ensure_syntax(id);
+    super::helpers::keys(&mut app, "2j").await?;
+    let (view, doc) = current_ref!(app.editor);
+    let first = view.id;
+    let row = view.content_area(doc).y;
+    let original = doc.selection(first).clone();
+    app.editor.new_file(Action::HorizontalSplit);
+    super::helpers::run_event_loop_until_idle(&mut app).await;
+    let second = app.editor.tree.focus();
+    click(&mut app, row, "界").await;
+    assert_eq!(app.editor.tree.focus(), second);
+    click(&mut app, row, "run").await;
+    let (view, doc) = current_ref!(app.editor);
+    assert_eq!(view.id, first);
+    assert_eq!(
+        doc.selection(first).primary().cursor(doc.text().slice(..)),
+        16
+    );
+    super::helpers::keys(&mut app, "<C-o>").await?;
+    assert_eq!(current_ref!(app.editor).1.selection(first), &original);
+
+    click(&mut app, row, "file.rs").await;
+    assert!(super::helpers::screen(&app).contains("Document Symbols"));
+    super::helpers::keys(&mut app, "<esc>").await?;
+    click(&mut app, row, "src").await;
+    let screen = super::helpers::screen(&app);
+    assert!(
+        screen.contains("File Explorer") && screen.contains("sibling.txt"),
+        "{screen}"
+    );
+    super::helpers::keys(&mut app, "<esc>").await?;
+    assert!(app.close().await.is_empty());
+    Ok(())
+}

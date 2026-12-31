@@ -212,11 +212,18 @@ fn browse_directory(cx: &mut Context, source: Directory, explorer: bool) {
         return;
     }
     if explorer {
-        if let Ok(picker) = ui::file_explorer(path, cx.editor) {
-            cx.push_layer(Box::new(overlaid(picker)));
-        }
+        open_file_explorer(cx, path);
     } else {
         cx.push_layer(Box::new(overlaid(ui::file_picker(cx.editor, path))));
+    }
+}
+
+pub(crate) fn open_file_explorer(cx: &mut Context, path: PathBuf) {
+    match ui::file_explorer(path, cx.editor) {
+        Ok(picker) => cx.push_layer(Box::new(overlaid(picker))),
+        Err(err) => cx
+            .editor
+            .set_error(|| format!("Cannot open file explorer: {err}")),
     }
 }
 

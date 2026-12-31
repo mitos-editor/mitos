@@ -12,7 +12,16 @@ use view::{
     Editor, View,
 };
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::ui::editor) enum Target {
+    /// Number of ancestors to walk from the actual path, independent of display labels.
+    Directory(usize),
+    File,
+    Symbol(usize),
+}
+
 struct Segment<'a> {
+    target: Option<Target>,
     text: Cow<'a, str>,
     icon: Option<Icon>,
     style: Style,
@@ -24,11 +33,17 @@ fn width(text: &str) -> usize {
 }
 
 impl<'a> Segment<'a> {
-    fn new(text: impl Into<Cow<'a, str>>, icon: Option<Icon>, style: Style) -> Self {
+    fn new(
+        text: impl Into<Cow<'a, str>>,
+        icon: Option<Icon>,
+        style: Style,
+        target: Option<Target>,
+    ) -> Self {
         let text = text.into();
         let icon = icon.map(Icon::with_no_left_padding);
         let width = width(&text) + icon.map_or(0, |icon| width(icon.glyph().as_str()));
         Self {
+            target,
             text,
             icon,
             style,
@@ -74,17 +89,18 @@ fn fit(
         }
     }
     if total + gap < available {
-        segments.insert(marker, Segment::new("…", None, separator_style));
+        segments.insert(marker, Segment::new("…", None, separator_style, None));
     }
 }
 
-pub(super) fn render(
-    editor: &Editor,
-    doc: PresentedDocument<'_>,
-    view: &View,
-    area: Rect,
-    surface: &mut Surface,
-) {
+struct Layout<'a> {
+    base: Style,
+    separator_style: Style,
+    gap: usize,
+    segments: Vec<Segment<'a>>,
+}
+
+fn layout<'a>(editor: &Editor, doc: PresentedDocument<'a>, view: &View, area: Rect) -> Layout<'a> {
     let config = editor.config();
     let bar = &config.breadcrumb;
     let theme = &editor.theme;
@@ -96,7 +112,6 @@ pub(super) fn render(
             .try_get_exact("ui.breadcrumb.separator")
             .unwrap_or_default(),
     );
-    surface.clear_with(area, base);
 
     let mut segments = Vec::new();
     let mut file = None;
@@ -107,26 +122,36 @@ pub(super) fn render(
         if let Some(name) = components.next_back() {
             if bar.path == BreadcrumbPathOptions::Full {
                 let style = base.patch(theme.get("ui.text.directory"));
-                segments.extend(
-                    components
-                        .map(|dir| Segment::new(dir.as_os_str().to_string_lossy(), None, style)),
-                );
+                let depth = components.clone().count();
+                segments.extend(components.enumerate().map(|(index, dir)| {
+                    Segment::new(
+                        dir.as_os_str().to_string_lossy(),
+                        None,
+                        style,
+                        Some(Target::Directory(depth - index)),
+                    )
+                }));
             }
             let icon = config
                 .icons
                 .then(|| ICONS.fs().file().get_with_style_or_default(path, theme));
             file = Some(segments.len());
-            segments.push(Segment::new(name.as_os_str().to_string_lossy(), icon, base));
+            segments.push(Segment::new(
+                name.as_os_str().to_string_lossy(),
+                icon,
+                base,
+                Some(Target::File),
+            ));
         }
     }
 
     let symbols = doc.breadcrumbs(view.id).unwrap_or_default();
-    let symbols = match bar.symbols {
-        BreadcrumbSymbolOptions::Full => symbols,
-        BreadcrumbSymbolOptions::Last => &symbols[symbols.len().saturating_sub(1)..],
-        BreadcrumbSymbolOptions::None => &[],
+    let skip = match bar.symbols {
+        BreadcrumbSymbolOptions::Full => 0,
+        BreadcrumbSymbolOptions::Last => symbols.len().saturating_sub(1),
+        BreadcrumbSymbolOptions::None => symbols.len(),
     };
-    for (index, symbol) in symbols.iter().enumerate() {
+    for (index, symbol) in symbols.iter().enumerate().skip(skip) {
         let mut style = base.patch(theme.get(lsp::symbol_kind_scope(symbol.kind)));
         if index + 1 == symbols.len() {
             style = style.patch(
@@ -140,26 +165,91 @@ pub(super) fn render(
         } else {
             None
         };
-        segments.push(Segment::new(symbol.name.as_ref(), icon, style));
+        segments.push(Segment::new(
+            symbol.name.as_ref(),
+            icon,
+            style,
+            doc.is_live().then_some(Target::Symbol(index)),
+        ));
     }
 
-    let mut x = area.x.saturating_add(1);
-    let available = usize::from(area.right().saturating_sub(x));
+    let available = usize::from(area.width.saturating_sub(1));
     let gap = width(&bar.separator);
     fit(&mut segments, file, available, gap, separator_style);
+    // Only a single overlong label can still be clipped. Its icon is optional.
+    if let [segment] = segments.as_mut_slice()
+        && segment.width > available
+    {
+        segment.icon = None;
+        segment.width = 0;
+        for cells in visible_grapheme_widths(&segment.text) {
+            if segment.width + cells > available {
+                break;
+            }
+            segment.width += cells;
+        }
+    }
+    Layout {
+        base,
+        separator_style,
+        gap,
+        segments,
+    }
+}
+
+pub(in crate::ui::editor) fn hit_test(
+    editor: &Editor,
+    doc: PresentedDocument<'_>,
+    view: &View,
+    area: Rect,
+    column: u16,
+) -> Option<Target> {
+    let layout = layout(editor, doc, view, area);
+    let mut x = usize::from(area.x) + 1;
+    for segment in layout.segments {
+        if (x..x + segment.width).contains(&usize::from(column)) {
+            return segment.target;
+        }
+        x += segment.width + layout.gap;
+    }
+    None
+}
+
+pub(super) fn render(
+    editor: &Editor,
+    doc: PresentedDocument<'_>,
+    view: &View,
+    area: Rect,
+    surface: &mut Surface,
+) {
+    let Layout {
+        base,
+        separator_style,
+        gap,
+        segments,
+    } = layout(editor, doc, view, area);
+    surface.clear_with(area, base);
+    let config = editor.config();
+    let mut x = area.x.saturating_add(1);
     for (index, segment) in segments.iter().enumerate() {
         if index != 0 {
             x = surface
-                .set_stringn(x, area.y, &bar.separator, gap, separator_style)
+                .set_stringn(
+                    x,
+                    area.y,
+                    &config.breadcrumb.separator,
+                    gap,
+                    separator_style,
+                )
                 .0;
         }
-        if let Some(icon) = segment.icon.filter(|_| segment.width <= available) {
+        if let Some(icon) = segment.icon {
             x = surface
                 .set_stringn(
                     x,
                     area.y,
                     icon.glyph().as_str(),
-                    available,
+                    segment.width,
                     base.patch(icon.style()),
                 )
                 .0;
@@ -192,7 +282,7 @@ mod tests {
         ] {
             let mut segments = Vec::from(
                 ["directory", "file.rs", "Outer", "inner"]
-                    .map(|s| Segment::new(s, None, Style::default())),
+                    .map(|s| Segment::new(s, None, Style::default(), None)),
             );
             fit(&mut segments, Some(1), columns, 3, Style::default());
             assert_eq!(

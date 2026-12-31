@@ -29,6 +29,7 @@ struct ThinDocumentSymbol {
     name: Arc<str>,
     kind: lsp::SymbolKind,
     range: lsp::Range,
+    selection_start: lsp::Position,
     children: Option<Box<[Self]>>,
 }
 
@@ -39,6 +40,7 @@ impl From<DocumentSymbol> for ThinDocumentSymbol {
             name: symbol.name.into(),
             kind: symbol.kind,
             range: symbol.range,
+            selection_start: symbol.selection_range.start,
             children: symbol
                 .children
                 .map(|children| children.into_iter().map(Self::from).collect()),
@@ -50,14 +52,23 @@ impl From<DocumentSymbol> for ThinDocumentSymbol {
 pub struct Crumb {
     pub name: Arc<str>,
     pub kind: lsp::SymbolKind,
+    target: Target,
 }
 
-impl From<&ThinDocumentSymbol> for Crumb {
-    #[inline]
-    fn from(symbol: &ThinDocumentSymbol) -> Self {
-        Self {
-            name: symbol.name.clone(),
-            kind: symbol.kind,
+#[derive(Debug, Clone)]
+enum Target {
+    Syntax(usize),
+    Server(lsp::Position, OffsetEncoding),
+}
+
+impl Crumb {
+    /// Resolve a declaration only when a user follows this breadcrumb.
+    pub fn position(&self, text: &editor_core::Rope) -> Option<usize> {
+        match self.target {
+            Target::Syntax(start) => Some(start),
+            Target::Server(position, encoding) => {
+                lsp_client::util::lsp_pos_to_pos(text, position, encoding)
+            }
         }
     }
 }
@@ -199,7 +210,11 @@ impl Document {
             .iter()
             .find(|&symbol| in_range(position, symbol.range))
         {
-            breadcrumb.push(Crumb::from(symbol));
+            breadcrumb.push(Crumb {
+                name: symbol.name.clone(),
+                kind: symbol.kind,
+                target: Target::Server(symbol.selection_start, symbols.offset_encoding),
+            });
             match symbol.children.as_deref() {
                 Some(children) => current = children,
                 _ => break,
@@ -218,6 +233,7 @@ impl Document {
                 .map(|tag| Crumb {
                     name: tag.name.into(),
                     kind: symbol_kind(tag.kind),
+                    target: Target::Syntax(tag.start),
                 })
                 .collect()
         });
@@ -288,12 +304,13 @@ mod tests {
         let cursor = doc.text().line_to_char_idx(1) + 5;
         doc.set_selection(view, Selection::single(cursor, cursor));
 
-        let child = document_symbol(
+        let mut child = document_symbol(
             "b",
             lsp::SymbolKind::FUNCTION,
             lsp::Range::new(lsp::Position::new(1, 1), lsp::Position::new(1, 10)),
             None,
         );
+        child.selection_range.start = lsp::Position::new(1, 4);
         let parent = document_symbol(
             "A",
             lsp::SymbolKind::OBJECT,
@@ -309,6 +326,10 @@ mod tests {
                 .map(|crumb| crumb.name.as_ref())
                 .collect::<Vec<_>>(),
             ["A", "b"]
+        );
+        assert_eq!(
+            breadcrumb[1].position(doc.text()),
+            Some(doc.text().line_to_char_idx(1) + 4)
         );
         let cached_parent_name = &doc.document_symbols.cache.as_ref().unwrap().tree[0].name;
         assert!(Arc::ptr_eq(cached_parent_name, &breadcrumb[0].name));

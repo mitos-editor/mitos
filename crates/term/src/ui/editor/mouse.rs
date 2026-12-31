@@ -1,6 +1,6 @@
 //! Hit testing and editor actions for mouse input.
 
-use super::EditorView;
+use super::{render::breadcrumb, EditorView};
 use crate::{
     commands,
     compositor::{Context, Event, EventResult},
@@ -21,6 +21,7 @@ use view::{document::Mode, graphics::Rect, Editor, ViewId};
 enum Target {
     Sidebar,
     Overlay,
+    Breadcrumb(ViewId, breadcrumb::Target),
     /// Live character under the pointer.
     Text(ViewId, usize),
     /// Live character on the corresponding visual row.
@@ -61,6 +62,22 @@ fn hit_test(
     let Some(doc) = editor.document(view.document_id()) else {
         return Target::Outside;
     };
+    let area = view.content_area(doc);
+    if event.row == area.y && !area.is_empty() && doc.breadcrumb_enabled() && !doc.is_binary() {
+        if event.kind != MouseEventKind::Down(MouseButton::Left) {
+            return Target::Outside;
+        }
+        return breadcrumb::hit_test(
+            editor,
+            editor.completion_presentation(doc),
+            view,
+            area,
+            event.column,
+        )
+        .map_or(Target::Outside, |target| {
+            Target::Breadcrumb(view.id, target)
+        });
+    }
     let layout = view.layout(doc, Some(&editor.theme));
     if let Some(gutter) = view.gutter_coords_at_screen_coords(doc, event.row, event.column) {
         let column = match event.kind {
@@ -79,6 +96,36 @@ fn hit_test(
     layout
         .position_at_screen_coords(event.row, event.column, !wheel)
         .map_or(Target::Outside, |pos| Target::Text(view.id, pos))
+}
+
+fn follow_breadcrumb(cx: &mut commands::Context, target: breadcrumb::Target) {
+    match target {
+        breadcrumb::Target::Directory(depth) => {
+            if let Some(path) = doc!(cx.editor)
+                .path()
+                .and_then(|path| path.ancestors().nth(depth))
+            {
+                commands::open_file_explorer(cx, path.to_owned());
+            }
+        }
+        breadcrumb::Target::File => {
+            commands::MappableCommand::lsp_or_syntax_symbol_picker.execute(cx)
+        }
+        breadcrumb::Target::Symbol(index) => {
+            let (view, doc) = current!(cx.editor);
+            let Some(position) = doc
+                .breadcrumbs(view.id)
+                .and_then(|crumbs| crumbs.get(index))
+                .and_then(|crumb| crumb.position(doc.text()))
+            else {
+                return;
+            };
+            commands::push_jump(view, doc);
+            doc.set_selection(view.id, Selection::point(position));
+            let id = view.id;
+            cx.editor.ensure_cursor_in_view(id);
+        }
+    }
 }
 
 impl EditorView {
@@ -138,6 +185,16 @@ impl EditorView {
         }
 
         match (kind, target) {
+            (Down(Left), Target::Breadcrumb(view_id, target)) => {
+                self.clear_completion(cx.editor);
+                if cx.editor.tree.focus() != view_id {
+                    cx.editor.focus(view_id);
+                }
+                follow_breadcrumb(cx, target);
+                // Releasing a click on the bar must not yank a pre-existing selection.
+                let (view, doc) = view::current_ref!(cx.editor);
+                cx.interaction.mouse_down_range = Some(doc.selection(view.id).primary());
+            }
             (Down(Left), Target::Text(view_id, pos)) => {
                 let editor = &mut *cx.editor;
                 if editor.tree.focus() != view_id {

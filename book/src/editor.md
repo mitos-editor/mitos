@@ -125,6 +125,9 @@ uses the language's [Tree-sitter tags](guides/tags.md).
 Narrow splits drop leading directories and outer symbols first. The innermost
 symbol is bold by default. Themes can override it with `ui.breadcrumb.active`.
 
+Click a directory to open its file explorer, the filename to open the document
+symbol picker, or a symbol to jump to its declaration. Use `Ctrl-o` to jump back.
+
 <span id="editorsoft-wrap-section"></span>
 
 ## Line wrapping
