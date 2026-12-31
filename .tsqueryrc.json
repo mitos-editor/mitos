@@ -322,7 +322,18 @@
       "reference.interface": "Interface reference; not currently emitted by Mitos symbol pickers.",
       "reference.module": "Module reference; not currently emitted by Mitos symbol pickers.",
       "reference.type": "Type reference; not currently emitted by Mitos symbol pickers.",
-      "reference.union": "Union reference; not currently emitted by Mitos symbol pickers."
+      "reference.union": "Union reference; not currently emitted by Mitos symbol pickers.",
+      "scope.class": "Class shown in breadcrumbs.",
+      "scope.constant": "Constant shown in breadcrumbs.",
+      "scope.enum": "Enum shown in breadcrumbs.",
+      "scope.field": "Field shown in breadcrumbs.",
+      "scope.function": "Function shown in breadcrumbs.",
+      "scope.interface": "Interface shown in breadcrumbs.",
+      "scope.macro": "Macro shown in breadcrumbs.",
+      "scope.module": "Module shown in breadcrumbs.",
+      "scope.section": "Section shown in breadcrumbs.",
+      "scope.struct": "Struct shown in breadcrumbs.",
+      "scope.type": "Type shown in breadcrumbs."
     },
     "textobjects": {
       "attr_name": "Auxiliary capture used by a predicate; not a Mitos feature capture.",

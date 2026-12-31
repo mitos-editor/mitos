@@ -1,17 +1,12 @@
-; Method definitions
-((comment)* @doc
-  .
-  [
-    (method
-      name: (_) @name) @definition.method
-    (singleton_method
-      name: (_) @name) @definition.method
-  ]
-  (#strip! @doc "^#\\s*")
-  (#select-adjacent! @doc @definition.method))
+[
+  (method
+    name: (_) @name)
+  (singleton_method
+    name: (_) @name)
+] @scope.function
 
 (alias
-  name: (_) @name) @definition.method
+  name: (_) @name) @scope.function
 
 (setter
   (identifier) @_ignore)

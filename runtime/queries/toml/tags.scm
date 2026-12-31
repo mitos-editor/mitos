@@ -1,9 +1,15 @@
 (table
-  "["
-  (bare_key) @definition.section
-  "]")
+  [
+    (bare_key)
+    (dotted_key)
+  ] @name @definition.section) @scope.section
 
 (table
-  "["
-  (dotted_key) @definition.section
-  "]")
+  (quoted_key) @name) @scope.section
+
+(table_array_element
+  [
+    (bare_key)
+    (dotted_key)
+    (quoted_key)
+  ] @name) @scope.section

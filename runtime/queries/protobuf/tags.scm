@@ -1,14 +1,18 @@
-(message_name
-  (identifier) @definition.class)
+(message
+  (message_name
+    (identifier) @name @definition.class)) @scope.class
 
-(enum_name
-  (identifier) @definition.class)
+(enum
+  (enum_name
+    (identifier) @name @definition.class)) @scope.enum
 
-(service_name
-  (identifier) @definition.class)
+(service
+  (service_name
+    (identifier) @name @definition.class)) @scope.class
 
-(rpc_name
-  (identifier) @definition.function)
+(rpc
+  (rpc_name
+    (identifier) @name @definition.function)) @scope.function
 
 (enum_variant_name
   (identifier) @definition.constant)

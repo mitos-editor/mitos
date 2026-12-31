@@ -1,2 +1,2 @@
 (function_definition
-  name: (word) @definition.function)
+  name: (word) @name @definition.function) @scope.function
