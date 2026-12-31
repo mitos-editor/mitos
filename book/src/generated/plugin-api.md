@@ -1552,25 +1552,6 @@ See [`ui.file-target`](#uifile-target).
 <details class="plugin-api-entry">
 <summary>
 
-### `ui.open-picker` {.plugin-api-symbol}
-
-</summary>
-<div class="plugin-api-description">
-
-Open a searchable picker. Call this at most once from a command callback.
-
-```wit
-open-picker: func(spec: picker-spec) -> result<_, string>;
-```
-
-See [`ui.picker-spec`](#uipicker-spec).
-
-</div>
-</details>
-
-<details class="plugin-api-entry">
-<summary>
-
 ### `ui.preview-text` {.plugin-api-symbol}
 
 </summary>
@@ -1588,18 +1569,18 @@ preview-text: func(text: string) -> result<_, string>;
 <details class="plugin-api-entry">
 <summary>
 
-### `ui.open-picker-with-options` {.plugin-api-symbol}
+### `ui.open-picker` {.plugin-api-symbol}
 
 </summary>
 <div class="plugin-api-description">
 
-Validate the preview and callbacks together before queuing the picker.
+Validate and queue a searchable picker. Open at most one per command callback.
 
 ```wit
-open-picker-with-options: func(spec: picker-spec, options: picker-options) -> result<_, string>;
+open-picker: func(spec: picker-spec) -> result<_, string>;
 ```
 
-See [`ui.picker-spec`](#uipicker-spec), [`ui.picker-options`](#uipicker-options).
+See [`ui.picker-spec`](#uipicker-spec).
 
 </div>
 </details>
@@ -1844,30 +1825,6 @@ See [`ui.choice`](#uichoice), [`ui.provider`](#uiprovider).
 <details class="plugin-api-entry">
 <summary>
 
-### `ui.picker-spec` {.plugin-api-symbol}
-
-</summary>
-<div class="plugin-api-description">
-
-The title and source of the rows to display.
-
-```wit
-record picker-spec {
-  columns: list<string>,
-  preview: bool,
-  title: string,
-  source: picker-source,
-}
-```
-
-See [`ui.picker-source`](#uipicker-source).
-
-</div>
-</details>
-
-<details class="plugin-api-entry">
-<summary>
-
 ### `ui.preview-provider` {.plugin-api-symbol}
 
 </summary>
@@ -1897,6 +1854,7 @@ How to preview the selected result.
 
 ```wit
 variant preview {
+  text,
   syntax(string),
   files,
   lazy(preview-provider),
@@ -1905,6 +1863,7 @@ variant preview {
 
 | Case | Description |
 | --- | --- |
+| `text` | Show the plain text supplied with each row. |
 | `syntax` | Highlight the row's preview text using an editor language name. |
 | `files` | Preview the file and optional line from the row's workspace location. |
 | `lazy` | Request text only when the selection settles. |
@@ -1917,15 +1876,18 @@ See [`ui.preview-provider`](#uipreview-provider).
 <details class="plugin-api-entry">
 <summary>
 
-### `ui.picker-options` {.plugin-api-symbol}
+### `ui.picker-spec` {.plugin-api-symbol}
 
 </summary>
 <div class="plugin-api-description">
 
-Optional behavior for one picker. Callbacks receive the selected row ID.
+Fixed and dynamic pickers use the same presentation and callbacks.
 
 ```wit
-record picker-options {
+record picker-spec {
+  title: string,
+  source: picker-source,
+  columns: list<string>,
   preview: option<preview>,
   select: option<u32>,
   actions: list<tuple<string, u32>>,
@@ -1937,7 +1899,7 @@ record picker-options {
 | `select` | Handle Enter. Split keys keep their normal action. |
 | `actions` | Up to eight menu actions with distinct titles. |
 
-See [`ui.preview`](#uipreview).
+See [`ui.picker-source`](#uipicker-source), [`ui.preview`](#uipreview).
 
 </div>
 </details>

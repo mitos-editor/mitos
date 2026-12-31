@@ -526,8 +526,8 @@ the row makes sense without colour.
 
 ### Previews, columns and actions
 
-Add `.columns(["author"]).preview()` to your picker. In the search
-callback, return the author, preview and actions with each item.
+Add `.columns(["author"])` to your picker. In the search callback,
+return the author, preview and actions with each item.
 
 ```rust,ignore
 let issue = PickerItem::new(id, title)
@@ -537,11 +537,14 @@ let issue = PickerItem::new(id, title)
 Ok(Page::new([issue]).has_more(has_next_page))
 ```
 
-To highlight preview text, choose the language when you open the picker.
-Pass a title for the defaults, or use `PickerOptions` in its place to
-configure a preview or callbacks for this picker. Both `ctx.ui().pick`
-and `ctx.ui().open_picker` accept the same options. Mitos checks the
-whole request before opening the picker.
+Choose the preview when you open the picker. For plain text, use
+`PickerOptions::new("Issues").preview(Preview::Text)` in place of
+`.preview()` on the registered picker. Fixed lists show plain text
+automatically when a row supplies a preview.
+
+Both `ctx.ui().pick` and `ctx.ui().open_picker` accept a title or
+`PickerOptions`. Mitos validates the whole request before opening it.
+For example, highlight the preview as Markdown with the following options.
 
 ```rust,ignore
 let options = PickerOptions::new("Issues").preview(Preview::code("markdown"));

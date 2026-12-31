@@ -214,8 +214,6 @@ pub struct CommandOutput {
     pub document: Option<DocumentEffect>,
     pub background_processes: Vec<BackgroundProcess>,
     picker: Option<picker::PickerSpec>,
-    picker_callbacks: PickerCallbacks,
-    preview_mode: Option<PreviewMode>,
 }
 
 /// Allow plugins to open HTTP or HTTPS links with a host and without credentials.
@@ -230,7 +228,7 @@ pub fn web_url(value: &str) -> Option<stdx::Url> {
     .then_some(url)
 }
 
-pub use picker::{PickerAction, PickerCallbacks, PickerItem, PickerRow, PickerSession, PickerTone};
+pub use picker::{PickerAction, PickerItem, PickerRow, PickerSession, PickerTone};
 
 /// Replace the callback's diagnostic batch. An absent update keeps the prior batch.
 pub enum DiagnosticUpdate {
@@ -502,8 +500,6 @@ impl Plugins {
             self.packages.get(package)?.clone(),
             self.runner.clone(),
             spec,
-            output.preview_mode.take(),
-            std::mem::take(&mut output.picker_callbacks),
         ))
     }
 

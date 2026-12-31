@@ -842,76 +842,7 @@ impl Execution {
         Ok(())
     }
 
-    pub fn open_picker_with_options(
-        &mut self,
-        spec: PickerSpec,
-        options: crate::runtime::ui::PickerOptions,
-    ) -> Result<()> {
-        let callbacks = crate::PickerCallbacks {
-            select: options.select,
-            actions: options.actions,
-        };
-        callbacks.validate()?;
-        match options.preview {
-            Some(mode) => self.open_preview_picker(spec, mode)?,
-            None => self.open_picker(spec)?,
-        }
-        self.output.picker_callbacks = callbacks;
-        Ok(())
-    }
-
-    pub fn open_preview_picker(
-        &mut self,
-        mut spec: PickerSpec,
-        mode: crate::PreviewMode,
-    ) -> Result<()> {
-        match &mode {
-            crate::PreviewMode::Files => ensure!(
-                self.context.workspace_trusted,
-                "file previews require a trusted workspace"
-            ),
-            crate::PreviewMode::Lazy(crate::runtime::ui::PreviewProvider {
-                language: None,
-                ..
-            }) => (),
-            crate::PreviewMode::Lazy(crate::runtime::ui::PreviewProvider {
-                language: Some(language),
-                ..
-            })
-            | crate::PreviewMode::Syntax(language) => ensure!(
-                !language.trim().is_empty()
-                    && language.len() <= 128
-                    && !language.contains(char::is_control),
-                "invalid preview language"
-            ),
-        }
-        spec.preview = true;
-        self.check_picker(&spec)?;
-        if matches!(mode, crate::PreviewMode::Files)
-            && let crate::runtime::ui::PickerSource::Items(choices) = &mut spec.source
-        {
-            let root = std::fs::canonicalize(self.workspace_root()?)?;
-            for choice in choices {
-                if choice.item.location.is_none()
-                    && let crate::PickerAction::OpenFile(file) = &choice.action
-                {
-                    choice.item.location = Some(file.clone());
-                }
-                crate::picker::resolve_preview(&root, &mut choice.item)?;
-            }
-        }
-        self.output.picker = Some(spec);
-        self.output.preview_mode = Some(mode);
-        Ok(())
-    }
-
-    pub fn open_picker(&mut self, spec: PickerSpec) -> Result<()> {
-        self.check_picker(&spec)?;
-        self.output.picker = Some(spec);
-        Ok(())
-    }
-
-    fn check_picker(&self, spec: &PickerSpec) -> Result<()> {
+    pub fn open_picker(&mut self, mut spec: PickerSpec) -> Result<()> {
         ensure!(
             self.is_command(),
             "a picker can only be opened by a command"
@@ -920,7 +851,26 @@ impl Execution {
             self.output.picker.is_none() && self.output.prompt.is_none(),
             "a command can open one picker or prompt"
         );
-        validate_spec(spec)
+        validate_spec(&spec)?;
+        if matches!(spec.preview, Some(crate::PreviewMode::Files)) {
+            ensure!(
+                self.context.workspace_trusted,
+                "file previews require a trusted workspace"
+            );
+            if let crate::runtime::ui::PickerSource::Items(choices) = &mut spec.source {
+                let root = std::fs::canonicalize(self.workspace_root()?)?;
+                for choice in choices {
+                    if choice.item.location.is_none()
+                        && let crate::PickerAction::OpenFile(file) = &choice.action
+                    {
+                        choice.item.location = Some(file.clone());
+                    }
+                    crate::picker::resolve_preview(&root, &mut choice.item)?;
+                }
+            }
+        }
+        self.output.picker = Some(spec);
+        Ok(())
     }
 
     pub fn finish(self) -> CommandOutput {

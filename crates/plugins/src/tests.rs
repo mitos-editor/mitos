@@ -688,7 +688,9 @@ fn file_previews_check_workspace_and_keep_the_original_action() -> anyhow::Resul
     let picker = |path: &str| PickerSpec {
         title: "Files".into(),
         columns: vec![],
-        preview: false,
+        preview: Some(Preview::Files),
+        select: None,
+        actions: vec![],
         source: PickerSource::Items(vec![Choice {
             item: PickerItem {
                 id: "1".into(),
@@ -709,23 +711,39 @@ fn file_previews_check_workspace_and_keep_the_original_action() -> anyhow::Resul
     ctx.workspace = Some(root.path().to_str().unwrap().into());
     ctx.workspace_trusted = true;
     let mut command = Execution::new(ctx, Callback::Command);
-    assert!(command
-        .open_preview_picker(picker("../source.rs"), Preview::Files)
-        .is_err());
+    assert!(command.open_picker(picker("../source.rs")).is_err());
     #[cfg(unix)]
     {
         let outside = tempfile::NamedTempFile::new()?;
         std::os::unix::fs::symlink(outside.path(), root.path().join("link.rs"))?;
-        assert!(command
-            .open_preview_picker(picker("link.rs"), Preview::Files)
-            .is_err());
+        assert!(command.open_picker(picker("link.rs")).is_err());
     }
-    command.open_preview_picker(picker("source.rs"), Preview::Files)?;
+    command.open_picker(picker("source.rs"))?;
     let PickerSource::Items(rows) = command.finish().picker.unwrap().source else {
         panic!()
     };
     assert!(Path::new(&rows[0].item.location.as_ref().unwrap().path).is_absolute());
     assert!(matches!(&rows[0].action,PickerAction::OpenFile(f) if f.path=="source.rs"));
+    Ok(())
+}
+
+#[test]
+fn fixed_rows_with_text_open_a_plain_preview() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    stage(dir.path(), "demo")?;
+    fs::write(
+        dir.path().join("demo/plugin.wasm"),
+        include_bytes!("../tests/fixtures/interactions.wasm"),
+    )?;
+    let plugins = load(dir.path())?;
+    let completed = plugins.prepare("demo.actions", vec![])?.run(context(""));
+    let mut output = plugins.finish(completed).unwrap()?;
+    let picker = plugins.take_picker("demo.actions", &mut output).unwrap();
+    assert!(matches!(picker.preview(), Some(crate::PreviewMode::Text)));
+    assert_eq!(
+        picker.items().unwrap()[0].preview.as_deref(),
+        Some("Details")
+    );
     Ok(())
 }
 
@@ -760,26 +778,29 @@ fn lazy_previews_load_one_selected_row_through_wasm() -> anyhow::Result<()> {
 fn rejected_picker_actions_leave_the_command_free_to_open_another_picker() -> anyhow::Result<()> {
     use crate::{
         context::Execution,
-        runtime::ui::{PickerOptions, PickerSource, PickerSpec, Preview},
+        runtime::ui::{PickerSource, PickerSpec, Preview},
     };
     let mut command = Execution::new(context(""), Callback::Command);
     let picker = || PickerSpec {
         title: "Issues".into(),
         columns: vec![],
-        preview: false,
+        preview: None,
         source: PickerSource::Items(vec![]),
+        select: None,
+        actions: vec![],
     };
-    let options = PickerOptions {
+    let invalid = PickerSpec {
         preview: Some(Preview::Syntax("markdown".into())),
         select: Some(1),
         actions: vec![("Reply".into(), 2), ("Reply".into(), 3)],
+        ..picker()
     };
-    assert!(command.open_picker_with_options(picker(), options).is_err());
+    assert!(command.open_picker(invalid).is_err());
     command.open_picker(picker())?;
-    let output = command.finish();
-    assert!(output.preview_mode.is_none());
-    assert!(output.picker_callbacks.select.is_none());
-    assert!(output.picker_callbacks.actions.is_empty());
+    let spec = command.finish().picker.unwrap();
+    assert!(spec.preview.is_none());
+    assert!(spec.select.is_none());
+    assert!(spec.actions.is_empty());
     Ok(())
 }
 
@@ -790,19 +811,22 @@ fn preview_mode_checks_the_language_and_enables_the_pane() -> anyhow::Result<()>
         runtime::ui::{PickerSource, PickerSpec, Preview},
     };
     let mut command = Execution::new(context(""), Callback::Command);
-    let picker = || PickerSpec {
+    let picker = |mode| PickerSpec {
         title: "Issues".into(),
         columns: vec![],
-        preview: false,
+        preview: Some(mode),
         source: PickerSource::Items(vec![]),
+        select: None,
+        actions: vec![],
     };
     assert!(command
-        .open_preview_picker(picker(), Preview::Syntax("bad\nname".into()))
+        .open_picker(picker(Preview::Syntax("bad\nname".into())))
         .is_err());
-    command.open_preview_picker(picker(), Preview::Syntax("markdown".into()))?;
-    let output = command.finish();
-    assert!(output.picker.unwrap().preview);
-    assert!(matches!(output.preview_mode, Some(Preview::Syntax(_))));
+    command.open_picker(picker(Preview::Syntax("markdown".into())))?;
+    assert!(matches!(
+        command.finish().picker.unwrap().preview,
+        Some(Preview::Syntax(_))
+    ));
     Ok(())
 }
 

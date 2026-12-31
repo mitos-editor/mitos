@@ -440,17 +440,6 @@ interface ui {
         dynamic(provider),
     }
 
-    /// The title and source of the rows to display.
-    record picker-spec {
-        columns: list<string>,
-        preview: bool,
-        title: string,
-        source: picker-source,
-    }
-
-    /// Open a searchable picker. Call this at most once from a command callback.
-    open-picker: func(spec: picker-spec) -> result<_, string>;
-
     /// A private response handler receives the selected row ID.
     record preview-provider {
         handler: u32,
@@ -461,6 +450,8 @@ interface ui {
 
     /// How to preview the selected result.
     variant preview {
+        /// Show the plain text supplied with each row.
+        text,
         /// Highlight the row's preview text using an editor language name.
         syntax(string),
         /// Preview the file and optional line from the row's workspace location.
@@ -468,16 +459,19 @@ interface ui {
         /// Request text only when the selection settles.
         lazy(preview-provider),
     }
-    /// Optional behavior for one picker. Callbacks receive the selected row ID.
-    record picker-options {
+    /// Fixed and dynamic pickers use the same presentation and callbacks.
+    record picker-spec {
+        title: string,
+        source: picker-source,
+        columns: list<string>,
         preview: option<preview>,
         /// Handle Enter. Split keys keep their normal action.
         select: option<u32>,
         /// Up to eight menu actions with distinct titles.
         actions: list<tuple<string, u32>>,
     }
-    /// Validate the preview and callbacks together before queuing the picker.
-    open-picker-with-options: func(spec: picker-spec, options: picker-options) -> result<_, string>;
+    /// Validate and queue a searchable picker. Open at most one per command callback.
+    open-picker: func(spec: picker-spec) -> result<_, string>;
 }
 
 /// Functions Mitos calls to set up your plugin and run commands, hooks, and pickers.
