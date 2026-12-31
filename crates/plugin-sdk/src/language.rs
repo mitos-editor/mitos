@@ -4,7 +4,7 @@ use crate::__private::bindings::{
 };
 use crate::{Plugin, Position, Range, Result};
 use callbacks::Contribution;
-pub use callbacks::{CodeAction, CodeLens, CompletionItem, DocumentLink, TextObject};
+pub use callbacks::{CodeAction, CodeLens, CompletionItem, DocumentLink, Highlight, TextObject};
 
 /// A read-only snapshot of the document being queried.
 #[non_exhaustive]
@@ -34,6 +34,16 @@ impl CompletionItem {
     pub fn documentation(mut self, markdown: impl Into<String>) -> Self {
         self.documentation = Some(markdown.into());
         self
+    }
+}
+
+impl Highlight {
+    /// Apply a theme scope to a nonempty character range.
+    pub fn new(span: impl Into<Range>, scope: impl Into<String>) -> Self {
+        Self {
+            span: span.into(),
+            scope: scope.into(),
+        }
     }
 }
 
@@ -154,9 +164,20 @@ impl Language<'_> {
     }
 
     /// Return scoped highlights for this document. The editor refreshes them after edits.
+    ///
+    /// Use a decoration layer for virtual text, gutter markers and replacements.
+    ///
+    /// ```compile_fail
+    /// use mitos_plugin::{Decoration, Plugin};
+    /// fn setup(editor: &mut Plugin) {
+    ///     editor.language("markdown").highlights(|_| {
+    ///         Ok(vec![Decoration::virtual_text(0, "title", "comment")])
+    ///     });
+    /// }
+    /// ```
     pub fn highlights(
         &mut self,
-        mut provide: impl FnMut(&ProviderContext) -> Result<Vec<crate::Decoration>> + 'static,
+        mut provide: impl FnMut(&ProviderContext) -> Result<Vec<Highlight>> + 'static,
     ) {
         self.provider(ProviderKind::Highlights, move |_| {
             provide(&ProviderContext).map(Contribution::Highlights)

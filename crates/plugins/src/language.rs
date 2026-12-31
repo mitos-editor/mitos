@@ -167,12 +167,15 @@ impl Execution {
                 Ok(ProviderOutput::Document(DocumentFeatures::Symbols(items)))
             }
             (K::Highlights, Contribution::Highlights(items)) => {
-                ensure!(
-                    items
-                        .iter()
-                        .all(|item| matches!(item.kind, api::DecorationKind::Highlight)),
-                    "expected highlight decorations"
-                );
+                let items: Vec<_> = items
+                    .into_iter()
+                    .map(|highlight| api::Decoration {
+                        kind: api::DecorationKind::Highlight,
+                        span: highlight.span,
+                        scope: highlight.scope,
+                        text: String::new(),
+                    })
+                    .collect();
                 self.validate_decorations(&items)?;
                 Ok(ProviderOutput::Document(DocumentFeatures::Highlights(
                     items,
