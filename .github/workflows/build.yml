@@ -39,6 +39,7 @@ jobs:
     timeout-minutes: ${{ inputs.full-test-matrix && 90 || 60 }}
     env:
       FULL_TEST_SUITE: ${{ (matrix.os == 'ubuntu-latest' || inputs.full-test-matrix) && 'true' || 'false' }}
+      ORACLE_GIT_VERSION: 2.56.1
       RUST_BACKTRACE: 1
       MITOS_LOG_LEVEL: info
       # sccache can reuse workspace crates across fresh checkouts; incremental
@@ -66,6 +67,32 @@ jobs:
       - name: Run workspace and integration tests
         if: env.FULL_TEST_SUITE == 'true'
         run: cargo test --workspace --features 'term/integration,term/runtime-grammars,view/integration' --profile integration --locked
+
+      - name: Cache Git for CLI comparisons
+        if: matrix.os == 'ubuntu-latest'
+        id: oracle-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/git-oracle
+          key: git-oracle-${{ env.ORACLE_GIT_VERSION }}-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Build pinned Git for local repository fixtures
+        if: matrix.os == 'ubuntu-latest' && steps.oracle-cache.outputs.cache-hit != 'true'
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl --fail --silent --show-error --location --retry 3 --output git.tar.xz \
+            "https://mirrors.edge.kernel.org/pub/software/scm/git/git-$ORACLE_GIT_VERSION.tar.xz"
+          echo 'f0b0bf89264b9bd2e1c640363e7529643989da76281600473c50745cd34a607f  git.tar.xz' | sha256sum --check
+          tar -xf git.tar.xz
+          make -s -j4 -C "git-$ORACLE_GIT_VERSION" prefix="$RUNNER_TEMP/git-oracle" \
+            NO_RUST=1 NO_TCLTK=1 NO_GETTEXT=1 NO_CURL=1 NO_EXPAT=1 NO_PERL=1 NO_OPENSSL=1 install
+
+      - name: Compare hooks and fetch behavior with pinned Git
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          export PATH="$RUNNER_TEMP/git-oracle/bin:$PATH"
+          git --version | grep -Fx "git version $ORACLE_GIT_VERSION"
+          cargo test --workspace --features 'term/integration,term/runtime-grammars,view/integration' --profile integration --locked --lib -- --ignored git_oracle
 
       - name: Check native editor
         if: env.FULL_TEST_SUITE == 'false'

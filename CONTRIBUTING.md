@@ -169,6 +169,25 @@ CI prepares the grammars and enables this feature; missing or broken grammars
 remain test failures in that suite.
 Cargo builds and checks leave grammar sources and compiled runtime assets alone.
 
+## Git tests
+
+Run `cargo test --locked -p vcs --features git --lib` with Git on your PATH.
+The fixtures create temporary repositories and use Git for local transport.
+The tests check how Mitos delegates branch hooks to Git, which tracking refs
+and `FETCH_HEAD` entries a fetch writes, and when it creates `origin/HEAD`.
+
+CI also runs the same fetch expectations against Git 2.56.1 and checks that
+a reference-transaction hook can reject a branch switch. To compare your
+installed Git with those expectations, run the optional tests below.
+
+```sh
+cargo test --locked -p vcs --features git --lib -- --ignored git_oracle
+```
+
+Failures print the detected version. Git 2.39.5 allows that switch and leaves
+a missing `origin/HEAD` unset on fetch, so these comparisons fail there.
+The pinned version is only required to reproduce the CI comparison.
+
 ## Integration Tests
 
 Run `cargo integration-test` to exercise the terminal integration target.
