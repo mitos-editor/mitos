@@ -1,5 +1,4 @@
 use crate::DynError;
-use std::collections::HashSet;
 
 pub fn check(args: impl Iterator<Item = String>) -> Result<(), DynError> {
     use editor_core::highlight::HighlightEvent;
@@ -90,18 +89,16 @@ pub fn check(args: impl Iterator<Item = String>) -> Result<(), DynError> {
     // expected `@capture` must match exactly (a leading `!` negates). This
     // catches precedence bugs query-check cannot — e.g. a call captured on a
     // wrapper node that the inner `(identifier) @variable` then wins.
-    let filter: HashSet<String> = args.into_iter().collect();
     let root = crate::path::tests_highlight();
     let mut files: Vec<(String, std::path::PathBuf)> = Vec::new();
-    for lang_dir in std::fs::read_dir(&root)?.filter_map(Result::ok) {
+    for lang_dir in std::fs::read_dir(&root)? {
+        let lang_dir = lang_dir?;
         if !lang_dir.path().is_dir() {
             continue;
         }
         let lang = lang_dir.file_name().to_string_lossy().into_owned();
-        if !filter.is_empty() && !filter.contains(&lang) {
-            continue;
-        }
-        for f in std::fs::read_dir(lang_dir.path())?.filter_map(Result::ok) {
+        for f in std::fs::read_dir(lang_dir.path())? {
+            let f = f?;
             if f.path().is_file() {
                 files.push((lang.clone(), f.path()));
             }
@@ -111,16 +108,10 @@ pub fn check(args: impl Iterator<Item = String>) -> Result<(), DynError> {
 
     let mut errors = 0usize;
     let mut checks = 0usize;
-    for (lang, path) in files {
-        let language = match loader
-            .languages()
-            .find(|(_, d)| d.config().language_id == lang)
-        {
-            Some((language, _)) => language,
-            None => {
-                return Err(format!("{}: no configured language '{lang}'", path.display()).into())
-            }
-        };
+    for (lang, path) in crate::select_targets(args, files, |(lang, _)| lang)? {
+        let language = loader
+            .language_for_name(lang.as_str())
+            .ok_or_else(|| format!("{}: no configured language '{lang}'", path.display()))?;
         let source = std::fs::read_to_string(&path)?;
         let Some(sp) = spans(&loader, &scopes, language, &source) else {
             eprintln!("{}: skipped ('{lang}' grammar not built)", path.display());

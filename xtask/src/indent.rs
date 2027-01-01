@@ -1,5 +1,4 @@
 use crate::DynError;
-use std::collections::BTreeSet;
 use stdx::rope::RopeExt;
 
 pub fn check(languages: impl Iterator<Item = String>) -> Result<(), DynError> {
@@ -11,8 +10,6 @@ pub fn check(languages: impl Iterator<Item = String>) -> Result<(), DynError> {
     use ropey::Rope;
     use stdx::rope::RopeSliceExt;
 
-    let mut requested: BTreeSet<String> = languages.collect();
-    let all = requested.is_empty();
     let loader = language::loader::default_lang_loader(loader::syntax::Resources::new(vec![
         crate::path::runtime(),
     ]));
@@ -27,28 +24,22 @@ pub fn check(languages: impl Iterator<Item = String>) -> Result<(), DynError> {
         .collect::<Result<_, _>>()?;
     entries.sort();
 
-    for path in entries.iter().filter(|path| path.is_file()) {
-        let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-        if !all && !requested.remove(stem) {
-            continue;
-        }
+    fn stem(path: &std::path::Path) -> &str {
+        path.file_stem().and_then(|s| s.to_str()).unwrap_or("")
+    }
+    for path in crate::select_targets(
+        languages,
+        entries.into_iter().filter(|p| p.is_file()),
+        |p| stem(p),
+    )? {
+        let stem = stem(&path);
         let before = checked;
         let file = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
 
         // Corpus files are named <language-id>.<ext>; resolve the language by id.
-        let language = match loader
-            .languages()
-            .find(|(_, data)| data.config().language_id == stem)
-        {
-            Some((language, _)) => language,
-            None => {
-                return Err(format!(
-                    "{file}: no configured language with id '{stem}' (corpus files are named <language-id>.<ext>)"
-                )
-                .into())
-            }
-        };
-
+        let language = loader.language_for_name(stem).ok_or_else(|| {
+            format!("{file}: no configured language with id '{stem}' (corpus files are named <language-id>.<ext>)")
+        })?;
         let config = loader.language(language).config();
         let indent_style = IndentStyle::from_str(
             &config
@@ -59,7 +50,7 @@ pub fn check(languages: impl Iterator<Item = String>) -> Result<(), DynError> {
         );
         let comment_tokens: Vec<String> = config.comment_tokens.clone().unwrap_or_default();
 
-        let doc = Rope::from_reader(&mut std::fs::File::open(path)?)?;
+        let doc = Rope::from_reader(&mut std::fs::File::open(&path)?)?;
         let text = doc.slice(..);
         let syntax = Syntax::new(text, language, &loader)
             .map_err(|e| format!("{file}: failed to parse: {e:?}"))?;
@@ -198,9 +189,6 @@ pub fn check(languages: impl Iterator<Item = String>) -> Result<(), DynError> {
         }
     }
 
-    if let Some(language) = requested.first() {
-        return Err(format!("No indentation fixture for '{language}'").into());
-    }
     if checked == 0 {
         return Err(format!("No indentation fixtures in {}", corpus.display()).into());
     }
