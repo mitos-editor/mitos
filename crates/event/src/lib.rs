@@ -37,6 +37,7 @@
 use anyhow::Result;
 pub use cancel::{cancelable_future, TaskController, TaskHandle};
 pub use debounce::{send_blocking, AsyncHook};
+pub use latest::Latest;
 pub use redraw::{Redraw, RenderLockGuard, RequestRedrawOnDrop};
 pub use registry::{Event, EventHub, HookRegistration};
 
@@ -45,6 +46,7 @@ pub type HookResult = Result<()>;
 
 mod cancel;
 mod debounce;
+mod latest;
 mod redraw;
 mod registry;
 pub mod status;

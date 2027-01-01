@@ -6,13 +6,10 @@ use std::{
 };
 use stdx::rope::RopeExt as _;
 
-use event::{
-    cancelable_future, register_hook, send_blocking, AsyncHook, TaskController, TaskHandle,
-};
+use event::{cancelable_future, register_hook, Latest, TaskController, TaskHandle};
 use language_config::LanguageServerFeature;
 use lsp_client::{lsp, LanguageServerId};
 use stdx::rope::RopeSliceExt;
-use tokio::{sync::mpsc::Sender, time::Instant};
 
 use crate::features::request::SelectionRequest;
 use crate::{
@@ -50,12 +47,12 @@ struct Shared {
 /// Owned by one editor. Documents and outstanding work retain only weak handles.
 pub struct SignatureHelpHandler {
     shared: Arc<Shared>,
-    events: Sender<Option<Request>>,
+    events: Arc<Latest<Option<Request>>>,
 }
 
 pub(crate) struct SignatureHelpTrigger {
     shared: Weak<Shared>,
-    events: Sender<Option<Request>>,
+    events: Arc<Latest<Option<Request>>>,
 }
 
 impl SignatureHelpHandler {
@@ -66,7 +63,7 @@ impl SignatureHelpHandler {
                 callbacks,
                 session: Mutex::new(Session::default()),
             }),
-            events: Debounce { request: None }.spawn(),
+            events: Latest::spawn(deliver),
         }
     }
 
@@ -114,7 +111,7 @@ impl SignatureHelpHandler {
     }
 }
 
-fn close(shared: &Arc<Shared>, events: &Sender<Option<Request>>) {
+fn close(shared: &Arc<Shared>, events: &Latest<Option<Request>>) {
     let mut session = shared.session.lock().unwrap();
     if session.target.is_none()
         && !shared
@@ -134,13 +131,13 @@ fn close(shared: &Arc<Shared>, events: &Sender<Option<Request>>) {
         })
     });
     drop(session);
-    send_blocking(events, None);
+    events.send(None);
     shared.callbacks.redraw().request();
 }
 
 fn schedule(
     shared: &Arc<Shared>,
-    events: &Sender<Option<Request>>,
+    events: &Latest<Option<Request>>,
     doc: &Document,
     view: ViewId,
     invoked: SignatureHelpInvoked,
@@ -184,7 +181,7 @@ fn schedule(
         context,
     };
     drop(session);
-    send_blocking(events, Some(request));
+    events.send(Some(request));
 }
 
 impl SignatureHelpTrigger {
@@ -309,36 +306,18 @@ impl Request {
     }
 }
 
-struct Debounce {
-    request: Option<Request>,
-}
-
-impl AsyncHook for Debounce {
-    type Event = Option<Request>;
-
-    fn handle_event(&mut self, request: Self::Event, _: Option<Instant>) -> Option<Instant> {
-        self.request = request;
-        match self.request.as_ref()?.invoked {
-            SignatureHelpInvoked::Manual => {
-                self.finish_debounce();
-                None
-            }
-            SignatureHelpInvoked::Automatic => Some(Instant::now() + TIMEOUT),
-        }
+async fn deliver(request: Option<Request>) {
+    let Some(request) = request else {
+        return;
+    };
+    if request.invoked == SignatureHelpInvoked::Automatic {
+        tokio::time::sleep(TIMEOUT).await;
     }
-
-    fn finish_debounce(&mut self) {
-        let Some(request) = self.request.take() else {
-            return;
-        };
-        if request.target.cancel_handle().is_canceled() {
-            return;
-        }
-        if let Some(shared) = request.owner.upgrade() {
-            shared
-                .callbacks
-                .send_blocking(move |editor| request.run(editor));
-        }
+    if request.target.cancel_handle().is_canceled() {
+        return;
+    }
+    if let Some(callbacks) = request.owner.upgrade().map(|owner| owner.callbacks.clone()) {
+        callbacks.send(move |editor| request.run(editor)).await;
     }
 }
 

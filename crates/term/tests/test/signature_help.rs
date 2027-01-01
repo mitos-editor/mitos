@@ -80,14 +80,19 @@ impl Fixture {
             .trigger(&self.app.editor, invoked);
     }
 
-    async fn next(&mut self) -> anyhow::Result<(bool, EditorCallback)> {
-        tokio::time::timeout(Duration::from_secs(5), self.callbacks.recv())
-            .await?
-            .context("signature callback queue closed")
+    async fn next(&mut self) -> anyhow::Result<EditorCallback> {
+        let (blocking, callback) =
+            tokio::time::timeout(Duration::from_secs(5), self.callbacks.recv())
+                .await?
+                .context("signature callback queue closed")?;
+        assert!(!blocking, "signature delivery must await queue capacity");
+        Ok(callback)
     }
 
     async fn response(&mut self) -> anyhow::Result<EditorCallback> {
-        super::helpers::callbacks::response(&mut self.app, &mut self.callbacks).await
+        // Start the request and let the test choose when to apply the reply.
+        self.next().await?(&mut self.app.editor);
+        self.next().await
     }
 
     async fn update(&mut self) -> anyhow::Result<SignatureHelpUpdate> {
@@ -101,7 +106,12 @@ impl Fixture {
     }
 
     async fn label(&mut self) -> anyhow::Result<String> {
-        match self.update().await?.resolve(&self.app.editor) {
+        self.response().await?(&mut self.app.editor);
+        self.take_label()
+    }
+
+    fn take_label(&self) -> anyhow::Result<String> {
+        match self.take_change() {
             Some(SignatureHelpChange::Show(response)) => {
                 let label = response.signatures[0].label.clone();
                 self.app
@@ -169,6 +179,49 @@ impl Fixture {
     }
 }
 
+#[tokio::test]
+async fn the_last_manual_request_survives_a_saturated_callback_queue() -> anyhow::Result<()> {
+    let (tx, mut rx) = mpsc::channel::<EditorCallback>(1);
+    tx.try_send(Box::new(|_| ().into())).unwrap();
+    let (attempts, mut started) = mpsc::unbounded_channel();
+    let sender = super::helpers::callbacks::bounded_sender(&tx, move |blocking, callback| {
+        attempts.send(blocking).unwrap();
+        callback
+    });
+    let mut app = super::helpers::AppBuilder::new()
+        .with_handler_setup(move |handlers, _| {
+            handlers.signature_hints =
+                SignatureHelpHandler::new(sender, handlers.presentation_inbox().clone());
+        })
+        .build()?;
+    app.editor.clear_status();
+    let handler = &app.editor.handlers().signature_hints;
+    handler.trigger(&app.editor, SignatureHelpInvoked::Manual);
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(5), started.recv()).await?,
+        Some(false)
+    );
+    for _ in 0..256 {
+        handler.trigger(&app.editor, SignatureHelpInvoked::Manual);
+    }
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(5), started.recv()).await?,
+        Some(false)
+    );
+    drop(rx.recv().await.unwrap());
+    let last = tokio::time::timeout(Duration::from_secs(5), rx.recv())
+        .await?
+        .unwrap();
+    last(&mut app.editor);
+    assert_eq!(
+        app.editor.get_status().unwrap().0.as_ref(),
+        "No configured language server supports signature-help",
+    );
+    assert!(started.try_recv().is_err());
+    assert!(app.close().await.is_empty());
+    Ok(())
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn signature_help_renders_documentation_when_enabled() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
@@ -217,11 +270,11 @@ async fn manual_and_automatic_requests_preserve_protocol_and_provider_selection(
     f.app.editor.set_mode(Mode::Insert);
     let triggered = tokio::time::Instant::now();
     signature_help::post_insert_char(&f.app.editor);
-    let (scheduling, callback) = f.next().await?;
-    assert!(scheduling);
+    let callback = f.next().await?;
     assert!(triggered.elapsed() >= Duration::from_millis(120));
     callback(&mut f.app.editor);
-    assert_eq!(f.label().await?, "alpha: 😀 call(");
+    f.next().await?(&mut f.app.editor);
+    assert_eq!(f.take_label()?, "alpha: 😀 call(");
     let request: serde_json::Value =
         serde_json::from_str(std::fs::read_to_string(&f.log)?.lines().last().unwrap())?;
     assert_eq!(request["context"]["triggerKind"], 2);
@@ -425,8 +478,7 @@ async fn cancellation_stops_inflight_work_and_later_requests_still_succeed() -> 
     let mut f = Fixture::new(dir.path(), "😀 call(\n", &["alpha"]).await?;
     std::fs::remove_file(&f.response_gate)?;
     f.trigger(SignatureHelpInvoked::Manual);
-    let (scheduling, callback) = f.next().await?;
-    assert!(scheduling);
+    let callback = f.next().await?;
     callback(&mut f.app.editor);
     tokio::time::timeout(Duration::from_secs(5), async {
         while std::fs::read_to_string(&f.log)
@@ -538,11 +590,11 @@ async fn missing_provider_is_reported_only_manually_and_retries_after_startup() 
     f.app.editor.clear_status();
     f.app.editor.set_mode(Mode::Insert);
     f.trigger(SignatureHelpInvoked::Automatic);
-    f.next().await?.1(&mut f.app.editor);
+    f.next().await?(&mut f.app.editor);
     assert!(f.app.editor.get_status().is_none());
     assert!(f.take_change().is_none());
     f.trigger(SignatureHelpInvoked::Manual);
-    f.next().await?.1(&mut f.app.editor);
+    f.next().await?(&mut f.app.editor);
     assert_eq!(
         f.app.editor.get_status().unwrap().0.as_ref(),
         "No configured language server supports signature-help"
