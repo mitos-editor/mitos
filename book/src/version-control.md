@@ -155,6 +155,36 @@ To review two files side by side:
 Binary files and submodules show an explanation instead of a text diff. Very
 large files may be rejected, or their diffs shortened with a notice.
 
+### Showing more context
+
+A review starts with up to three unchanged lines above and below each change.
+If you need to see the start of a function, move to a row like
+`⋯ 87 unchanged lines ⋯` above the change and press `z e`. Press `z e` again
+on any of the lines you revealed to hide them.
+
+| Key or command | Action |
+| --- | --- |
+| `z e`, `:vcs-diff-context toggle` | Show or hide unchanged lines at the cursor |
+| `z E`, `:vcs-diff-context full` | Show the whole file or return to the previous view |
+| `z +`, `:vcs-diff-context +1` | Show one more line above and below each change |
+| `z -`, `:vcs-diff-context -1` | Show one fewer line above and below each change |
+| `:vcs-diff-context 5` | Show five lines above and below each change. Use `0` to hide all unchanged lines |
+
+Use `3z+` to show three more lines on each side. You can also press `Z`,
+then `+` or `-` as many times as you like, and `Esc` to finish. Changing the
+line count closes any gaps you opened with `z e`.
+
+To see three more lines above the change at the cursor, run
+`:vcs-diff-context up`. Use `:vcs-diff-context down` for lines below it or
+`:vcs-diff-context expand` for both. On a gap, `expand` reveals the entire gap.
+
+When viewing the whole file, use `[g` and `]g` to jump between changes.
+If the file is too large to show in full, use `z +` to see a few more lines.
+
+These controls affect only the current review, including any splits showing it.
+If you hide the line under the cursor, the cursor moves to the gap. Reopen the
+gap without moving the cursor to return to the same line.
+
 ### Inspecting the current change
 
 Press `Space g i` or run `:vcs-show-change` to inspect the change at the cursor in a

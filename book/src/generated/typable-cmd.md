@@ -130,6 +130,7 @@
 | `:vcs-diff` | Review the current file. Choose head (all changes), staged (next commit), unstaged (saved changes), or buffer (unstaged and unsaved changes). |
 | `:vcs-history` | Browse repository commits and their files. |
 | `:vcs-file-history` | Browse commits that changed the current file. |
+| `:vcs-diff-context` | Adjust the number of lines around each change (5, +1 or -1, for example). Use up, down or expand to see more nearby lines, toggle for one gap or full for the whole file. |
 | `:vcs-diff-refresh` | Reload the current diff. Reviews of past commits keep the versions originally chosen. |
 | `:vcs-diff-open-source` | Open the source at the selected diff line. |
 | `:vcs-diff-open-file` | Open the current file from a diff review. |

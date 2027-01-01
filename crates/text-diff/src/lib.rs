@@ -4,7 +4,10 @@ mod line_cache;
 mod review;
 mod syntax;
 mod transaction;
-pub use review::{Review, ReviewLine, ReviewLineKind, MAX_REVIEW_BYTES, MAX_REVIEW_LINES};
+pub use review::{
+    ContextAction, Review, ReviewContext, ReviewLine, ReviewLineKind, MAX_REVIEW_BYTES,
+    MAX_REVIEW_LINES,
+};
 
 use editor_core::{Rope, RopeSlice};
 pub use gix_imara_diff::Hunk;

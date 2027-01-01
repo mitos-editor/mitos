@@ -10,7 +10,7 @@ use vcs::{ComparisonKind, FileStatus, MAX_REVIEW_BYTES};
 
 use crate::{DocumentId, Editor};
 
-pub use text_diff::{Review, ReviewLine, ReviewLineKind};
+pub use text_diff::{ContextAction, Review, ReviewLine, ReviewLineKind};
 
 mod document;
 mod live;

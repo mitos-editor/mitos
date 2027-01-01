@@ -11,7 +11,11 @@ use stdx::rope::RopeExt as _;
 use theme::icons::ICONS;
 use theme::Style;
 use tui::{text::Span, widgets::Cell};
-use view::{document::Mode, features::change_review::HunkMotion, Editor};
+use view::{
+    document::Mode,
+    features::change_review::{ContextAction, HunkMotion},
+    Editor,
+};
 
 #[cfg(all(test, feature = "git"))]
 mod test_support;
@@ -111,6 +115,32 @@ fn request_diff(
             .with_fresh_status();
     editor.open_review(request, view::editor::Action::Replace, None);
     Ok(())
+}
+
+fn context_action(cx: &mut Context, action: ContextAction) {
+    if let Err(error) = cx.editor.change_review_context(action) {
+        cx.editor.set_error(|| error.to_string());
+    }
+}
+
+pub(super) fn extend_excerpt(cx: &mut Context) {
+    context_action(cx, ContextAction::Expand);
+}
+
+pub(super) fn diff_toggle_context(cx: &mut Context) {
+    context_action(cx, ContextAction::Toggle);
+}
+
+pub(super) fn diff_toggle_full(cx: &mut Context) {
+    context_action(cx, ContextAction::Full);
+}
+
+pub(super) fn diff_increase_context(cx: &mut Context) {
+    context_action(cx, ContextAction::Increase(cx.count()));
+}
+
+pub(super) fn diff_decrease_context(cx: &mut Context) {
+    context_action(cx, ContextAction::Decrease(cx.count()));
 }
 
 pub(super) fn diff_refresh(cx: &mut Context) {
@@ -718,6 +748,29 @@ pub(super) mod typed {
             let _ = (cx, repository);
             bail!("No Git support included in this build");
         }
+    }
+
+    pub(in crate::commands) fn diff_context(
+        cx: &mut compositor::Context,
+        args: Args,
+    ) -> anyhow::Result<()> {
+        use super::ContextAction::*;
+        let number = |value: &str| {
+            value.parse::<usize>().map_err(|_| {
+                anyhow::anyhow!("Expected a line count, +N, -N, expand, up, down, toggle, or full")
+            })
+        };
+        let action = match args[0].trim() {
+            "full" => Full,
+            "toggle" => Toggle,
+            "expand" => Expand,
+            "up" => Up,
+            "down" => Down,
+            value if value.starts_with('+') => Increase(number(&value[1..])?),
+            value if value.starts_with('-') => Decrease(number(&value[1..])?),
+            value => Set(number(value)?),
+        };
+        cx.editor.change_review_context(action)
     }
 
     pub(in crate::commands) fn diff_refresh(
