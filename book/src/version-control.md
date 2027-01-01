@@ -125,6 +125,7 @@ method, and whether the review is loading.
 
 | Command | Action |
 | --- | --- |
+| `Space g m`, `:vcs-diff-jump-move` | Jump to the matching line in [moved code](#following-moved-code) |
 | `Enter`, `:vcs-diff-open-source` | Jump to the selected source location |
 | `:vcs-diff-open-file` | Open the current file without jumping to a diff line |
 | `:vcs-diff-refresh` | Retry loading the current review |
@@ -181,20 +182,29 @@ A-r = "restore"
 
 The popup shows the configured restoration shortcut below the change.
 
-### Reviewing changes
+### Reading highlights
 
-Reviews show the exact added and removed lines, whitespace, line numbers, and
-counts. When source syntax is available, matching code across line breaks helps
-emphasize the parts that changed. Comments, string contents, and literal markup
-whitespace remain significant. A `layout only` label means the syntax matched
-while the text's layout changed.
+Look for highlights within added and removed lines. For example, if you rename
+an argument and split a function call across several lines, Mitos can highlight
+just the old and new names. For large changes or files without syntax support,
+you may see only whole lines highlighted.
 
-Syntax highlighting uses the original source on each side. Files without usable
-syntax, parse errors, and comparisons beyond the syntax limits keep ordinary
-line emphasis. No setup is required.
+The `layout only` label means Mitos found only formatting changes, such as
+spacing or line breaks. Changes to comments, text in strings, and literal
+spaces in markup still count as edits. Review formatting changes too, since
+indentation can affect how code behaves.
 
-Comparison does not prove that code behaves the same. Moved blocks still appear
-as removed and added text.
+### Following moved code
+
+In a review buffer, press `Space g m` on a line marked `↑` or `↓` to jump to
+the matching line elsewhere in the file. Press `Ctrl-o` to go back.
+
+For example, if you move a function farther down the file, look for `↓` at
+its old location and `↑` at its new one. The gutter shows both line numbers.
+If you also change `draw(x)` to `draw(y)`, Mitos highlights `x` and `y`.
+
+Moved lines still count as removals and additions. Short or repeated blocks
+may appear without arrows.
 
 ## Change navigation and restoration
 

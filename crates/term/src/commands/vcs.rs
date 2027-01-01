@@ -113,6 +113,32 @@ fn request_diff(
     Ok(())
 }
 
+pub(super) fn diff_jump_move(cx: &mut Context) {
+    let padding = cx.editor.config().scroll.padding;
+    let (view, doc) = current!(cx.editor);
+    let Some(review) = doc.review() else {
+        cx.editor
+            .set_status("The current buffer is not a diff review");
+        return;
+    };
+    let mut found = false;
+    let selection = doc.selection(view.id).clone().transform(|range| {
+        let line = range.cursor_line(doc.text().slice(..));
+        let Some(other) = review.row(line).and_then(|row| row.move_partner) else {
+            return range;
+        };
+        found = true;
+        Range::point(doc.text().line_to_char_idx(other))
+    });
+    if found {
+        push_jump(view, doc);
+        doc.set_selection(view.id, selection);
+        view.ensure_cursor_in_view_center(doc, padding);
+    } else {
+        cx.editor.set_status("No moved block at the cursor");
+    }
+}
+
 pub(super) fn diff_refresh(cx: &mut Context) {
     if let Err(error) = cx.editor.refresh_review() {
         cx.editor.set_error(|| error.to_string());
@@ -718,6 +744,13 @@ pub(super) mod typed {
             let _ = (cx, repository);
             bail!("No Git support included in this build");
         }
+    }
+
+    pub(in crate::commands) fn diff_jump_move(
+        cx: &mut compositor::Context,
+        _args: Args,
+    ) -> anyhow::Result<()> {
+        run_command(cx, super::diff_jump_move)
     }
 
     pub(in crate::commands) fn diff_refresh(

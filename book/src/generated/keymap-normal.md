@@ -338,6 +338,7 @@
 | --- | --- | --- |
 | `` <space>gs `` | Browse changed files | `` vcs_changed_file_picker `` |
 | `` <space>gd `` | Show file diff | `` vcs_diff `` |
+| `` <space>gm `` | Jump to the other side of a moved block | `` vcs_diff_jump_move `` |
 | `` <space>gf `` | Browse file history | `` vcs_file_history_picker `` |
 | `` <space>gl `` | Browse commits | `` vcs_history_picker `` |
 | `` <space>gb `` | Show line blame | `` vcs_blame_line `` |

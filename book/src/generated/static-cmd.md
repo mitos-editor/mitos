@@ -144,6 +144,7 @@
 | `vcs_stash_picker` | Browse stashes | normal: `` <space>gS ``, select: `` <space>gS `` |
 | `vcs_changed_file_picker` | Browse changed files | normal: `` <space>gs ``, select: `` <space>gs `` |
 | `vcs_diff` | Show file diff | normal: `` <space>gd ``, select: `` <space>gd `` |
+| `vcs_diff_jump_move` | Jump to the other side of a moved block | normal: `` <space>gm ``, select: `` <space>gm `` |
 | `vcs_diff_refresh` | Retry loading the current diff review buffer |  |
 | `vcs_diff_open_source` | Jump from a diff review to its source location | normal: `` <ret> ``, select: `` <ret> `` |
 | `vcs_diff_open_file` | Open the current file from a diff review |  |

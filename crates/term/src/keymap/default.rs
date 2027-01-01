@@ -329,6 +329,7 @@ pub fn default() -> HashMap<Mode, KeyTrie> {
             "g" => { "Version control"
                 "s" => vcs_changed_file_picker,
                 "d" => vcs_diff,
+                "m" => vcs_diff_jump_move,
                 "f" => vcs_file_history_picker,
                 "l" => vcs_history_picker,
                 "b" => vcs_blame_line,

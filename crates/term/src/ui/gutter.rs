@@ -161,12 +161,15 @@ fn diff<'doc>(
             if !first {
                 return None;
             }
-            let (marker, style) = match review.row(line)?.kind {
+            let row = review.row(line)?;
+            let (marker, style) = match row.kind {
                 view::features::change_review::ReviewLineKind::Added => ("+", added),
                 view::features::change_review::ReviewLineKind::Removed => ("−", deleted),
                 _ => return None,
             };
-            out.push_str(marker);
+            out.push_str(row.move_partner.map_or(marker, |other| {
+                super::change_review::move_marker(other, line)
+            }));
             Some(style)
         });
     }
@@ -252,7 +255,8 @@ fn line_numbers<'doc>(
                     |value| format!("{:>digits$}", value + 1),
                 )
             };
-            write!(out, "{} {}", number(row.before), number(row.after)).unwrap();
+            let (before, after) = review.review().line_numbers(row);
+            write!(out, "{} {}", number(before), number(after)).unwrap();
             Some(if selected { selected_style } else { normal })
         });
     }
