@@ -70,6 +70,17 @@ pub fn none(_editor: &Editor, _input: &str) -> CompletionResult {
     CompletionResult::Immediate(Vec::new())
 }
 
+pub fn diff_context(_editor: &Editor, input: &str) -> CompletionResult {
+    fuzzy_match(
+        input,
+        ["expand", "up", "down", "toggle", "full", "+1", "-1"],
+        MatchKind::Text,
+    )
+    .into_iter()
+    .map(|(name, _)| ((0..), Span::raw(name)))
+    .collect()
+}
+
 pub fn diff_comparison(_editor: &Editor, input: &str) -> CompletionResult {
     fuzzy_match(
         input,

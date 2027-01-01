@@ -1,6 +1,10 @@
 //! Unified, source-mapped review rows independent of VCS and frontend rendering.
 
-use std::ops::Range;
+use std::{ops::Range, sync::Arc};
+
+mod context;
+use context::Gap;
+pub use context::{ContextAction, ReviewContext};
 
 use editor_core::{line_ending::get_line_ending, Rope};
 use stdx::rope::LINE_TYPE;
@@ -12,7 +16,6 @@ use tree_house::tree_sitter::Tree;
 pub const MAX_REVIEW_BYTES: usize = 10 * 1024 * 1024;
 pub const MAX_REVIEW_LINES: usize = 200_000;
 
-const CONTEXT: usize = 3;
 /// Bound the rendered model independently of the size of its source snapshots.
 const MAX_ROWS: usize = 20_000;
 const MAX_ROW_BYTES: usize = 2 * 1024 * 1024;
@@ -47,6 +50,8 @@ pub struct Review {
     /// All syntax tokens matched despite exact text changes.
     pub layout_only: bool,
     selected_hunk: Option<Hunk>,
+    hunks: Arc<[Hunk]>,
+    gaps: Vec<Gap>,
     bytes: usize,
     largest_line: usize,
     max_line_chars: usize,
@@ -92,47 +97,7 @@ impl Review {
             review.push(ReviewLineKind::Notice, None, None, "No text changes".into());
             return review;
         }
-        let before_lines = line_count(&base);
-        let after_lines = line_count(&current);
-        let mut group = 0;
-        while group < hunks.len() && !review.truncated {
-            let mut end = group + 1;
-            while end < hunks.len()
-                && hunks[end].after.start as usize
-                    <= hunks[end - 1].after.end as usize + CONTEXT * 2
-            {
-                end += 1;
-            }
-            if selected.is_some_and(|selected| !(group..end).contains(&selected)) {
-                group = end;
-                continue;
-            }
-            let first = &hunks[group];
-            let last = &hunks[end - 1];
-            let leading = CONTEXT
-                .min(first.before.start as usize)
-                .min(first.after.start as usize);
-            let trailing = CONTEXT
-                .min(before_lines.saturating_sub(last.before.end as usize))
-                .min(after_lines.saturating_sub(last.after.end as usize));
-            let before = first.before.start as usize - leading..last.before.end as usize + trailing;
-            let after = first.after.start as usize - leading..last.after.end as usize + trailing;
-            review.push(
-                ReviewLineKind::Header,
-                None,
-                None,
-                format!("@@ -{} +{} @@", range_label(&before), range_label(&after)),
-            );
-            review.group(
-                &base,
-                &current,
-                &hunks[group..end],
-                before.start,
-                after.start,
-                after.end,
-            );
-            group = end;
-        }
+        let mut review = Self::render(&base, &current, hunks.into(), selected, None);
         if review.truncated {
             review.lines.push(ReviewLine {
                 kind: ReviewLineKind::Notice,
@@ -142,9 +107,113 @@ impl Review {
                 changes: None,
             });
         } else if let Some(selected) = selected {
-            review.selected_hunk = Some(hunks[selected].clone());
+            review.selected_hunk = Some(review.hunks[selected].clone());
         }
         review
+    }
+
+    /// Reuse the comparison and its annotations. Only context, headers and row
+    /// offsets change. Picker previews and hunk inspection keep their compact form.
+    pub fn with_context(&self, base: &Rope, current: &Rope, context: &ReviewContext) -> Self {
+        if self.truncated || self.hunks.is_empty() || self.selected_hunk.is_some() {
+            return self.clone();
+        }
+        let mut review = Self::render(base, current, self.hunks.clone(), None, Some(context));
+        if review.truncated {
+            return review;
+        }
+        review.layout_only = self.layout_only;
+        let changed = |line: &ReviewLine| {
+            matches!(line.kind, ReviewLineKind::Added | ReviewLineKind::Removed)
+        };
+        // Unchanged lines can appear or disappear, but edits keep their source order.
+        let mut original = self.lines.iter().filter(|line| changed(line));
+        for line in review.lines.iter_mut().filter(|line| changed(line)) {
+            let previous = original.next().expect("context preserves changed rows");
+            line.changes.clone_from(&previous.changes);
+        }
+        review
+    }
+
+    fn render(
+        base: &Rope,
+        current: &Rope,
+        hunks: Arc<[Hunk]>,
+        selected: Option<usize>,
+        context: Option<&ReviewContext>,
+    ) -> Self {
+        let compact = ReviewContext::default();
+        let settings = context.unwrap_or(&compact);
+        let mut review = Self::default();
+        let total = line_count(current);
+        let mut gaps: Vec<_> = (0..=hunks.len())
+            .map(|i| {
+                let start = if i == 0 {
+                    0
+                } else {
+                    hunks[i - 1].after.end as usize
+                };
+                let end = hunks.get(i).map_or(total, |h| h.after.start as usize);
+                // The diff may include a final empty line which is not a displayed source line.
+                settings.gap(start..end.max(start), i == 0, i == hunks.len())
+            })
+            .collect();
+
+        let mut group = 0;
+        while group < hunks.len() && !review.truncated {
+            let mut end = group + 1;
+            while end < hunks.len() && gaps[end].hidden.is_empty() {
+                end += 1;
+            }
+            if selected.is_some_and(|selected| !(group..end).contains(&selected)) {
+                group = end;
+                continue;
+            }
+            if context.is_some() {
+                review.push_gap(&mut gaps[group]);
+            }
+            let first = &hunks[group];
+            let last = &hunks[end - 1];
+            let after = gaps[group].hidden.end..gaps[end].hidden.start;
+            let leading = first.after.start as usize - after.start;
+            let trailing = after.end - last.after.end as usize;
+            let before = first.before.start as usize - leading..last.before.end as usize + trailing;
+            review.push(
+                ReviewLineKind::Header,
+                None,
+                None,
+                format!("@@ -{} +{} @@", range_label(&before), range_label(&after)),
+            );
+            review.group(
+                base,
+                current,
+                &hunks[group..end],
+                before.start,
+                after.start,
+                after.end,
+            );
+            group = end;
+        }
+        if context.is_some() {
+            review.push_gap(&mut gaps[hunks.len()]);
+            review.gaps = gaps;
+        }
+        review.hunks = hunks;
+        review
+    }
+
+    fn push_gap(&mut self, gap: &mut Gap) {
+        let count = gap.hidden.len();
+        if count > 0 {
+            gap.row = Some(self.lines.len());
+            let noun = if count == 1 { "line" } else { "lines" };
+            self.push(
+                ReviewLineKind::Notice,
+                None,
+                None,
+                format!("⋯ {count} unchanged {noun} ⋯"),
+            );
+        }
     }
 
     /// The exact hunk selected by the requested line, excluding neighboring context hunks.
@@ -213,18 +282,16 @@ impl Review {
         if line.kind == ReviewLineKind::Notice {
             return None;
         }
-        self.lines[row + 1..]
-            .iter()
-            .take_while(|line| line.kind != ReviewLineKind::Header)
-            .find_map(|line| line.after)
-            .or_else(|| {
-                self.lines[..row]
-                    .iter()
-                    .rev()
-                    .take_while(|line| line.kind != ReviewLineKind::Header)
-                    .find_map(|line| line.after.map(|line| line + 1))
-            })
-            .or_else(|| (line.kind == ReviewLineKind::Removed).then_some(0))
+        // A deletion with zero context has no visible after-side neighbour.
+        // Look up its exact insertion boundary, including at the end of the file.
+        if line.kind == ReviewLineKind::Header {
+            return self.after_line_at(row + 1);
+        }
+        let before = line.before?;
+        let index = self
+            .hunks
+            .partition_point(|h| h.before.end as usize <= before);
+        self.hunks.get(index).map(|h| h.after.start as usize)
     }
 
     fn push(

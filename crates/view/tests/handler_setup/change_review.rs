@@ -871,6 +871,7 @@ async fn review_motions_preserve_cursors_selection_mode_wrapping_and_jumps() -> 
         })
         .collect();
     assert_eq!(rows.len(), 2);
+    assert_eq!(doc.cursor_line(view.id), rows[0]);
     let first = doc.text().line_to_char_idx(rows[0]);
     let last = doc.text().line_to_char_idx(rows[1]);
     doc.set_selection(
@@ -953,6 +954,26 @@ async fn review_motions_preserve_cursors_selection_mode_wrapping_and_jumps() -> 
         origin
     );
 
+    // Even when both hunks share a single header, both changes remain reachable.
+    f.editor
+        .change_review_context(view::features::change_review::ContextAction::Full)?;
+    finish_review(&mut f, id).await?;
+    for (direction, expected) in [
+        (Direction::Forward, 5),
+        (Direction::Forward, 30),
+        (Direction::Backward, 5),
+    ] {
+        f.editor.navigate_review_hunk(direction, 1, false);
+        let (view, doc) = current_ref!(f.editor);
+        assert_eq!(
+            doc.review()
+                .unwrap()
+                .row(doc.cursor_line(view.id))
+                .unwrap()
+                .before,
+            Some(expected)
+        );
+    }
     Ok(())
 }
 
@@ -1453,5 +1474,124 @@ async fn closing_live_reviews_releases_the_last_recursive_root_owner() -> anyhow
     assert!(f.editor.file_watcher.is_watching(&path));
     assert!(f.editor.close_document(second, true).is_ok());
     assert!(!f.editor.file_watcher.is_watching(&path));
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn context_tracks_source_columns_and_hidden_cursors_across_splits() -> anyhow::Result<()> {
+    use view::features::change_review::ContextAction;
+    let before = format!("{}old\n{}", "repeat\n".repeat(12), "repeat\n".repeat(18));
+    let mut f = Fixture::new(&before)?;
+    prepare(&mut f, "initial");
+    let path = current_ref!(f.editor).1.path().unwrap().to_owned();
+    f.replace(&before.replace("old", "new"));
+    let id = f.editor.open_review(
+        review_request(&f, &path, ReviewComparison::Head),
+        Action::Replace,
+        None,
+    );
+    finish_review(&mut f, id).await?;
+    let first = f.editor.tree.focus();
+    let source = f
+        .editor
+        .document(id)
+        .unwrap()
+        .review()
+        .unwrap()
+        .source()
+        .unwrap()
+        .clone();
+    let row_at = |doc: &view::Document, line| {
+        doc.review()
+            .unwrap()
+            .review()
+            .lines
+            .iter()
+            .position(|r| r.after == Some(line))
+            .unwrap()
+    };
+    let doc = f.editor.document_mut(id).unwrap();
+    assert_eq!(doc.review().unwrap().review().hidden_lines(0), Some(0..9));
+    doc.set_selection(
+        first,
+        Selection::point(doc.text().line_to_char_idx(row_at(doc, 12)) + 1),
+    );
+    f.editor.switch(id, Action::VerticalSplit);
+    let second = f.editor.tree.focus();
+    f.editor.change_review_context(ContextAction::Full)?;
+    finish_review(&mut f, id).await?;
+    let doc = f.editor.document_mut(id).unwrap();
+    doc.set_selection(
+        second,
+        Selection::point(doc.text().line_to_char_idx(row_at(doc, 24)) + 3),
+    );
+    f.editor.change_review_context(ContextAction::Full)?;
+    finish_review(&mut f, id).await?;
+    let doc = f.editor.document(id).unwrap();
+    assert_eq!(
+        doc.review()
+            .unwrap()
+            .review()
+            .hidden_lines(doc.cursor_line(second)),
+        Some(16..31)
+    );
+    f.editor.change_review_context(ContextAction::Toggle)?;
+    finish_review(&mut f, id).await?;
+    let doc = f.editor.document(id).unwrap();
+    for (view, line, column) in [(first, 12, 1), (second, 24, 3)] {
+        assert_eq!(
+            doc.selection(view).primary().cursor(doc.text().slice(..)),
+            doc.text().line_to_char_idx(row_at(doc, line)) + column
+        );
+    }
+    assert!(Arc::ptr_eq(
+        doc.review().unwrap().source().unwrap(),
+        &source
+    ));
+    assert!(doc.is_content_readonly() && !doc.is_modified());
+    assert_eq!(std::fs::read_to_string(path)?, before);
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn oversized_expansion_keeps_the_current_review_and_cursor() -> anyhow::Result<()> {
+    use view::features::change_review::ContextAction;
+    let before = format!("{}old\n", "unchanged\n".repeat(20_000));
+    let mut f = Fixture::new(&before)?;
+    prepare(&mut f, "initial");
+    let path = current_ref!(f.editor).1.path().unwrap().to_owned();
+    f.replace(&before.replace("old", "new"));
+    let id = f.editor.open_review(
+        review_request(&f, &path, ReviewComparison::Head),
+        Action::Replace,
+        None,
+    );
+    finish_review(&mut f, id).await?;
+    let (view, doc) = current_ref!(f.editor);
+    let text = doc.text().clone();
+    let selection = doc.selection(view.id).clone();
+    assert!(text.to_string().contains("new"));
+    f.editor.change_review_context(ContextAction::Full)?;
+    finish_review(&mut f, id).await?;
+    let (view, doc) = current_ref!(f.editor);
+    assert_eq!(doc.text(), &text);
+    assert_eq!(doc.selection(view.id), &selection);
+    assert!(f
+        .editor
+        .get_status()
+        .unwrap()
+        .0
+        .starts_with("Too much context"));
+    f.editor.change_review_context(ContextAction::Up)?;
+    finish_review(&mut f, id).await?;
+    assert_eq!(
+        current_ref!(f.editor)
+            .1
+            .review()
+            .unwrap()
+            .review()
+            .hidden_lines(0),
+        Some(0..19_994)
+    );
     Ok(())
 }

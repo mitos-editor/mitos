@@ -8,7 +8,9 @@ use std::{ops::Range, path::Path, sync::Arc};
 use anyhow::{ensure, Result};
 use editor_core::{movement::Direction, Range as SelectionRange, Rope, Selection, Transaction};
 use event::{TaskController, TaskHandle};
-use text_diff::ReviewLine;
+use text_diff::{ContextAction, ReviewContext, ReviewLine};
+
+mod anchors;
 
 use super::{run_review, Review, ReviewLineKind, ReviewRequest, ReviewSnapshot, ReviewSource};
 use crate::{editor::Action, Document, DocumentId, Editor};
@@ -21,6 +23,9 @@ pub struct ReviewDocument {
     loading: bool,
     initialized: bool,
     instance: usize,
+    context: ReviewContext,
+    pending_context: Option<ReviewContext>,
+    anchors: std::collections::HashMap<crate::ViewId, anchors::Anchors>,
     changes: RowChanges,
     observed: Option<Arc<Observed>>,
 }
@@ -140,6 +145,8 @@ struct Projection {
 }
 
 struct Computed {
+    context: ReviewContext,
+    limited: bool,
     source: Option<Arc<ReviewSource>>,
     observed: Option<Arc<Observed>>,
     review: Arc<Review>,
@@ -153,6 +160,7 @@ impl Work {
     fn compute(
         self,
         before: &Rope,
+        mut context: ReviewContext,
         cancel: &TaskHandle,
         on_change: impl FnOnce(),
     ) -> Result<Option<Computed>> {
@@ -189,9 +197,31 @@ impl Work {
             Err(error) => (None, Arc::new(Review::notice(&error.to_string()))),
         };
         ensure!(!cancel.is_canceled(), "Review canceled");
+        let mut limited = false;
+        let review = if let Some(snap) = &source
+            && !review.truncated
+        {
+            let projected = review.with_context(snap.text(true), snap.after(), &context);
+            if projected.truncated {
+                limited = true;
+                context = ReviewContext::default();
+                let fallback = review.with_context(snap.text(true), snap.after(), &context);
+                if fallback.truncated {
+                    review
+                } else {
+                    Arc::new(fallback)
+                }
+            } else {
+                Arc::new(projected)
+            }
+        } else {
+            review
+        };
         let after = projection(&review);
         let transaction = text_diff::compare_ropes(before, &after.text);
         Ok(Some(Computed {
+            context,
+            limited,
             source,
             observed,
             review,
@@ -267,6 +297,9 @@ impl Editor {
             loading: true,
             initialized: false,
             instance,
+            context: ReviewContext::default(),
+            pending_context: None,
+            anchors: Default::default(),
             changes: projection.changes,
             observed: None,
         };
@@ -285,11 +318,45 @@ impl Editor {
                 doc: id,
             })
             .report_to(self.status_sender());
-        self.start_review(id, work);
+        self.start_review(id, work, None);
         // Pathless projections still need the source repository's metadata watches.
         self.refresh_vcs_watches();
         super::live::configure(self);
         id
+    }
+
+    /// Reproject the current snapshots without rereading Git or the worktree.
+    pub fn change_review_context(&mut self, action: ContextAction) -> Result<()> {
+        let (view, doc) = crate::current_ref!(self);
+        let state = doc
+            .review()
+            .ok_or_else(|| anyhow::anyhow!("The current buffer is not a diff review"))?;
+        // Repeated count changes can supersede an in-flight projection. Actions
+        // targeting a specific row need the displayed gaps to be current.
+        let mut context = match &state.pending_context {
+            Some(pending)
+                if matches!(
+                    action,
+                    ContextAction::Increase(_)
+                        | ContextAction::Decrease(_)
+                        | ContextAction::Set(_)
+                        | ContextAction::Full
+                ) =>
+            {
+                pending.clone()
+            }
+            _ if !state.loading => state.context.clone(),
+            _ => anyhow::bail!("Wait for the review to finish loading"),
+        };
+        let source = state
+            .source
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("No source snapshot is available"))?;
+        context
+            .change(&state.review, doc.cursor_line(view.id), action)
+            .map_err(anyhow::Error::msg)?;
+        self.start_review(doc.id(), Work::Snapshot(source), Some(context));
+        Ok(())
     }
 
     pub fn refresh_review(&mut self) -> Result<()> {
@@ -332,14 +399,20 @@ impl Editor {
             }
         };
         self.document_mut(id).unwrap().review_mut().unwrap().request = request.clone();
-        self.start_review(id, request.work(None, observed));
+        self.start_review(id, request.work(None, observed), None);
     }
 
-    fn start_review(&mut self, id: DocumentId, work: Work) {
+    fn start_review(&mut self, id: DocumentId, work: Work, pending_context: Option<ReviewContext>) {
         let doc = self.document_mut(id).unwrap();
         let old = doc.snapshot();
         let state = doc.review_mut().unwrap();
         let cancel = state.task.restart();
+        state.pending_context = pending_context;
+        let context = state
+            .pending_context
+            .as_ref()
+            .unwrap_or(&state.context)
+            .clone();
         // Metadata-only checks should not flash the loading status on every poll.
         state.loading = !matches!(&work, Work::Read { request, observed: Some(previous), .. }
             if previous.request.same_target(request));
@@ -368,7 +441,7 @@ impl Editor {
         let before = old.text().clone();
         tokio::spawn(async move {
             let result = run_review(worker, cancel.clone(), move || {
-                work.compute(&before, &check, on_change)
+                work.compute(&before, context, &check, on_change)
             })
             .await;
             if cancel.is_canceled() {
@@ -398,6 +471,11 @@ impl Editor {
         request: Request,
         result: Result<Option<Computed>>,
     ) {
+        self.document_mut(id)
+            .unwrap()
+            .review_mut()
+            .unwrap()
+            .pending_context = None;
         // Live reviews follow edits. Historical reviews must keep their original source.
         let result = match request {
             Request::Live(request) if !request.is_current(self) => {
@@ -410,6 +488,7 @@ impl Editor {
             )),
             _ => result,
         };
+        let padding = self.config().scroll.padding;
         let doc = self.documents.get_mut(&id).unwrap();
         let computed = match result {
             Ok(None) => {
@@ -426,6 +505,8 @@ impl Editor {
                     std::iter::once((0, doc.text().len_chars(), Some(text.into()))),
                 );
                 Computed {
+                    context: doc.review().unwrap().context.clone(),
+                    limited: false,
                     source: None,
                     review,
                     transaction,
@@ -434,24 +515,59 @@ impl Editor {
                 }
             }
         };
+        let reproject = doc
+            .review()
+            .unwrap()
+            .source
+            .as_ref()
+            .zip(computed.source.as_ref())
+            .is_some_and(|(old, new)| Arc::ptr_eq(old, new));
+        if computed.limited && reproject {
+            doc.review_mut().unwrap().loading = false;
+            self.set_status("Too much context for this review. Try fewer lines");
+            return;
+        }
+        if reproject {
+            let captured = anchors::capture(doc);
+            doc.review_mut().unwrap().anchors.extend(captured);
+        }
         let state = doc.review_mut().unwrap();
+        state.context = computed.context;
         let initialize = !state.initialized;
         state.initialized = computed.source.is_some();
         state.review = computed.review;
         state.source = computed.source;
         state.changes = computed.changes;
-        state.observed = computed.observed;
+        if !reproject {
+            state.observed = computed.observed;
+            state.anchors.clear();
+        }
         state.loading = false;
         // Only this coordinator replaces derived content. It uses the normal
         // state-mapping/publication path without enabling editing or recording undo.
         doc.replace_readonly_content(computed.transaction.changes(), initialize)
             .expect("review update uses the captured buffer snapshot");
+        if reproject {
+            anchors::restore(doc);
+        } else if initialize && doc.review().unwrap().review.hidden_lines(0).is_some() {
+            // Start on the first hunk, keeping Enter and change motions useful.
+            let first = doc.text().line_to_char_idx(1);
+            for view in doc.view_ids().collect::<Vec<_>>() {
+                doc.set_selection(view, Selection::point(first));
+            }
+        }
         // Derived buffers have no undo revisions to replay later. Map native
         // jump histories now, including views currently displaying another file.
         if !initialize {
             for (view, _) in self.tree.views_mut() {
                 view.jumps.apply(computed.transaction.changes(), doc);
+                if reproject && view.document_id() == id {
+                    view.ensure_cursor_in_view(doc, padding);
+                }
             }
+        }
+        if computed.limited {
+            self.set_status("Too much context for this review. Showing compact changes");
         }
         self.redraw().request();
     }
@@ -471,13 +587,7 @@ impl Editor {
                 editor.set_status("The current buffer is not a diff review");
                 return;
             };
-            let rows: Vec<_> = state
-                .review
-                .lines
-                .iter()
-                .enumerate()
-                .filter_map(|(row, line)| (line.kind == ReviewLineKind::Header).then_some(row))
-                .collect();
+            let rows = state.context.motion_rows(&state.review);
             let mut motion = super::HunkMotion::new(direction, count, wrap);
             let text = doc.text().slice(..);
             let selection = doc.selection(view.id).clone().transform(|range| {

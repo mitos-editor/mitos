@@ -480,6 +480,10 @@
 | `` zC `` | Close all folds | `` fold_all `` |
 | `` zO `` | Open all folds | `` unfold_all `` |
 | `` zA `` | Open all folds if any are closed, otherwise close all folds | `` fold_toggle_all `` |
+| `` ze `` | Expand or collapse unchanged lines at the cursor | `` vcs_diff_toggle_context `` |
+| `` zE `` | Show or hide the rest of the file in this diff | `` vcs_diff_toggle_full `` |
+| `` z+ `` | Show more lines around each change in this diff | `` vcs_diff_increase_context `` |
+| `` z<minus> `` | Show fewer lines around each change in this diff | `` vcs_diff_decrease_context `` |
 | `` zz `` | Scroll vertically to center the primary cursor | `` center_view_vertically `` |
 | `` zt `` | Align view top | `` align_view_top `` |
 | `` zb `` | Align view bottom | `` align_view_bottom `` |
@@ -512,6 +516,10 @@
 | `` ZC `` | Close all folds | `` fold_all `` |
 | `` ZO `` | Open all folds | `` unfold_all `` |
 | `` ZA `` | Open all folds if any are closed, otherwise close all folds | `` fold_toggle_all `` |
+| `` Ze `` | Expand or collapse unchanged lines at the cursor | `` vcs_diff_toggle_context `` |
+| `` ZE `` | Show or hide the rest of the file in this diff | `` vcs_diff_toggle_full `` |
+| `` Z+ `` | Show more lines around each change in this diff | `` vcs_diff_increase_context `` |
+| `` Z<minus> `` | Show fewer lines around each change in this diff | `` vcs_diff_decrease_context `` |
 | `` Zz `` | Scroll vertically to center the primary cursor | `` center_view_vertically `` |
 | `` Zt `` | Align view top | `` align_view_top `` |
 | `` Zb `` | Align view bottom | `` align_view_bottom `` |

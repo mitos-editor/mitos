@@ -596,7 +596,7 @@ mod tests {
     }
 
     #[test]
-    fn folding_commands_are_directly_under_view_prefixes() {
+    fn folding_and_diff_context_commands_are_directly_under_view_prefixes() {
         let keymaps = default();
         for mode in [Mode::Normal, Mode::Select] {
             let root = &keymaps[&mode];
@@ -609,6 +609,10 @@ mod tests {
                     (key!('C'), MappableCommand::fold_all),
                     (key!('O'), MappableCommand::unfold_all),
                     (key!('A'), MappableCommand::fold_toggle_all),
+                    (key!('e'), MappableCommand::vcs_diff_toggle_context),
+                    (key!('E'), MappableCommand::vcs_diff_toggle_full),
+                    (key!('+'), MappableCommand::vcs_diff_increase_context),
+                    (key!('-'), MappableCommand::vcs_diff_decrease_context),
                     (key!('z'), MappableCommand::center_view_vertically),
                 ] {
                     assert_eq!(

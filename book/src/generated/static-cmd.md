@@ -144,6 +144,11 @@
 | `vcs_stash_picker` | Browse stashes | normal: `` <space>gS ``, select: `` <space>gS `` |
 | `vcs_changed_file_picker` | Browse changed files | normal: `` <space>gs ``, select: `` <space>gs `` |
 | `vcs_diff` | Show file diff | normal: `` <space>gd ``, select: `` <space>gd `` |
+| `extend_excerpt` | Show more lines around the cursor |  |
+| `vcs_diff_toggle_context` | Expand or collapse unchanged lines at the cursor | normal: `` Ze ``, `` ze ``, select: `` Ze ``, `` ze `` |
+| `vcs_diff_toggle_full` | Show or hide the rest of the file in this diff | normal: `` ZE ``, `` zE ``, select: `` ZE ``, `` zE `` |
+| `vcs_diff_increase_context` | Show more lines around each change in this diff | normal: `` Z+ ``, `` z+ ``, select: `` Z+ ``, `` z+ `` |
+| `vcs_diff_decrease_context` | Show fewer lines around each change in this diff | normal: `` Z<minus> ``, `` z<minus> ``, select: `` Z<minus> ``, `` z<minus> `` |
 | `vcs_diff_refresh` | Retry loading the current diff review buffer |  |
 | `vcs_diff_open_source` | Jump from a diff review to its source location | normal: `` <ret> ``, select: `` <ret> `` |
 | `vcs_diff_open_file` | Open the current file from a diff review |  |

@@ -978,3 +978,67 @@ async fn changed_file_and_history_previews_share_scroll_keys_and_scrollbars() ->
     assert!(app.close().await.is_empty());
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn diff_context_commands_expand_and_collapse_without_losing_the_cursor() -> anyhow::Result<()>
+{
+    let dir = tempfile::tempdir()?;
+    git(dir.path(), &["init"]);
+    let path = dir.path().join("context.txt");
+    let before: String = (0..150).map(|i| format!("line {i}\n")).collect();
+    std::fs::write(&path, &before)?;
+    git(dir.path(), &["add", "."]);
+    git(dir.path(), &["commit", "-m", "initial"]);
+    std::fs::write(&path, before.replace("line 115\n", "edited\n"))?;
+    let mut app = AppBuilder::new().with_file(&path, None).build()?;
+    keys(&mut app, ":vcs-diff<ret>").await?;
+    ready(&mut app).await?;
+    keys(&mut app, "/edited<ret>").await?;
+    for (command, hidden) in [
+        (":vcs-diff-context expand<ret>", 109),
+        (":vcs-diff-context 5<ret>", 110),
+        (":vcs-diff-context -2<ret>", 112),
+        (":vcs-diff-context +1<ret>", 111),
+        ("z+", 110),
+        ("z-", 111),
+        ("2z+", 109),
+        ("Z--<esc>", 111),
+        ("zE", 0),
+        (":vcs-diff-context full<ret>", 111),
+    ] {
+        keys(&mut app, command).await?;
+        ready(&mut app).await?;
+        let (view, doc) = current_ref!(app.editor);
+        assert!(
+            app.editor.cursor().0.is_some(),
+            "cursor off screen after {command}"
+        );
+        let review = doc.review().unwrap().review();
+        assert_eq!(
+            review.hidden_lines(0).map_or(0, |range| range.len()),
+            hidden,
+            "{command}"
+        );
+        assert_eq!(
+            review.lines[doc.cursor_line(view.id)].after,
+            Some(115),
+            "{command}"
+        );
+    }
+    keys(&mut app, "ggze").await?;
+    ready(&mut app).await?;
+    assert!(!current_ref!(app.editor)
+        .1
+        .text()
+        .to_string()
+        .contains("⋯ 111 unchanged lines ⋯"));
+    keys(&mut app, "ze").await?;
+    ready(&mut app).await?;
+    assert!(current_ref!(app.editor)
+        .1
+        .text()
+        .to_string()
+        .contains("⋯ 111 unchanged lines ⋯"));
+    assert!(app.close().await.is_empty());
+    Ok(())
+}
