@@ -1,6 +1,6 @@
 //! Static and typable command metadata, handler mappings, and alias lookup.
 
-use super::mappable::MappableCommand;
+use super::{mappable::MappableCommand, movement::word};
 use crate::{
     compositor,
     ui::{
@@ -9,12 +9,16 @@ use crate::{
     },
 };
 use ::command_line::{Args, Flag, Signature};
+use editor_core::movement::{
+    Movement::{Extend, Move},
+    WordMotionTarget::*,
+};
 use std::{collections::HashMap, sync::LazyLock};
 
 macro_rules! static_commands {
     (@preserve keep_completion) => { true };
     (@preserve) => { false };
-    ( $($name:ident => $handler:path, $doc:literal $(; $preserve:ident)? $(=> [$($alias:literal),+])?,)* ) => {
+    ( $($name:ident => $handler:expr, $doc:literal $(; $preserve:ident)? $(=> [$($alias:literal),+])?,)* ) => {
         $(
             #[allow(non_upper_case_globals)]
             pub const $name: Self = Self::Static {
@@ -56,32 +60,32 @@ impl MappableCommand {
         extend_visual_line_down => super::movement::extend_visual_line_down, "Extend down",
         copy_selection_on_next_line => super::selection::copy_selection_on_next_line, "Copy selection on next line",
         copy_selection_on_previous_line => super::selection::copy_selection_on_prev_line, "Copy selection on previous line",
-        move_next_word_start => super::movement::move_next_word_start, "Move to start of next word",
-        move_previous_word_start => super::movement::move_prev_word_start, "Move to start of previous word",
-        move_next_word_end => super::movement::move_next_word_end, "Move to end of next word",
-        move_previous_word_end => super::movement::move_prev_word_end, "Move to end of previous word",
-        move_next_long_word_start => super::movement::move_next_long_word_start, "Move to start of next long word",
-        move_previous_long_word_start => super::movement::move_prev_long_word_start, "Move to start of previous long word",
-        move_next_long_word_end => super::movement::move_next_long_word_end, "Move to end of next long word",
-        move_previous_long_word_end => super::movement::move_prev_long_word_end, "Move to end of previous long word",
-        move_next_sub_word_start => super::movement::move_next_sub_word_start, "Move to start of next sub word",
-        move_previous_sub_word_start => super::movement::move_prev_sub_word_start, "Move to start of previous sub word",
-        move_next_sub_word_end => super::movement::move_next_sub_word_end, "Move to end of next sub word",
-        move_previous_sub_word_end => super::movement::move_prev_sub_word_end, "Move to end of previous sub word",
+        move_next_word_start => |cx| word(cx, NextWordStart, Move), "Move to start of next word",
+        move_previous_word_start => |cx| word(cx, PrevWordStart, Move), "Move to start of previous word",
+        move_next_word_end => |cx| word(cx, NextWordEnd, Move), "Move to end of next word",
+        move_previous_word_end => |cx| word(cx, PrevWordEnd, Move), "Move to end of previous word",
+        move_next_long_word_start => |cx| word(cx, NextLongWordStart, Move), "Move to start of next long word",
+        move_previous_long_word_start => |cx| word(cx, PrevLongWordStart, Move), "Move to start of previous long word",
+        move_next_long_word_end => |cx| word(cx, NextLongWordEnd, Move), "Move to end of next long word",
+        move_previous_long_word_end => |cx| word(cx, PrevLongWordEnd, Move), "Move to end of previous long word",
+        move_next_sub_word_start => |cx| word(cx, NextSubWordStart, Move), "Move to start of next sub word",
+        move_previous_sub_word_start => |cx| word(cx, PrevSubWordStart, Move), "Move to start of previous sub word",
+        move_next_sub_word_end => |cx| word(cx, NextSubWordEnd, Move), "Move to end of next sub word",
+        move_previous_sub_word_end => |cx| word(cx, PrevSubWordEnd, Move), "Move to end of previous sub word",
         move_parent_node_end => super::syntax::move_parent_node_end, "Move to end of the parent node",
         move_parent_node_start => super::syntax::move_parent_node_start, "Move to beginning of the parent node",
-        extend_next_word_start => super::movement::extend_next_word_start, "Extend to start of next word",
-        extend_previous_word_start => super::movement::extend_prev_word_start, "Extend to start of previous word",
-        extend_next_word_end => super::movement::extend_next_word_end, "Extend to end of next word",
-        extend_previous_word_end => super::movement::extend_prev_word_end, "Extend to end of previous word",
-        extend_next_long_word_start => super::movement::extend_next_long_word_start, "Extend to start of next long word",
-        extend_previous_long_word_start => super::movement::extend_prev_long_word_start, "Extend to start of previous long word",
-        extend_next_long_word_end => super::movement::extend_next_long_word_end, "Extend to end of next long word",
-        extend_previous_long_word_end => super::movement::extend_prev_long_word_end, "Extend to end of prev long word",
-        extend_next_sub_word_start => super::movement::extend_next_sub_word_start, "Extend to start of next sub word",
-        extend_previous_sub_word_start => super::movement::extend_prev_sub_word_start, "Extend to start of previous sub word",
-        extend_next_sub_word_end => super::movement::extend_next_sub_word_end, "Extend to end of next sub word",
-        extend_previous_sub_word_end => super::movement::extend_prev_sub_word_end, "Extend to end of prev sub word",
+        extend_next_word_start => |cx| word(cx, NextWordStart, Extend), "Extend to start of next word",
+        extend_previous_word_start => |cx| word(cx, PrevWordStart, Extend), "Extend to start of previous word",
+        extend_next_word_end => |cx| word(cx, NextWordEnd, Extend), "Extend to end of next word",
+        extend_previous_word_end => |cx| word(cx, PrevWordEnd, Extend), "Extend to end of previous word",
+        extend_next_long_word_start => |cx| word(cx, NextLongWordStart, Extend), "Extend to start of next long word",
+        extend_previous_long_word_start => |cx| word(cx, PrevLongWordStart, Extend), "Extend to start of previous long word",
+        extend_next_long_word_end => |cx| word(cx, NextLongWordEnd, Extend), "Extend to end of next long word",
+        extend_previous_long_word_end => |cx| word(cx, PrevLongWordEnd, Extend), "Extend to end of prev long word",
+        extend_next_sub_word_start => |cx| word(cx, NextSubWordStart, Extend), "Extend to start of next sub word",
+        extend_previous_sub_word_start => |cx| word(cx, PrevSubWordStart, Extend), "Extend to start of previous sub word",
+        extend_next_sub_word_end => |cx| word(cx, NextSubWordEnd, Extend), "Extend to end of next sub word",
+        extend_previous_sub_word_end => |cx| word(cx, PrevSubWordEnd, Extend), "Extend to end of prev sub word",
         extend_parent_node_end => super::syntax::extend_parent_node_end, "Extend to end of the parent node",
         extend_parent_node_start => super::syntax::extend_parent_node_start, "Extend to beginning of the parent node",
         find_till_next_char => super::movement::find_till_char, "Move till next occurrence of char",
