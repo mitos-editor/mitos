@@ -29,6 +29,7 @@
 (call
   function: (identifier) @_fn
   arguments: (argument_list
+    .
     (string
       (string_content) @injection.content))
   (#any-of? @_fn "run" "Popen" "call" "check_call" "check_output")
@@ -62,6 +63,7 @@
 (call
   function: (identifier) @_fn
   arguments: (argument_list
+    .
     (string
       (string_content) @injection.content))
   (#any-of? @_fn "system" "popen")
@@ -94,6 +96,7 @@
 (call
   function: (identifier) @_fn
   arguments: (argument_list
+    .
     (string
       (string_content) @injection.content))
   (#eq? @_fn "loads")
@@ -103,12 +106,11 @@
 ; https://docs.python.org/3/library/xml.etree.elementtree.html
 ; e.g.
 ; ```python
-; ET.fromstring("<root><child>content</child></root>")
-; ET.XML("<tag attr='value'/>")
+; xml.etree.ElementTree.fromstring("<root/>")
 ; ```
 (call
   function: (attribute
-    object: (identifier) @_module
+    object: (attribute) @_module
     (#eq? @_module "xml.etree.ElementTree")
     attribute: (identifier) @_function)
   arguments: (argument_list
@@ -128,6 +130,7 @@
 (call
   function: (identifier) @_fn
   arguments: (argument_list
+    .
     (string
       (string_content) @injection.content))
   (#any-of? @_fn "fromstring" "XML")
@@ -142,6 +145,7 @@
 (call
   function: (attribute
     object: (identifier) @_alias
+    (#any-of? @_alias "ET" "ElementTree")
     attribute: (identifier) @_function)
   arguments: (argument_list
     .
@@ -183,6 +187,7 @@
 (call
   function: (identifier) @_fn
   arguments: (argument_list
+    .
     (string
       (string_content) @injection.content))
   (#eq? @_fn "parseString")
