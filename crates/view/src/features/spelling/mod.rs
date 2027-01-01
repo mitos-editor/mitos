@@ -92,8 +92,6 @@ impl SpellingHandler {
 
 #[derive(Debug)]
 pub enum SpellingEvent {
-    /// A dictionary finished loading; (re-)check the open documents that use it.
-    DictionaryLoaded { language: SpellingLanguage },
     /// A document was opened or its spelling settings changed; check it in full.
     CheckRequested { doc: DocumentId },
     /// A document was closed; discard its pending edits.
@@ -169,13 +167,9 @@ impl Editor {
             .map(Document::id)
             .collect();
         for doc in documents {
-            // Invalidate snapshots before queuing new checks so an older result cannot restore
-            // the ignored findings. CheckRequested bypasses the edit debounce.
+            // Invalidate the old snapshot even if another dictionary is still missing.
             self.handlers.spelling.requests.remove(&doc);
-            send_blocking(
-                &self.handlers.spelling.event_tx,
-                SpellingEvent::CheckRequested { doc },
-            );
+            worker::check_document(self, doc);
         }
     }
 
@@ -334,13 +328,7 @@ impl Editor {
                             });
                                     return;
                                 }
-                                // The dictionary's contents changed; re-check the open documents using it.
-                                send_blocking(
-                                    &editor.handlers.spelling.event_tx,
-                                    SpellingEvent::DictionaryLoaded {
-                                        language: language.clone(),
-                                    },
-                                );
+                                editor.recheck_spelling_language(&language);
                             },
                         ));
                     }
