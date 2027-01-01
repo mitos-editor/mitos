@@ -753,7 +753,7 @@ Available once per command or document hook. Cannot be combined with edits or a 
 Replace this command's or hook's findings after a successful callback. To share findings across
 callbacks in the same plugin, pass a group from 0 to 15. An empty list clears the chosen set.
 Report up to 256 findings, all using document ranges or all using file positions.
-For file positions, first get output from `process.run` or `process.run-with-options`.
+For file positions, first get output from `process.run`.
 Mitos checks that the saved files still match the versions the tool ran against.
 
 ```wit
