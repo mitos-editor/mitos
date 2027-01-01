@@ -21,6 +21,9 @@ struct Manifest {
     #[cfg_attr(feature = "json-schema", schemars(extend("const" = MANIFEST_VERSION)))]
     #[serde(alias = "api-version")]
     manifest_version: u32,
+    /// Optional plugin release, for example "1.2.0". The component declares the plugin API version.
+    #[cfg_attr(feature = "json-schema", schemars(with = "Option<semver::Version>"))]
+    version: Option<String>,
     #[serde(default)]
     contributes: Contributions,
 }
@@ -181,6 +184,10 @@ pub(super) fn read_package(directory: &Path, id: &str) -> Result<Option<PackageM
          {MANIFEST_VERSION}. Update Mitos or install a compatible plugin release.",
         manifest.manifest_version
     );
+    if let Some(version) = manifest.version {
+        semver::Version::parse(&version)
+            .context("invalid plugin version, expected a release such as 1.2.0")?;
+    }
     let assets = Assets::read(directory, manifest.contributes)?;
     Ok(Some(PackageManifest {
         id: id.to_owned(),

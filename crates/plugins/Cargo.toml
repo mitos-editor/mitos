@@ -22,7 +22,8 @@ language-config.workspace = true
 loader.workspace = true
 sha2.workspace = true
 regex.workspace = true
-schemars = { workspace = true, optional = true }
+schemars = { workspace = true, optional = true, features = ["semver1"] }
+semver = "1"
 serde.workspace = true
 serde_json.workspace = true
 stdx.workspace = true

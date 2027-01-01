@@ -3788,6 +3788,7 @@ dependencies = [
  "loader",
  "regex",
  "schemars",
+ "semver",
  "serde",
  "serde_json",
  "sha2 0.11.1",
@@ -4637,6 +4638,7 @@ dependencies = [
  "dyn-clone",
  "ref-cast",
  "schemars_derive",
+ "semver",
  "serde",
  "serde_json",
 ]
