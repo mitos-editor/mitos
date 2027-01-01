@@ -32,6 +32,44 @@ fn matched<T: Send + Sync + Clone, D>(picker: &Picker<T, D>) -> Vec<T> {
 }
 
 #[tokio::test]
+async fn only_plain_accept_pastes_history_into_an_empty_picker() -> anyhow::Result<()> {
+    use std::{cell::Cell, rc::Rc};
+
+    let mut app = application(false)?;
+    app.editor.registers.push('a', "50%".to_string())?;
+    for (key, expected) in [
+        ("ret", None),
+        ("C-s", Some(Action::HorizontalSplit)),
+        ("C-v", Some(Action::VerticalSplit)),
+    ] {
+        let opened = Rc::new(Cell::new(None));
+        let result = opened.clone();
+        let mut picker = Picker::new(
+            app.editor.redraw().clone(),
+            [Column::new("name", |item: &&str, _| (*item).into())],
+            0,
+            ["item"],
+            (),
+            move |_, _, action| result.set(Some(action)),
+        )
+        .with_history_register(Some('a'));
+        settle(&mut picker, &app.editor).await;
+        test::event_with_config(
+            &mut picker,
+            &mut app,
+            &AppConfig::default(),
+            Event::Key(key.parse().unwrap()),
+        );
+        assert_eq!(opened.get(), expected, "{key}");
+        assert_eq!(
+            picker.prompt.line(),
+            if expected.is_none() { r"50\%" } else { "" }
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn file_picker_match_text_excludes_icons() -> anyhow::Result<()> {
     let app = application(false)?;
     let dir = tempfile::tempdir()?;

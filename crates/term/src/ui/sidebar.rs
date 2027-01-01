@@ -360,18 +360,7 @@ impl Sidebar {
                     self.reset_input();
                 }
                 SidebarAction::Picker(action) => {
-                    if self.picker.has_pending_render()
-                        && matches!(
-                            action,
-                            PickerAction::Accept
-                                | PickerAction::AcceptKeepOpen
-                                | PickerAction::AcceptHorizontalSplit
-                                | PickerAction::AcceptVerticalSplit
-                                | PickerAction::OpenAll
-                                | PickerAction::Item(_)
-                                | PickerAction::PopulateQuicklist
-                        )
-                    {
+                    if self.picker.has_pending_render() && action.needs_current_rows() {
                         self.pending_action = Some(action);
                         return EventResult::Consumed(None);
                     }
