@@ -37,6 +37,14 @@ pub(crate) mod document;
 mod hunk;
 pub use hunk::HunkReviewView;
 
+pub(super) fn move_marker(partner: usize, row: usize) -> &'static str {
+    if partner < row {
+        "↑"
+    } else {
+        "↓"
+    }
+}
+
 /// Compact presentation for hunk popups and picker previews.
 pub struct ReviewView {
     pub title: String,
@@ -123,6 +131,9 @@ impl ReviewView {
                 ReviewLineKind::Header => (" ", theme.get("diff.delta")),
                 ReviewLineKind::Notice => (" ", theme.get("ui.text.inactive")),
             };
+            let prefix = line
+                .move_partner
+                .map_or(prefix, |other| move_marker(other, scroll + row));
             let row_area = Rect::new(area.x, area.y + row as u16 + heading_rows, area.width, 1);
             let line_style = line_style(theme, line.kind);
             surface.set_style(row_area, line_style);
@@ -138,7 +149,8 @@ impl ReviewView {
                 )
             };
             let numbers = if area.width as usize > number_width * 2 + 7 {
-                format!("{} {} ", number(line.before), number(line.after))
+                let (before, after) = self.review.line_numbers(line);
+                format!("{} {} ", number(before), number(after))
             } else {
                 String::new()
             };

@@ -1,6 +1,7 @@
 //! Text comparison independent of repository services and task scheduling.
 
 mod line_cache;
+mod moves;
 mod review;
 mod syntax;
 mod transaction;

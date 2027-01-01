@@ -185,6 +185,7 @@ impl MappableCommand {
         vcs_stash_picker => super::vcs::git_stash_picker, "Browse stashes",
         vcs_changed_file_picker => super::vcs::changed_file_picker, "Browse changed files",
         vcs_diff => super::vcs::diff, "Show file diff",
+        vcs_diff_jump_move => super::vcs::diff_jump_move, "Jump to the other side of a moved block",
         vcs_diff_refresh => super::vcs::diff_refresh, "Retry loading the current diff review buffer",
         vcs_diff_open_source => super::vcs::diff_open_source, "Jump from a diff review to its source location",
         vcs_diff_open_file => super::vcs::diff_open_file, "Open the current file from a diff review",
@@ -1625,6 +1626,13 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         aliases: &[],
         doc: "Browse commits that changed the current file.",
         action: CommandAction::Committed(super::vcs::typed::file_history),
+        args: CommandArgs::new(&[], &[]),
+    },
+    TypableCommand {
+        name: "vcs-diff-jump-move",
+        aliases: &[],
+        doc: "Jump to the matching line of a moved block in the current diff.",
+        action: CommandAction::Committed(super::vcs::typed::diff_jump_move),
         args: CommandArgs::new(&[], &[]),
     },
     TypableCommand {

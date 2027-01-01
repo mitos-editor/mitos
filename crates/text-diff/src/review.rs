@@ -33,6 +33,8 @@ pub struct ReviewLine {
     pub before: Option<usize>,
     pub after: Option<usize>,
     pub text: String,
+    /// Row on the other side of a detected move, in this review.
+    pub move_partner: Option<usize>,
     /// Changed UTF-8 byte ranges in `text`. `None` uses whole-line emphasis.
     pub changes: Option<Vec<Range<usize>>>,
 }
@@ -139,10 +141,13 @@ impl Review {
                 before: None,
                 after: None,
                 text: "Diff truncated: review a smaller change".into(),
+                move_partner: None,
                 changes: None,
             });
         } else if let Some(selected) = selected {
             review.selected_hunk = Some(hunks[selected].clone());
+        } else if review.additions >= 3 && review.deletions >= 3 {
+            crate::moves::detect(&mut review.lines);
         }
         review
     }
@@ -176,6 +181,10 @@ impl Review {
     fn annotate(&mut self, base: &Rope, current: &Rope, changes: Changes) {
         self.layout_only = changes.before.is_empty() && changes.after.is_empty();
         for line in &mut self.lines {
+            // Whole-file syntax alignment cannot follow a displaced block.
+            if line.move_partner.is_some() {
+                continue;
+            }
             let (rope, row, ranges) = match line.kind {
                 ReviewLineKind::Removed => (base, line.before.unwrap(), &changes.before),
                 ReviewLineKind::Added => (current, line.after.unwrap(), &changes.after),
@@ -197,6 +206,15 @@ impl Review {
 
     pub fn max_line_chars(&self) -> usize {
         self.max_line_chars
+    }
+
+    /// Show both line numbers for a move without changing its source mapping.
+    pub fn line_numbers(&self, line: &ReviewLine) -> (Option<usize>, Option<usize>) {
+        let partner = line.move_partner.and_then(|row| self.lines.get(row));
+        (
+            line.before.or_else(|| partner?.before),
+            line.after.or_else(|| partner?.after),
+        )
     }
 
     pub fn line_number_width(&self) -> usize {
@@ -252,6 +270,7 @@ impl Review {
             before,
             after,
             text,
+            move_partner: None,
             changes: None,
         });
     }

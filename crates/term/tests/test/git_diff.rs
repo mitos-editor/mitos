@@ -978,3 +978,43 @@ async fn changed_file_and_history_previews_share_scroll_keys_and_scrollbars() ->
     assert!(app.close().await.is_empty());
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn moved_block_gutter_and_jump_follow_the_corresponding_line() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    git(dir.path(), &["init"]);
+    let path = dir.path().join("moved.txt");
+    let block = "for item in items {\n    if item.ready() {\n        continue;\n    }\n    finish(item);\n}\n";
+    let middle: String = (0..20).map(|i| format!("keep {i}\n")).collect();
+    std::fs::write(&path, format!("{block}{middle}"))?;
+    git(dir.path(), &["add", "."]);
+    git(dir.path(), &["commit", "-m", "initial"]);
+    std::fs::write(
+        &path,
+        format!("{middle}{}", block.replace("continue", "return")),
+    )?;
+    let mut app = AppBuilder::new().with_file(&path, None).build()?;
+    keys(&mut app, ":vcs-diff<ret>").await?;
+    ready(&mut app).await?;
+    keys(&mut app, "/continue<ret>").await?;
+    let cursor = |app: &TestApplication| {
+        let (view, doc) = current_ref!(app.editor);
+        let row = doc.review().unwrap().row(doc.cursor_line(view.id)).unwrap();
+        (row.before, row.after)
+    };
+    assert_eq!(cursor(&app), (Some(2), None));
+    assert!(app
+        .terminal_backend()
+        .buffer()
+        .content
+        .iter()
+        .any(|cell| cell.symbol() == "↓"));
+    keys(&mut app, "<space>gm").await?;
+    assert_eq!(cursor(&app), (None, Some(22)));
+    keys(&mut app, ":vcs-diff-jump-move<ret>").await?;
+    assert_eq!(cursor(&app), (Some(2), None));
+    keys(&mut app, "<C-o>").await?;
+    assert_eq!(cursor(&app), (None, Some(22)));
+    assert!(app.close().await.is_empty());
+    Ok(())
+}
