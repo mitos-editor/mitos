@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use view::Editor;
+use view::{features::plugins::PluginOutcome, Editor};
 
 pub(super) mod picker;
 
@@ -269,27 +269,23 @@ fn run(
                 return;
             };
             match cx.editor.finish_plugin_command(finished) {
-                Ok(Some(outcome)) => {
-                    if let Some(request) = outcome.prompt {
-                        match dispatch(
-                            cx,
-                            name,
-                            Vec::new(),
-                            plugins::CommandOptions::EMPTY,
-                            complete,
-                            Some(request),
-                        ) {
-                            Ok(Some(callback)) => callback(compositor, cx),
-                            Ok(None) => (),
-                            Err(error) => cx.editor.set_error(|| error.to_string()),
-                        }
-                        return;
-                    }
-                    if let Some(picker) = outcome.picker {
-                        picker::open(compositor, cx, picker);
-                    }
+                Ok(Some(PluginOutcome::Complete)) => complete(compositor, cx),
+                Ok(Some(PluginOutcome::Picker(picker))) => {
+                    picker::open(compositor, cx, picker);
                     complete(compositor, cx);
                 }
+                Ok(Some(PluginOutcome::Prompt(request))) => match dispatch(
+                    cx,
+                    name,
+                    Vec::new(),
+                    plugins::CommandOptions::EMPTY,
+                    complete,
+                    Some(request),
+                ) {
+                    Ok(Some(callback)) => callback(compositor, cx),
+                    Ok(None) => (),
+                    Err(error) => cx.editor.set_error(|| error.to_string()),
+                },
                 Ok(None) => (),
                 Err(error) => cx.editor.set_error(|| format!("'{name}': {error:#}")),
             }

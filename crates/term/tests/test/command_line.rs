@@ -2227,6 +2227,18 @@ async fn wasm_dynamic_prompts_release_the_worker_and_cancel_cleanly() -> anyhow:
     assert!(screen(&app).contains("Use my project?"), "{}", screen(&app));
     keys(&mut app, "<esc>").await?;
     assert!(!screen(&app).contains("Using my project"));
+
+    // A replacement package can reuse the same command and response numbers.
+    keys(&mut app, ":ask.ask<ret>").await?;
+    assert!(screen(&app).contains("Project:"));
+    let package = app
+        .editor
+        .plugin_package_loader()?
+        .installed(root.path(), "ask")?;
+    app.editor.set_plugin_package(package);
+    keys(&mut app, "old<ret>").await?;
+    assert!(!screen(&app).contains("Use old?"));
+
     keys(&mut app, ":ask.ask<ret>").await?;
     keys(&mut app, "my project<ret>").await?;
     keys(&mut app, "y<ret>").await?;

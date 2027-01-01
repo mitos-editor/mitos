@@ -6,7 +6,7 @@ use anyhow::{Context as _, Result};
 use event::cancelable_future;
 use plugins::{
     CommandOptions, CommandOutput, Completion, DocumentContext, DocumentEffect, ExecutionContext,
-    Invocation, PluginEvent,
+    Interaction, Invocation, PluginEvent,
 };
 
 use super::tool::ToolTarget;
@@ -148,10 +148,11 @@ pub struct FinishedPlugin {
     report: Option<Result<Report>>,
 }
 
-/// The UI request returned after the editor applies a plugin's effects.
-pub struct PluginOutcome {
-    pub prompt: Option<plugins::PromptRequest>,
-    pub picker: Option<PluginPicker>,
+/// What to do after applying a successful plugin command's effects.
+pub enum PluginOutcome {
+    Complete,
+    Prompt(plugins::PromptRequest),
+    Picker(PluginPicker),
 }
 
 impl PluginTask {
@@ -364,15 +365,13 @@ impl Editor {
         let Some(mut output) = self.plugins.registry.finish(completion).transpose()? else {
             return Ok(None);
         };
-        let picker = if interactive {
+        let interaction = if interactive {
             self.plugins
                 .registry
-                .take_picker(&target.name, &mut output)
-                .map(|picker| (picker, target.workspace.clone()))
+                .take_interaction(&target.name, &mut output)
         } else {
             None
         };
-        let prompt = output.prompt.take();
         let CommandOutput {
             status,
             document: effect,
@@ -457,11 +456,14 @@ impl Editor {
         if interactive && let Some(status) = status {
             self.set_status(status);
         }
-        Ok(Some(PluginOutcome {
-            prompt,
-            picker: picker.map(|(picker, workspace)| {
-                self.start_plugin_picker(target.name, picker, workspace)
-            }),
+        Ok(Some(match interaction {
+            None => PluginOutcome::Complete,
+            Some(Interaction::Prompt(request)) => PluginOutcome::Prompt(request),
+            Some(Interaction::Picker(picker)) => PluginOutcome::Picker(self.start_plugin_picker(
+                target.name,
+                picker,
+                target.workspace,
+            )),
         }))
     }
 }
