@@ -10,6 +10,9 @@ categories.workspace = true
 repository.workspace = true
 homepage.workspace = true
 
+[features]
+json-schema = ["dep:schemars"]
+
 [dependencies]
 anyhow.workspace = true
 core.workspace = true
@@ -19,6 +22,7 @@ language-config.workspace = true
 loader.workspace = true
 sha2.workspace = true
 regex.workspace = true
+schemars = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 stdx.workspace = true

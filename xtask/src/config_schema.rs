@@ -25,6 +25,7 @@ pub fn generate(output: &Path) -> Result<(), DynError> {
         ("config.toml", schema_for!(term::config::ConfigRaw)),
         ("languages.toml", schema_for!(Languages)),
         ("snippets.toml", loader::snippets::schema()),
+        ("plugin.toml", plugins::manifest_schema()),
     ] {
         schema.insert("title".into(), format!("Mitos {name}").into());
         let mut bytes = serde_json::to_vec_pretty(&schema)?;
@@ -142,6 +143,16 @@ mod tests {
             snippets["$defs"]["Definition"]["required"],
             serde_json::json!(["name", "body"]),
         );
+
+        let plugin = read("plugin.toml.json")?;
+        assert_eq!(plugin["properties"]["manifest-version"]["const"], 1);
+        assert_eq!(plugin["properties"]["api-version"]["deprecated"], true);
+        assert_eq!(plugin["additionalProperties"], false);
+        let assets = &plugin["$defs"]["Contributions"];
+        assert_eq!(assets["additionalProperties"], false);
+        for key in ["themes", "languages"] {
+            assert_eq!(assets["properties"][key]["type"], "boolean");
+        }
         Ok(())
     }
 }
