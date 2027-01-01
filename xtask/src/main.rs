@@ -21,9 +21,12 @@ mod plugin_reference;
 mod scopes;
 mod ts_query_config;
 
-use std::{env, error::Error};
+use std::{env, error::Error, time::Duration};
 
 type DynError = Box<dyn Error>;
+
+// Corpus checks include cold query compilation in the parse budget.
+const CORPUS_PARSE_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Validate every requested name before running a check. Keep corpus order and
 /// all files for a language, even when the caller names it more than once.

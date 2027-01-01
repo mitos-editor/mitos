@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use editor_core::Rope;
 use language::{Loader, Syntax};
 
@@ -16,7 +18,9 @@ fn workspaces_have_one_symbol_with_a_name_or_keyword_fallback() {
         ("workspace extends \"base.dsl\" {}", "workspace"),
     ] {
         let text = Rope::from_str(source);
-        let syntax = Syntax::new(text.slice(..), language, &loader).unwrap();
+        let syntax =
+            Syntax::new_with_timeout(text.slice(..), language, &loader, Duration::from_secs(10))
+                .unwrap();
         let names: Vec<_> = language::tags::tags(&syntax, &loader, text.slice(..), None)
             .map(|tag| tag.name)
             .collect();
@@ -34,7 +38,9 @@ fn around_textobjects_include_headers_and_preserve_sibling_boundaries() {
     let model = format!("model {{\n    {person}\n    {system}\n}}");
     let source = format!("workspace \"Example\" {{\n    {model}\n}}");
     let text = Rope::from_str(&source);
-    let syntax = Syntax::new(text.slice(..), language, &loader).unwrap();
+    let syntax =
+        Syntax::new_with_timeout(text.slice(..), language, &loader, Duration::from_secs(10))
+            .unwrap();
     let query = loader.textobject_query(language).unwrap();
     for (capture, expected) in [
         ("class.around", vec![source.as_str(), model.as_str()]),

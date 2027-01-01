@@ -98,10 +98,12 @@ fn compiling_the_missing_languages_gives_the_same_tree_as_a_full_parse() {
     staged.compile_syntax_configs(&missing);
     assert!(is_compiled(&staged, "markdown-rustdoc"));
     assert!(is_compiled(&staged, "rust-format-args-macro"));
-    let staged_syntax = Syntax::new(text.slice(..), rust, &staged).unwrap();
+    let staged_syntax =
+        Syntax::new_with_timeout(text.slice(..), rust, &staged, TEST_PARSE_TIMEOUT).unwrap();
 
     let (full, _) = rust_loader();
-    let full_syntax = Syntax::new(text.slice(..), rust, &full).unwrap();
+    let full_syntax =
+        Syntax::new_with_timeout(text.slice(..), rust, &full, TEST_PARSE_TIMEOUT).unwrap();
     let layers = layer_languages(&full_syntax, &full, &text);
     assert!(layers
         .iter()
@@ -221,7 +223,9 @@ fn markdown_fences_resolve_names_aliases_and_extensions() {
         ("py", "python"),
     ] {
         let text = Rope::from_str(&format!("```{marker}\nvalue\n```\n"));
-        let syntax = Syntax::new(text.slice(..), markdown, &loader).unwrap();
+        let syntax =
+            Syntax::new_with_timeout(text.slice(..), markdown, &loader, TEST_PARSE_TIMEOUT)
+                .unwrap();
         let layers = layer_languages(&syntax, &loader, &text);
         assert_eq!(
             layers[marker.len() + 4],
@@ -234,7 +238,8 @@ fn markdown_fences_resolve_names_aliases_and_extensions() {
         assert_eq!(layers[0], ["markdown"]);
     }
     let text = Rope::from_str("```unknown-language\nvalue\n```\n");
-    let syntax = Syntax::new(text.slice(..), markdown, &loader).unwrap();
+    let syntax =
+        Syntax::new_with_timeout(text.slice(..), markdown, &loader, TEST_PARSE_TIMEOUT).unwrap();
     assert!(layer_languages(&syntax, &loader, &text)
         .iter()
         .all(|layers| layers == &["markdown"]));

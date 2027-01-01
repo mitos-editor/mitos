@@ -584,6 +584,10 @@ impl CommentPrefixes {
     }
 }
 
+// A cold parse also compiles queries for the injected languages.
+#[cfg(test)]
+pub(crate) const TEST_PARSE_TIMEOUT: Duration = Duration::from_secs(10);
+
 const PARSE_TIMEOUT: Duration = Duration::from_millis(500);
 
 impl Syntax {
@@ -597,7 +601,7 @@ impl Syntax {
         Self::new_with_timeout(source, language, loader, PARSE_TIMEOUT)
     }
 
-    /// Parse with an explicit per-layer time budget.
+    /// Parse with one time budget shared by the root language and all injections.
     ///
     /// Batch analysis can allow more time for construction. Subsequent calls to
     /// [`Self::update`] retain the interactive budget.

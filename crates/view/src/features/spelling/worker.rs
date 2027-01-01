@@ -410,7 +410,9 @@ mod tests {
         let loader = language::loader::default_lang_loader(loader::syntax::Resources::default());
         let text = Rope::from("let π = 1; // teh bug\nlet teh_value = 1;\n");
         let language = loader.language_for_name("rust").unwrap();
-        let syntax = Syntax::new(text.slice(..), language, &loader).unwrap();
+        let syntax =
+            Syntax::new_with_timeout(text.slice(..), language, &loader, Duration::from_secs(10))
+                .unwrap();
         let dictionary = Dictionary::new("SET UTF-8\n", "1\nbug\n").unwrap();
         let regions = spelling_regions(text.slice(..), Some(&syntax), &loader);
         let diagnostics = ::spelling::check_regions(

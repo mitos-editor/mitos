@@ -2,7 +2,7 @@ use crate::DynError;
 
 pub fn check(args: impl Iterator<Item = String>) -> Result<(), DynError> {
     use editor_core::highlight::HighlightEvent;
-    use language::syntax::{Loader, Syntax};
+    use language::syntax::{HighlighterError, Loader, Syntax};
     use language::Language;
     use ropey::Rope;
 
@@ -12,11 +12,14 @@ pub fn check(args: impl Iterator<Item = String>) -> Result<(), DynError> {
         scopes: &[String],
         language: Language,
         source: &str,
-    ) -> Option<Vec<(usize, usize, String)>> {
+    ) -> Result<Vec<(usize, usize, String)>, HighlighterError> {
         let rope = Rope::from_str(source);
-        // None when the grammar isn't built, so callers can skip rather than
-        // panic (a no-language run only needs the corpus' grammars built).
-        let syntax = Syntax::new(rope.slice(..), language, loader).ok()?;
+        let syntax = Syntax::new_with_timeout(
+            rope.slice(..),
+            language,
+            loader,
+            crate::CORPUS_PARSE_TIMEOUT,
+        )?;
         let mut hl = syntax.highlighter(rope.slice(..), loader, ..);
         let mut active: Vec<u32> = Vec::new();
         let mut start: u32 = 0;
@@ -41,7 +44,7 @@ pub fn check(args: impl Iterator<Item = String>) -> Result<(), DynError> {
             }
             start = off;
         }
-        Some(out)
+        Ok(out)
     }
 
     let scopes: Vec<_> = crate::scopes::inventory()?.into_iter().collect();
@@ -66,7 +69,7 @@ pub fn check(args: impl Iterator<Item = String>) -> Result<(), DynError> {
             .ok_or_else(|| format!("unknown language '{lang}'"))?;
         let source = std::fs::read_to_string(file)?;
         let sp = spans(&loader, &scopes, language, &source)
-            .ok_or_else(|| format!("could not highlight (grammar for '{lang}' not built?)"))?;
+            .map_err(|err| format!("{file}: failed to parse: {err}"))?;
         for (s, e, scope) in sp {
             let text = &source[s..e];
             if !text.trim().is_empty() {
@@ -113,9 +116,13 @@ pub fn check(args: impl Iterator<Item = String>) -> Result<(), DynError> {
             .language_for_name(lang.as_str())
             .ok_or_else(|| format!("{}: no configured language '{lang}'", path.display()))?;
         let source = std::fs::read_to_string(&path)?;
-        let Some(sp) = spans(&loader, &scopes, language, &source) else {
-            eprintln!("{}: skipped ('{lang}' grammar not built)", path.display());
-            continue;
+        let sp = match spans(&loader, &scopes, language, &source) {
+            Ok(sp) => sp,
+            Err(HighlighterError::NoRootConfig) => {
+                eprintln!("{}: skipped ('{lang}' grammar not built)", path.display());
+                continue;
+            }
+            Err(err) => return Err(format!("{}: failed to parse: {err}", path.display()).into()),
         };
         let at = |byte: usize| -> Option<&str> {
             sp.iter()

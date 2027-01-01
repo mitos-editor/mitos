@@ -52,7 +52,7 @@ pub fn check(languages: impl Iterator<Item = String>) -> Result<(), DynError> {
 
         let doc = Rope::from_reader(&mut std::fs::File::open(&path)?)?;
         let text = doc.slice(..);
-        let syntax = Syntax::new(text, language, &loader)
+        let syntax = Syntax::new_with_timeout(text, language, &loader, crate::CORPUS_PARSE_TIMEOUT)
             .map_err(|e| format!("{file}: failed to parse: {e:?}"))?;
         let indent_query = loader
             .indent_query(language)

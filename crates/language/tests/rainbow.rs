@@ -1,4 +1,4 @@
-use std::ops::Range;
+use std::{ops::Range, time::Duration};
 
 use editor_core::{
     highlight::{Highlight, OverlayHighlights},
@@ -31,10 +31,11 @@ fn visible_segments_preserve_enclosing_depth_and_injected_languages() {
         ),
     ] {
         let text = Rope::from_str(&format!("{before}{hidden}{after}"));
-        let syntax = Syntax::new(
+        let syntax = Syntax::new_with_timeout(
             text.slice(..),
             loader.language_for_name(name).unwrap(),
             &loader,
+            Duration::from_secs(10),
         )
         .unwrap();
         let ranges = [0..before.len(), before.len() + hidden.len()..text.len()];
@@ -84,10 +85,11 @@ fn typst_colors_follow_code_nesting_but_not_section_bodies() {
         "#table(columns: (1fr, 2fr), [a])\n",
         "#import \"library.typ\": (foo, bar)\n",
     ));
-    let syntax = Syntax::new(
+    let syntax = Syntax::new_with_timeout(
         text.slice(..),
         loader.language_for_name("typst").unwrap(),
         &loader,
+        Duration::from_secs(10),
     )
     .unwrap();
     let highlights = spans(syntax.rainbow_highlights(

@@ -218,7 +218,9 @@ fn additional_languages_fold_comments_collections_and_text_blocks() {
 fn markdown_does_not_fold_headingless_sections_across_setext_headings() {
     let text = Rope::from_str("Example\n=======\n\ncafé\n\nAfter\n=====\n\nOther.\n");
     let language = LOADER.language_for_name("markdown").unwrap();
-    let syntax = Syntax::new(text.slice(..), language, &LOADER).unwrap();
+    let syntax =
+        Syntax::new_with_timeout(text.slice(..), language, &LOADER, Duration::from_secs(10))
+            .unwrap();
     assert!(syntax.fold_ranges(text.slice(..), &LOADER, ..).is_empty());
 }
 
