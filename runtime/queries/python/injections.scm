@@ -28,6 +28,7 @@
 (call
   function: (identifier) @_fn
   arguments: (argument_list
+    .
     (string
       (string_content) @injection.content))
   (#any-of? @_fn "complete_statement")
@@ -42,6 +43,7 @@
     object: (identifier) @_mod
     attribute: (identifier) @_fn)
   arguments: (argument_list
+    .
     (string
       (string_content) @injection.content))
   (#eq? @_mod "sqlite3")
@@ -62,6 +64,7 @@
   function: (attribute
     attribute: (identifier) @_fn)
   arguments: (argument_list
+    .
     (string
       (string_content) @injection.content))
   (#any-of? @_fn "execute" "executemany" "executescript")
