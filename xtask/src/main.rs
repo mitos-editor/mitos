@@ -108,6 +108,7 @@ Usage: Run with `cargo xtask <task>`, eg. `cargo xtask docgen`.
                                    Defaults to the Cargo home and the release profile.
         docgen                     Generate files to be included in the mdbook output.
         plugin-pack <core> <out>   Package a WIT-enabled core module as a WASM component.
+        plugin-fixtures [--check]  Rebuild plugin test components or check their interfaces and setup.
         config-schema <directory>  Generate JSON schemas for the TOML configuration files.
         generate-ts-query-config [--check]
                                    Generate .tsqueryrc.json or check that it is up to date.
@@ -157,6 +158,8 @@ fn main() -> Result<(), DynError> {
         #[cfg(feature = "editor")]
         Some("plugin-pack") => plugin_pack::pack(args)?,
         #[cfg(feature = "editor")]
+        Some("plugin-fixtures") => plugin_pack::fixtures(args)?,
+        #[cfg(feature = "editor")]
         Some("config-schema") => {
             let output = args
                 .next()
@@ -175,7 +178,7 @@ fn main() -> Result<(), DynError> {
         Some("update-nix-grammar-sources") => grammar_sources::update(args)?,
         Some("update-grammars") => grammar_updates::update(args)?,
         #[cfg(not(feature = "editor"))]
-        Some(command @ ("docgen" | "plugin-pack" | "config-schema")) => {
+        Some(command @ ("docgen" | "plugin-pack" | "plugin-fixtures" | "config-schema")) => {
             return Err(format!("Run `cargo xtask {command}` with the default features").into());
         }
         Some(invalid) => return Err(format!("Invalid task name: {invalid}").into()),

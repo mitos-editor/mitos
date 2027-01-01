@@ -67,6 +67,12 @@ jobs:
         if: env.FULL_TEST_SUITE == 'true'
         run: cargo test --workspace --features 'term/integration,term/runtime-grammars,view/integration' --profile integration --locked
 
+      - name: Check plugin fixtures against the SDK and host
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo run --locked --profile integration -p xtask -- plugin-fixtures --check
+
       - name: Check native editor
         if: env.FULL_TEST_SUITE == 'false'
         run: cargo check -p term --profile integration --locked
