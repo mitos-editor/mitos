@@ -20,6 +20,7 @@ fn context(text: &str) -> ExecutionContext {
     ExecutionContext {
         settings: None,
         document: Some(DocumentContext {
+            open_files: Default::default(),
             mode: None,
             selection: Some(Selection::single(0, text.len_chars())),
             text,
@@ -35,6 +36,48 @@ fn context(text: &str) -> ExecutionContext {
         jobs: None,
         run_process: Box::new(|_, _, _| anyhow::bail!("unexpected process")),
     }
+}
+
+#[test]
+fn open_files_are_scoped_to_trusted_command_snapshots() -> anyhow::Result<()> {
+    use super::{context::Execution, OpenFileSnapshot};
+    let root = tempfile::tempdir()?;
+    fs::write(root.path().join("open.txt"), "saved")?;
+    fs::write(root.path().join("closed.txt"), "closed")?;
+    #[cfg(unix)]
+    let outside = tempfile::NamedTempFile::new()?;
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(outside.path(), root.path().join("alias"))?;
+    let make = |callback, trusted| {
+        let mut ctx = context("here");
+        ctx.workspace = Some(root.path().to_str().unwrap().into());
+        ctx.workspace_trusted = trusted;
+        let files = &mut ctx.document.as_mut().unwrap().open_files;
+        for path in ["open.txt", "alias"] {
+            files.insert(
+                path.into(),
+                OpenFileSnapshot {
+                    text: Rope::from("edited"),
+                    language: None,
+                    modified: true,
+                },
+            );
+        }
+        Execution::new(ctx, callback)
+    };
+    let command = make(Callback::Command, true);
+    let list = command.open_files()?;
+    assert_eq!(list.len(), 1);
+    assert!(list[0].modified);
+    assert_eq!(command.open_file_text(&list[0].path)?, "edited");
+    for path in ["closed.txt", "alias", "../open.txt"] {
+        assert!(command.open_file_text(path).is_err());
+    }
+    for denied in [make(Callback::Command, false), make(Callback::Query, true)] {
+        assert!(denied.open_files().is_err());
+        assert!(denied.open_file_text("open.txt").is_err());
+    }
+    Ok(())
 }
 
 fn stage(root: &Path, id: &str) -> anyhow::Result<()> {
@@ -1122,6 +1165,7 @@ fn streaming_plugin_job_reports_progress_and_exit_status() -> anyhow::Result<()>
     ctx.workspace_trusted = true;
     let (progress, messages) = std::sync::mpsc::channel();
     ctx.jobs = Some(JobHost {
+        search: None,
         progress: Box::new(move |message| progress.send(message).unwrap()),
         start: Box::new(|program, args| {
             assert_eq!(program, "go");

@@ -36,8 +36,18 @@ pub trait SyntaxProvider: Send {
     fn syntax_path(&self, text: editor_core::RopeSlice<'_>, offset: usize) -> Vec<SyntaxNode>;
 }
 
+pub const MAX_OPEN_FILES: usize = 256;
+
+/// A cheap copy of the editor's rope. Only interactive commands get these.
+pub struct OpenFileSnapshot {
+    pub text: Rope,
+    pub language: Option<String>,
+    pub modified: bool,
+}
+
 /// The triggering document as it was when the callback was prepared.
 pub struct DocumentContext {
+    pub open_files: std::collections::BTreeMap<String, OpenFileSnapshot>,
     pub mode: Option<String>,
     pub text: Rope,
     /// Selections from the active view, supplied for interactive commands.
@@ -763,6 +773,69 @@ impl Execution {
         self.context.settings.as_deref().unwrap_or("{}").to_owned()
     }
 
+    fn workspace_files(
+        &self,
+    ) -> Result<(
+        &std::collections::BTreeMap<String, OpenFileSnapshot>,
+        std::path::PathBuf,
+    )> {
+        ensure!(
+            self.is_command() && self.context.workspace_trusted,
+            "open files require a command in a trusted workspace"
+        );
+        let files = &self.command_document()?.0.open_files;
+        ensure!(
+            files.len() <= MAX_OPEN_FILES,
+            "too many open workspace files"
+        );
+        Ok((files, std::fs::canonicalize(self.workspace_root()?)?))
+    }
+
+    pub fn open_files(&self) -> Result<Vec<api::OpenFile>> {
+        let (files, root) = self.workspace_files()?;
+        let mut bytes = 0;
+        files
+            .iter()
+            .filter(|(path, _)| file_in_workspace(&root, path))
+            .map(|(path, file)| {
+                bytes += path.len() + file.language.as_deref().map_or(0, str::len);
+                ensure!(bytes <= MAX_TEXT_BYTES, "open file list is too large");
+                Ok(api::OpenFile {
+                    path: path.clone(),
+                    language: file.language.clone(),
+                    modified: file.modified,
+                })
+            })
+            .collect()
+    }
+
+    fn open_file(&self, path: &str) -> Result<&OpenFileSnapshot> {
+        let (files, root) = self.workspace_files()?;
+        files
+            .get(path)
+            .filter(|_| file_in_workspace(&root, path))
+            .context("expected an open text file in this workspace")
+    }
+
+    pub fn search_workspace(&mut self, query: &str) -> Result<api::SearchResults> {
+        ensure!(
+            !query.is_empty() && query.len() <= 512 && !query.contains(char::is_control),
+            "expected one line of search text up to 512 bytes"
+        );
+        let search = self
+            .context
+            .jobs
+            .as_mut()
+            .and_then(|jobs| jobs.search.take())
+            .context("workspace search is available once per command")?;
+        let (files, _) = self.workspace_files()?;
+        search(query, files)
+    }
+
+    pub fn open_file_text(&self, path: &str) -> Result<String> {
+        bounded_text(self.open_file(path)?.text.slice(..))
+    }
+
     pub fn workspace_root(&self) -> Result<String> {
         self.context
             .workspace
@@ -858,6 +931,13 @@ impl Execution {
     pub fn finish(self) -> CommandOutput {
         self.output
     }
+}
+
+// Check only paths already captured by the editor. Resolve symlinks on the worker.
+fn file_in_workspace(root: &std::path::Path, path: &str) -> bool {
+    root.join(path)
+        .canonicalize()
+        .is_ok_and(|resolved| resolved.starts_with(root))
 }
 
 fn bounded_text(text: editor_core::RopeSlice<'_>) -> Result<String> {

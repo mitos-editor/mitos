@@ -710,6 +710,62 @@ workspace-root: func() -> result<string, string>;
 <details class="plugin-api-entry">
 <summary>
 
+### `editor.open-files` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+List up to 256 open files from the start of this command.
+
+```wit
+open-files: func() -> result<list<open-file>, string>;
+```
+
+See [`editor.open-file`](#editoropen-file).
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `editor.open-file-text` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Read up to 256 KiB from an open file, including unsaved edits.
+
+```wit
+open-file-text: func(path: string) -> result<string, string>;
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `editor.search-workspace` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Search once per command in a trusted workspace. Return the first match
+per matching line, up to 256 locations. The query is literal text.
+
+```wit
+search-workspace: func(query: string) -> result<search-results, string>;
+```
+
+See [`editor.search-results`](#editorsearch-results).
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
 ### `editor.refresh-providers` {.plugin-api-symbol}
 
 </summary>
@@ -1093,6 +1149,68 @@ record position {
   column: u32,
 }
 ```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `editor.open-file` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+An open text file in the command's trusted workspace. Paths are workspace-relative.
+
+```wit
+record open-file {
+  path: string,
+  language: option<string>,
+  modified: bool,
+}
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `editor.search-match` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+Workspace-relative path and one-based line and character column.
+
+```wit
+record search-match {
+  path: string,
+  line: u32,
+  column: u32,
+}
+```
+
+</div>
+</details>
+
+<details class="plugin-api-entry">
+<summary>
+
+### `editor.search-results` {.plugin-api-symbol}
+
+</summary>
+<div class="plugin-api-description">
+
+```wit
+record search-results {
+  matches: list<search-match>,
+  truncated: bool,
+}
+```
+
+See [`editor.search-match`](#editorsearch-match).
 
 </div>
 </details>
