@@ -82,6 +82,59 @@ impl StartupPlugins {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Input {
+    Terminal,
+    Pipe,
+    Headless,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Open {
+    Tutor,
+    Files,
+    Stdin,
+    Workspace { resume: Option<uuid::Uuid> },
+}
+
+struct Startup {
+    open: Open,
+    checkpoint_layout: bool,
+    recover_unsaved: bool,
+}
+
+impl Startup {
+    fn decide(
+        args: &Args,
+        input: Input,
+        in_workspace: bool,
+        config: &editor_config::Config,
+    ) -> Self {
+        let open = if args.load_tutor {
+            Open::Tutor
+        } else if !args.files.is_empty() {
+            Open::Files
+        } else if input == Input::Pipe {
+            Open::Stdin
+        } else {
+            Open::Workspace {
+                resume: args.resume_session,
+            }
+        };
+        let recovery = input == Input::Terminal && !args.no_restore && open != Open::Tutor;
+        Self {
+            open,
+            checkpoint_layout: recovery && config.restore_session.unwrap_or(in_workspace),
+            recover_unsaved: recovery && config.files.recover_unsaved.unwrap_or(true),
+        }
+    }
+
+    fn restore_layout(&self) -> bool {
+        // Explicit files can still be checkpointed, but must open in their own layout.
+        self.checkpoint_layout && matches!(self.open, Open::Workspace { .. })
+    }
+}
+
 impl Application {
     /// Start the terminal editor with a language loader built from the same
     /// plugin discovery result.
@@ -118,29 +171,6 @@ impl Application {
             .context("failed to create terminal backend")?;
         #[cfg(windows)]
         let backend = CrosstermBackend::new(std::io::stdout(), terminal_config(&config));
-        let workspace = workspace::ResolvedWorkspace::current();
-        let restore_layout = config
-            .editor
-            .restore_session
-            .unwrap_or_else(|| workspace.is_workspace());
-        let recover_unsaved = config.editor.files.recover_unsaved.unwrap_or(true);
-        let workspace_session = if (restore_layout || recover_unsaved)
-            && !args.no_restore
-            && !args.load_tutor
-            && stdin().is_terminal()
-        {
-            SessionStore::new(&loader::state_dir(), workspace.root())
-                .inspect_err(|error| log::warn!("Could not locate workspace session: {error}"))
-                .ok()
-        } else {
-            None
-        };
-        let recovery = workspace_session.as_ref().and_then(|session| {
-            super::recovery::Recovery::new(session, restore_layout, recover_unsaved)
-                .inspect_err(|error| log::warn!("Could not create workspace checkpoint: {error}"))
-                .ok()
-        });
-        let session = workspace_session.filter(|_| restore_layout && args.files.is_empty());
         Self::build(
             backend,
             args,
@@ -151,8 +181,7 @@ impl Application {
             setup,
             startup_plugins,
             Some(super::input::Control::default()),
-            session,
-            recovery,
+            None,
         )
     }
 }
@@ -216,7 +245,6 @@ impl TestApplication {
             startup_plugins,
             None,
             None,
-            None,
         )
     }
 }
@@ -247,7 +275,6 @@ where
             StartupPlugins::default(),
             None,
             None,
-            None,
         )
     }
 
@@ -262,12 +289,42 @@ where
         setup: impl FnOnce(&mut view::handlers::Handlers, &editor_config::Config),
         startup_plugins: StartupPlugins,
         terminal_input: Option<super::input::Control>,
-        session: Option<SessionStore>,
-        recovery: Option<super::recovery::Recovery>,
+        headless_session: Option<SessionStore>,
     ) -> Result<Self, Error> {
         use view::editor::Action;
-        let session = session.filter(|_| !args.no_restore);
-        let mut recovery = recovery.filter(|_| !args.no_restore);
+        let input = match terminal_input {
+            None => Input::Headless,
+            Some(_) if stdin().is_terminal() => Input::Terminal,
+            Some(_) => Input::Pipe,
+        };
+        let workspace = (input == Input::Terminal).then(workspace::ResolvedWorkspace::current);
+        let startup = Startup::decide(
+            &args,
+            input,
+            workspace
+                .as_ref()
+                .is_some_and(|workspace| workspace.is_workspace()),
+            &config.editor,
+        );
+        let session = workspace
+            .filter(|_| startup.checkpoint_layout || startup.recover_unsaved)
+            .and_then(|workspace| {
+                SessionStore::new(&loader::state_dir(), workspace.root())
+                    .inspect_err(|error| log::warn!("Could not locate workspace session: {error}"))
+                    .ok()
+            });
+        let mut recovery = session.as_ref().and_then(|session| {
+            super::recovery::Recovery::new(
+                session,
+                startup.checkpoint_layout,
+                startup.recover_unsaved,
+            )
+            .inspect_err(|error| log::warn!("Could not create workspace checkpoint: {error}"))
+            .ok()
+        });
+        let session = session
+            .filter(|_| startup.restore_layout())
+            .or_else(|| headless_session.filter(|_| !args.no_restore));
 
         let mut theme_parent_dirs = vec![loader::config_dir()];
         theme_parent_dirs.extend(loader::runtime_dirs().iter().cloned());
@@ -330,31 +387,32 @@ where
         let editor_view = Box::new(ui::EditorView::new(Keymaps::new(keys)));
         compositor.push(editor_view);
 
-        if args.load_tutor {
-            let path = loader::runtime_file(Path::new("tutor"));
-            editor.open_scratch(&path, Action::VerticalSplit)?;
-        } else if !args.files.is_empty() {
-            open_files(&mut editor, &mut compositor, args)?;
-        } else if stdin().is_terminal() || terminal_input.is_none() {
-            let resumed = args.resume_session.is_some_and(|id| {
-                let directory = super::program_resume::directory(&loader::state_dir());
-                SessionStore::resume(&directory, id).restore(&mut editor)
-            });
-            if !resumed {
-                let offer = session
-                    .as_ref()
-                    .and_then(|session| recovery.as_ref()?.offer(session.clone(), &mut editor));
-                if let Some(offer) = offer {
-                    compositor.push(Box::new(offer));
-                } else if !session
-                    .as_ref()
-                    .is_some_and(|session| session.restore(&mut editor))
-                {
-                    editor.new_file_welcome();
+        match startup.open {
+            Open::Tutor => {
+                let path = loader::runtime_file(Path::new("tutor"));
+                editor.open_scratch(&path, Action::VerticalSplit)?;
+            }
+            Open::Files => open_files(&mut editor, &mut compositor, args)?,
+            Open::Workspace { resume } => {
+                let resumed = resume.is_some_and(|id| {
+                    let directory = super::program_resume::directory(&loader::state_dir());
+                    SessionStore::resume(&directory, id).restore(&mut editor)
+                });
+                if !resumed {
+                    let offer = session
+                        .as_ref()
+                        .and_then(|session| recovery.as_ref()?.offer(session.clone(), &mut editor));
+                    if let Some(offer) = offer {
+                        compositor.push(Box::new(offer));
+                    } else if !session
+                        .as_ref()
+                        .is_some_and(|session| session.restore(&mut editor))
+                    {
+                        editor.new_file_welcome();
+                    }
                 }
             }
-        } else {
-            match editor.new_file_from_stdin(Action::VerticalSplit) {
+            Open::Stdin => match editor.new_file_from_stdin(Action::VerticalSplit) {
                 Ok(_) => {
                     let (view, doc) = current!(editor);
                     let position = pos_at_coords(doc.text().slice(..), args.stdin_position, true);
@@ -364,7 +422,7 @@ where
                 Err(_) => {
                     editor.new_file_welcome();
                 }
-            }
+            },
         }
 
         if let Some(error) = plugin_errors.first() {
@@ -495,6 +553,75 @@ fn setup_integration_logging() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn opening_documents_and_recovering_edits_are_separate_startup_choices() {
+        let config = editor_config::Config::default();
+        let mut args = Args::default();
+        let start = |args: &Args, input| Startup::decide(args, input, true, &config);
+
+        let workspace = start(&args, Input::Terminal);
+        assert_eq!(workspace.open, Open::Workspace { resume: None });
+        assert!(workspace.restore_layout() && workspace.recover_unsaved);
+
+        let id = uuid::Uuid::nil();
+        args.resume_session = Some(id);
+        let resume = start(&args, Input::Terminal);
+        assert_eq!(resume.open, Open::Workspace { resume: Some(id) });
+        assert!(resume.restore_layout() && resume.recover_unsaved);
+        args.resume_session = None;
+
+        args.files.insert("file.rs".into(), vec![]);
+        let files = start(&args, Input::Terminal);
+        assert_eq!(files.open, Open::Files);
+        assert!(!files.restore_layout());
+        assert!(files.checkpoint_layout && files.recover_unsaved);
+        let piped = start(&args, Input::Pipe);
+        assert_eq!(piped.open, Open::Files);
+        assert!(!piped.checkpoint_layout && !piped.recover_unsaved);
+    }
+
+    #[test]
+    fn isolated_startups_do_not_open_recovery_storage() {
+        let config = editor_config::Config::default();
+        let no_restore = Args {
+            no_restore: true,
+            ..Default::default()
+        };
+        let tutor = Args {
+            load_tutor: true,
+            ..Default::default()
+        };
+        let plain = Args::default();
+        let workspace = || Open::Workspace { resume: None };
+        for (args, input, open) in [
+            (&no_restore, Input::Terminal, workspace()),
+            (&tutor, Input::Terminal, Open::Tutor),
+            (&plain, Input::Pipe, Open::Stdin),
+            (&plain, Input::Headless, workspace()),
+        ] {
+            let startup = Startup::decide(args, input, true, &config);
+            assert_eq!(startup.open, open);
+            assert!(!startup.checkpoint_layout && !startup.recover_unsaved);
+        }
+    }
+
+    #[test]
+    fn workspace_defaults_and_explicit_recovery_settings_are_independent() {
+        let args = Args::default();
+        let mut config = editor_config::Config::default();
+        let empty = Startup::decide(&args, Input::Terminal, false, &config);
+        assert!(!empty.restore_layout() && empty.recover_unsaved);
+
+        config.restore_session = Some(true);
+        config.files.recover_unsaved = Some(false);
+        let layout_only = Startup::decide(&args, Input::Terminal, false, &config);
+        assert!(layout_only.restore_layout() && !layout_only.recover_unsaved);
+
+        config.restore_session = Some(false);
+        let disabled = Startup::decide(&args, Input::Terminal, true, &config);
+        assert!(!disabled.checkpoint_layout && !disabled.recover_unsaved);
+    }
 
     fn headless_app(args: Args) -> anyhow::Result<TestApplication> {
         let mut config = Config::default();
