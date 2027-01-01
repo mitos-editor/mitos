@@ -14,7 +14,7 @@ use editor_config::{GutterConfig, GutterType};
 use text_layout::DisplayPosition;
 use theme::Theme;
 
-use editor_core::Selection;
+use editor_core::{ChangeSet, Selection, Transaction};
 use text_layout::{
     char_idx_at_visual_offset, visual_offset_from_anchor, visual_offset_from_block,
     VisualOffsetError::{PosAfterMaxRow, PosBeforeAnchorRow},
@@ -22,7 +22,7 @@ use text_layout::{
 use text_layout::{doc_formatter::TextFormat, text_annotations::TextAnnotations};
 
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     fmt,
 };
 
@@ -30,12 +30,29 @@ pub(crate) const JUMP_LIST_CAPACITY: usize = 30;
 
 type Jump = (DocumentId, Selection);
 
+/// All jumps in a document use the same coordinates. A revision describes the
+/// text before an undo group, so only jumps made mid-edit need a live savepoint.
+#[derive(Debug, Clone)]
+enum JumpOrigin {
+    Committed(usize),
+    Editing(std::sync::Arc<buffer::SavePoint>),
+}
+
+impl JumpOrigin {
+    fn at(doc: &Document) -> Self {
+        if doc.changes().is_empty() {
+            Self::Committed(doc.get_current_revision())
+        } else {
+            Self::Editing(doc.buffer.savepoint())
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct JumpList {
     jumps: VecDeque<Jump>,
     current: usize,
-    /// Committed revision shared by this document's stored selections.
-    revisions: HashMap<DocumentId, usize>,
+    origins: HashMap<DocumentId, JumpOrigin>,
 }
 
 impl JumpList {
@@ -45,7 +62,7 @@ impl JumpList {
         Self {
             jumps,
             current: 0,
-            revisions: HashMap::new(),
+            origins: HashMap::new(),
         }
     }
 
@@ -56,9 +73,9 @@ impl JumpList {
     ) -> Option<Self> {
         (!jumps.is_empty()).then(|| Self {
             current: current.min(jumps.len()),
-            revisions: jumps
+            origins: jumps
                 .iter()
-                .filter_map(|(id, _)| Some((*id, documents.get(id)?.get_current_revision())))
+                .filter_map(|(id, _)| Some((*id, JumpOrigin::at(documents.get(id)?))))
                 .collect(),
             jumps,
         })
@@ -68,31 +85,27 @@ impl JumpList {
         self.current
     }
 
-    fn push_impl(&mut self, jump: Jump) -> usize {
-        let mut num_removed_from_front = 0;
+    /// Return the number of entries evicted from the front.
+    fn push(&mut self, doc: &Document, jump: Jump) -> usize {
+        assert_eq!(doc.id(), jump.0, "jump belongs to the supplied document");
+        self.sync(doc);
+        let truncated = self.current < self.jumps.len();
         self.jumps.truncate(self.current);
-        // don't push duplicates
+        let mut evicted = false;
         if self.jumps.back() != Some(&jump) {
-            // If the jumplist is full, drop the oldest item.
-            while self.jumps.len() >= JUMP_LIST_CAPACITY {
+            if self.jumps.len() == JUMP_LIST_CAPACITY {
                 self.jumps.pop_front();
-                num_removed_from_front += 1;
+                evicted = true;
             }
-
             self.jumps.push_back(jump);
             self.current = self.jumps.len();
         }
-        num_removed_from_front
-    }
-
-    fn push(&mut self, doc: &Document, jump: Jump) {
-        assert_eq!(
-            doc.id(),
-            jump.0,
-            "jump selection belongs to the supplied document"
-        );
-        self.sync(doc);
-        self.push_impl(jump);
+        // Release live savepoints as soon as the last jump to a document goes away.
+        if truncated || evicted {
+            self.origins
+                .retain(|id, _| self.jumps.iter().any(|jump| jump.0 == *id));
+        }
+        usize::from(evicted)
     }
 
     pub(crate) fn forward(
@@ -116,28 +129,24 @@ impl JumpList {
         count: usize,
         documents: &crate::editor::Documents,
     ) -> Option<&Jump> {
-        self.sync(doc);
-        if let Some(mut current) = self.current.checked_sub(count) {
-            if self.current == self.jumps.len() {
-                let jump = (doc.id(), doc.selection(view_id).clone());
-                let num_removed = self.push_impl(jump);
-                current = current.saturating_sub(num_removed);
-            }
-            self.current = current;
-
-            // Avoid jumping to the current location.
-            let (doc_id, selection) = self.jumps.get(self.current)?;
-            if doc.id() == *doc_id && doc.selection(view_id) == selection {
-                self.current = self.current.checked_sub(1)?;
-            }
-            self.resolve_current(documents)
-        } else {
-            None
+        let mut current = self.current.checked_sub(count)?;
+        if self.current == self.jumps.len() {
+            let jump = (doc.id(), doc.selection(view_id).clone());
+            current = current.saturating_sub(self.push(doc, jump));
         }
+        self.current = current;
+
+        // Skip a return location that already matches the live selection.
+        let (id, selection) = self.resolve_current(documents)?;
+        if *id == doc.id() && selection == doc.selection(view_id) {
+            self.current = self.current.checked_sub(1)?;
+            return self.resolve_current(documents);
+        }
+        self.jumps.get(self.current)
     }
 
     pub fn remove(&mut self, doc_id: &DocumentId) {
-        self.revisions.remove(doc_id);
+        self.origins.remove(doc_id);
         // Count the entries before the navigation cursor so that, after the
         // matching entries are dropped, `current` keeps pointing at the same
         // logical jump. Without this adjustment the cursor drifts onto an
@@ -156,7 +165,7 @@ impl JumpList {
             .min(self.jumps.len());
     }
 
-    /// Cached positions at the last committed synchronization boundary.
+    /// Cached positions at the last synchronization.
     /// Use [`Self::entries`] when reading locations across multiple documents.
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = &Jump> {
         self.jumps.iter()
@@ -167,7 +176,7 @@ impl JumpList {
         &mut self,
         documents: &crate::editor::Documents,
     ) -> impl DoubleEndedIterator<Item = &Jump> {
-        let documents_to_sync: Vec<_> = self.jumps.iter().map(|jump| jump.0).collect();
+        let documents_to_sync: HashSet<_> = self.jumps.iter().map(|jump| jump.0).collect();
         for id in documents_to_sync {
             if let Some(doc) = documents.get(&id) {
                 self.sync(doc);
@@ -185,30 +194,66 @@ impl JumpList {
     /// Keep committed-history mapping at edit boundaries. Deferring all mapping
     /// until navigation would change anchors after deletion followed by undo.
     fn sync(&mut self, doc: &Document) {
-        if let Some(transaction) = self.changes_since_sync(doc) {
-            self.apply(transaction.changes(), doc);
-        } else {
-            self.revisions.insert(doc.id(), doc.get_current_revision());
+        if let Some(changes) = self.changes_since_sync(doc) {
+            self.map(doc, |selection| changes.map(selection));
         }
+        self.origins.insert(doc.id(), JumpOrigin::at(doc));
     }
 
-    pub(crate) fn changes_since_sync(&self, doc: &Document) -> Option<editor_core::Transaction> {
-        let previous = *self.revisions.get(&doc.id())?;
-        if previous == doc.get_current_revision() {
-            return None;
-        }
-        doc.buffer.changes_since(previous)
+    pub(crate) fn changes_since_sync<'a>(&self, doc: &'a Document) -> Option<JumpChanges<'a>> {
+        let history = match self.origins.get(&doc.id()) {
+            Some(JumpOrigin::Editing(point)) => {
+                // A live savepoint already includes all subsequent pending edits.
+                let changes = point
+                    .changes_since(&doc.buffer)
+                    .expect("jump belongs to its document");
+                return (!changes.is_empty()).then_some(JumpChanges::Live(changes));
+            }
+            Some(JumpOrigin::Committed(revision)) if *revision != doc.get_current_revision() => {
+                doc.buffer.changes_since(*revision)
+            }
+            _ => None,
+        };
+        let pending = doc.changes();
+        (history.is_some() || !pending.is_empty())
+            .then_some(JumpChanges::FromRevision { history, pending })
     }
 
     /// Map an explicit delta for a derived document without editable history.
-    pub(crate) fn apply(&mut self, changes: &editor_core::ChangeSet, doc: &Document) {
+    pub(crate) fn apply(&mut self, changes: &ChangeSet, doc: &Document) {
+        self.map(doc, |selection| selection.map(changes));
+        self.origins.insert(doc.id(), JumpOrigin::at(doc));
+    }
+
+    fn map(&mut self, doc: &Document, map: impl Fn(Selection) -> Selection) {
         let text = doc.text().slice(..);
-        for (doc_id, selection) in &mut self.jumps {
-            if doc.id() == *doc_id {
-                *selection = selection.clone().map(changes).ensure_invariants(text);
+        for (id, selection) in &mut self.jumps {
+            if *id == doc.id() {
+                *selection = map(selection.clone()).ensure_invariants(text);
             }
         }
-        self.revisions.insert(doc.id(), doc.get_current_revision());
+    }
+}
+
+pub(crate) enum JumpChanges<'a> {
+    Live(ChangeSet),
+    FromRevision {
+        history: Option<Transaction>,
+        pending: &'a ChangeSet,
+    },
+}
+
+impl JumpChanges<'_> {
+    pub(crate) fn map(&self, mut selection: Selection) -> Selection {
+        match self {
+            Self::Live(changes) => selection.map(changes),
+            Self::FromRevision { history, pending } => {
+                if let Some(history) = history {
+                    selection = selection.map(history.changes());
+                }
+                selection.map(pending)
+            }
+        }
     }
 }
 
@@ -753,9 +798,12 @@ impl View {
     //     }
     // }
 
-    /// Synchronize jump positions at an existing committed-history boundary.
+    /// Layout also calls this during typing. Only take a live savepoint when
+    /// actually reading or recording jumps, never just to refresh a view.
     pub fn sync_changes(&mut self, doc: &Document) {
-        self.jumps.sync(doc);
+        if doc.changes().is_empty() && self.jumps.iter().any(|jump| jump.0 == doc.id()) {
+            self.jumps.sync(doc);
+        }
     }
 
     pub fn push_jump(&mut self, doc: &Document, jump: (DocumentId, Selection)) {
@@ -1151,7 +1199,7 @@ mod tests {
         let entries =
             |jumps: &JumpList| -> Vec<DocumentId> { jumps.iter().map(|(id, _)| *id).collect() };
 
-        // Build [A, B, A, B, A] directly. `push`/`push_impl` truncate to
+        // Build [A, B, A, B, A] directly. `push` truncate to
         // `current` and advance it, so we set the fields explicitly to control
         // exactly where the navigation cursor sits.
         let make = |current: usize| -> JumpList {
@@ -1166,16 +1214,19 @@ mod tests {
             .into_iter()
             .collect();
             jumps.current = current;
-            jumps.revisions.insert(doc_a, 1);
-            jumps.revisions.insert(doc_b, 2);
+            jumps.origins.insert(doc_a, JumpOrigin::Committed(1));
+            jumps.origins.insert(doc_b, JumpOrigin::Committed(2));
             jumps
         };
 
         // `current` in the middle: two A entries (indices 0, 2) precede index 3.
         let mut jumps = make(3);
         jumps.remove(&doc_a);
-        assert!(!jumps.revisions.contains_key(&doc_a));
-        assert_eq!(jumps.revisions.get(&doc_b), Some(&2));
+        assert!(!jumps.origins.contains_key(&doc_a));
+        assert!(matches!(
+            jumps.origins.get(&doc_b),
+            Some(JumpOrigin::Committed(2))
+        ));
         assert_eq!(entries(&jumps), vec![doc_b, doc_b]);
         // The B entry that was at index 3 is now at index 1; `current` follows it.
         assert_eq!(jumps.current, 1);
@@ -1204,6 +1255,52 @@ mod tests {
         jumps.remove(&doc_a);
         assert_eq!(jumps.current, 0);
         assert_eq!(entries(&jumps), vec![doc_b, doc_b]);
+    }
+
+    #[tokio::test]
+    async fn jumplist_releases_pending_text_on_eviction_and_truncation() {
+        let (mut editor, _store) = crate::editor::tests::editor("#[|a]#bc\n");
+        let other = editor.new_file(crate::editor::Action::Load);
+        editor.insert_char('x').unwrap();
+        let doc = doc!(editor);
+        let other = editor.document(other).unwrap();
+        for truncate in [true, false] {
+            let mut jumps = JumpList::new((doc.id(), Selection::point(0)));
+            jumps.push(doc, (doc.id(), Selection::point(1)));
+            let saved = Arc::downgrade(&doc.buffer.savepoint());
+            assert!(saved.upgrade().is_some());
+            if truncate {
+                jumps.current = 0;
+                jumps.push(other, (other.id(), Selection::point(0)));
+            } else {
+                for i in 0..JUMP_LIST_CAPACITY {
+                    jumps.push(other, (other.id(), Selection::point(i % 2)));
+                }
+            }
+            assert!(saved.upgrade().is_none());
+        }
+    }
+
+    #[tokio::test]
+    async fn jumplist_resolves_only_edits_after_a_split_saved_its_jump() {
+        use crate::editor::Action;
+        let (mut editor, _store) = crate::editor::tests::editor("#[|a]#bc\n");
+        let split = editor.tree.focus();
+        let id = doc!(editor).id();
+        editor.switch(id, Action::VerticalSplit);
+        editor.insert_char('x').unwrap();
+        let jumps = &mut editor.tree.get_mut(split).jumps;
+        jumps.push(&editor.documents[&id], (id, Selection::single(2, 1)));
+        editor.insert_char('y').unwrap();
+        editor.commit_changes();
+        let jumps = &mut editor.tree.get_mut(split).jumps;
+        let saved = &jumps.entries(&editor.documents).next_back().unwrap().1;
+        assert_eq!(saved, &Selection::single(3, 2));
+        assert!(editor.change_history(buffer::HistoryAction::Undo));
+        editor.insert_char('界').unwrap();
+        let jumps = &mut editor.tree.get_mut(split).jumps;
+        let saved = &jumps.entries(&editor.documents).next_back().unwrap().1;
+        assert_eq!(saved, &Selection::single(2, 1));
     }
 
     /// A new jump must not be mapped through edits that predate its selection.

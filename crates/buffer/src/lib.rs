@@ -1,6 +1,6 @@
 //! Text state and undo groups, independent of document services and views.
 
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, Mutex, Weak};
 
 pub mod history;
 mod savepoint;
@@ -90,7 +90,7 @@ pub struct Buffer {
     changes: ChangeSet,
     pending_original_text: Option<Rope>,
     history: History,
-    savepoints: Vec<std::sync::Weak<SavePoint>>,
+    savepoints: Mutex<Vec<Weak<SavePoint>>>,
 }
 
 impl std::fmt::Debug for Buffer {
@@ -113,7 +113,7 @@ impl Buffer {
             version: 0,
             pending_original_text: None,
             history: History::default(),
-            savepoints: Vec::new(),
+            savepoints: Mutex::default(),
         }
     }
 

@@ -97,7 +97,7 @@ impl JumpListSnapshot {
         file_index: impl Fn(DocumentId) -> Option<usize>,
     ) -> Self {
         let mut snapshot = Self::default();
-        let mut changes = HashMap::new();
+        let mut changes_by_doc = HashMap::new();
         for (index, (id, selection)) in jumps.iter().enumerate() {
             let Some((file, doc)) = file_index(*id).zip(documents.get(id)) else {
                 continue;
@@ -108,15 +108,12 @@ impl JumpListSnapshot {
                 let primary = selection.primary();
                 Selection::single(primary.anchor, primary.head)
             };
-            if let Some(transaction) = changes
+            if let Some(changes) = changes_by_doc
                 .entry(*id)
                 .or_insert_with(|| jumps.changes_since_sync(doc))
                 .as_ref()
             {
-                selection = selection.map(transaction.changes());
-            }
-            if !doc.changes().is_empty() {
-                selection = selection.map(doc.changes());
+                selection = changes.map(selection);
             }
             let text = doc.text().slice(..);
             let position = |pos: usize| TextPosition::capture(text, pos.min(text.len_chars()));
