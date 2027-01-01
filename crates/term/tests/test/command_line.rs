@@ -221,6 +221,32 @@ async fn installed_plugin_picker_inspects_and_reloads_one_package() -> anyhow::R
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn wasm_commands_report_the_package_still_loading_at_startup() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    install_text_tools(root.path(), "demo")?;
+    let mut app = AppBuilder::new().with_input_text("#[a|]#bc\n").build()?;
+    app.editor
+        .load_startup_plugins(plugins::discover(root.path())?.components)?;
+
+    // Submit before the editor can publish the package's registrations.
+    for (input, message) in [
+        (":other.wrap<ret>", "no such command: 'other.wrap'"),
+        (":demo.wrap<ret>", "Plugin 'demo' is still loading"),
+    ] {
+        for event in key_events(input)? {
+            app.handle_terminal_events(event).await;
+        }
+        let status = app.editor.get_status().unwrap().0.as_ref();
+        assert!(status.contains(message), "{status}");
+    }
+    run_event_loop_until_idle(&mut app).await;
+    assert_eq!(view::current_ref!(app.editor).1.text(), "abc\n");
+    keys(&mut app, ":demo.wrap<ret>").await?;
+    assert_eq!(view::current_ref!(app.editor).1.text(), "[a]bc\n");
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn wasm_picker_searches_and_accepts_a_provider_result() -> anyhow::Result<()> {
     let root = tempfile::tempdir()?;
     install_text_tools(root.path(), "demo")?;
@@ -923,11 +949,7 @@ async fn goto_keys(
     app: &mut term::application::TestApplication,
     input: &str,
 ) -> anyhow::Result<()> {
-    for key in ui_core::input::parse_macro(input)? {
-        #[cfg(not(windows))]
-        let event = termina::event::Event::Key(tui::backend::native::adapt(key));
-        #[cfg(windows)]
-        let event = crossterm::event::Event::Key(tui::backend::native::adapt(key));
+    for event in key_events(input)? {
         app.handle_terminal_events(event).await;
     }
     Ok(())
@@ -1605,6 +1627,8 @@ async fn wasm_document_hooks_run_on_open_and_save() -> anyhow::Result<()> {
     .await?;
     assert!(app.editor.plugin_commands().contains_key("demo.wrap"));
     assert!(!app.editor.plugin_commands().contains_key("broken.wrap"));
+    assert!(!app.editor.plugin_is_starting("broken"));
+    assert!(!app.editor.plugin_is_starting("demo"));
     let messages = |app: &term::application::TestApplication| {
         view::doc!(app.editor)
             .diagnostics()

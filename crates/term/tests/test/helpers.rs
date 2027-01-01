@@ -460,14 +460,16 @@ pub async fn run_event_loop_until_idle(app: &mut TestApplication) {
         .unwrap();
 }
 
+pub fn key_events(input: &str) -> anyhow::Result<impl Iterator<Item = Event>> {
+    Ok(parse_macro(input)?
+        .into_iter()
+        .map(|key| Event::Key(tui::backend::native::adapt(key))))
+}
+
 /// Send input and settle callbacks while keeping the application open for the
 /// next edit or provider update in a lifecycle test.
 pub async fn keys(app: &mut TestApplication, keys: &str) -> anyhow::Result<()> {
-    let mut events = futures_util::stream::iter(
-        parse_macro(keys)?
-            .into_iter()
-            .map(|key| Ok(Event::Key(tui::backend::native::adapt(key)))),
-    );
+    let mut events = futures_util::stream::iter(key_events(keys)?.map(Ok));
     app.editor.reset_idle_timer();
     app.wait_until_idle(&mut events, Duration::from_secs(10))
         .await?;

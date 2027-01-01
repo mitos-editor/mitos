@@ -75,6 +75,8 @@ impl Entry {
             Ok(Some(_)) => {
                 if let Some(error) = details.load_error {
                     show_error("Load error", error);
+                } else if editor.plugin_is_starting(&self.id) {
+                    lines.push(Line::raw("Loading"));
                 } else if !loaded {
                     lines.push(Line::raw("Not loaded"));
                 }
