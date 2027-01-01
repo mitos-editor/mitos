@@ -662,13 +662,14 @@ reload the plugin, or exit.
 ### Stream a command’s output
 
 Use `ctx.process().run_streaming` to show progress while a command runs.
-Press Ctrl-c to cancel.
+The callback receives chunks from stdout and stderr. The call returns the
+exit code, or `None` if the program terminated without one. Press Ctrl-c to cancel.
 
 ```rust,ignore
 ctx.process().progress("Running tests")?;
 let mut bytes = 0;
 let code = ctx.process().run_streaming(&["go", "test", "./..."], |chunk| {
-    if let JobEvent::Stdout(data) = chunk {
+    if let mitos_plugin::OutputChunk::Stdout(data) = chunk {
         bytes += data.len();
     }
     Ok(())

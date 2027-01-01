@@ -1,7 +1,14 @@
 use crate::{
     __private::bindings::mitos::plugin::process, CommandContext, Result, WorkspaceOpenContext,
 };
-pub use process::{JobEvent, OutputMode, ProcessOptions, ProcessOutput, WorkingDirectory};
+pub use process::{OutputMode, ProcessOptions, ProcessOutput, WorkingDirectory};
+
+/// Bytes from one stream of a running program. A chunk can split a line or UTF-8 character.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum OutputChunk {
+    Stdout(Vec<u8>),
+    Stderr(Vec<u8>),
+}
 
 impl ProcessOutput {
     /// True only when the program exited with code zero.
@@ -43,11 +50,13 @@ impl Process<'_, CommandContext> {
         }
     }
 
-    /// Read output as it arrives. Return an error from the handler to stop the child.
+    /// Pass stdout and stderr to the handler as they arrive. Return an error
+    /// from the handler to stop the child. On completion, return the exit
+    /// code or `None` if the program terminated without one.
     pub fn run_streaming(
         &self,
         argv: &[impl AsRef<str>],
-        mut receive: impl FnMut(JobEvent) -> Result,
+        mut receive: impl FnMut(OutputChunk) -> Result,
     ) -> Result<Option<i32>> {
         let argv = argv
             .iter()
@@ -63,8 +72,9 @@ impl Process<'_, CommandContext> {
         let _stop = Stop;
         loop {
             match process::read_job()? {
-                JobEvent::Exited(code) => return Ok(code),
-                chunk => receive(chunk)?,
+                process::JobEvent::Stdout(data) => receive(OutputChunk::Stdout(data))?,
+                process::JobEvent::Stderr(data) => receive(OutputChunk::Stderr(data))?,
+                process::JobEvent::Exited(code) => return Ok(code),
             }
         }
     }

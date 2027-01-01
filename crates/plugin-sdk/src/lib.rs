@@ -95,7 +95,8 @@ pub use picker::{
 };
 pub use plugin::Plugin;
 pub use process::{
-    JobEvent, OutputMode, Process, ProcessOptions, ProcessOutput, TemporaryFile, WorkingDirectory,
+    OutputChunk, OutputMode, Process, ProcessOptions, ProcessOutput, TemporaryFile,
+    WorkingDirectory,
 };
 pub use selection::{Selection, SelectionRange, Selections};
 pub use storage::{Storage, Values};
