@@ -15,7 +15,7 @@ fn replacements(output: crate::CommandOutput) -> Vec<String> {
     values
 }
 
-fn context(text: &str) -> ExecutionContext {
+pub(super) fn context(text: &str) -> ExecutionContext {
     let text = Rope::from(text);
     ExecutionContext {
         settings: None,
@@ -624,83 +624,6 @@ fn tool_command_requests_a_process_at_runtime() -> anyhow::Result<()> {
             Some("tool output")
         );
     }
-    Ok(())
-}
-
-#[test]
-fn commands_keep_the_first_interaction_and_can_also_update_the_quicklist() -> anyhow::Result<()> {
-    use crate::{context::Execution, runtime::ui, Interaction};
-
-    let prompt = || ui::PromptRequest {
-        label: "Project".into(),
-        handler: 1,
-        value: None,
-    };
-    let picker = || ui::PickerSpec {
-        title: "Projects".into(),
-        columns: vec![],
-        preview: None,
-        source: ui::PickerSource::Items(vec![]),
-        select: None,
-        actions: vec![],
-    };
-    let expected = "a command can open one picker or prompt";
-    let root = tempfile::tempdir()?;
-    let mut ctx = context("");
-    ctx.workspace = Some(root.path().to_str().unwrap().into());
-    ctx.workspace_trusted = true;
-    let mut command = Execution::new(ctx, Callback::Command);
-    command.request_prompt(prompt())?;
-    command.set_quicklist(vec![])?;
-    assert_eq!(
-        command.open_picker(picker()).unwrap_err().to_string(),
-        expected
-    );
-    let output = command.finish();
-    assert!(matches!(output.interaction, Some(Interaction::Prompt(_))));
-    assert_eq!(output.quicklist, Some(vec![]));
-
-    let mut command = Execution::new(context(""), Callback::Command);
-    command.open_picker(picker())?;
-    assert_eq!(
-        command.request_prompt(prompt()).unwrap_err().to_string(),
-        expected
-    );
-    assert!(matches!(
-        command.finish().interaction,
-        Some(Interaction::Picker(_))
-    ));
-    Ok(())
-}
-
-#[test]
-fn quicklist_checks_the_whole_batch_before_replacing_it() -> anyhow::Result<()> {
-    use crate::{context::Execution, runtime::ui::FileTarget};
-    let root = tempfile::tempdir()?;
-    fs::write(root.path().join("a.rs"), "a\nb")?;
-    let item = |path: &str, line| FileTarget {
-        path: path.into(),
-        line: Some(line),
-    };
-    let mut ctx = context("");
-    ctx.workspace = Some(root.path().to_str().unwrap().into());
-    assert!(Execution::new(ctx, Callback::Command)
-        .set_quicklist(vec![])
-        .is_err());
-    let mut ctx = context("");
-    ctx.workspace = Some(root.path().to_str().unwrap().into());
-    ctx.workspace_trusted = true;
-    let mut command = Execution::new(ctx, Callback::Command);
-    assert!(command
-        .set_quicklist(vec![item("a.rs", 1), item("../a.rs", 1)])
-        .is_err());
-    assert!(command.set_quicklist(vec![item("a.rs", 0)]).is_err());
-    command.set_quicklist(vec![item("a.rs", 2)])?;
-    assert!(command.set_quicklist(vec![]).is_err());
-    assert_eq!(
-        command.finish().quicklist.unwrap(),
-        [(root.path().join("a.rs").canonicalize()?, 1)]
-    );
     Ok(())
 }
 

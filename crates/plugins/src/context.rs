@@ -801,7 +801,11 @@ impl Execution {
         Ok(())
     }
 
-    fn ensure_no_interaction(&self) -> Result<()> {
+    fn check_interaction(&self) -> Result<()> {
+        ensure!(
+            self.is_command(),
+            "only commands can open prompts or pickers"
+        );
         ensure!(
             self.output.interaction.is_none(),
             "a command can open one picker or prompt"
@@ -810,8 +814,7 @@ impl Execution {
     }
 
     pub fn request_prompt(&mut self, request: crate::PromptRequest) -> Result<()> {
-        ensure!(self.is_command(), "only commands can open prompts");
-        self.ensure_no_interaction()?;
+        self.check_interaction()?;
         ensure!(
             !request.label.trim().is_empty()
                 && request.label.len() <= MAX_STATUS_BYTES
@@ -830,11 +833,7 @@ impl Execution {
     }
 
     pub fn open_picker(&mut self, mut spec: PickerSpec) -> Result<()> {
-        ensure!(
-            self.is_command(),
-            "a picker can only be opened by a command"
-        );
-        self.ensure_no_interaction()?;
+        self.check_interaction()?;
         validate_spec(&spec)?;
         if matches!(spec.preview, Some(crate::PreviewMode::Files)) {
             ensure!(
@@ -868,4 +867,115 @@ fn bounded_text(text: editor_core::RopeSlice<'_>) -> Result<String> {
         "text exceeds the plugin byte limit"
     );
     Ok(text.to_string())
+}
+
+#[cfg(test)]
+mod ui_tests {
+    use super::{Callback, Execution, Interaction, PickerSpec, Result};
+    use crate::{
+        runtime::ui::{FileTarget, PickerSource},
+        tests::context,
+        PromptRequest,
+    };
+    use std::fs;
+
+    #[test]
+    fn commands_keep_the_first_interaction_and_can_also_update_the_quicklist() -> anyhow::Result<()>
+    {
+        let prompt = || PromptRequest {
+            label: "Project".into(),
+            handler: 1,
+            value: None,
+        };
+        let picker = || PickerSpec {
+            title: "Projects".into(),
+            columns: vec![],
+            preview: None,
+            select: None,
+            actions: vec![],
+            source: PickerSource::Items(vec![]),
+        };
+        let expected = "a command can open one picker or prompt";
+        let root = tempfile::tempdir()?;
+        let mut ctx = context("");
+        ctx.workspace = Some(root.path().to_str().unwrap().into());
+        ctx.workspace_trusted = true;
+        let mut command = Execution::new(ctx, Callback::Command);
+        command.request_prompt(prompt())?;
+        command.set_quicklist(vec![])?;
+        assert_eq!(
+            command.open_picker(picker()).unwrap_err().to_string(),
+            expected
+        );
+        let output = command.finish();
+        assert!(matches!(output.interaction, Some(Interaction::Prompt(_))));
+        assert_eq!(output.quicklist, Some(vec![]));
+
+        let mut command = Execution::new(context(""), Callback::Command);
+        command.open_picker(picker())?;
+        assert_eq!(
+            command.request_prompt(prompt()).unwrap_err().to_string(),
+            expected
+        );
+        assert!(matches!(
+            command.finish().interaction,
+            Some(Interaction::Picker(_))
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn quicklist_checks_the_whole_batch_before_replacing_it() -> anyhow::Result<()> {
+        let root = tempfile::tempdir()?;
+        fs::write(root.path().join("a.rs"), "a\nb")?;
+        let item = |path: &str, line| FileTarget {
+            path: path.into(),
+            line: Some(line),
+        };
+        let mut ctx = context("");
+        ctx.workspace = Some(root.path().to_str().unwrap().into());
+        assert!(Execution::new(ctx, Callback::Command)
+            .set_quicklist(vec![])
+            .is_err());
+        let mut ctx = context("");
+        ctx.workspace = Some(root.path().to_str().unwrap().into());
+        ctx.workspace_trusted = true;
+        let mut command = Execution::new(ctx, Callback::Command);
+        assert!(command
+            .set_quicklist(vec![item("a.rs", 1), item("../a.rs", 1)])
+            .is_err());
+        assert!(command.set_quicklist(vec![item("a.rs", 0)]).is_err());
+        command.set_quicklist(vec![item("a.rs", 2)])?;
+        assert!(command.set_quicklist(vec![]).is_err());
+        assert_eq!(
+            command.finish().quicklist.unwrap(),
+            [(root.path().join("a.rs").canonicalize()?, 1)]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn rejected_ui_requests_leave_the_slot_available() -> Result<()> {
+        let prompt = |label: &str| PromptRequest {
+            handler: 1,
+            value: None,
+            label: label.to_owned(),
+        };
+        let mut query = Execution::new(context(""), Callback::Query);
+        assert!(query.request_prompt(prompt("Project")).is_err());
+        let mut command = Execution::new(context(""), Callback::Command);
+        assert!(command.request_prompt(prompt("bad\nlabel")).is_err());
+        assert!(command
+            .open_picker(PickerSpec {
+                title: "Projects".into(),
+                columns: vec!["query".into()],
+                preview: None,
+                select: None,
+                actions: vec![],
+                source: PickerSource::Items(vec![]),
+            })
+            .is_err());
+        command.request_prompt(prompt("Project"))?;
+        Ok(())
+    }
 }
