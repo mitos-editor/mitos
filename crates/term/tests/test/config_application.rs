@@ -650,3 +650,5 @@ async fn config_open_only_seeds_a_schema_directive_for_new_files() -> anyhow::Re
     assert!(app.close().await.is_empty());
     Ok(())
 }
+
+mod history;
