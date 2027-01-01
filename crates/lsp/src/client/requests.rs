@@ -3,7 +3,7 @@
 use super::Client;
 use crate::{
     lsp::{self, SignatureHelp},
-    Result,
+    server_capabilities, Result,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -477,19 +477,13 @@ impl Client {
         position: lsp::Position,
         work_done_token: Option<lsp::ProgressToken>,
     ) -> Option<impl Future<Output = Result<Option<lsp::GotoDefinitionResponse>>> + use<>> {
-        let capabilities = self.capabilities.get().unwrap();
-
-        // Return early if the server does not support goto-definition.
-        match capabilities.definition_provider {
-            Some(lsp::OneOf::Left(true) | lsp::OneOf::Right(_)) => (),
-            _ => return None,
-        }
-
-        Some(self.goto_request::<lsp::request::GotoDefinition>(
-            text_document,
-            position,
-            work_done_token,
-        ))
+        server_capabilities::goto_definition(self.capabilities()).then(|| {
+            self.goto_request::<lsp::request::GotoDefinition>(
+                text_document,
+                position,
+                work_done_token,
+            )
+        })
     }
 
     pub fn goto_declaration(
@@ -498,23 +492,13 @@ impl Client {
         position: lsp::Position,
         work_done_token: Option<lsp::ProgressToken>,
     ) -> Option<impl Future<Output = Result<Option<lsp::GotoDefinitionResponse>>> + use<>> {
-        let capabilities = self.capabilities.get().unwrap();
-
-        // Return early if the server does not support goto-declaration.
-        match capabilities.declaration_provider {
-            Some(
-                lsp::DeclarationCapability::Simple(true)
-                | lsp::DeclarationCapability::RegistrationOptions(_)
-                | lsp::DeclarationCapability::Options(_),
-            ) => (),
-            _ => return None,
-        }
-
-        Some(self.goto_request::<lsp::request::GotoDeclaration>(
-            text_document,
-            position,
-            work_done_token,
-        ))
+        server_capabilities::goto_declaration(self.capabilities()).then(|| {
+            self.goto_request::<lsp::request::GotoDeclaration>(
+                text_document,
+                position,
+                work_done_token,
+            )
+        })
     }
 
     pub fn goto_type_definition(
@@ -523,23 +507,13 @@ impl Client {
         position: lsp::Position,
         work_done_token: Option<lsp::ProgressToken>,
     ) -> Option<impl Future<Output = Result<Option<lsp::GotoDefinitionResponse>>> + use<>> {
-        let capabilities = self.capabilities.get().unwrap();
-
-        // Return early if the server does not support goto-type-definition.
-        match capabilities.type_definition_provider {
-            Some(
-                lsp::TypeDefinitionProviderCapability::Simple(true)
-                | lsp::TypeDefinitionProviderCapability::Options(_)
-                | lsp::TypeDefinitionProviderCapability::RegistrationOptions(_),
-            ) => (),
-            _ => return None,
-        }
-
-        Some(self.goto_request::<lsp::request::GotoTypeDefinition>(
-            text_document,
-            position,
-            work_done_token,
-        ))
+        server_capabilities::goto_type_definition(self.capabilities()).then(|| {
+            self.goto_request::<lsp::request::GotoTypeDefinition>(
+                text_document,
+                position,
+                work_done_token,
+            )
+        })
     }
 
     pub fn goto_implementation(
@@ -548,23 +522,13 @@ impl Client {
         position: lsp::Position,
         work_done_token: Option<lsp::ProgressToken>,
     ) -> Option<impl Future<Output = Result<Option<lsp::GotoDefinitionResponse>>> + use<>> {
-        let capabilities = self.capabilities.get().unwrap();
-
-        // Return early if the server does not support goto-definition.
-        match capabilities.implementation_provider {
-            Some(
-                lsp::ImplementationProviderCapability::Simple(true)
-                | lsp::ImplementationProviderCapability::Options(_)
-                | lsp::ImplementationProviderCapability::RegistrationOptions(_),
-            ) => (),
-            _ => return None,
-        }
-
-        Some(self.goto_request::<lsp::request::GotoImplementation>(
-            text_document,
-            position,
-            work_done_token,
-        ))
+        server_capabilities::goto_implementation(self.capabilities()).then(|| {
+            self.goto_request::<lsp::request::GotoImplementation>(
+                text_document,
+                position,
+                work_done_token,
+            )
+        })
     }
 
     pub fn goto_reference(

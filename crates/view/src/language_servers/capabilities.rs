@@ -1,7 +1,7 @@
 //! Map configured editor features to negotiated protocol capabilities.
 
 use language_config::LanguageServerFeature;
-use lsp_client::lsp;
+use lsp_client::{lsp, server_capabilities};
 
 pub(crate) fn document_selector_method(feature: LanguageServerFeature) -> Option<&'static str> {
     use lsp::request::{self, Request as _};
@@ -34,38 +34,20 @@ pub fn supports_feature(
             capabilities.document_formatting_provider,
             Some(OneOf::Left(true) | OneOf::Right(_))
         ),
-        LanguageServerFeature::GotoDeclaration => matches!(
-            capabilities.declaration_provider,
-            Some(
-                DeclarationCapability::Simple(true)
-                    | DeclarationCapability::RegistrationOptions(_)
-                    | DeclarationCapability::Options(_),
-            )
-        ),
-        LanguageServerFeature::GotoDefinition => matches!(
-            capabilities.definition_provider,
-            Some(OneOf::Left(true) | OneOf::Right(_))
-        ),
-        LanguageServerFeature::GotoTypeDefinition => matches!(
-            capabilities.type_definition_provider,
-            Some(
-                TypeDefinitionProviderCapability::Simple(true)
-                    | TypeDefinitionProviderCapability::Options(_)
-                    | TypeDefinitionProviderCapability::RegistrationOptions(_),
-            )
-        ),
+        LanguageServerFeature::GotoDeclaration => {
+            server_capabilities::goto_declaration(capabilities)
+        }
+        LanguageServerFeature::GotoDefinition => server_capabilities::goto_definition(capabilities),
+        LanguageServerFeature::GotoTypeDefinition => {
+            server_capabilities::goto_type_definition(capabilities)
+        }
         LanguageServerFeature::GotoReference => matches!(
             capabilities.references_provider,
             Some(OneOf::Left(true) | OneOf::Right(_))
         ),
-        LanguageServerFeature::GotoImplementation => matches!(
-            capabilities.implementation_provider,
-            Some(
-                ImplementationProviderCapability::Simple(true)
-                    | ImplementationProviderCapability::Options(_)
-                    | ImplementationProviderCapability::RegistrationOptions(_),
-            )
-        ),
+        LanguageServerFeature::GotoImplementation => {
+            server_capabilities::goto_implementation(capabilities)
+        }
         LanguageServerFeature::SignatureHelp => capabilities.signature_help_provider.is_some(),
         LanguageServerFeature::Hover => matches!(
             capabilities.hover_provider,
@@ -181,8 +163,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn navigation_registration_options_enable_the_provider() {
+    fn navigation_requires_an_enabled_provider() {
+        use serde_json::json;
+
         for (field, feature) in [
+            ("definitionProvider", LanguageServerFeature::GotoDefinition),
+            (
+                "declarationProvider",
+                LanguageServerFeature::GotoDeclaration,
+            ),
             (
                 "typeDefinitionProvider",
                 LanguageServerFeature::GotoTypeDefinition,
@@ -192,11 +181,23 @@ mod tests {
                 LanguageServerFeature::GotoImplementation,
             ),
         ] {
-            let capabilities = serde_json::from_value(serde_json::json!({
-                field: {"documentSelector": null, "id": "navigation", "workDoneProgress": true}
-            }))
-            .unwrap();
-            assert!(supports_feature(&capabilities, feature));
+            for (provider, expected) in [
+                (json!({}), false),
+                (json!({field: false}), false),
+                (json!({field: true}), true),
+                (json!({field: {"workDoneProgress": true}}), true),
+                (
+                    json!({field: {"documentSelector": null, "id": "navigation"}}),
+                    true,
+                ),
+            ] {
+                let capabilities = serde_json::from_value(provider.clone()).unwrap();
+                assert_eq!(
+                    supports_feature(&capabilities, feature),
+                    expected,
+                    "{field} in {provider}"
+                );
+            }
         }
     }
 

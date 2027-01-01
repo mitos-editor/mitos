@@ -21,6 +21,7 @@ mod document_selector;
 pub mod file_event;
 mod file_operations;
 pub mod jsonrpc;
+pub mod server_capabilities;
 mod transport;
 
 pub use client::{Client, PartialResultRequest, RequestUpdate, WorkspaceDiagnosticRequest};
