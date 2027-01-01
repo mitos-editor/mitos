@@ -245,22 +245,13 @@ impl editor_bindings::Host for PluginState {
             .map_err(host_error)
     }
 
-    fn set_group_diagnostics(
-        &mut self,
-        group: u8,
-        findings: Vec<editor_bindings::Diagnostic>,
-    ) -> Result<(), String> {
-        self.executing()?
-            .set_diagnostics(Some(group), findings)
-            .map_err(host_error)
-    }
-
     fn set_diagnostics(
         &mut self,
+        group: Option<u8>,
         findings: Vec<editor_bindings::Diagnostic>,
     ) -> Result<(), String> {
         self.executing()?
-            .set_diagnostics(None, findings)
+            .set_diagnostics(group, findings)
             .map_err(host_error)
     }
 }

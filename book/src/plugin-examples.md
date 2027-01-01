@@ -76,9 +76,9 @@ fn setup(editor: &mut Plugin) {
     editor.on([Event::DocumentOpen, Event::PostSave], |ctx, _| {
         if ctx.document().contents()?.trim().is_empty() {
             let warning = Diagnostic::warning(0..0, "Expected a JSON value");
-            return ctx.set_diagnostics(&[warning]);
+            return ctx.diagnostics().set(&[warning]);
         }
-        ctx.set_diagnostics(&[])
+        ctx.diagnostics().clear()
     })
     .name("check-json")
     .language("json");

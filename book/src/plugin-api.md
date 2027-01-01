@@ -483,9 +483,9 @@ Use `Diagnostic::error`, `warning`, `info`, or `hint` with a location and
 a message. For example, `Diagnostic::warning(0..4, "Unused name")`
 marks the first four characters of the current document.
 
-`ctx.set_diagnostics(&findings)` replaces the previous results for that
-command or hook. Pass `&[]` to clear them. Report up to 256 findings at
-once, all using document ranges or all using file positions.
+`ctx.diagnostics().set(&findings)` replaces the previous results for that
+command or hook. Use `ctx.diagnostics().clear()` to clear them. Report up to
+256 findings at once, all using document ranges or all using file positions.
 
 After [running a tool](./plugin-examples.md#run-a-tool), pass a `FilePosition`
 for a saved file in the tool's working directory. Both the line and the
@@ -494,7 +494,7 @@ a line.
 
 ```rust,ignore
 let at = FilePosition::new("src/main.rs", 12, Some(5));
-ctx.set_diagnostics(&[Diagnostic::error(at, "Unknown name")])?;
+ctx.diagnostics().set(&[Diagnostic::error(at, "Unknown name")])?;
 ```
 
 Report the findings before running another tool in a different directory.
@@ -505,8 +505,8 @@ the start of the check.
 When several commands report the same problems, give them a shared group.
 For example, register `let tests = editor.diagnostics("tests");` in setup.
 Both a test command and a rerun command can call
-`ctx.diagnostics(tests).set(&findings)?` on failure and
-`ctx.diagnostics(tests).clear()?` on success. Each plugin can register
+`ctx.diagnostics().group(tests).set(&findings)?` on failure and
+`ctx.diagnostics().group(tests).clear()?` on success. Each plugin can register
 up to 16 groups.
 
 ## Pickers
