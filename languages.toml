@@ -7,6 +7,8 @@ use-grammars = { except = [ "wren", "gemini" ] }
 
 ada-gpr-language-server = {command = "ada_language_server", args = ["--language-gpr"]}
 ada-language-server = { command = "ada_language_server" }
+# https://posit-dev.github.io/air/
+air = { command = "air", args = [ "language-server" ] }
 als = { command = "als" }
 amber-lsp = { command = "amber-lsp" }
 ameba-ls = { command = "ameba-ls" }
@@ -2721,7 +2723,7 @@ file-types = ["r", "R", { glob = ".Rprofile" }, { glob = "Rprofile.site" }, { gl
 shebangs = ["r", "R"]
 comment-tokens = ["#", "#'"]
 indent = { tab-width = 2, unit = "  " }
-language-servers = [ "r" ]
+language-servers = [ "air", "r" ]
 
 [[grammar]]
 name = "r"
