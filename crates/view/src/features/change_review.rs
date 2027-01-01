@@ -120,12 +120,66 @@ fn repository_stamp(paths: impl IntoIterator<Item = PathBuf>) -> RepositoryStamp
         .collect()
 }
 
+/// A live review and its picker preview use the same inputs to decide when to refresh.
+struct ReviewInputs {
+    request: Arc<ReviewRequest>,
+    stamp: RepositoryStamp,
+}
+
+impl ReviewInputs {
+    fn matches(&self, other: &Self) -> bool {
+        self.stamp == other.stamp && self.request.same_target(&other.request)
+    }
+
+    fn affected_by(&self, path: &std::path::Path) -> bool {
+        self.stamp
+            .iter()
+            .any(|(watched, _)| watched.starts_with(path))
+    }
+
+    fn compute(
+        self: Arc<Self>,
+        previous: Option<Arc<ReviewSnapshot>>,
+        canceled: &dyn Fn() -> bool,
+    ) -> Result<Arc<ReviewSnapshot>> {
+        ensure!(!canceled(), "Diff preview canceled");
+        let request = &self.request;
+        if let Some(previous) = previous
+            && self.matches(&previous.inputs)
+        {
+            return Ok(previous);
+        }
+        let source = Arc::new(request.source()?);
+        ensure!(!canceled(), "Diff preview canceled");
+        let conflicts = request
+            .prefer_conflicts
+            .then(|| super::conflicts::ConflictPresentation::new(source.after()));
+        let content = if let Some(conflicts) = conflicts.filter(|conflicts| conflicts.active()) {
+            ReviewContent::Conflict(Arc::new(conflicts))
+        } else {
+            ReviewContent::Diff(source.compute(canceled))
+        };
+        if matches!(&content, ReviewContent::Conflict(_)) {
+            source.prepare_syntax(canceled);
+        }
+        ensure!(!canceled(), "Diff preview canceled");
+        ensure!(
+            self.stamp == request.stamp(),
+            "Repository changed while loading the diff; refreshing will retry"
+        );
+        Ok(Arc::new(ReviewSnapshot {
+            content,
+            source,
+            inputs: self,
+        }))
+    }
+}
+
 /// A bounded review and the metadata used to avoid repeating unchanged comparisons.
 pub struct ReviewSnapshot {
     pub content: ReviewContent,
     pub source: Arc<ReviewSource>,
-    stamp: RepositoryStamp,
-    request: ReviewRequest,
+    inputs: Arc<ReviewInputs>,
 }
 
 impl ReviewSnapshot {
@@ -137,9 +191,7 @@ impl ReviewSnapshot {
     }
 
     pub fn affected_by(&self, path: &std::path::Path) -> bool {
-        self.stamp
-            .iter()
-            .any(|(watched, _)| watched == path || watched.starts_with(path))
+        self.inputs.affected_by(path)
     }
 }
 
@@ -263,37 +315,14 @@ impl ReviewRequest {
         canceled: &dyn Fn() -> bool,
     ) -> Result<Arc<ReviewSnapshot>> {
         ensure!(!canceled(), "Diff preview canceled");
-        let stamp = self.stamp();
-        if let Some(previous) = previous
-            && previous.stamp == stamp
-            && previous.request.same_target(self)
-        {
-            return Ok(previous);
-        }
-        let source = Arc::new(self.source()?);
-        ensure!(!canceled(), "Diff preview canceled");
-        let conflicts = self
-            .prefer_conflicts
-            .then(|| super::conflicts::ConflictPresentation::new(source.after()));
-        let content = if let Some(conflicts) = conflicts.filter(|conflicts| conflicts.active()) {
-            ReviewContent::Conflict(Arc::new(conflicts))
-        } else {
-            ReviewContent::Diff(source.compute(canceled))
-        };
-        if matches!(&content, ReviewContent::Conflict(_)) {
-            source.prepare_syntax(canceled);
-        }
-        ensure!(!canceled(), "Diff preview canceled");
-        ensure!(
-            stamp == self.stamp(),
-            "Repository changed while loading the diff; refreshing will retry"
-        );
-        Ok(Arc::new(ReviewSnapshot {
-            content,
-            source,
-            stamp,
-            request: self.clone(),
-        }))
+        Arc::new(self.clone()).observe().compute(previous, canceled)
+    }
+
+    fn observe(self: Arc<Self>) -> Arc<ReviewInputs> {
+        Arc::new(ReviewInputs {
+            stamp: self.stamp(),
+            request: self,
+        })
     }
 
     pub fn compute(&self) -> Result<Arc<Review>> {
@@ -310,7 +339,8 @@ impl ReviewRequest {
         let worker = self.worker.clone();
         let check = cancel.clone();
         run_review(worker, cancel, move || {
-            self.compute_cached_cancellable(previous, &|| check.is_canceled())
+            ensure!(!check.is_canceled(), "Diff preview canceled");
+            self.observe().compute(previous, &|| check.is_canceled())
         })
         .await
     }

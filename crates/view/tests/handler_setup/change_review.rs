@@ -575,6 +575,10 @@ async fn repository_review_cache_reuses_unchanged_snapshots_and_follows_staging(
     let original = request.compute_cached(None)?;
     let cached = request.compute_cached(Some(original.clone()))?;
     assert!(Arc::ptr_eq(&original, &cached));
+    assert!(cached.affected_by(status.path()));
+    let parent = status.path().parent().unwrap();
+    assert!(cached.affected_by(parent));
+    assert!(!cached.affected_by(&parent.join("unrelated.txt")));
     assert_eq!(original.diff()?.additions, 0);
     let unstaged = ReviewRequest::new(&f.editor, &status, ReviewComparison::Unstaged, f.dir.path());
     let unstaged = unstaged.compute_cached(Some(original.clone()))?;
