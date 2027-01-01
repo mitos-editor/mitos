@@ -6,25 +6,62 @@ use crate::compositor::{Compositor, InteractionState};
 
 use futures_util::future::{BoxFuture, Future, FutureExt};
 use futures_util::stream::FuturesUnordered;
-use tokio::sync::mpsc::{channel, Receiver, Sender};
+use std::{
+    collections::VecDeque,
+    sync::{Arc, Mutex},
+};
+use tokio::sync::mpsc::{channel, error::TrySendError, Receiver, Sender};
 
 /// A bounded callback destination belonging to one application.
 #[derive(Clone)]
-pub struct JobSender(Sender<Callback>);
+pub struct JobSender {
+    tx: Sender<Callback>,
+    ready: Arc<Mutex<VecDeque<Callback>>>,
+}
 
 impl JobSender {
-    /// Queue ready work now; retain delivery under the existing channel backpressure.
-    pub(crate) fn enqueue(&self, callback: Callback) {
-        if let Err(tokio::sync::mpsc::error::TrySendError::Full(callback)) =
-            self.0.try_send(callback)
-        {
-            let sender = self.clone();
-            tokio::spawn(async move { sender.send_callback(callback).await });
+    fn new(tx: Sender<Callback>) -> Self {
+        Self {
+            tx,
+            ready: Arc::default(),
         }
     }
 
+    /// Keep ready callbacks in submission order, even across a full queue.
+    pub(crate) fn enqueue(&self, callback: Callback) {
+        let mut ready = self.ready.lock().unwrap();
+        if !ready.is_empty() {
+            ready.push_back(callback);
+            return;
+        }
+        match self.tx.try_reserve() {
+            Ok(slot) => slot.send(callback),
+            Err(TrySendError::Full(())) => {
+                ready.push_back(callback);
+                drop(ready);
+                tokio::spawn(self.clone().drain_ready());
+            }
+            Err(TrySendError::Closed(())) => (),
+        }
+    }
+
+    async fn drain_ready(self) {
+        // Leave the oldest callback in the queue until it has a slot. New
+        // arrivals join it instead of racing it for the next available slot.
+        while let Ok(slot) = self.tx.reserve().await {
+            let mut ready = self.ready.lock().unwrap();
+            slot.send(ready.pop_front().unwrap());
+            if ready.is_empty() {
+                return;
+            }
+        }
+        // Release captured resources outside the lock when the editor closes.
+        let abandoned = std::mem::take(&mut *self.ready.lock().unwrap());
+        drop(abandoned);
+    }
+
     pub async fn send_callback(&self, callback: Callback) {
-        let _ = self.0.send(callback).await;
+        let _ = self.tx.send(callback).await;
     }
 
     pub async fn send(
@@ -38,7 +75,7 @@ impl JobSender {
         &self,
         callback: impl FnOnce(&mut Compositor, &mut crate::compositor::Context) + Send + 'static,
     ) {
-        send_blocking(&self.0, Callback::ui(callback));
+        send_blocking(&self.tx, Callback::ui(callback));
     }
 }
 
@@ -154,8 +191,8 @@ impl Jobs {
     #[allow(clippy::new_without_default)]
     pub fn new() -> Self {
         let (tx, rx) = channel(1024);
-        let sender = JobSender(tx);
-        let editor_sender = sender.0.clone();
+        let sender = JobSender::new(tx);
+        let editor_sender = sender.tx.clone();
         let blocking_sender = editor_sender.clone();
         let editor_callbacks = EditorCallbackSender::new(
             event::Redraw::default(),
@@ -355,18 +392,41 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn ready_callbacks_enqueue_immediately_and_wait_for_capacity() {
+    async fn closing_the_queue_releases_pending_callbacks() {
+        let (tx, rx) = channel(1);
+        let sender = JobSender::new(tx);
+        sender.enqueue(Callback::editor(|_| {}));
+        let (held, released) = tokio::sync::oneshot::channel::<()>();
+        sender.enqueue(Callback::editor(move |_| drop(held)));
+        drop(rx);
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_secs(1), released)
+                .await
+                .unwrap()
+                .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn ready_callbacks_keep_their_order_across_a_full_queue() {
         let (tx, mut rx) = channel(1);
-        let sender = JobSender(tx);
+        let sender = JobSender::new(tx);
         sender.enqueue(Callback::ui(|_, _| {}));
         assert!(matches!(rx.try_recv(), Ok(Callback::Ui(_))));
 
         sender.enqueue(Callback::editor(|_| {}));
         sender.enqueue(Callback::ui(|_, _| {}));
-        assert!(matches!(rx.recv().await, Some(Callback::Editor(_))));
+        assert!(matches!(rx.try_recv(), Ok(Callback::Editor(_))));
+        // The channel has room again, but the earlier UI callback still owns
+        // the next slot even if its worker has not been polled yet.
+        sender.clone().enqueue(Callback::editor(|_| {}));
         assert!(matches!(
             tokio::time::timeout(std::time::Duration::from_secs(1), rx.recv()).await,
             Ok(Some(Callback::Ui(_)))
+        ));
+        assert!(matches!(
+            tokio::time::timeout(std::time::Duration::from_secs(1), rx.recv()).await,
+            Ok(Some(Callback::Editor(_)))
         ));
         drop(rx);
         sender.enqueue(Callback::ui(|_, _| {}));
