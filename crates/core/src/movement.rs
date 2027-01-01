@@ -47,10 +47,6 @@ pub fn move_horizontally(
     range.put_cursor(slice, new_pos, behaviour == Movement::Extend)
 }
 
-pub fn move_next_word_start(slice: RopeSlice, range: Range, count: usize) -> Range {
-    move_word(slice, range, count, WordMotionTarget::NextWordStart)
-}
-
 pub fn move_next_word_end(slice: RopeSlice, range: Range, count: usize) -> Range {
     move_word(slice, range, count, WordMotionTarget::NextWordEnd)
 }
@@ -59,54 +55,9 @@ pub fn move_prev_word_start(slice: RopeSlice, range: Range, count: usize) -> Ran
     move_word(slice, range, count, WordMotionTarget::PrevWordStart)
 }
 
-pub fn move_prev_word_end(slice: RopeSlice, range: Range, count: usize) -> Range {
-    move_word(slice, range, count, WordMotionTarget::PrevWordEnd)
-}
-
-pub fn move_next_long_word_start(slice: RopeSlice, range: Range, count: usize) -> Range {
-    move_word(slice, range, count, WordMotionTarget::NextLongWordStart)
-}
-
-pub fn move_next_long_word_end(slice: RopeSlice, range: Range, count: usize) -> Range {
-    move_word(slice, range, count, WordMotionTarget::NextLongWordEnd)
-}
-
-pub fn move_prev_long_word_start(slice: RopeSlice, range: Range, count: usize) -> Range {
-    move_word(slice, range, count, WordMotionTarget::PrevLongWordStart)
-}
-
-pub fn move_prev_long_word_end(slice: RopeSlice, range: Range, count: usize) -> Range {
-    move_word(slice, range, count, WordMotionTarget::PrevLongWordEnd)
-}
-
-pub fn move_next_sub_word_start(slice: RopeSlice, range: Range, count: usize) -> Range {
-    move_word(slice, range, count, WordMotionTarget::NextSubWordStart)
-}
-
-pub fn move_next_sub_word_end(slice: RopeSlice, range: Range, count: usize) -> Range {
-    move_word(slice, range, count, WordMotionTarget::NextSubWordEnd)
-}
-
-pub fn move_prev_sub_word_start(slice: RopeSlice, range: Range, count: usize) -> Range {
-    move_word(slice, range, count, WordMotionTarget::PrevSubWordStart)
-}
-
-pub fn move_prev_sub_word_end(slice: RopeSlice, range: Range, count: usize) -> Range {
-    move_word(slice, range, count, WordMotionTarget::PrevSubWordEnd)
-}
-
 /// Build a word selection for an explicit target, ignoring the previous anchor.
-/// The named word/subword helpers delegate to this operation.
 pub fn move_word(slice: RopeSlice, range: Range, count: usize, target: WordMotionTarget) -> Range {
-    let is_prev = matches!(
-        target,
-        WordMotionTarget::PrevWordStart
-            | WordMotionTarget::PrevLongWordStart
-            | WordMotionTarget::PrevSubWordStart
-            | WordMotionTarget::PrevWordEnd
-            | WordMotionTarget::PrevLongWordEnd
-            | WordMotionTarget::PrevSubWordEnd
-    );
+    let is_prev = target.direction() == Direction::Backward;
 
     // Special-case early-out.
     if (is_prev && range.head == 0) || (!is_prev && range.head == slice.len_chars()) {
@@ -305,6 +256,19 @@ pub enum WordMotionTarget {
     PrevSubWordEnd,
 }
 
+impl WordMotionTarget {
+    /// Direction of travel when selecting or deleting to this target.
+    pub fn direction(self) -> Direction {
+        use WordMotionTarget::*;
+        match self {
+            PrevWordStart | PrevLongWordStart | PrevSubWordStart | PrevWordEnd
+            | PrevLongWordEnd | PrevSubWordEnd => Direction::Backward,
+            NextWordStart | NextLongWordStart | NextSubWordStart | NextWordEnd
+            | NextLongWordEnd | NextSubWordEnd => Direction::Forward,
+        }
+    }
+}
+
 pub trait CharHelpers {
     fn range_to_target(&mut self, target: WordMotionTarget, origin: Range) -> Range;
 }
@@ -314,15 +278,7 @@ impl CharHelpers for Chars<'_> {
     /// starting on a boundary (either directly or after skipping newline characters).
     /// Any other changes to the anchor should be handled by the calling code.
     fn range_to_target(&mut self, target: WordMotionTarget, origin: Range) -> Range {
-        let is_prev = matches!(
-            target,
-            WordMotionTarget::PrevWordStart
-                | WordMotionTarget::PrevLongWordStart
-                | WordMotionTarget::PrevSubWordStart
-                | WordMotionTarget::PrevWordEnd
-                | WordMotionTarget::PrevLongWordEnd
-                | WordMotionTarget::PrevSubWordEnd
-        );
+        let is_prev = target.direction() == Direction::Backward;
 
         // Reverse the iterator if needed for the motion direction.
         if is_prev {
@@ -545,7 +501,12 @@ mod test {
     #[test]
     #[should_panic]
     fn nonsensical_ranges_panic_on_forward_movement_attempt_in_debug_mode() {
-        move_next_word_start(Rope::from("Sample").slice(..), Range::point(99999999), 1);
+        move_word(
+            Rope::from("Sample").slice(..),
+            Range::point(99999999),
+            1,
+            WordMotionTarget::NextWordStart,
+        );
     }
 
     #[test]
@@ -561,6 +522,17 @@ mod test {
     }
 
     type WordMotionCase = (&'static str, Vec<(usize, Range, Range)>);
+
+    fn check_word_motion(target: WordMotionTarget, sample: &str, cases: &[(usize, Range, Range)]) {
+        let text = Rope::from(sample);
+        for &(count, begin, expected) in cases {
+            let actual = move_word(text.slice(..), begin, count, target);
+            assert_eq!(
+                actual, expected,
+                "{target:?} on {sample:?} from {begin:?} with count {count}"
+            );
+        }
+    }
 
     fn common_next_word_start_cases() -> [WordMotionCase; 17] {
         [
@@ -705,10 +677,7 @@ mod test {
         ];
 
         for (sample, scenario) in common_next_word_start_cases().into_iter().chain(tests) {
-            for (count, begin, expected_end) in scenario.into_iter() {
-                let range = move_next_word_start(Rope::from(sample).slice(..), begin, count);
-                assert_eq!(range, expected_end, "Case failed: [{}]", sample);
-            }
+            check_word_motion(WordMotionTarget::NextWordStart, sample, &scenario);
         }
     }
 
@@ -752,11 +721,7 @@ mod test {
 
         for (samples, scenario) in tests {
             for &sample in samples {
-                for &(count, begin, expected_end) in &scenario {
-                    let range =
-                        move_next_sub_word_start(Rope::from(sample).slice(..), begin, count);
-                    assert_eq!(range, expected_end, "Case failed: [{}]", sample);
-                }
+                check_word_motion(WordMotionTarget::NextSubWordStart, sample, &scenario);
             }
         }
     }
@@ -801,10 +766,7 @@ mod test {
 
         for (samples, scenario) in tests {
             for &sample in samples {
-                for &(count, begin, expected_end) in &scenario {
-                    let range = move_next_sub_word_end(Rope::from(sample).slice(..), begin, count);
-                    assert_eq!(range, expected_end, "Case failed: [{}]", sample);
-                }
+                check_word_motion(WordMotionTarget::NextSubWordEnd, sample, &scenario);
             }
         }
     }
@@ -831,10 +793,7 @@ mod test {
         ];
 
         for (sample, scenario) in common_next_word_start_cases().into_iter().chain(tests) {
-            for (count, begin, expected_end) in scenario.into_iter() {
-                let range = move_next_long_word_start(Rope::from(sample).slice(..), begin, count);
-                assert_eq!(range, expected_end, "Case failed: [{}]", sample);
-            }
+            check_word_motion(WordMotionTarget::NextLongWordStart, sample, &scenario);
         }
     }
 
@@ -916,10 +875,7 @@ mod test {
         ];
 
         for (sample, scenario) in tests {
-            for (count, begin, expected_end) in scenario.into_iter() {
-                let range = move_prev_word_start(Rope::from(sample).slice(..), begin, count);
-                assert_eq!(range, expected_end, "Case failed: [{}]", sample);
-            }
+            check_word_motion(WordMotionTarget::PrevWordStart, sample, &scenario);
         }
     }
 
@@ -963,11 +919,7 @@ mod test {
 
         for (samples, scenario) in tests {
             for &sample in samples {
-                for &(count, begin, expected_end) in &scenario {
-                    let range =
-                        move_prev_sub_word_start(Rope::from(sample).slice(..), begin, count);
-                    assert_eq!(range, expected_end, "Case failed: [{}]", sample);
-                }
+                check_word_motion(WordMotionTarget::PrevSubWordStart, sample, &scenario);
             }
         }
     }
@@ -1062,10 +1014,7 @@ mod test {
         ];
 
         for (sample, scenario) in tests {
-            for (count, begin, expected_end) in scenario.into_iter() {
-                let range = move_prev_long_word_start(Rope::from(sample).slice(..), begin, count);
-                assert_eq!(range, expected_end, "Case failed: [{}]", sample);
-            }
+            check_word_motion(WordMotionTarget::PrevLongWordStart, sample, &scenario);
         }
     }
 
@@ -1091,10 +1040,7 @@ mod test {
         ];
 
         for (sample, scenario) in common_next_word_end_cases().into_iter().chain(tests) {
-            for (count, begin, expected_end) in scenario.into_iter() {
-                let range = move_next_word_end(Rope::from(sample).slice(..), begin, count);
-                assert_eq!(range, expected_end, "Case failed: [{}]", sample);
-            }
+            check_word_motion(WordMotionTarget::NextWordEnd, sample, &scenario);
         }
     }
 
@@ -1173,10 +1119,7 @@ mod test {
         ];
 
         for (sample, scenario) in tests {
-            for (count, begin, expected_end) in scenario.into_iter() {
-                let range = move_prev_word_end(Rope::from(sample).slice(..), begin, count);
-                assert_eq!(range, expected_end, "Case failed: [{}]", sample);
-            }
+            check_word_motion(WordMotionTarget::PrevWordEnd, sample, &scenario);
         }
     }
 
@@ -1220,10 +1163,7 @@ mod test {
 
         for (samples, scenario) in tests {
             for &sample in samples {
-                for &(count, begin, expected_end) in &scenario {
-                    let range = move_prev_sub_word_end(Rope::from(sample).slice(..), begin, count);
-                    assert_eq!(range, expected_end, "Case failed: [{}]", sample);
-                }
+                check_word_motion(WordMotionTarget::PrevSubWordEnd, sample, &scenario);
             }
         }
     }
@@ -1248,10 +1188,7 @@ mod test {
         ];
 
         for (sample, scenario) in common_next_word_end_cases().into_iter().chain(tests) {
-            for (count, begin, expected_end) in scenario.into_iter() {
-                let range = move_next_long_word_end(Rope::from(sample).slice(..), begin, count);
-                assert_eq!(range, expected_end, "Case failed: [{}]", sample);
-            }
+            check_word_motion(WordMotionTarget::NextLongWordEnd, sample, &scenario);
         }
     }
 
@@ -1342,10 +1279,7 @@ mod test {
         ];
 
         for (sample, scenario) in tests {
-            for (count, begin, expected_end) in scenario.into_iter() {
-                let range = move_prev_long_word_end(Rope::from(sample).slice(..), begin, count);
-                assert_eq!(range, expected_end, "Case failed: [{}]", sample);
-            }
+            check_word_motion(WordMotionTarget::PrevLongWordEnd, sample, &scenario);
         }
     }
 
