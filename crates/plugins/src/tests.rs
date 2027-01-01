@@ -507,6 +507,19 @@ fn targeted_reload_validates_before_replacing_only_one_package() -> anyhow::Resu
 }
 
 #[test]
+fn plugin_log_budgets_are_per_callback() -> anyhow::Result<()> {
+    let mut execution = crate::context::Execution::new(context(""), Callback::Command);
+    execution.record_log(4096)?;
+    assert!(execution.record_log(1).is_err());
+    let mut fresh = crate::context::Execution::new(context(""), Callback::Command);
+    for _ in 0..16 {
+        fresh.record_log(1)?;
+    }
+    assert!(fresh.record_log(0).is_err());
+    Ok(())
+}
+
+#[test]
 fn development_registers_commands_in_memory() -> anyhow::Result<()> {
     let workspace = tempfile::tempdir()?;
     fs::write(workspace.path().join("plugin.toml"), MANIFEST)?;
