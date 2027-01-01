@@ -262,6 +262,8 @@
 | `` <A-c> `` | `` copy_path `` |
 | `` <A-n> `` | `` create_path `` |
 | `` <A-d> `` | `` delete_path `` |
+| `` <right> `` | `` enter_directory `` |
+| `` <left> `` | `` leave_directory `` |
 | `` <C-n> ``, `` <tab> ``, `` <down> `` | `` move_down `` |
 | `` <end> `` | `` move_end `` |
 | `` <A-m> `` | `` move_path `` |
@@ -292,6 +294,7 @@
 | `` <A-c> `` | `` copy_path `` |
 | `` <A-n> `` | `` create_path `` |
 | `` <A-d> `` | `` delete_path `` |
+| `` <right> `` | `` enter_directory `` |
 | `` / `` | `` filter `` |
 | `` <C-e> ``, `` <C-w>l ``, `` <C-w><C-l> ``, `` <C-w><right> `` | `` focus_editor `` |
 | `` zC `` | `` fold_all `` |
@@ -299,6 +302,7 @@
 | `` zo `` | `` fold_open `` |
 | `` za `` | `` fold_toggle `` |
 | `` q ``, `` <C-w>b ``, `` <C-w>q ``, `` <C-w><C-q> `` | `` hide `` |
+| `` <left> `` | `` leave_directory `` |
 | `` j ``, `` <C-n> ``, `` <tab> ``, `` <down> `` | `` move_down `` |
 | `` ge ``, `` <end> `` | `` move_end `` |
 | `` <A-m> `` | `` move_path `` |

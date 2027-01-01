@@ -304,6 +304,117 @@ async fn expanding_a_pending_file_match_opens_it_and_keeps_the_search() -> anyho
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn left_and_right_move_through_the_directory_tree() -> anyhow::Result<()> {
+    if super::helpers::isolation::workspace(
+        "test::sidebar::left_and_right_move_through_the_directory_tree",
+    )?
+    .is_none()
+    {
+        return Ok(());
+    }
+    let mut config = test_config();
+    config.editor.file_explorer.hidden = true;
+    let (mut app, _dir, root) = sidebar_fixture(config)?;
+    keys(&mut app, "<C-w>egg").await?;
+    for (key, expected, visible, hidden) in [
+        // Expand the fixture, then step into it and its nested directories.
+        ("<right>", "", "a.txt", "deep/"),
+        ("<right>", "sub", "sub/", "deep/"),
+        ("<right>", "sub", "deep/", "d.txt"),
+        ("<right>", "sub/deep", "deep/", "d.txt"),
+        ("<right><right>", "sub/deep/d.txt", "d.txt", "(filter)"),
+        // Step back out, collapsing each directory before leaving it.
+        ("<left>", "sub/deep", "d.txt", "(filter)"),
+        ("<left>", "sub/deep", "deep/", "d.txt"),
+        ("<left>", "sub", "deep/", "d.txt"),
+        ("<left>", "sub", "sub/", "deep/"),
+        ("<left><left>", "", "sidebar-fixture-", "sub/"),
+        // Top-level entries have no parent row.
+        ("<left>", "", "sidebar-fixture-", "sub/"),
+    ] {
+        keys(&mut app, &format!("{key}<A-y>")).await?;
+        let selected: Vec<_> = app.editor.registers.read('"').unwrap().collect();
+        let expected = expected
+            .split('/')
+            .filter(|part| !part.is_empty())
+            .fold(root.clone(), |path, part| path.join(part));
+        assert_eq!(
+            selected,
+            [stdx::path::get_relative_path(&expected).to_string_lossy()],
+            "{key}"
+        );
+        // The yanked path is also shown in the status line, so check the tree only.
+        let buffer = app.terminal_backend().buffer();
+        let tree = buffer
+            .content
+            .chunks(buffer.area.width as usize)
+            .take(20)
+            .map(|row| {
+                row[..app.editor.tree.area().x as usize]
+                    .iter()
+                    .map(|cell| cell.symbol())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(tree.contains(visible), "{key}: missing {visible}\n{tree}");
+        assert!(!tree.contains(hidden), "{key}: unexpected {hidden}\n{tree}");
+    }
+    // From the collapsed fixture, Right alone reaches and opens the nested file.
+    keys(&mut app, &"<right>".repeat(7)).await?;
+    assert_eq!(
+        current_ref!(app.editor).1.path(),
+        Some(root.join("sub").join("deep").join("d.txt").as_path())
+    );
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn left_and_right_edit_a_search_then_navigate_its_results() -> anyhow::Result<()> {
+    if super::helpers::isolation::workspace(
+        "test::sidebar::left_and_right_edit_a_search_then_navigate_its_results",
+    )?
+    .is_none()
+    {
+        return Ok(());
+    }
+    let (mut app, _dir, root) = sidebar().await?;
+    // "d.tt" becomes "d.txt" only if the arrow keys move the query cursor.
+    keys(&mut app, "/d.tt<left><left><right>x<ret>").await?;
+    for (key, expected) in [
+        ("", "sub/deep/d.txt"),
+        ("<left>", "sub/deep"),
+        ("<left>", "sub"),
+        ("<right>", "sub/deep"),
+        ("<right>", "sub/deep/d.txt"),
+    ] {
+        keys(&mut app, &format!("{key}<A-y>")).await?;
+        let selected: Vec<_> = app.editor.registers.read('"').unwrap().collect();
+        assert_eq!(
+            selected,
+            [stdx::path::get_relative_path(root.join(expected)).to_string_lossy()],
+            "{key}"
+        );
+        assert!(!screen(&app).contains("b.txt"));
+    }
+    // Right on a file opens it beside the existing buffer and focuses the document.
+    keys(&mut app, "<right>").await?;
+    assert_eq!(
+        current_ref!(app.editor).1.path(),
+        Some(root.join("sub/deep/d.txt").as_path())
+    );
+    assert!(app
+        .editor
+        .document_id_by_path(&root.join("a.txt"))
+        .is_some());
+    assert_eq!(app.editor.tree.views().count(), 1);
+    assert!(screen(&app).contains("File Explorer"));
+    keys(&mut app, "iX<esc>").await?;
+    assert_eq!(current_ref!(app.editor).1.text().to_string(), "Xdelta\n");
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn enter_confirms_search_and_preserves_results_until_escape() -> anyhow::Result<()> {
     if super::helpers::isolation::workspace(
         "test::sidebar::enter_confirms_search_and_preserves_results_until_escape",

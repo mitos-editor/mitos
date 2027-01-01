@@ -361,6 +361,55 @@ fn directory_action(
     replace_directory(editor, data.root.clone(), Some(tree), select)
 }
 
+/// Open a file, expand a tree directory, or select the first child of an expanded one.
+/// Without a tree, show the selected directory instead.
+fn enter_directory(
+    cx: &mut Context,
+    selected: Option<&ExplorerItem>,
+    data: &ExplorerData,
+) -> ActionResult {
+    let Some(item @ (path, is_dir)) = selected else {
+        return PickerCallbackResult::KeepOpen;
+    };
+    match &data.tree {
+        None => accept(cx, item, data, Action::Replace),
+        Some(_) if !is_dir => open_file(cx.editor, path, Action::Replace),
+        Some(tree) if tree.is_expanded(path) => {
+            let directory = path.clone();
+            PickerCallbackResult::Select(Box::new(move |(path, _)| {
+                path.parent() == Some(directory.as_path())
+            }))
+        }
+        Some(_) => directory_action(cx.editor, selected, data, DirectoryAction::Open),
+    }
+}
+
+/// Collapse an expanded tree directory, or select the parent of any other entry.
+/// Without a tree, show the parent of the current directory instead.
+fn leave_directory(
+    editor: &mut Editor,
+    selected: Option<&ExplorerItem>,
+    data: &ExplorerData,
+) -> ActionResult {
+    let Some(tree) = &data.tree else {
+        return match data.root.parent() {
+            Some(parent) => replace_directory(editor, parent.to_path_buf(), None, None),
+            None => PickerCallbackResult::KeepOpen,
+        };
+    };
+    let Some((path, is_dir)) = selected else {
+        return PickerCallbackResult::KeepOpen;
+    };
+    // Search results always show their directories expanded.
+    if *is_dir && !tree.searching && tree.is_expanded(path) {
+        return directory_action(editor, selected, data, DirectoryAction::Close);
+    }
+    let Some(parent) = path.parent().map(Path::to_path_buf) else {
+        return PickerCallbackResult::KeepOpen;
+    };
+    PickerCallbackResult::Select(Box::new(move |(path, _)| *path == parent))
+}
+
 /// Run an explorer item action for the selected entry of the directory `data.root`.
 pub(super) fn action(
     cx: &mut Context,
@@ -377,6 +426,8 @@ pub(super) fn action(
         {
             directory_action(cx.editor, selected, data, action)
         }
+        PickerItemAction::EnterDirectory => enter_directory(cx, selected, data),
+        PickerItemAction::LeaveDirectory => leave_directory(cx.editor, selected, data),
         PickerItemAction::CreatePath => prompt(
             "create:",
             directory_prefix(if data.tree.is_some() {
