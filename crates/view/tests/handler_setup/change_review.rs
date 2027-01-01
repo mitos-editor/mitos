@@ -1288,6 +1288,28 @@ async fn opening_a_historical_preview_reuses_its_sources_and_comparison() -> any
     let state = f.editor.document(id).unwrap().review().unwrap();
     assert!(Arc::ptr_eq(state.source().unwrap(), &source));
     assert_eq!(source.after().to_string(), "after\n");
+
+    // An unrelated setting keeps the preview. Reloading languages refreshes the
+    // presentation from the same historical text.
+    f.configure(|config| config.search.wrap_around = !config.search.wrap_around);
+    settle_review_events(&mut f).await;
+    let state = f.editor.document(id).unwrap().review().unwrap();
+    assert!(Arc::ptr_eq(state.source().unwrap(), &source));
+    f.editor.syn_loader.store(Arc::new(language::Loader::new(
+        toml::from_str(JSON_LANGUAGE)?,
+        loader::syntax::Resources::default(),
+    )?));
+    f.configure(|config| config.search.wrap_around = !config.search.wrap_around);
+    wait_for_review(&mut f, id, |doc| {
+        doc.review()
+            .unwrap()
+            .source()
+            .is_some_and(|new| !Arc::ptr_eq(new, &source))
+    })
+    .await?;
+    let state = f.editor.document(id).unwrap().review().unwrap();
+    assert_eq!(state.source().unwrap().after(), source.after());
+
     let canceled = task.restart();
     task.cancel();
     assert!(request.run(canceled).await.is_err());
