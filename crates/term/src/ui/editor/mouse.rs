@@ -25,6 +25,8 @@ enum Target {
     Text(ViewId, usize),
     /// Live character on the corresponding visual row.
     Gutter(ViewId, usize),
+    /// Wheel input targets the whole text row, including its gutter.
+    Scroll(ViewId),
     Outside,
 }
 
@@ -61,6 +63,16 @@ fn hit_test(
     let Some(doc) = editor.document(view.document_id()) else {
         return Target::Outside;
     };
+    if matches!(
+        event.kind,
+        MouseEventKind::ScrollUp | MouseEventKind::ScrollDown
+    ) {
+        return if view.text_rows(doc).contains(point) {
+            Target::Scroll(view.id)
+        } else {
+            Target::Outside
+        };
+    }
     let layout = view.layout(doc, Some(&editor.theme));
     if let Some(gutter) = view.gutter_coords_at_screen_coords(doc, event.row, event.column) {
         let column = match event.kind {
@@ -72,12 +84,8 @@ fn hit_test(
             .map_or(Target::Outside, |pos| Target::Gutter(view.id, pos));
     }
 
-    let wheel = matches!(
-        event.kind,
-        MouseEventKind::ScrollUp | MouseEventKind::ScrollDown
-    );
     layout
-        .position_at_screen_coords(event.row, event.column, !wheel)
+        .position_at_screen_coords(event.row, event.column, true)
         .map_or(Target::Outside, |pos| Target::Text(view.id, pos))
 }
 
@@ -181,7 +189,7 @@ impl EditorView {
                 doc.set_selection(view.id, selection);
                 cx.editor.ensure_cursor_in_view(view_id);
             }
-            (ScrollUp | ScrollDown, Target::Text(view_id, _)) => {
+            (ScrollUp | ScrollDown, Target::Scroll(view_id)) => {
                 let direction = if kind == ScrollUp {
                     Direction::Backward
                 } else {
@@ -345,7 +353,11 @@ mod tests {
         let mut hint = click(inner.x, inner.y + 1);
         assert_eq!(hit_test(editor, &hint, None, &[]), Target::Outside);
         hint.kind = MouseEventKind::ScrollDown;
-        assert!(matches!(hit_test(editor, &hint, None, &[]), Target::Text(view, _) if view == id));
+        assert_eq!(hit_test(editor, &hint, None, &[]), Target::Scroll(id));
+        hint.column = view.area.x;
+        assert_eq!(hit_test(editor, &hint, None, &[]), Target::Scroll(id));
+        hint.row = inner.bottom();
+        assert_eq!(hit_test(editor, &hint, None, &[]), Target::Outside);
         for index in [0, 40, 85] {
             let at = layout.display_position_at_pos(index).unwrap();
             assert!(index == 0 || at.row > 0);
