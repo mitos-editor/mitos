@@ -17,10 +17,8 @@
 //! they only receive immutable references. For handlers that want to track state, do
 //! expensive background computations, or debounce, an [`AsyncHook`] is preferable.
 //! Async hooks are based around channels that receive events specific to
-//! that `AsyncHook` (usually an enum). These events can be sent by synchronous
-//! hooks. Due to some limitations around tokio channels the [`send_blocking`]
-//! function exported in this crate should be used instead of the builtin
-//! `blocking_send`.
+//! that `AsyncHook` (usually an enum). Synchronous hooks can use [`send_blocking`]
+//! for best-effort updates. Async producers should await required deliveries.
 //!
 //! In addition to the core event system, this crate contains some message queues
 //! that allow transfer of data back to the main event loop from async hooks and

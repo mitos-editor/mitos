@@ -1,9 +1,6 @@
 //! Utilities for declaring an async (usually debounced) hook
 
-use std::time::Duration;
-
-use futures_executor::block_on;
-use tokio::sync::mpsc::{self, error::TrySendError, Sender};
+use tokio::sync::mpsc::{self, Sender};
 use tokio::time::Instant;
 
 /// Async hooks provide a convenient framework for implementing (debounced)
@@ -23,10 +20,6 @@ pub trait AsyncHook: Sync + Send + 'static + Sized {
     fn finish_debounce(&mut self);
 
     fn spawn(self) -> mpsc::Sender<Self::Event> {
-        // the capacity doesn't matter too much here, unless the cpu is totally overwhelmed
-        // the cap will never be reached since we always immediately drain the channel
-        // so it should only be reached in case of total CPU overload.
-        // However, a bounded channel is much more efficient so it's nice to use here
         let (tx, rx) = mpsc::channel(128);
         // only spawn worker if we are inside runtime to avoid having to spawn a runtime for unrelated unit tests
         if tokio::runtime::Handle::try_current().is_ok() {
@@ -60,11 +53,26 @@ async fn run<Hook: AsyncHook>(mut hook: Hook, mut rx: mpsc::Receiver<Hook::Event
     }
 }
 
+/// Best-effort delivery from a synchronous hook. A full or closed queue drops
+/// the update. Waiting here can prevent the runtime from polling the receiver
+/// or advancing its own timeout. Use `send().await` for required results.
 pub fn send_blocking<T>(tx: &Sender<T>, data: T) {
-    // block_on has some overhead and in practice the channel should basically
-    // never be full anyway so first try sending without blocking
-    if let Err(TrySendError::Full(data)) = tx.try_send(data) {
-        // set a timeout so that we just drop a message instead of freezing the editor in the worst case
-        let _ = block_on(tx.send_timeout(data, Duration::from_millis(10)));
+    let _ = tx.try_send(data);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn synchronous_sends_never_need_a_runtime() {
+        let (tx, mut rx) = mpsc::channel(1);
+        send_blocking(&tx, 1);
+        send_blocking(&tx, 2);
+        assert_eq!(rx.try_recv(), Ok(1));
+        send_blocking(&tx, 3);
+        assert_eq!(rx.try_recv(), Ok(3));
+        drop(rx);
+        send_blocking(&tx, 4);
     }
 }
