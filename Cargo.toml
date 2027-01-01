@@ -164,7 +164,7 @@ regex = "1"
 regex-automata = "0.4.14"
 # Match tree-house's cursor revision so both forks share one implementation.
 regex-cursor = { git = "https://github.com/mitos-editor/regex-cursor", rev = "a44d1827831cbcdde31faab2ca6659ed6703109a" }
-tree-house = { git = "https://github.com/mitos-editor/tree-house", rev = "5cf65b53c7cf03f68dbabe9ac15fdc13a45adcb6", default-features = false }
+tree-house = { git = "https://github.com/mitos-editor/tree-house", rev = "3e966bbb995949ad8262eb7b87d42f61e6f9cb5a", default-features = false }
 
 # Serialization and configuration
 strum = { version = "0.28", features = ["derive"] }
@@ -188,7 +188,7 @@ termini = "1"
 
 # System integration
 # Use our fork until the watcher fix for Mitos #102 is available upstream.
-filesentry = { git = "https://github.com/mitos-editor/filesentry", rev = "0c9f14ffc4249a35103e9714d1842125956e6f7c" }
+filesentry = { git = "https://github.com/mitos-editor/filesentry", rev = "f6fe34c951d4661ac1c972bddc4a838f701c24a9" }
 dunce = "1.0"
 etcetera = "0.11"
 libc = "0.2.186"

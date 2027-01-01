@@ -1229,7 +1229,7 @@ dependencies = [
 [[package]]
 name = "filesentry"
 version = "0.2.2"
-source = "git+https://github.com/mitos-editor/filesentry?rev=0c9f14ffc4249a35103e9714d1842125956e6f7c#0c9f14ffc4249a35103e9714d1842125956e6f7c"
+source = "git+https://github.com/mitos-editor/filesentry?rev=f6fe34c951d4661ac1c972bddc4a838f701c24a9#f6fe34c951d4661ac1c972bddc4a838f701c24a9"
 dependencies = [
  "bitflags 2.13.4",
  "core-foundation-sys",
@@ -1238,8 +1238,6 @@ dependencies = [
  "ignore",
  "log",
  "memchr",
- "mio",
- "papaya",
  "rustix 1.1.7",
  "walkdir 3.1.1",
  "windows-sys 0.101.0",
@@ -3608,16 +3606,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "papaya"
-version = "0.2.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "da2442474a9404698c42509b8967f437249dbc7b50493e83020333d3943ec0ae"
-dependencies = [
- "equivalent",
- "seize",
-]
-
-[[package]]
 name = "parking_lot"
 version = "0.12.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4700,16 +4688,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "seize"
-version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5b55fb86dfd3a2f5f76ea78310a88f96c4ea21a3031f8d212443d56123fd0521"
-dependencies = [
- "libc",
- "windows-sys 0.52.0",
-]
-
-[[package]]
 name = "self_cell"
 version = "1.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5745,7 +5723,7 @@ dependencies = [
 [[package]]
 name = "tree-house"
 version = "0.4.0"
-source = "git+https://github.com/mitos-editor/tree-house?rev=5cf65b53c7cf03f68dbabe9ac15fdc13a45adcb6#5cf65b53c7cf03f68dbabe9ac15fdc13a45adcb6"
+source = "git+https://github.com/mitos-editor/tree-house?rev=3e966bbb995949ad8262eb7b87d42f61e6f9cb5a#3e966bbb995949ad8262eb7b87d42f61e6f9cb5a"
 dependencies = [
  "arc-swap",
  "compact_str 0.10.0",
@@ -5760,7 +5738,7 @@ dependencies = [
 [[package]]
 name = "tree-house-bindings"
 version = "0.3.2"
-source = "git+https://github.com/mitos-editor/tree-house?rev=5cf65b53c7cf03f68dbabe9ac15fdc13a45adcb6#5cf65b53c7cf03f68dbabe9ac15fdc13a45adcb6"
+source = "git+https://github.com/mitos-editor/tree-house?rev=3e966bbb995949ad8262eb7b87d42f61e6f9cb5a#3e966bbb995949ad8262eb7b87d42f61e6f9cb5a"
 dependencies = [
  "cc",
  "libloading",
