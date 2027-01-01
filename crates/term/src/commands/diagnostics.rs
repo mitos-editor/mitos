@@ -23,94 +23,30 @@ use view::{
     Align, Document, DocumentId, Editor,
 };
 
-pub(super) fn goto_first_error(cx: &mut Context) {
-    goto_severity(cx, Direction::Forward, true, Severity::Error);
+pub(super) enum Destination {
+    First,
+    Last,
+    Next,
+    Previous,
 }
 
-pub(super) fn goto_last_error(cx: &mut Context) {
-    goto_severity(cx, Direction::Backward, true, Severity::Error);
-}
-
-pub(super) fn goto_next_error(cx: &mut Context) {
-    goto_severity(cx, Direction::Forward, false, Severity::Error);
-}
-
-pub(super) fn goto_prev_error(cx: &mut Context) {
-    goto_severity(cx, Direction::Backward, false, Severity::Error);
-}
-
-pub(super) fn goto_first_warning(cx: &mut Context) {
-    goto_severity(cx, Direction::Forward, true, Severity::Warning);
-}
-
-pub(super) fn goto_last_warning(cx: &mut Context) {
-    goto_severity(cx, Direction::Backward, true, Severity::Warning);
-}
-
-pub(super) fn goto_next_warning(cx: &mut Context) {
-    goto_severity(cx, Direction::Forward, false, Severity::Warning);
-}
-
-pub(super) fn goto_prev_warning(cx: &mut Context) {
-    goto_severity(cx, Direction::Backward, false, Severity::Warning);
-}
-
-pub(super) fn goto_first_info(cx: &mut Context) {
-    goto_severity(cx, Direction::Forward, true, Severity::Info);
-}
-
-pub(super) fn goto_last_info(cx: &mut Context) {
-    goto_severity(cx, Direction::Backward, true, Severity::Info);
-}
-
-pub(super) fn goto_next_info(cx: &mut Context) {
-    goto_severity(cx, Direction::Forward, false, Severity::Info);
-}
-
-pub(super) fn goto_prev_info(cx: &mut Context) {
-    goto_severity(cx, Direction::Backward, false, Severity::Info);
-}
-
-pub(super) fn goto_first_hint(cx: &mut Context) {
-    goto_severity(cx, Direction::Forward, true, Severity::Hint);
-}
-
-pub(super) fn goto_last_hint(cx: &mut Context) {
-    goto_severity(cx, Direction::Backward, true, Severity::Hint);
-}
-
-pub(super) fn goto_next_hint(cx: &mut Context) {
-    goto_severity(cx, Direction::Forward, false, Severity::Hint);
-}
-
-pub(super) fn goto_prev_hint(cx: &mut Context) {
-    goto_severity(cx, Direction::Backward, false, Severity::Hint);
-}
-
-fn goto_severity(cx: &mut Context, direction: Direction, boundary: bool, severity: Severity) {
+pub(super) fn diagnostic(cx: &mut Context, target: Destination, severity: Option<Severity>) {
+    use Destination::*;
+    let (direction, boundary) = match target {
+        First => (Direction::Forward, true),
+        Last => (Direction::Backward, true),
+        Next => (Direction::Forward, false),
+        Previous => (Direction::Backward, false),
+    };
+    let jump = move |editor: &mut Editor| match severity {
+        Some(severity) => editor.goto_diagnostic_severity(direction, boundary, severity),
+        None => editor.goto_diagnostic(direction, boundary),
+    };
     if boundary {
-        cx.editor
-            .goto_diagnostic_severity(direction, true, severity);
+        jump(cx.editor);
     } else {
-        cx.editor.apply_motion(move |editor| {
-            editor.goto_diagnostic_severity(direction, false, severity)
-        });
+        cx.editor.apply_motion(jump);
     }
-}
-
-pub(super) fn goto_first_diagnostic(cx: &mut Context) {
-    cx.editor.goto_diagnostic(Direction::Forward, true);
-}
-pub(super) fn goto_last_diagnostic(cx: &mut Context) {
-    cx.editor.goto_diagnostic(Direction::Backward, true);
-}
-pub(super) fn goto_next_diagnostic(cx: &mut Context) {
-    cx.editor
-        .apply_motion(|editor| editor.goto_diagnostic(Direction::Forward, false));
-}
-pub(super) fn goto_prev_diagnostic(cx: &mut Context) {
-    cx.editor
-        .apply_motion(|editor| editor.goto_diagnostic(Direction::Backward, false));
 }
 
 struct DiagnosticStyles {

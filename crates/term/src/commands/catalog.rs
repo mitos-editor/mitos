@@ -1,6 +1,13 @@
 //! Static and typable command metadata, handler mappings, and alias lookup.
 
-use super::{mappable::MappableCommand, movement::word};
+use super::{
+    diagnostics::{
+        diagnostic,
+        Destination::{First, Last, Next, Previous},
+    },
+    mappable::MappableCommand,
+    movement::word,
+};
 use crate::{
     compositor,
     ui::{
@@ -9,6 +16,7 @@ use crate::{
     },
 };
 use ::command_line::{Args, Flag, Signature};
+use ::diagnostics::Severity::{Error, Hint, Info, Warning};
 use editor_core::movement::{
     Movement::{Extend, Move},
     WordMotionTarget::*,
@@ -240,26 +248,26 @@ impl MappableCommand {
         goto_line => super::navigation::goto_line, "Go to line",
         goto_last_line => super::navigation::goto_last_line, "Go to last line",
         extend_to_last_line => super::navigation::extend_to_last_line, "Extend to last line",
-        goto_first_error => super::diagnostics::goto_first_error, "Go to first error",
-        goto_last_error => super::diagnostics::goto_last_error, "Go to last error",
-        goto_next_error => super::diagnostics::goto_next_error, "Go to next error",
-        goto_previous_error => super::diagnostics::goto_prev_error, "Go to previous error",
-        goto_first_warning => super::diagnostics::goto_first_warning, "Go to first warning diagnostic",
-        goto_last_warning => super::diagnostics::goto_last_warning, "Go to last warning diagnostic",
-        goto_next_warning => super::diagnostics::goto_next_warning, "Go to next warning diagnostic",
-        goto_previous_warning => super::diagnostics::goto_prev_warning, "Go to previous warning diagnostic",
-        goto_first_info => super::diagnostics::goto_first_info, "Go to first info diagnostic",
-        goto_last_info => super::diagnostics::goto_last_info, "Go to last info diagnostic",
-        goto_next_info => super::diagnostics::goto_next_info, "Go to next info diagnostic",
-        goto_previous_info => super::diagnostics::goto_prev_info, "Go to previous info diagnostic",
-        goto_first_hint => super::diagnostics::goto_first_hint, "Go to first hint diagnostic",
-        goto_last_hint => super::diagnostics::goto_last_hint, "Go to last hint diagnostic",
-        goto_next_hint => super::diagnostics::goto_next_hint, "Go to next hint diagnostic",
-        goto_previous_hint => super::diagnostics::goto_prev_hint, "Go to previous hint diagnostic",
-        goto_first_diagnostic => super::diagnostics::goto_first_diagnostic, "Go to first diagnostic",
-        goto_last_diagnostic => super::diagnostics::goto_last_diagnostic, "Go to last diagnostic",
-        goto_next_diagnostic => super::diagnostics::goto_next_diagnostic, "Go to next diagnostic",
-        goto_previous_diagnostic => super::diagnostics::goto_prev_diagnostic, "Go to previous diagnostic",
+        goto_first_error => |cx| diagnostic(cx, First, Some(Error)), "Go to first error",
+        goto_last_error => |cx| diagnostic(cx, Last, Some(Error)), "Go to last error",
+        goto_next_error => |cx| diagnostic(cx, Next, Some(Error)), "Go to next error",
+        goto_previous_error => |cx| diagnostic(cx, Previous, Some(Error)), "Go to previous error",
+        goto_first_warning => |cx| diagnostic(cx, First, Some(Warning)), "Go to first warning diagnostic",
+        goto_last_warning => |cx| diagnostic(cx, Last, Some(Warning)), "Go to last warning diagnostic",
+        goto_next_warning => |cx| diagnostic(cx, Next, Some(Warning)), "Go to next warning diagnostic",
+        goto_previous_warning => |cx| diagnostic(cx, Previous, Some(Warning)), "Go to previous warning diagnostic",
+        goto_first_info => |cx| diagnostic(cx, First, Some(Info)), "Go to first info diagnostic",
+        goto_last_info => |cx| diagnostic(cx, Last, Some(Info)), "Go to last info diagnostic",
+        goto_next_info => |cx| diagnostic(cx, Next, Some(Info)), "Go to next info diagnostic",
+        goto_previous_info => |cx| diagnostic(cx, Previous, Some(Info)), "Go to previous info diagnostic",
+        goto_first_hint => |cx| diagnostic(cx, First, Some(Hint)), "Go to first hint diagnostic",
+        goto_last_hint => |cx| diagnostic(cx, Last, Some(Hint)), "Go to last hint diagnostic",
+        goto_next_hint => |cx| diagnostic(cx, Next, Some(Hint)), "Go to next hint diagnostic",
+        goto_previous_hint => |cx| diagnostic(cx, Previous, Some(Hint)), "Go to previous hint diagnostic",
+        goto_first_diagnostic => |cx| diagnostic(cx, First, None), "Go to first diagnostic",
+        goto_last_diagnostic => |cx| diagnostic(cx, Last, None), "Go to last diagnostic",
+        goto_next_diagnostic => |cx| diagnostic(cx, Next, None), "Go to next diagnostic",
+        goto_previous_diagnostic => |cx| diagnostic(cx, Previous, None), "Go to previous diagnostic",
         goto_next_spelling => super::spelling::goto_next_spelling, "Go to next spelling finding",
         goto_previous_spelling => super::spelling::goto_prev_spelling, "Go to previous spelling finding",
         goto_next_quicklist => super::quicklist::goto_next_quicklist, "Go to next quicklist entry",
