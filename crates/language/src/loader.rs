@@ -61,6 +61,7 @@ pub fn parse_lang_config(mut value: toml::Value) -> Result<Configuration, Langua
         .try_into()
         .map_err(|error| LanguageLoaderError::ConfigError(error, String::new()))?;
     config.language = languages;
+    config.apply_global_language_servers();
     Ok(config)
 }
 
@@ -139,6 +140,49 @@ mod tests {
             Some([std::path::PathBuf::from("packages")].as_slice())
         );
         assert!(language.language_servers.is_empty());
+    }
+
+    #[test]
+    fn global_language_servers_append_once_and_respect_language_opt_out() {
+        let value = toml::from_str(
+            r#"
+            global-language-servers = ["completion", "completion"]
+
+            [[language]]
+            name = "plain"
+            scope = "source.plain"
+            file-types = ["plain"]
+            language-servers = ["lint"]
+
+            [[language]]
+            name = "duplicate"
+            scope = "source.duplicate"
+            file-types = ["dup"]
+            language-servers = ["completion"]
+
+            [[language]]
+            name = "optout"
+            scope = "source.optout"
+            file-types = ["opt"]
+            ignore-global-language-servers = true
+        "#,
+        )
+        .unwrap();
+        let config = parse_lang_config(value).unwrap();
+        let names = |language: &str| {
+            config
+                .language
+                .iter()
+                .find(|entry| entry.language_id == language)
+                .unwrap()
+                .language_servers
+                .iter()
+                .map(|server| server.name.as_str())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names("plain"), ["lint", "completion"]);
+        assert_eq!(names("duplicate"), ["completion"]);
+        assert!(names("optout").is_empty());
     }
 
     #[test]

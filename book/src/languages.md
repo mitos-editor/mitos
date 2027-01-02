@@ -145,6 +145,20 @@ This runs both servers when installed. Use
 [alternatives](#ordered-alternatives-and-supplementary-servers) to choose
 between servers that provide the same features.
 
+### Add a server to every language
+
+Use the top-level `global-language-servers` list to attach a server such as an
+inline completion provider to every language:
+
+```toml
+global-language-servers = ["harper-ls"]
+```
+
+Each listed server is appended once to every language's `language-servers`,
+after the language's own servers. The server must still be defined under
+`[language-server.<name>]`. Set `ignore-global-language-servers = true` in a
+`[[language]]` entry to skip it for that language.
+
 ### Change a server's command or settings
 
 Most servers already have a definition. Add only the settings you want to

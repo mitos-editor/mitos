@@ -15,6 +15,7 @@ use crate::DynError;
 struct Languages {
     language: Vec<LanguageConfiguration>,
     language_server: BTreeMap<String, LanguageServerConfiguration>,
+    global_language_servers: Vec<String>,
     grammar: Vec<GrammarConfiguration>,
     use_grammars: Option<GrammarSelection>,
 }
@@ -136,6 +137,7 @@ mod tests {
         let properties = &languages["$defs"]["LanguageConfiguration"]["properties"];
         assert_eq!(properties["comment-token"], properties["comment-tokens"]);
         assert!(properties["comment-token"].is_object());
+        assert!(languages["properties"]["global-language-servers"].is_object());
 
         let snippets = read("snippets.toml.json")?;
         assert_eq!(
