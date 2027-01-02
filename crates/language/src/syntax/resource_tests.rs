@@ -64,7 +64,9 @@ fn highlight_scopes_choose_the_most_specific_complete_prefix() {
         let loader = Loader::new(configuration(), resources(dir.path())).unwrap();
         loader.set_scopes(scopes.iter().map(|scope| (*scope).to_owned()).collect());
         let language = loader.language_for_name("resource-json").unwrap();
-        let syntax = Syntax::new(text.slice(..), language, &loader).unwrap();
+        let syntax =
+            Syntax::new_with_timeout(text.slice(..), language, &loader, TEST_PARSE_TIMEOUT)
+                .unwrap();
         let mut highlighter = syntax.highlighter(text.slice(..), &loader, ..);
         let (_, mut highlights) = highlighter.advance();
         assert_eq!(
@@ -340,7 +342,8 @@ fn fold_captures_use_character_ranges_in_injected_and_inherited_languages() {
     for (name, source, expected) in cases {
         let text = ropey::Rope::from_str(source);
         let lang = loader.language_for_name(name).unwrap();
-        let syntax = Syntax::new(text.slice(..), lang, &loader).unwrap();
+        let syntax =
+            Syntax::new_with_timeout(text.slice(..), lang, &loader, TEST_PARSE_TIMEOUT).unwrap();
         let ranges = syntax.fold_ranges(text.slice(..), &loader, ..);
         assert!(
             ranges

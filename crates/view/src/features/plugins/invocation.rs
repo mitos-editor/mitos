@@ -516,7 +516,13 @@ mod tests {
         let source = editor_core::Rope::from("fn π() { first(); second(); third(); }");
         let text = source.slice(..);
         let language = loader.language_for_name("rust").unwrap();
-        let syntax = language::Syntax::new(text, language, &loader).unwrap();
+        let syntax = language::Syntax::new_with_timeout(
+            text,
+            language,
+            &loader,
+            std::time::Duration::from_secs(10),
+        )
+        .unwrap();
         let context = SyntaxContext { syntax, loader };
         let nodes = context.nodes(text, "call_expression", 10..29)?;
         assert_eq!(nodes.len(), 1);

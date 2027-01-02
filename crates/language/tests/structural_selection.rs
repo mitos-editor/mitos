@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use editor_core::{
     movement::{Direction, Movement},
     test, Rope,
@@ -142,7 +144,9 @@ fn structural_selection_and_parent_boundaries() {
     for (input, action, expected) in cases {
         let (text, mut selection) = test::print(input);
         let text = Rope::from(text);
-        let syntax = Syntax::new(text.slice(..), language, &loader).unwrap();
+        let syntax =
+            Syntax::new_with_timeout(text.slice(..), language, &loader, Duration::from_secs(10))
+                .unwrap();
         let slice = text.slice(..);
         match action {
             Action::Parent(direction, movement, count) => {

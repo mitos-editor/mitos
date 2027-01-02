@@ -185,10 +185,11 @@ mod tests {
     fn comment_textobject_falls_back_from_injected_comment_language() {
         let loader = crate::loader::default_lang_loader(::loader::syntax::Resources::default());
         let doc = editor_core::Rope::from("fn main() {\n    // a comment\n    let x = 1;\n}\n");
-        let syntax = Syntax::new(
+        let syntax = Syntax::new_with_timeout(
             doc.slice(..),
             loader.language_for_name("rust").unwrap(),
             &loader,
+            syntax::TEST_PARSE_TIMEOUT,
         )
         .unwrap();
         assert_eq!(
@@ -458,10 +459,11 @@ mod collection_tests {
         )
         .unwrap();
         let text = Rope::from_str("fn café() {}\nfn b() {}");
-        let syntax = Syntax::new(
+        let syntax = Syntax::new_with_timeout(
             text.slice(..),
             loader.language_for_name("rust").unwrap(),
             &loader,
+            syntax::TEST_PARSE_TIMEOUT,
         )
         .unwrap();
         let ranges = textobject_treesitter_ranges(
